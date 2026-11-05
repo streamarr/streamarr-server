@@ -232,6 +232,15 @@ final class SessionVariants {
     return stopped;
   }
 
+  // Only the upload budget starts a new stream session at a variant other than the first-listed
+  // one. That variant holds the playlist's place, so a request of another variant can take it.
+  void startFirst(VariantMedia media) {
+    lifecycle(media).startFirst(media);
+    if (!media.label().equals(VariantMedia.firstListed(media.session()))) {
+      switches.holdPlaylistPlace(media.label());
+    }
+  }
+
   /**
    * Starts the first of the variants that a served playlist lists, unless a listed one runs, and
    * answers whether one runs afterward. A first variant whose job attempt does not run, as a

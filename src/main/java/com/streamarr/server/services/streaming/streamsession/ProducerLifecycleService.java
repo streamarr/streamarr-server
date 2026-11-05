@@ -356,7 +356,7 @@ public class ProducerLifecycleService {
 
   /**
    * Starts a variant that the multivariant playlist lists, at the session's current segment (ADR
-   * 0089).
+   * 0089). One other than the first-listed variant holds the playlist's place (ADR 0104).
    */
   public StreamSession startListedVariant(StreamSession session, String variantLabel) {
     var registration = session.getRegistration();
@@ -375,7 +375,6 @@ public class ProducerLifecycleService {
               lookup
                   .find()
                   .orElseThrow(() -> new SessionNotFoundException(sessionId))
-                  .lifecycle(variant)
                   .startFirst(variant);
               return current;
             });
