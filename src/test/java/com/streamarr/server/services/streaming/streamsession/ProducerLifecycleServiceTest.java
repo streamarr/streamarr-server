@@ -221,8 +221,9 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should refuse initial dispatch when the session is no longer registered")
   void shouldRefuseInitialDispatchWhenTheSessionIsNoLongerRegistered() {
     var session = defaultSessionBuilder().build();
+    var firstListed = firstListedVariant(session);
 
-    assertThatThrownBy(() -> lifecycle.startListedVariant(session, firstListedVariant(session)))
+    assertThatThrownBy(() -> lifecycle.startListedVariant(session, firstListed))
         .isInstanceOf(SessionNotFoundException.class);
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
@@ -3269,9 +3270,11 @@ class ProducerLifecycleServiceTest {
 
   @RequiredArgsConstructor
   private enum LateAction {
-    START_OF_THE_FIRST_VARIANT((producers, ended) ->
-        assertThatThrownBy(() -> producers.startListedVariant(ended, firstListedVariant(ended)))
-            .isInstanceOf(SessionNotFoundException.class)),
+    START_OF_THE_FIRST_VARIANT((producers, ended) -> {
+      var firstListed = firstListedVariant(ended);
+      assertThatThrownBy(() -> producers.startListedVariant(ended, firstListed))
+          .isInstanceOf(SessionNotFoundException.class);
+    }),
     VIDEO_REQUEST((producers, ended) ->
         producers.prepareRequestedVariant(ended.getRegistration(), "720p", "720p/segment0.m4s")),
     AUDIO_REQUEST((producers, ended) ->
