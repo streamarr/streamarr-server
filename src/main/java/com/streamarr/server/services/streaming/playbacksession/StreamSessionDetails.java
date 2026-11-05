@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleFont;
@@ -28,6 +29,7 @@ public record StreamSessionDetails(
     @NonNull Duration mediaEnd,
     @NonNull String signedDecisions,
     @NonNull VideoRange videoRange,
+    @NonNull UploadBudgetUse uploadBudgetUse,
     @NonNull Optional<Duration> startPosition,
     @NonNull List<SubtitleTrack> subtitleTracks,
     @NonNull List<PgsDocument> pgsDocuments,
@@ -48,24 +50,21 @@ public record StreamSessionDetails(
     }
   }
 
-  static StreamSessionDetails of(
-      @NonNull StreamSession session,
-      @NonNull String signedDecisions,
-      @NonNull OptionalInt chosenAudioTrackPosition) {
+  /** The builder lacks the signed decisions and the upload budget use. */
+  static StreamSessionDetailsBuilder builderOf(
+      @NonNull StreamSession session, @NonNull OptionalInt chosenAudioTrackPosition) {
     var subtitles = session.getSubtitles();
     return builder()
         .id(session.getStreamSessionId())
         .ownerProfileId(session.getAuthority().profileId())
         .mediaEnd(session.getMediaEnd())
-        .signedDecisions(signedDecisions)
         .videoRange(session.getVideoRange())
         .startPosition(session.getStartPosition())
         .subtitleTracks(subtitles.renditions().stream().map(SubtitleTrack::of).toList())
         .pgsDocuments(subtitles.pgsDocuments())
         .fonts(subtitles.fonts().stream().map(Font::of).toList())
         .audioSelection(audioSelection(session, chosenAudioTrackPosition))
-        .delivery(deliveryOf(session))
-        .build();
+        .delivery(deliveryOf(session));
   }
 
   private static Optional<AudioSelection> audioSelection(

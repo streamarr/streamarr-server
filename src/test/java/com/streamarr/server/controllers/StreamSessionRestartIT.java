@@ -23,10 +23,12 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.domain.subtitle.SubtitleFont;
@@ -943,6 +945,42 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   }
 
   @ParameterizedTest
+  @CsvSource({
+    "AUTO, LOCAL_NETWORK, LOCAL_NETWORK_ATTESTED",
+    "AUTO, INTERNET, BUDGET_OFF",
+    "ORIGINAL, LOCAL_NETWORK, LOCAL_NETWORK_ATTESTED",
+    "ORIGINAL, INTERNET, BUDGET_OFF"
+  })
+  @DisplayName(
+      "Should keep the network route that the client attested when the stream session starts again")
+  void shouldKeepTheNetworkRouteThatTheClientAttestedWhenTheStreamSessionStartsAgain(
+      VideoQuality quality, NetworkRoute route, UploadBudgetUse use) throws Exception {
+    var playing = play(quality, route);
+    stop(playing);
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+
+    var answer =
+        graphql(
+            playing.playbackSessionId(),
+            """
+            query {
+              playbackSession(id: "%s") {
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt { streamSession { uploadBudgetUse } }
+                }
+              }
+            }\
+            """
+                .formatted(playing.playbackSessionId()));
+    assertThat(
+            answer.read(
+                "$.data.playbackSession.currentFormatAttempt.streamSession.uploadBudgetUse",
+                String.class))
+        .isEqualTo(use.name());
+  }
+
+  @ParameterizedTest
   @CsvSource({"AUTO, ORIGINAL", "HIGH_720P, AUTO"})
   @DisplayName(
       "Should answer a playback session that plays the stream session at its URL when a stream"
@@ -1162,14 +1200,23 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     return play(quality, UUID.randomUUID());
   }
 
+  private Playing play(VideoQuality quality, NetworkRoute route) throws Exception {
+    return play(quality, UUID.randomUUID(), route);
+  }
+
   private Playing play(VideoQuality quality, UUID playbackSessionId) throws Exception {
+    return play(quality, playbackSessionId, NetworkRoute.INTERNET);
+  }
+
+  private Playing play(VideoQuality quality, UUID playbackSessionId, NetworkRoute route)
+      throws Exception {
     var answer =
         graphql(
             playbackSessionId,
             """
             mutation {
               createPlaybackSession(input: {
-                playbackSessionId: "%s", mediaFileId: "%s", options: {quality: %s},
+                playbackSessionId: "%s", mediaFileId: "%s", networkRoute: %s, options: {quality: %s},
                 capabilities: %s
               }) {
                 playbackSession {
@@ -1182,7 +1229,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
               }
             }\
             """
-                .formatted(playbackSessionId, mediaFile.getId(), quality, CAPABILITIES));
+                .formatted(playbackSessionId, mediaFile.getId(), route, quality, CAPABILITIES));
     assertThat(answer.read("$.data.createPlaybackSession.userErrors", List.class)).isEmpty();
     var session = "$.data.createPlaybackSession.playbackSession";
     var streamSession = session + ".currentFormatAttempt.streamSession";

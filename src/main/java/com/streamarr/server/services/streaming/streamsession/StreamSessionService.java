@@ -30,6 +30,7 @@ import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -59,6 +60,7 @@ public class StreamSessionService implements StreamingService {
   private final ProducerLifecycleService producerLifecycle;
   private final SessionDeliveryCleanup deliveryCoordinator;
   private final UnservedSegments unservedSegments;
+  private final UploadBudget uploadBudget;
   private final SessionMedia.Chooser sessionMedia;
   private final StartDecider startDecider;
 
@@ -79,6 +81,7 @@ public class StreamSessionService implements StreamingService {
       MeterRegistry meterRegistry,
       @NonNull ServerSettingsService serverSettings,
       @NonNull UnservedSegments unservedSegments,
+      @NonNull UploadBudget uploadBudget,
       @NonNull SessionMedia.Chooser sessionMedia) {
     this.mediaFileRepository = mediaFileRepository;
     this.segmentStore = segmentStore;
@@ -89,6 +92,7 @@ public class StreamSessionService implements StreamingService {
     this.producerLifecycle = producerLifecycle;
     this.deliveryCoordinator = deliveryCoordinator;
     this.unservedSegments = unservedSegments;
+    this.uploadBudget = uploadBudget;
     this.sessionMedia = sessionMedia;
     this.startDecider =
         StartDecider.builder()
@@ -189,7 +193,7 @@ public class StreamSessionService implements StreamingService {
     // alone.
     producerLifecycle.register(session);
     try {
-      session = producerLifecycle.startFirstListedVariant(session);
+      session = startUnlessWithheld(session);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(registration);
@@ -206,6 +210,16 @@ public class StreamSessionService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  // A variant that the upload budget leaves out of the playlist would run for no player, so the top
+  // variant that stays starts when the server serves the playlist instead (ADR 0104).
+  private StreamSession startUnlessWithheld(StreamSession session) {
+    if (uploadBudget.isWithheldFromPlaylist(session, VariantMedia.firstListed(session))) {
+      return session;
+    }
+
+    return producerLifecycle.startFirstListedVariant(session);
   }
 
   @Override
@@ -291,6 +305,7 @@ public class StreamSessionService implements StreamingService {
         .subtitleModeAfterOff(media.subtitleModeAfterOff())
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
+        .networkRoute(command.networkRoute())
         .createdAt(Instant.now());
   }
 

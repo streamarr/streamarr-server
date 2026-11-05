@@ -79,11 +79,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final Optional<String> startOnDemand(VariantMedia media, SegmentRequest request, int index) {
-    try {
-      dispatch.start(media, index);
-      registry().save(media.session());
-    } catch (TranscodeException refusal) {
-      return Optional.of(refusal.getMessage());
+    var refusal = tryStart(media, index);
+    if (refusal.isPresent()) {
+      return refusal;
     }
 
     positionedBy = request;
@@ -92,6 +90,33 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         media.label(),
         media.id(),
         index);
+    return Optional.empty();
+  }
+
+  // No request positions this start, so an earlier one no longer positions the variant.
+  final Optional<String> startForPlaylist(VariantMedia media, int index) {
+    var refusal = tryStart(media, index);
+    if (refusal.isPresent()) {
+      return refusal;
+    }
+
+    positionedBy = null;
+    log.info(
+        "Started variant {} of session {} for its playlist at segment {}",
+        media.label(),
+        media.id(),
+        index);
+    return Optional.empty();
+  }
+
+  private Optional<String> tryStart(VariantMedia media, int index) {
+    try {
+      dispatch.start(media, index);
+      registry().save(media.session());
+    } catch (TranscodeException refusal) {
+      return Optional.of(refusal.getMessage());
+    }
+
     return Optional.empty();
   }
 
@@ -261,7 +286,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   // Where one recovery pass ends.
-  sealed interface Settled permits Finished, NeedsRoom {}
+  sealed interface Settled permits Finished, NeedsRoom, NeedsPlaylistPlace {}
 
   record Finished(@NonNull RecoveryResult result) implements Settled {}
 
@@ -269,6 +294,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   // session's left variant stops outside the session mutex.
   record NeedsRoom(@NonNull SlotShortage shortage, @NonNull Optional<CopyClaim> copyClaim)
       implements Settled {}
+
+  // The request may take the place of the variant that the server started for the playlist, and
+  // recovers once more whether or not it does (ADR 0089).
+  record NeedsPlaylistPlace(@NonNull SlotShortage shortage) implements Settled {}
 
   // A refused copy's job attempt, which other requests wait on until its reclaim ends.
   record CopyClaim(
@@ -461,7 +490,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   private Settled afterEveryWorkerRefusedAsFull(
       VariantMedia media, UUID attemptId, Pending pending) {
     var request = pending.request();
-    // Only a worker's refusal at its maximum lets an initialization request stop a producer.
+    if (request.reclaim().mayAskForRoom()
+        && request.switches().mayTakePlaylistPlace(request.segment())) {
+      return new NeedsPlaylistPlace(SlotShortage.workerJobSlots(Set.copyOf(pending.fullTargets())));
+    }
+
+    // Only a worker's refusal at its maximum lets any other initialization request stop a producer.
     var refusedAtMaximum =
         pending.fullTargets().stream().anyMatch(delivery.fullTargets()::contains);
     var makesRoom =

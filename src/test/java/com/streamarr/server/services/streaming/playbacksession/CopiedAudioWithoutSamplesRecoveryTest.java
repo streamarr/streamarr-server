@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -140,6 +141,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
 
   private StartPlaybackSessionCommand startCommand() {
     return StartPlaybackSessionCommand.builder()
+        .networkRoute(NetworkRoute.INTERNET)
         .playbackSessionId(UUID.randomUUID())
         .mediaFileId(seededFile().getId())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))

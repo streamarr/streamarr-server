@@ -27,6 +27,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
@@ -143,7 +144,7 @@ class HlsEncodedEndSmokeTest {
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .nanoClock(System::nanoTime)
             .build();
-    playlistService = new HlsPlaylistService(properties);
+    playlistService = new HlsPlaylistService(properties, UploadBudgetFixture.OFF);
     decisionService = new TranscodeDecisionService(properties, new SimpleMeterRegistry());
   }
 

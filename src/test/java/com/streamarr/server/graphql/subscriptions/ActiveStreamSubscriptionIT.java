@@ -845,10 +845,13 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private static String createMutation(String playbackSessionId, UUID mediaFileId) {
-    return """
+    return
+"""
     mutation {
       createPlaybackSession(
-        input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}
+        input: {
+          playbackSessionId: "%s", mediaFileId: "%s", networkRoute: INTERNET, capabilities: %s
+        }
       ) {
         playbackSession {
           id
@@ -856,7 +859,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         }
       }
     }
-    """
+"""
         .formatted(playbackSessionId, mediaFileId, CAPABILITIES);
   }
 

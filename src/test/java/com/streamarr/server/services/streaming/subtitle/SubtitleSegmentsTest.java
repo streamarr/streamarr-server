@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
@@ -379,7 +380,7 @@ class SubtitleSegmentsTest {
         session.getVariants().isEmpty()
             ? StreamSession.defaultVariant()
             : session.getVariants().getFirst().label();
-    return new HlsPlaylistService(PROPERTIES)
+    return new HlsPlaylistService(PROPERTIES, UploadBudgetFixture.OFF)
         .generateMediaPlaylist(session, variant, "test-token")
         .lines()
         .filter(line -> line.startsWith("#EXTINF:"))

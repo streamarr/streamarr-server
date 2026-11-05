@@ -51,6 +51,7 @@ import com.streamarr.server.fixtures.JobAttemptCompletionFixture;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -192,7 +193,7 @@ class StreamControllerTest {
             .sessionTimeout(Duration.ofSeconds(60))
             .producerStallThreshold(Duration.ofMillis(200))
             .build();
-    playlistService = new HlsPlaylistService(properties);
+    playlistService = new HlsPlaylistService(properties, UploadBudgetFixture.OFF);
     boundStreamSession.set(SESSION_ID);
     meterRegistry = new SimpleMeterRegistry();
     directPlayMetrics = new DirectPlayMetrics(meterRegistry);

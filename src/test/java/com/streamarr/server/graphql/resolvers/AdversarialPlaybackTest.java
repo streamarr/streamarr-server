@@ -32,6 +32,7 @@ import com.streamarr.server.fakes.FakeProbeTaskRequests;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.subscriptions.FinishedSubtitleExtractions;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
@@ -50,6 +51,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.playbacksession.SubtitleTrackSwitcher;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
@@ -310,6 +312,7 @@ class AdversarialPlaybackTest {
             input: {
               playbackSessionId: $playbackSessionId
               mediaFileId: $id
+              networkRoute: INTERNET
               capabilities: {
                 video: [{
                   codecFamily: H264
@@ -352,6 +355,11 @@ class AdversarialPlaybackTest {
           .executor(Runnable::run)
           .maximumFormatAttempts(2)
           .build();
+    }
+
+    @Bean
+    UploadBudget uploadBudget() {
+      return UploadBudgetFixture.OFF;
     }
 
     @Bean

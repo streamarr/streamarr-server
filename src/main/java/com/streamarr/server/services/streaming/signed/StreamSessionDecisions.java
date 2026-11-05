@@ -60,6 +60,7 @@ final class StreamSessionDecisions {
                 .getStartPosition()
                 .map(position -> OptionalLong.of(position.toNanos()))
                 .orElseGet(OptionalLong::empty))
+        .networkRoute(session.getNetworkRoute())
         .delivery(deliveryOf(session, properties));
   }
 

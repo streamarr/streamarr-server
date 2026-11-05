@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -419,6 +420,7 @@ class EarlyEndBesideOtherAudioTracksTest {
   private StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder start(
       MediaFile mediaFile) {
     return StartPlaybackSessionCommand.builder()
+        .networkRoute(NetworkRoute.INTERNET)
         .playbackSessionId(UUID.randomUUID())
         .mediaFileId(mediaFile.getId())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))

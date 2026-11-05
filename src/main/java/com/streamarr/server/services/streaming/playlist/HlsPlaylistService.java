@@ -54,6 +54,7 @@ public class HlsPlaylistService {
   private static final int SUBTITLE_PLAYLIST_VERSION = 3;
 
   private final StreamingProperties properties;
+  private final UploadBudget uploadBudget;
 
   public String generateMultivariantPlaylist(StreamSession session, String token) {
     var query = StreamUrlQuery.of(session, token);
@@ -96,7 +97,12 @@ public class HlsPlaylistService {
       return sb.toString();
     }
 
-    for (var variant : session.getVariants()) {
+    var withheld = uploadBudget.withholdFromPlaylist(session);
+    var listed =
+        session.getVariants().stream()
+            .filter(variant -> !withheld.contains(variant.label()))
+            .toList();
+    for (var variant : listed) {
       var bandwidth = VariantBandwidth.ofEncoded(session, variant, properties);
       var codecs = codecs(encodedVideoCodecString(session, variant), renditions);
       appendStreamInf(sb, bandwidth, variant.width(), variant.height(), codecs, hasAudio);

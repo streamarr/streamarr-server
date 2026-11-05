@@ -201,7 +201,7 @@ public class ProducerLifecycleService {
     private Recovery answer() {
       return switch (settled) {
         case VariantLifecycle.Finished(var result) -> new Recovery(result, examined);
-        case VariantLifecycle.NeedsRoom _ ->
+        case VariantLifecycle.NeedsRoom _, VariantLifecycle.NeedsPlaylistPlace _ ->
             throw new IllegalStateException("A recovery pass that needs room has no answer");
       };
     }
@@ -383,6 +383,36 @@ public class ProducerLifecycleService {
             });
     publishUnmeasuredCopyStart(started);
     return started;
+  }
+
+  /**
+   * Starts the first of the variants that a served multivariant playlist lists, unless a listed one
+   * runs, so that it holds a job slot before the player requests it (ADR 0104). Answers whether a
+   * listed variant runs afterward.
+   */
+  boolean startTopListedVariantUnlessOneRuns(StreamSession session, List<String> listedVariants) {
+    var registration = session.getRegistration();
+    return withSessionVariants(
+        registration,
+        lookup -> {
+          var owner = lookup.find();
+          var current = runtimeRegistry.find(registration);
+          if (owner.isEmpty() || current.isEmpty()) {
+            return false;
+          }
+
+          var top = media.of(current.get(), listedVariants.getFirst());
+          return owner.get().startTopListedUnlessOneRuns(top, listedVariants);
+        });
+  }
+
+  /**
+   * Whether the variant can serve its player without waiting for room: its job attempt runs, or a
+   * worker job slot is free for its start.
+   */
+  boolean isRunningOrStartable(StreamSession session, String variantLabel) {
+    return dispatch.getJobAttemptControl().isRunning(session.getRegistration(), variantLabel)
+        || !dispatch.shortage(VariantDispatcher.requirements(session, variantLabel)).any();
   }
 
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
@@ -839,7 +869,11 @@ public class ProducerLifecycleService {
     return media.of(session, requestedVariant(session)).producedRangeAround(position);
   }
 
-  private String requestedVariant(StreamSession session) {
+  /**
+   * The variant of the player's newest media-segment request, or the first-listed variant before
+   * the player requests a media segment.
+   */
+  String requestedVariant(StreamSession session) {
     return selection(session.getRegistration())
         .map(VariantSwitchState::requestedLabel)
         .orElseGet(() -> VariantMedia.firstListed(session));

@@ -331,10 +331,10 @@ class DirectPlayIT extends AbstractIntegrationTest {
       throws Exception {
     var playbackSessionId = UUID.randomUUID();
     var mutation =
-        """
+"""
         mutation {
           createPlaybackSession(input: {
-            playbackSessionId: "%s", mediaFileId: "%s", options: {quality: %s}
+            playbackSessionId: "%s", mediaFileId: "%s", networkRoute: INTERNET, options: {quality: %s}
             capabilities: %s
           }) {
             playbackSession {
@@ -346,7 +346,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
             userErrors { __typename ... on MutationError { message } }
           }
         }
-        """
+"""
             .formatted(playbackSessionId, source.getId(), quality, CAPABILITIES);
     var response =
         client.send(

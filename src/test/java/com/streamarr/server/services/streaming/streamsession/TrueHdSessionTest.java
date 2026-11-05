@@ -20,6 +20,7 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -30,6 +31,7 @@ import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.playbacksession.AudioTrackSwitchRejection;
@@ -89,7 +91,8 @@ class TrueHdSessionTest {
           StreamingProperties.builder()
               .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
               .sessionTimeout(Duration.ofSeconds(60))
-              .build());
+              .build(),
+          UploadBudgetFixture.OFF);
 
   @BeforeEach
   void setUp() {
@@ -532,6 +535,7 @@ class TrueHdSessionTest {
     return accepted(
         playback.start(
             StartPlaybackSessionCommand.builder()
+                .networkRoute(NetworkRoute.INTERNET)
                 .playbackSessionId(UUID.randomUUID())
                 .mediaFileId(rig.storeFile(request))
                 .identity(viewer)

@@ -97,8 +97,11 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   int requestedIndex(String name, Optional<SegmentRequest> latest) {
-    return SegmentNames.indexOf(name)
-        .orElseGet(() -> latest.map(this::currentSegment).orElseGet(session::getCurrentSegment));
+    return SegmentNames.indexOf(name).orElseGet(() -> currentSegment(latest));
+  }
+
+  int currentSegment(Optional<SegmentRequest> latest) {
+    return latest.map(this::currentSegment).orElseGet(session::getCurrentSegment);
   }
 
   // The latest request positions an initialization request at the next advertised segment

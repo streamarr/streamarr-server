@@ -45,6 +45,9 @@ public class StreamSession {
   @Getter(lombok.AccessLevel.NONE)
   private final Duration startPosition;
 
+  /** How the client attested that it reached the server. The default counts in the budget. */
+  @NonNull @Builder.Default private final NetworkRoute networkRoute = NetworkRoute.INTERNET;
+
   /** The source container that a direct-play stream session serves. */
   @Getter(lombok.AccessLevel.NONE)
   private final SourceContainer sourceContainer;

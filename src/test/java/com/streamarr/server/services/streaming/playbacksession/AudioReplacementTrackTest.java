@@ -34,6 +34,7 @@ import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
@@ -98,7 +99,8 @@ class AudioReplacementTrackTest {
           StreamingProperties.builder()
               .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
               .sessionTimeout(Duration.ofSeconds(60))
-              .build());
+              .build(),
+          UploadBudgetFixture.OFF);
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
