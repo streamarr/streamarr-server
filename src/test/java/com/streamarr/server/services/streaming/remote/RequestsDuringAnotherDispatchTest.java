@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.choosingPauses;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -333,7 +334,7 @@ class RequestsDuringAnotherDispatchTest {
 
   private StreamSession watching480p() {
     var session = registeredLadderSession();
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 

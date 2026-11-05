@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -314,7 +315,7 @@ class FetchedAudioTrackAnnouncementTest {
                 fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
             .build();
     runtimeRegistry.register(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
   }
 
   private static SessionAudioDelivery renditions() {

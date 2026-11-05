@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifie
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
@@ -242,14 +243,14 @@ final class FakeWorkerPlayback {
   StreamSession watching480p() {
     var session = defaultLadderSessionBuilder().build();
     streamSessions.register(session);
-    return rig.lifecycle().startFirstListedVariant(session);
+    return rig.lifecycle().startListedVariant(session, firstListedVariant(session));
   }
 
   /** A stream session that copies the source's video. */
   StreamSession watchingACopy() {
     var session = defaultSessionBuilder().build();
     streamSessions.register(session);
-    return rig.lifecycle().startFirstListedVariant(session);
+    return rig.lifecycle().startListedVariant(session, firstListedVariant(session));
   }
 
   /** A stream session that started again from its signed decisions, so it has no job attempt. */

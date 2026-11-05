@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -58,7 +59,8 @@ class ProducerLifecycleEndRaceTest {
     runtimeRegistry.register(session);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var start = executor.submit(() -> lifecycle.startFirstListedVariant(session));
+      var start =
+          executor.submit(() -> lifecycle.startListedVariant(session, firstListedVariant(session)));
       transcodeExecutor.awaitStart();
 
       var end =

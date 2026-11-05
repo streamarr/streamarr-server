@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
@@ -519,7 +520,7 @@ class SessionReaperTest {
                 })
             .build()
             .lifecycle();
-    producerLifecycle.startFirstListedVariant(session);
+    producerLifecycle.startListedVariant(session, firstListedVariant(session));
     var runningAttempt = session.getHandle().orElseThrow().attemptId();
     session.setLastAccessedAt(clock.instant().minusSeconds(120));
     // The sweep found the stream session idle and has yet to take its mutex.
@@ -575,7 +576,7 @@ class SessionReaperTest {
             .sessionMutex(sessionMutex)
             .build();
     producerLifecycle = rig.lifecycle();
-    producerLifecycle.startFirstListedVariant(session);
+    producerLifecycle.startListedVariant(session, firstListedVariant(session));
     var stoppedAttempt = session.getHandle().orElseThrow().attemptId();
     session.setLastAccessedAt(clock.instant().minusSeconds(120));
 

@@ -336,10 +336,10 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Starts the variant the multivariant playlist lists first at the session's current segment (ADR
+   * Starts a variant that the multivariant playlist lists, at the session's current segment (ADR
    * 0089).
    */
-  public StreamSession startFirstListedVariant(StreamSession session) {
+  public StreamSession startListedVariant(StreamSession session, String variantLabel) {
     var registration = session.getRegistration();
     var sessionId = registration.streamSessionId();
     var started =
@@ -350,7 +350,7 @@ public class ProducerLifecycleService {
                   runtimeRegistry
                       .find(registration)
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
-              var variant = media.of(current, VariantMedia.firstListed(current));
+              var variant = media.of(current, variantLabel);
               lookup
                   .find()
                   .orElseThrow(() -> new SessionNotFoundException(sessionId))
@@ -363,8 +363,8 @@ public class ProducerLifecycleService {
   }
 
   /** Whether a worker that can run the first start makes room itself. */
-  boolean canAskForRoom(StreamSession session) {
-    var variant = media.of(session, VariantMedia.firstListed(session));
+  boolean canAskForRoom(StreamSession session, String variantLabel) {
+    var variant = media.of(session, variantLabel);
     return !dispatch.workersThatMakeRoom(dispatch.targets(variant)).isEmpty();
   }
 
@@ -372,10 +372,10 @@ public class ProducerLifecycleService {
    * The first start of a new stream session as a request, which {@link #lookForRoom} repeats while
    * it waits. It asks for room as the player's first initialization request does (ADR 0089).
    */
-  SegmentRequest firstStartOf(StreamSession session) {
+  SegmentRequest firstStartOf(StreamSession session, String variantLabel) {
     return SegmentRequest.builder()
         .registration(session.getRegistration())
-        .variantLabel(VariantMedia.firstListed(session))
+        .variantLabel(variantLabel)
         .segmentName(SegmentNames.INITIALIZATION_SEGMENT_NAME)
         .arrival(requestArrivals.incrementAndGet())
         .build();

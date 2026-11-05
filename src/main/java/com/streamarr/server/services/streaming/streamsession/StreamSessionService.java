@@ -242,13 +242,14 @@ public class StreamSessionService implements StreamingService {
   // variant that stays starts when the server serves the playlist instead (ADR 0104).
   private StreamSession startUnlessWithheld(
       FirstStart firstStart, StartDecision.Hls plan, StreamSession session) {
-    if (uploadBudget.isWithheldFromPlaylist(session, VariantMedia.firstListed(session))) {
+    var firstListed = VariantMedia.firstListed(session);
+    if (uploadBudget.isWithheldFromPlaylist(session, firstListed)) {
       return session;
     }
 
     return plan.asksFullWorkers()
-        ? firstStart.start(session)
-        : producerLifecycle.startFirstListedVariant(session);
+        ? firstStart.start(session, firstListed)
+        : producerLifecycle.startListedVariant(session, firstListed);
   }
 
   @Override

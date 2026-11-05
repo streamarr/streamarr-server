@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivi
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
@@ -354,7 +355,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var session = defaultSessionBuilder().build();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     runtimeRegistry.remove(session.getRegistration());
     rig.coordinator().forgetSession(session.getRegistration());
 
@@ -393,7 +394,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     endRaceRegistry.endAfterNextLookup(() -> {
       runtimeRegistry.remove(session.getRegistration());
       rig.coordinator().forgetSession(reg(sessionId));
@@ -429,7 +430,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
     transcodeExecutor.refuseTarget(TARGET_B);
@@ -720,7 +721,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var copy = defaultSessionBuilder().mediaProbe(probe).build();
     runtimeRegistry.register(copy);
-    lifecycle.startFirstListedVariant(copy);
+    lifecycle.startListedVariant(copy, firstListedVariant(copy));
     upload(copy.getStreamSessionId(), "segment0.m4s", new byte[] {1});
     completeShortCopy(copy);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -758,7 +759,7 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
     runtimeRegistry.register(sixtySecondSession);
-    lifecycle.startFirstListedVariant(sixtySecondSession);
+    lifecycle.startListedVariant(sixtySecondSession, firstListedVariant(sixtySecondSession));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = deliverAsync(sixtySecondSession.getStreamSessionId(), "segment10.m4s");
@@ -779,7 +780,7 @@ class SegmentDeliveryCoordinatorTest {
       throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
     runtimeRegistry.register(sixtySecondSession);
-    lifecycle.startFirstListedVariant(sixtySecondSession);
+    lifecycle.startListedVariant(sixtySecondSession, firstListedVariant(sixtySecondSession));
     segmentStore.addSegment(sixtySecondSession.getRegistration(), "segment10.m4s", new byte[] {10});
 
     var delivery = deliverAsync(sixtySecondSession.getStreamSessionId(), "segment10.m4s");
@@ -871,7 +872,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     var startsBefore = transcodeExecutor.getStartedRequests().size();
     // The upload of segment 0 takes the producer out of startup, so its 200 ms stall deadline runs
     // on the system clock from the request's first look.
@@ -1002,7 +1003,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     runtimeRegistry.register(session);
     session.setCurrentSegment(900);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
     // init.mp4 resolves to the run's start index, so no earlier segment can ever exist -- the
@@ -1544,7 +1545,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     runtimeRegistry.register(session);
     session.setCurrentSegment(2);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     transcodeExecutor.markDead(session.getStreamSessionId());
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -1600,7 +1601,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
 
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
@@ -1672,7 +1673,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     gatingExecutor.markDead(sessionId);
     var streamingService =
         streamSessionServiceBuilder()
@@ -1728,7 +1729,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private StreamSession started(StreamSession session) {
     runtimeRegistry.register(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 
@@ -2152,7 +2153,7 @@ class SegmentDeliveryCoordinatorTest {
             .sessionMutex(gate.mutexFactory())
             .build();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var switchTo720p =
@@ -2842,7 +2843,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private StreamSession suspended(StreamSession session) {
     runtimeRegistry.register(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     return session;
   }
