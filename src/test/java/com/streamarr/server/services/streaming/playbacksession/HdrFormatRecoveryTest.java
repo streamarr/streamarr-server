@@ -918,10 +918,10 @@ class HdrFormatRecoveryTest {
         .video("h264", 8);
   }
 
-  // Auto copies the source's own video in one variant.
+  // Auto copies the source's own video above encoded 720p, 480p and 360p variants (ADR 0050).
   private static DeliveredAttempt.DeliveredAttemptBuilder autoCopy(
       Output output, VideoRange range) {
-    return delivered(output, range).choice(VideoQuality.AUTO);
+    return delivered(output, range).choice(VideoQuality.AUTO).variants(4);
   }
 
   // Auto's 10-bit AV1 ladder in the source's PQ or HLG range for the 1080p source (#397).

@@ -32,8 +32,8 @@ sealed interface StartDecision {
       implements Plan {}
 
   /**
-   * Plays over HLS. {@code source} has the audio track that the stream session plays by default. A
-   * copy has no variants, and so no variant encoders. {@code whenNoWorkerHasRoom} decides again,
+   * Plays over HLS. {@code source} has the audio track that plays by default. A copy's variants are
+   * the encoded lower variants beside it (ADR 0050). {@code whenNoWorkerHasRoom} decides again,
    * after full workers were asked to make room if {@code asksFullWorkers}.
    */
   @Builder

@@ -240,6 +240,7 @@ public class TranscodeDecisionService {
             .videoSource(source.videoPlaybackFacts())
             .videoBitstreamRewrites(copyPlan.map(CopyPlan::bitstreamRewrites).orElseGet(List::of))
             .videoDolbyVisionOutput(copyPlan.flatMap(CopyPlan::dolbyVisionOutput))
+            .lowerVariantCodecProfile(copyPlan.flatMap(_ -> lowerVariantCodecProfile(request)))
             .reasons(
                 afterDirectPlayRefusals(
                     request,
@@ -300,6 +301,23 @@ public class TranscodeDecisionService {
   public AudioSteps audioSteps(
       @NonNull TranscodeDecisionRequest request, @NonNull TranscodeDecision decision) {
     return stepTrack(request, decision.audioDecision(), decision.transcodeMode()).steps();
+  }
+
+  /**
+   * The average bandwidth of the video copy that the decision plans, with its largest audio
+   * rendition (ADR 0043, 0054); empty when the server does not know the copy's bitrate.
+   */
+  public OptionalLong knownCopyBandwidth(
+      @NonNull TranscodeDecisionRequest request, @NonNull TranscodeDecision copy) {
+    var renditions = countedRenditions(request, copy.audioDecision(), copy.audioDelivery());
+    var cost =
+        VideoCopyBandwidth.copyCost(
+            request.source(), CopyMediaPlaylist.of(request.source(), properties), _ -> renditions);
+    if (!cost.known()) {
+      return OptionalLong.empty();
+    }
+
+    return OptionalLong.of(cost.besideStep().applyAsLong(copy.audioDecision()));
   }
 
   private AudioStepTrack stepTrack(
@@ -431,6 +449,24 @@ public class TranscodeDecisionService {
             .map(_ -> DecisionReason.VIDEO_CODEC_NOT_DECLARED)
             .stream();
     return Stream.concat(videoReasons.stream(), undeclared).distinct().toList();
+  }
+
+  // In Auto, encoded lower variants sit beside a copy (ADR 0050). They encode only once the player
+  // switches to one, so a busy worker's verified encoder counts. A source without an encoded
+  // variant, such as one without a usable frame rate, copies alone.
+  private static Optional<EncodeCodecProfile> lowerVariantCodecProfile(
+      TranscodeDecisionRequest request) {
+    if (request.viewerLimits().quality() != VideoQuality.AUTO) {
+      return Optional.empty();
+    }
+
+    return selectEncode(
+            request.toBuilder()
+                .encodableVideoCodecFamilies(request.verifiedVideoCodecFamilies())
+                .videoEncoders(request.verifiedVideoEncoders())
+                .build())
+        .map(EncodeChoice::codecProfile)
+        .filter(profile -> encodedVariantRequest(request.source(), profile).isPresent());
   }
 
   // Every decision about the audio reads the source's first audio stream, the session's.

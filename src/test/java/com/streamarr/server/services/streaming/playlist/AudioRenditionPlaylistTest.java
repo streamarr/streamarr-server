@@ -141,10 +141,13 @@ class AudioRenditionPlaylistTest {
 
     var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
 
-    assertThat(session.getVariants()).isEmpty();
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(streamInfTags(playlist))
-        .singleElement()
+        .first()
         .satisfies(tag -> assertThat(codecsOf(tag)).containsExactly(PROBED_H264, AAC_LC, HE_AAC));
+    assertThat(streamInfTags(playlist))
+        .hasSizeGreaterThan(1)
+        .allSatisfy(tag -> assertThat(audioCodecsOf(tag)).containsExactly(AAC_LC, HE_AAC));
   }
 
   @Test
@@ -166,9 +169,13 @@ class AudioRenditionPlaylistTest {
 
     assertThat(renditionsOf(session).defaultTrackStreamIndex()).isEqualTo(2);
     assertThat(streamInfTags(playlist))
-        .singleElement()
+        .first()
         .satisfies(tag ->
             assertThat(codecsOf(tag)).containsExactly(PROBED_H264, AAC_LC, HE_AAC, HE_AAC_V2));
+    assertThat(streamInfTags(playlist))
+        .hasSizeGreaterThan(1)
+        .allSatisfy(
+            tag -> assertThat(audioCodecsOf(tag)).containsExactly(AAC_LC, HE_AAC, HE_AAC_V2));
   }
 
   @Test

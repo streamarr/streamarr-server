@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.Registrations.reg;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
@@ -84,6 +85,15 @@ public final class StreamSessionFixture {
                     .videoBitrate(3_000_000L)
                     .label("720p")
                     .build()));
+  }
+
+  /** A copying session that lists the default ladder's encoded lower variants after its copy. */
+  public static StreamSession.StreamSessionBuilder copyLadderSessionBuilder() {
+    return defaultLadderSessionBuilder()
+        .transcodeDecision(
+            remuxDecisionBuilder()
+                .lowerVariantCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
+                .build());
   }
 
   /**
@@ -287,10 +297,11 @@ public final class StreamSessionFixture {
 
   /** The label of the variant that the stream session's multivariant playlist lists first. */
   public static String firstListedVariant(StreamSession session) {
-    return session.getVariants().stream()
-        .findFirst()
-        .map(QualityVariant::label)
-        .orElseGet(StreamSession::defaultVariant);
+    if (session.listsDefaultVariant()) {
+      return StreamSession.defaultVariant();
+    }
+
+    return session.getVariants().getFirst().label();
   }
 
   public static StreamSession buildActiveSession() {

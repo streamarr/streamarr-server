@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -69,15 +70,16 @@ class DolbyVisionConformanceMatrixTest {
   @MethodSource("cells")
   @DisplayName(
       "Should announce the planned output's sample entry, Dolby Vision, range and frame rate on"
-          + " every variant when the first format attempt starts")
-  void shouldAnnounceThePlannedOutputOnEveryVariantWhenTheFirstFormatAttemptStarts(
-      ConformanceRow row, ConformanceClient client) {
+          + " a copy or on each variant of an encode when the first format attempt starts")
+  void
+      shouldAnnounceThePlannedOutputOnACopyOrOnEachVariantOfAnEncodeWhenTheFirstFormatAttemptStarts(
+          ConformanceRow row, ConformanceClient client) {
     var expected = row.expected().of(client);
 
     var cell = ConformanceCell.run(row, client);
 
     assertThat(cell.streamInfs()).as("the variants of the multivariant playlist").isNotEmpty();
-    assertThat(cell.attribute("CODECS"))
+    assertThat(announced(cell, "CODECS"))
         .allSatisfy(codecs ->
             assertThat(codecs)
                 .hasValueSatisfying(value ->
@@ -93,8 +95,8 @@ class DolbyVisionConformanceMatrixTest {
                       assertThat(value).matches(encodedCodecsPattern(decision) + AUDIO_CODECS)));
     }
 
-    assertThat(cell.attribute("SUPPLEMENTAL-CODECS")).containsOnly(supplementalCodecsOf(expected));
-    assertThat(cell.attribute("VIDEO-RANGE")).containsOnly(videoRangeOf(expected));
+    assertThat(announced(cell, "SUPPLEMENTAL-CODECS")).containsOnly(supplementalCodecsOf(expected));
+    assertThat(announced(cell, "VIDEO-RANGE")).containsOnly(videoRangeOf(expected));
     assertThat(cell.attribute("FRAME-RATE")).containsOnly(Optional.of("24.000"));
   }
 
@@ -119,6 +121,13 @@ class DolbyVisionConformanceMatrixTest {
             "%s differs from the matrix that production code plans; regenerate it with: %s",
             DOCUMENT, ConformanceMatrixDocument.REGENERATE_COMMAND)
         .containsExactlyElementsOf(rendered.lines().toList());
+  }
+
+  // The first entry of a copy is the copy's own; the encoded lower variants follow it (ADR 0050).
+  private static List<Optional<String>> announced(ConformanceCell cell, String attribute) {
+    var values = cell.attribute(attribute);
+    var copies = cell.decision().orElseThrow().transcodeMode().copiesVideo();
+    return copies ? values.subList(0, 1) : values;
   }
 
   private static ExpectedOutput plannedOutputOf(TranscodeDecision decision) {

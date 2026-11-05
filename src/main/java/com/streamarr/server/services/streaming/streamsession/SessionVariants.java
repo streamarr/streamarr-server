@@ -36,7 +36,7 @@ final class SessionVariants {
     return variants.computeIfAbsent(
         media.label(),
         _ ->
-            media.session().decisionOf(media.label()).transcodeMode().copiesVideo()
+            copiesVideo(media)
                 ? new CopyVariantLifecycle(dispatch, clock)
                 : new EncodeVariantLifecycle(dispatch, clock));
   }
@@ -123,7 +123,7 @@ final class SessionVariants {
         requested.session().getVariantHandles().keySet().stream()
             .filter(label ->
                 label.equals(requested.label())
-                    || !runsOnOneOf(fullWorkers, requested.sibling(label)))
+                    || !takesAPlaceFor(requested, fullWorkers, requested.sibling(label)))
             .collect(Collectors.toSet());
     var stopped = stopExcept(requested, kept);
     if (stopped.isEmpty()) {
@@ -136,6 +136,16 @@ final class SessionVariants {
         requested.id(),
         requested.label());
     return true;
+  }
+
+  // A copy and an encode take different places on a worker, so neither makes room for the other.
+  private boolean takesAPlaceFor(
+      VariantMedia requested, Set<ExecutionTargetId> fullWorkers, VariantMedia running) {
+    return copiesVideo(running) == copiesVideo(requested) && runsOnOneOf(fullWorkers, running);
+  }
+
+  private static boolean copiesVideo(VariantMedia media) {
+    return media.session().decisionOf(media.label()).transcodeMode().copiesVideo();
   }
 
   private boolean runsOnOneOf(Set<ExecutionTargetId> workers, VariantMedia media) {
@@ -290,7 +300,7 @@ final class SessionVariants {
         switches
             .playlistPlaceHolder()
             .map(requested::sibling)
-            .filter(media -> runsOnOneOf(fullWorkers, media));
+            .filter(media -> takesAPlaceFor(requested, fullWorkers, media));
     if (holder.isEmpty()) {
       return false;
     }

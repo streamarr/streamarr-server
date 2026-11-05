@@ -122,6 +122,7 @@ class TranscodeDecisionTest {
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
                         new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty(),
                         Optional.empty())),
         Arguments.of(
             "audioStreamIndex",
@@ -144,6 +145,7 @@ class TranscodeDecisionTest {
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
                         new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty(),
                         Optional.empty())),
         Arguments.of(
             "dynamicRangeChoice",
@@ -166,6 +168,7 @@ class TranscodeDecisionTest {
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
                         new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty(),
                         Optional.empty())),
         Arguments.of(
             "assumedSourceMatrix",
@@ -188,6 +191,7 @@ class TranscodeDecisionTest {
                         EncodeFormat.SDR_8_BIT,
                         null,
                         new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty(),
                         Optional.empty())),
         Arguments.of(
             "audioDelivery",
@@ -210,6 +214,7 @@ class TranscodeDecisionTest {
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
                         null,
+                        Optional.empty(),
                         Optional.empty())),
         Arguments.of(
             "burnedInSubtitle",
@@ -232,6 +237,30 @@ class TranscodeDecisionTest {
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
                         new SessionAudioDelivery.Multiplexed(),
+                        null,
+                        Optional.empty())),
+        Arguments.of(
+            "lowerVariantCodecProfile",
+            (ThrowingCallable)
+                () ->
+                    new TranscodeDecision(
+                        TranscodeMode.FULL_TRANSCODE,
+                        "h264",
+                        Optional.empty(),
+                        audio,
+                        subtitles,
+                        Optional.empty(),
+                        List.of(),
+                        Optional.empty(),
+                        List.of(),
+                        List.of(),
+                        OptionalInt.empty(),
+                        Optional.empty(),
+                        false,
+                        EncodeFormat.SDR_8_BIT,
+                        Optional.empty(),
+                        new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty(),
                         null)));
   }
 

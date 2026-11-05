@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -54,6 +55,36 @@ public class QualityLadderService {
   public QualityLadder generateVariants(@NonNull QualityLadderRequest request) {
     var audio = audioForTheLargestPicture(request, audioLeavingTheSmallestTier(request));
     return new QualityLadder(variants(Sizing.within(request, audio)), audio);
+  }
+
+  /**
+   * The variants of Auto's ladder that a stream session lists below a copy, highest first (ADR
+   * 0050): each has a smaller picture than the copy's, which is the source's, and a lower average
+   * bandwidth when the copy's is known.
+   */
+  public List<QualityVariant> variantsBelowCopy(
+      @NonNull QualityLadderRequest request, @NonNull OptionalLong copyBandwidth) {
+    var ladder = generateVariants(request);
+    var audioBitrate = request.stepCost().applyAsLong(ladder.audio());
+    var copyArea = areaOf(request.probe().displayedSize());
+    return ladder.variants().stream()
+        .filter(variant -> areaOf(variant) < copyArea)
+        .filter(variant ->
+            copyBandwidth.isEmpty()
+                || variant.averageBandwidth(audioBitrate) < copyBandwidth.getAsLong())
+        .sorted(
+            Comparator.comparingLong(
+                    (QualityVariant variant) -> variant.averageBandwidth(audioBitrate))
+                .reversed())
+        .toList();
+  }
+
+  private static long areaOf(PictureSize picture) {
+    return (long) picture.width() * picture.height();
+  }
+
+  private static long areaOf(QualityVariant variant) {
+    return (long) variant.width() * variant.height();
   }
 
   // The first audio step that leaves the 360p tier's video bitrate under the maximum bitrate, or
@@ -106,10 +137,7 @@ public class QualityLadderService {
   private static long pictureReached(QualityLadderRequest request, AudioDecision audio) {
     var variants = variants(Sizing.within(request, audio));
     if (request.viewerLimits().quality() == VideoQuality.AUTO) {
-      return variants.stream()
-          .mapToLong(variant -> (long) variant.width() * variant.height())
-          .max()
-          .orElse(0);
+      return variants.stream().mapToLong(QualityLadderService::areaOf).max().orElse(0);
     }
 
     return variants.equals(variants(Sizing.withoutMaximumBitrate(request))) ? 1 : 0;
