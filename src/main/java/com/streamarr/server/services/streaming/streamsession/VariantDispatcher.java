@@ -35,7 +35,7 @@ final class VariantDispatcher {
   private static VariantRequirements requirements(VariantMedia media) {
     var session = media.session();
     return new VariantRequirements(
-        session.getTranscodeDecision(),
+        session.decisionOf(media.label()),
         session.getVariantEncoder(media.label()).map(VariantEncoder::encoder));
   }
 
