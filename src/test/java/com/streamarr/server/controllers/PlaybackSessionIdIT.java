@@ -297,7 +297,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
         """
         mutation Create($playbackSessionId: ID!) {
           createPlaybackSession(
-            input: {playbackSessionId: $playbackSessionId, mediaFileId: "%s", capabilities: %s}
+            input: {playbackSessionId: $playbackSessionId, mediaFileId: "%s", networkRoute: INTERNET, capabilities: %s}
           ) {
             playbackSession { id }
           }
@@ -520,7 +520,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
             """
             mutation {
               createPlaybackSession(
-                input: {playbackSessionId: "%1$s", mediaFileId: "%3$s", capabilities: %4$s}
+                input: {playbackSessionId: "%1$s", mediaFileId: "%3$s", networkRoute: INTERNET, capabilities: %4$s}
               ) { userErrors { __typename } }
             }
             """),
@@ -835,7 +835,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
         """
         mutation {
           createPlaybackSession(
-            input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}
+            input: {playbackSessionId: "%s", mediaFileId: "%s", networkRoute: INTERNET, capabilities: %s}
           ) {
             playbackSession {
               id

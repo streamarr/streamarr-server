@@ -40,6 +40,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
@@ -138,6 +139,7 @@ class SignedDecisionsServiceTest {
                       .encodeCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
                       .build())
               .startPosition(Duration.ofMillis(90_500))
+              .networkRoute(NetworkRoute.LOCAL_NETWORK)
               .subtitles(StreamSessionSubtitles.of(attemptId, List.of()))
               .variantEncoders(Map.of("480p", NVENC, "1080p", NVENC, "720p", NVENC, "360p", NVENC))
               .build();
@@ -163,6 +165,7 @@ class SignedDecisionsServiceTest {
                       .subtitleExtractionAttemptId(Optional.of(attemptId))
                       .startingSubtitleTrackNumber(OptionalInt.empty())
                       .startPositionNanos(OptionalLong.of(90_500_000_000L))
+                      .networkRoute(NetworkRoute.LOCAL_NETWORK)
                       .delivery(
                           SignedDecisions.Hls.builder()
                               .transcodeMode(TranscodeMode.FULL_TRANSCODE)

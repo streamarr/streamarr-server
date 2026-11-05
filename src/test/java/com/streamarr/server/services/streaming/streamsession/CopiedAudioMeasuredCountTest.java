@@ -36,6 +36,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -300,7 +301,8 @@ class CopiedAudioMeasuredCountTest {
     var session = createSession(measured(sourceThatIsEncoded()), withoutMaximumBitrate());
 
     var playlist =
-        new HlsPlaylistService(streamingProperties()).generateMultivariantPlaylist(session, "t");
+        new HlsPlaylistService(streamingProperties(), UploadBudgetFixture.OFF)
+            .generateMultivariantPlaylist(session, "t");
 
     assertThat(session.getTranscodeDecision().audioDecision().mode()).isEqualTo(AudioMode.COPY);
     assertThat(session.getVariants()).isNotEmpty();
@@ -541,6 +543,7 @@ class CopiedAudioMeasuredCountTest {
         .producerLifecycle(rig.lifecycle())
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
+        .uploadBudget(UploadBudgetFixture.OFF)
         .meterRegistry(meters)
         .build();
   }

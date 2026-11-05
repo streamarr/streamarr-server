@@ -12,11 +12,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
 import com.streamarr.server.graphql.dto.StreamSessionDto;
@@ -63,6 +65,7 @@ class PlaybackSessionDtosTest {
                   crypto.jwtEncoder(crypto.tokenSigningKeys(properties)),
                   crypto.tokenSigningKeys(properties),
                   StreamingProperties.builder().build()))
+          .uploadBudget(UploadBudgetFixture.OFF)
           .serverSettingsService(defaultServerSettings())
           .replacementSubtitleTracks(
               new ReplacementSubtitleTrackDetails(
@@ -147,6 +150,7 @@ class PlaybackSessionDtosTest {
             .mediaEnd(Duration.ofMinutes(90))
             .signedDecisions(SIGNED_DECISIONS)
             .videoRange(VideoRange.SDR)
+            .uploadBudgetUse(UploadBudgetUse.BUDGET_OFF)
             .startPosition(Optional.empty())
             .subtitleTracks(List.of())
             .pgsDocuments(List.of())

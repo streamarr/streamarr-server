@@ -25,6 +25,7 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -603,7 +604,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
               createPlaybackSession(
                 input: {
                   playbackSessionId: "%s"
-                  mediaFileId: "%s"
+                  mediaFileId: "%s", networkRoute: INTERNET
                   options: {subtitleLanguage: EN}
                   capabilities: %s
                 }
@@ -768,6 +769,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
             .serverInstance(new ServerInstance())
             .playbackSessions(playbackSessions)
             .signedDecisions(signedDecisions)
+            .uploadBudget(UploadBudgetFixture.OFF)
             .replacementTracks(
                 new ReplacementSubtitleTrackDetails(
                     replacementTracks,

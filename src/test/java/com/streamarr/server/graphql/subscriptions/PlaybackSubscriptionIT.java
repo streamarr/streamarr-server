@@ -838,7 +838,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     mutation {
       createPlaybackSession(
         input: {
-          playbackSessionId: "%s", mediaFileId: "%s", options: {subtitleLanguage: EN}
+          playbackSessionId: "%s", mediaFileId: "%s", networkRoute: INTERNET, options: {subtitleLanguage: EN}
           capabilities: %s
         }
       ) {

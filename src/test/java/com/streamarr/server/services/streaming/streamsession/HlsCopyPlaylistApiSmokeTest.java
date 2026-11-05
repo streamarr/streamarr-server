@@ -34,6 +34,7 @@ import com.streamarr.server.fixtures.HelmChartWorker;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -239,7 +240,7 @@ class HlsCopyPlaylistApiSmokeTest {
         MockMvcBuilders.standaloneSetup(
                 new StreamController(
                     streamingService,
-                    new HlsPlaylistService(properties),
+                    new HlsPlaylistService(properties, UploadBudgetFixture.OFF),
                     rig.coordinator(),
                     new FakeAuthorizationService(this::playbackIdentity, TOKEN),
                     new DirectPlaySourceService(

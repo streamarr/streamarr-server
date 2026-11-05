@@ -158,6 +158,7 @@ public class StreamingResolver {
                   .startPosition(
                       Optional.ofNullable(input.startPositionSeconds()).map(this::toPosition))
                   .subtitleTrackPosition(subtitleTrackPositionOf(input.subtitleTrackPosition()))
+                  .networkRoute(input.networkRoute())
                   .build());
       return MutationPayloads.payload(
           outcome.map(this::toCreatedSessionDto),

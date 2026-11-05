@@ -14,6 +14,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionMe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playbacksession.StreamSessionDetails;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -40,6 +41,7 @@ public class PlaybackSessionEventBridge {
   private final ServerInstance serverInstance;
   private final PlaybackSessionService playbackSessions;
   private final SignedDecisionsService signedDecisions;
+  private final UploadBudget uploadBudget;
   private final ReplacementSubtitleTrackDetails replacementTracks;
   private final MeterRegistry meterRegistry;
 
@@ -49,12 +51,14 @@ public class PlaybackSessionEventBridge {
       @NonNull ServerInstance serverInstance,
       @NonNull PlaybackSessionService playbackSessions,
       @NonNull SignedDecisionsService signedDecisions,
+      @NonNull UploadBudget uploadBudget,
       @NonNull ReplacementSubtitleTrackDetails replacementTracks,
       @NonNull MeterRegistry meterRegistry) {
     this.nats = nats;
     this.serverInstance = serverInstance;
     this.playbackSessions = playbackSessions;
     this.signedDecisions = signedDecisions;
+    this.uploadBudget = uploadBudget;
     this.replacementTracks = replacementTracks;
     this.meterRegistry = meterRegistry;
   }
@@ -122,7 +126,9 @@ public class PlaybackSessionEventBridge {
     var snapshot = held.snapshot();
     return PlaybackSessionChange.builder()
         .owner(held.owner())
-        .details(PlaybackSessionDetails.of(snapshot, signedDecisions::signedDecisionsOf))
+        .details(
+            PlaybackSessionDetails.of(
+                snapshot, signedDecisions::signedDecisionsOf, uploadBudget::useOf))
         .replacementSubtitleTracks(replacementTracksOf(snapshot))
         .build();
   }

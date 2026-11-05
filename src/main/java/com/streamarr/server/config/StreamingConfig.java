@@ -28,6 +28,7 @@ import com.streamarr.server.services.streaming.local.SegmentFolderLeftovers;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.playbacksession.SubtitleExtractionAnnouncer;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
@@ -203,6 +204,7 @@ public class StreamingConfig {
       RuntimeStreamSessionRegistry runtimeRegistry,
       ProducerLifecycleService producerLifecycleService,
       SegmentDeliveryCoordinator segmentDeliveryCoordinator,
+      UploadBudget uploadBudget,
       MeterRegistry meterRegistry,
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
@@ -219,6 +221,7 @@ public class StreamingConfig {
         .runtimeRegistry(runtimeRegistry)
         .producerLifecycle(producerLifecycleService)
         .deliveryCoordinator(segmentDeliveryCoordinator)
+        .uploadBudget(uploadBudget)
         .meterRegistry(meterRegistry)
         .serverSettings(serverSettingsService)
         .unservedSegments(unservedSegments)

@@ -31,6 +31,7 @@ import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackDecision;
@@ -81,7 +82,8 @@ class AudioRenditionDecisionTest {
           StreamingProperties.builder()
               .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
               .sessionTimeout(Duration.ofSeconds(60))
-              .build());
+              .build(),
+          UploadBudgetFixture.OFF);
 
   @BeforeEach
   void setUp() {
