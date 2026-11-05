@@ -20,7 +20,6 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +35,7 @@ class VariantJobRequestsTest {
 
   private final StreamingProperties properties =
       StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
-  private final VariantJobRequests requests =
-      new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
+  private final VariantJobRequests requests = new VariantJobRequests(properties);
 
   @Test
   @DisplayName("Should keep the advertised end when the video ends before the last segment")

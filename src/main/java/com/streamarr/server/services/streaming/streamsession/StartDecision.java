@@ -33,7 +33,7 @@ sealed interface StartDecision {
 
   /**
    * Plays over HLS. {@code source} has the audio track that the stream session plays by default. A
-   * copy has no variants, and so no variant encoders.
+   * copy's variants are the encoded lower variants beside it (ADR 0050).
    */
   @Builder
   record Hls(

@@ -41,7 +41,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   private static final Duration FORWARD_RELOCATION_GAP = Duration.ofSeconds(24);
 
   static String firstListed(StreamSession session) {
-    return session.getVariants().isEmpty()
+    return session.listsDefaultVariant()
         ? StreamSession.defaultVariant()
         : session.getVariants().getFirst().label();
   }

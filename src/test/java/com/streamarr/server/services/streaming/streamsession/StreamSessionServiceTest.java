@@ -240,6 +240,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Stream Session Service Tests")
 class StreamSessionServiceTest {
 
+  private static final Pattern CODECS_ATTRIBUTE = Pattern.compile("CODECS=\"([^\"]+)\"");
+
   private static final StreamingOptions OVER_THE_MAXIMUM_BITRATE =
       StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(14_333_000).build();
 
@@ -2707,8 +2709,9 @@ class StreamSessionServiceTest {
 
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(playlist.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")))
-        .singleElement()
+        .first()
         .asString()
+        .contains("RESOLUTION=1920x1080")
         .contains(",FRAME-RATE=23.976");
   }
 
@@ -3120,7 +3123,6 @@ class StreamSessionServiceTest {
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-    assertThat(session.getVariants()).isEmpty();
   }
 
   @Test
@@ -3537,18 +3539,58 @@ class StreamSessionServiceTest {
     }
 
     @Test
-    @DisplayName("Should choose no encoder when the stream session copies the video")
-    void shouldChooseNoEncoderWhenTheStreamSessionCopiesTheVideo() {
+    @DisplayName(
+        "Should choose no encoder for a copy and the worker's encoder for each lower variant when"
+            + " Auto copies the video")
+    void shouldChooseNoEncoderForACopyAndTheWorkersEncoderForEachLowerVariantWhenAutoCopies() {
       useWorkers(Map.entry(H264_WORKER, libx264()));
 
       var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
       assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-      assertThat(session.getVariantEncoders()).isEmpty();
+      assertThat(session.getVariantEncoders())
+          .containsOnlyKeys("720p", "480p", "360p")
+          .allSatisfy((_, chosen) ->
+              assertThat(chosen).isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
       assertThat(transcodeExecutor.getStartedRequests())
           .singleElement()
           .extracting(TranscodeRequest::pinnedEncoder, TranscodeRequest::encoderPreset)
           .containsExactly(Optional.empty(), Optional.empty());
+    }
+
+    @Test
+    @DisplayName(
+        "Should choose a busy worker's encoder for a copy's lower variants when no free worker has"
+            + " one")
+    void shouldChooseABusyWorkersEncoderForACopysLowerVariantsWhenNoFreeWorkerHasOne() {
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+      transcodeExecutor.limitJobSlots(H264_WORKER, 0);
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getVariantEncoders().values())
+          .hasSize(3)
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(libx264());
+    }
+
+    @Test
+    @DisplayName(
+        "Should start the copy alone when the worker that would encode its lower variants loses its"
+            + " encoder after the decision")
+    void shouldStartTheCopyAloneWhenTheWorkerForItsLowerVariantsLosesItsEncoder() {
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
+      transcodeExecutor.runBeforeNextDecisionEncoderRead(
+          () -> transcodeExecutor.setTargetEncoders(H264_WORKER, List.of()));
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getTranscodeDecision().lowerVariantDecision()).isEmpty();
+      assertThat(session.getVariants()).isEmpty();
+      assertThat(transcodeExecutor.isRunning(session.getRegistration(), "default")).isTrue();
     }
 
     private void useAnHevcSourceThatTheLadderEncodes() {
@@ -3999,7 +4041,6 @@ class StreamSessionServiceTest {
         createSession(seedMediaFile().getId(), UUID.randomUUID(), sourceAndLimits.options());
 
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
-    assertThat(session.getVariants()).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -7747,15 +7788,103 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should use single variant when auto quality with remux")
-  void shouldUseSingleVariantWhenAutoQualityWithRemux() {
+  @DisplayName("Should offer only the copy when Original copies the video")
+  void shouldOfferOnlyTheCopyWhenOriginalCopiesTheVideo() {
     var file = seedMediaFile();
-    var options = defaultOptions();
+    var options = StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build();
 
     var session = createSession(file.getId(), UUID.randomUUID(), options);
 
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
     assertThat(session.getVariants()).isEmpty();
     assertThat(session.getHandle()).isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the encoded variants below the copy and start only the copy when Auto copies"
+          + " the video")
+  void shouldListTheEncodedVariantsBelowTheCopyAndStartOnlyTheCopyWhenAutoCopiesTheVideo() {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label, QualityVariant::width, QualityVariant::height)
+        .containsExactly(
+            tuple("720p", 1280, 720), tuple("480p", 854, 480), tuple("360p", 640, 360));
+    assertThat(transcodeExecutor.getStartedRequests())
+        .singleElement()
+        .satisfies(copy -> {
+          assertThat(copy.variantLabel()).isEqualTo(StreamSession.defaultVariant());
+          assertThat(copy.transcodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+        });
+  }
+
+  @Test
+  @DisplayName("Should leave out a lower variant whose bitrate the copy does not exceed")
+  void shouldLeaveOutALowerVariantWhoseBitrateTheCopyDoesNotExceed() {
+    probeResults.setDefaultProbe(defaultProbeBuilder().bitrate(2_000_000L).build());
+
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("480p", "360p");
+  }
+
+  @Test
+  @DisplayName("Should list the copy first and each lower variant's encode below it")
+  void shouldListTheCopyFirstAndEachLowerVariantsEncodeBelowIt() {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    var playlist =
+        new HlsPlaylistService(streamingProperties(), UploadBudgetFixture.OFF)
+            .generateMultivariantPlaylist(session, "t");
+
+    assertThat(listedVariants(session))
+        .containsExactly("stream.m3u8", "720p/stream.m3u8", "480p/stream.m3u8", "360p/stream.m3u8");
+    assertThat(playlist.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF")))
+        .extracting(StreamSessionServiceTest::codecsAttribute)
+        .containsExactly(
+            "avc1.640028,mp4a.40.2",
+            "avc1.64001F,mp4a.40.2",
+            "avc1.64001E,mp4a.40.2",
+            "avc1.64001E,mp4a.40.2");
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a lower variant's encode on the copy's segment list when the player first"
+          + " requests one of its segments")
+  void shouldStartALowerVariantsEncodeOnTheCopysSegmentListWhenThePlayerFirstRequestsItsSegment() {
+    // A keyframe every 2 s up to 118 s leaves the last 6 s slot, 120 s to 121 s, without one, so
+    // the copy lists 20 segments where the grid has 21.
+    probeResults.setDefaultProbe(
+        defaultProbeBuilder()
+            .duration(Duration.ofSeconds(121))
+            .keyframes(ProbeFixture.keyframesEvery(Duration.ofSeconds(2), Duration.ofSeconds(119)))
+            .build());
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var registration = session.getRegistration();
+
+    var delivery =
+        CompletableFuture.supplyAsync(
+            () -> coordinator.deliver(registration, "480p", "480p/segment2.m4s"));
+    transcodeExecutor.awaitStartedRequestCount(2);
+    upload(session, "480p", "480p/segment2.m4s");
+
+    assertThat(delivery.join()).isInstanceOf(SegmentDelivery.Ready.class);
+    var lower = transcodeExecutor.getStartedRequests().getLast();
+    assertThat(lower.variantLabel()).isEqualTo("480p");
+    assertThat(lower.transcodeDecision().transcodeMode()).isEqualTo(TranscodeMode.VIDEO_TRANSCODE);
+    assertThat(lower.transcodeDecision().encodeCodecProfile())
+        .contains(EncodeCodecProfile.H264_HIGH);
+    assertThat(lower.width()).isEqualTo(854);
+    assertThat(lower.startSequenceNumber()).isEqualTo(2);
+    assertThat(lower.mediaSegmentCount()).isEqualTo(20);
+    // The encode reads from the last keyframe at least half a second before 12 s, not from the
+    // copy's keyframe at 12 s.
+    assertThat(lower.keyframeSeekPosition()).contains(Duration.ofSeconds(10));
   }
 
   @Test
@@ -7810,15 +7939,12 @@ class StreamSessionServiceTest {
     assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
   }
 
-  @ParameterizedTest
-  @EnumSource(
-      value = VideoQuality.class,
-      names = {"AUTO", "ORIGINAL"})
+  @Test
   @DisplayName(
-      "Should list the copy, its only variant, when the copy does not fit the upload budget")
-  void shouldListTheCopyItsOnlyVariantWhenTheCopyDoesNotFitTheUploadBudget(VideoQuality quality) {
-    // 80% of 1 Mb/s leaves nothing beside the active copy's 5 Mb/s average, but a copy lists no
-    // other variant, so it is the lowest variant and stays.
+      "Should list the copy, Original's only variant, when the copy does not fit the upload budget")
+  void shouldListTheCopyOriginalsOnlyVariantWhenTheCopyDoesNotFitTheUploadBudget() {
+    // 80% of 1 Mb/s leaves nothing beside the active copy's 5 Mb/s average, but Original lists no
+    // other variant beside its copy, so the copy is the lowest variant and stays.
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     setInternetUploadMegabitsPerSecond(1);
 
@@ -7826,10 +7952,27 @@ class StreamSessionServiceTest {
         createSession(
             seedMediaFile().getId(),
             UUID.randomUUID(),
-            StreamingOptions.builder().quality(quality).build());
+            StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build());
 
     assertThat(listedVariants(session)).containsExactly("stream.m3u8");
     assertThat(withheldVariants()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list only the copy's lower variants that fit when the copy would take the active"
+          + " streams over the upload budget")
+  void shouldListOnlyTheCopysLowerVariantsThatFitWhenTheCopyWouldTakeActiveStreamsOverTheBudget() {
+    // Streams get 80% of 11 Mb/s, 8.8 Mb/s. The active copy counts at its 5 Mb/s average, which
+    // leaves 3.8 Mb/s: the next copy (5 Mb/s) does not fit, and its 720p variant (3.125 Mb/s
+    // average) does.
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(11);
+
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThat(listedVariants(session))
+        .containsExactly("720p/stream.m3u8", "480p/stream.m3u8", "360p/stream.m3u8");
   }
 
   @Test
@@ -9537,6 +9680,12 @@ class StreamSessionServiceTest {
 
   private double withheldVariants() {
     return meters.get("streamarr.streaming.upload_budget_withheld_variants").counter().count();
+  }
+
+  private static String codecsAttribute(String streamInf) {
+    var matcher = CODECS_ATTRIBUTE.matcher(streamInf);
+    assertThat(matcher.find()).as("CODECS in %s", streamInf).isTrue();
+    return matcher.group(1);
   }
 
   private void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {

@@ -9,9 +9,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Only a copy holds bitstream rewrites and Dolby Vision output; only an encode, a codec profile. A
- * copy holds 8-bit SDR as {@code videoEncodeFormat} (#397) and keeps {@code assumedSourceMatrix}
- * for its encoded lower variants; its own job carries it only with that rewrite (ADR 0013).
+ * Only an encode holds a codec profile; only a copy, rewrites, Dolby Vision output and its lower
+ * variants' codec profile. A copy's {@code videoEncodeFormat} is 8-bit SDR. Its {@code
+ * assumedSourceMatrix} is for them, and for its own job only to write that matrix (ADR 0013).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecision(
@@ -31,7 +31,8 @@ public record TranscodeDecision(
     @NonNull EncodeFormat videoEncodeFormat,
     @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix,
     @NonNull SessionAudioDelivery audioDelivery,
-    @NonNull Optional<BurnedInSubtitle> burnedInSubtitle) {
+    @NonNull Optional<BurnedInSubtitle> burnedInSubtitle,
+    @NonNull Optional<EncodeCodecProfile> lowerVariantCodecProfile) {
 
   public TranscodeDecision {
     var copiesVideo = transcodeMode != null && transcodeMode.copiesVideo();
@@ -52,6 +53,11 @@ public record TranscodeDecision(
     if (!copiesVideo && videoDolbyVisionOutput.isPresent()) {
       throw new IllegalArgumentException(
           "A decision that encodes the video cannot hold a Dolby Vision output");
+    }
+
+    if (!copiesVideo && lowerVariantCodecProfile.isPresent()) {
+      throw new IllegalArgumentException(
+          "A decision that encodes the video cannot hold a lower variant codec profile");
     }
 
     videoBitstreamRewrites = List.copyOf(videoBitstreamRewrites);
@@ -153,6 +159,28 @@ public record TranscodeDecision(
   }
 
   /**
+   * The decision that the encoded lower variants beside this decision's copy run: an SDR encode of
+   * the same video stream in the lower variant codec profile, with this decision's audio and
+   * subtitles. Empty for a decision without lower variants.
+   */
+  public Optional<TranscodeDecision> lowerVariantDecision() {
+    return lowerVariantCodecProfile.map(profile ->
+        toBuilder()
+            .transcodeMode(TranscodeMode.of(false, audioDecision.mode()))
+            .videoCodecFamily(profile.codecFamilyName())
+            .encodeCodecProfile(Optional.of(profile))
+            .videoBitstreamRewrites(List.of())
+            .videoDolbyVisionOutput(Optional.empty())
+            .lowerVariantCodecProfile(Optional.empty())
+            .build());
+  }
+
+  /** This copy without its lower variants. */
+  public TranscodeDecision withoutLowerVariants() {
+    return toBuilder().lowerVariantCodecProfile(Optional.empty()).build();
+  }
+
+  /**
    * How the encode deinterlaces an interlaced source; empty for a copy and for a source whose
    * stored field order is progressive or unspecified. An interlaced source is never copied.
    */
@@ -233,5 +261,6 @@ public record TranscodeDecision(
     private Optional<AssumedSourceMatrix> assumedSourceMatrix = Optional.empty();
     private SessionAudioDelivery audioDelivery = new SessionAudioDelivery.Multiplexed();
     private Optional<BurnedInSubtitle> burnedInSubtitle = Optional.empty();
+    private Optional<EncodeCodecProfile> lowerVariantCodecProfile = Optional.empty();
   }
 }

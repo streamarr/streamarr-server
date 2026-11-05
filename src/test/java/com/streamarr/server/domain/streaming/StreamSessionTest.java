@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.buildActiveSess
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
+import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -12,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -186,6 +188,24 @@ class StreamSessionTest {
     assertThat(session.offersVariant("720p")).isTrue();
     assertThat(session.offersVariant("2160p")).isFalse();
     assertThat(session.offersVariant(StreamSession.defaultVariant())).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should offer the copy and run each lower variant's encode when a copy sits beside lower"
+          + " variants")
+  void shouldOfferTheCopyAndRunEachLowerVariantsEncodeWhenACopySitsBesideLowerVariants() {
+    var copy =
+        remuxDecisionBuilder()
+            .lowerVariantCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
+            .build();
+    var session = abrSessionBuilder().transcodeDecision(copy).build();
+
+    assertThat(session.offersVariant(StreamSession.defaultVariant())).isTrue();
+    assertThat(session.offersVariant("720p")).isTrue();
+    assertThat(session.decisionOf(StreamSession.defaultVariant())).isEqualTo(copy);
+    assertThat(session.decisionOf("720p").encodeCodecProfile())
+        .contains(EncodeCodecProfile.H264_HIGH);
   }
 
   @Test

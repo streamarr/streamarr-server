@@ -71,13 +71,13 @@ public class HlsPlaylistService {
     }
     appendSubtitleRenditions(sb, session.getSubtitles().renditions(), query);
 
-    // Only a copy runs without a ladder.
-    if (session.getVariants().isEmpty()) {
+    // A copy lists first, so the player starts on it, and its encoded lower variants follow (ADR
+    // 0050).
+    var withheld = uploadBudget.withholdFromPlaylist(session);
+    if (session.listsDefaultVariant() && !withheld.contains(StreamSession.defaultVariant())) {
       appendCopyEntry(sb, session, query);
-      return sb.toString();
     }
 
-    var withheld = uploadBudget.withholdFromPlaylist(session);
     session.getVariants().stream()
         .filter(variant -> !withheld.contains(variant.label()))
         .forEach(variant -> appendEncodedEntry(sb, session, variant, query));
@@ -182,8 +182,9 @@ public class HlsPlaylistService {
   }
 
   private static boolean isEveryVideoVariantKeyframeVerified(StreamSession session) {
-    if (session.getVariants().isEmpty()) {
-      return isKeyframeVerified(session, StreamSession.defaultVariant());
+    if (session.listsDefaultVariant()
+        && !isKeyframeVerified(session, StreamSession.defaultVariant())) {
+      return false;
     }
 
     return session.getVariants().stream()

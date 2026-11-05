@@ -292,6 +292,55 @@ public sealed interface MediaSegmentTimeline {
   }
 
   /**
+   * A copy's segments as an encoded lower variant beside it lists them (ADR 0050). An attempt reads
+   * the source as every encode does, from a keyframe before the grid slot where its first segment
+   * starts, and never from the copy's keyframe (ADR 0095).
+   */
+  record EncodeOnCopyList(@NonNull StreamCopy copy, @NonNull KeyframeSeekingGrid reading)
+      implements MediaSegmentTimeline {
+
+    @Override
+    public Duration targetSegmentDuration() {
+      return copy.targetSegmentDuration();
+    }
+
+    @Override
+    public int mediaSegmentCount() {
+      return copy.mediaSegmentCount();
+    }
+
+    @Override
+    public Duration mediaSegmentDuration(int index) {
+      return copy.mediaSegmentDuration(index);
+    }
+
+    @Override
+    public int mediaSegmentStartSlot(int index) {
+      return copy.mediaSegmentStartSlot(index);
+    }
+
+    @Override
+    public int mediaSegmentIndexBefore(int index, @NonNull Duration distance) {
+      return copy.mediaSegmentIndexBefore(index, distance);
+    }
+
+    @Override
+    public Duration slotSpan(int firstIndex, int segmentCount) {
+      return copy.slotSpan(firstIndex, segmentCount);
+    }
+
+    @Override
+    public Optional<Duration> keyframeSeekPosition(int index) {
+      return reading.keyframeSeekPosition(mediaSegmentStartSlot(index));
+    }
+
+    @Override
+    public Optional<Duration> lastKeyframeReadTime(int index) {
+      return reading.lastKeyframeReadTime(mediaSegmentStartSlot(index));
+    }
+  }
+
+  /**
    * A stream copy's segments, opening at source keyframes (ADR 0093). Segment 0 opens at zero to
    * hold the media before its keyframe, and each segment's interval starts at the slot holding its
    * keyframe, so a slot with no opening keyframe merges into the segment before it.

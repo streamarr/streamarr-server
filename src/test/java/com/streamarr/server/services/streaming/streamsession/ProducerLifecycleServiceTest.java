@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -1865,17 +1866,17 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should keep the donor copy when a media request overtakes initialization recovery")
   void shouldKeepTheDonorCopyWhenAMediaRequestOvertakesInitializationRecovery() {
     var changes = onTargetDiscovery();
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
-    var donor = defaultLadderSessionBuilder().transcodeDecision(remuxDecision()).build();
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
+    var donor = copyLadderSessionBuilder().build();
     lifecycle.register(donor);
     lifecycle.startListedVariant(donor, firstListedVariant(donor));
     var donorId = donor.getStreamSessionId();
+    var label = StreamSession.defaultVariant();
     lifecycle.completeVariantSwitch(
-        lifecycle.prepareRequestedVariant(reg(donorId), "480p", "480p/segment0.m4s"));
+        lifecycle.prepareRequestedVariant(reg(donorId), label, "segment0.m4s"));
     lifecycle.prepareRequestedVariant(reg(donorId), "1080p", "1080p/segment1.m4s");
     var session = startedSession();
     var id = session.getStreamSessionId();
-    var label = StreamSession.defaultVariant();
     assertThat(
             transcodeExecutor.refusedCopyStart(
                 session.getRegistration(), session.getHandle().orElseThrow().attemptId()))
@@ -1884,8 +1885,8 @@ class ProducerLifecycleServiceTest {
     changes.add(() -> lifecycle.prepareRequestedVariant(reg(id), label, "segment0.m4s"));
 
     assertThat(recover(init)).isEqualTo(RecoveryResult.WAITING);
-    assertThat(donor.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    assertThat(transcodeExecutor.isRunning(reg(donorId), "480p")).isTrue();
+    assertThat(donor.getVariantHandles()).containsOnlyKeys(label, "1080p");
+    assertThat(transcodeExecutor.isRunning(reg(donorId), label)).isTrue();
   }
 
   @Test
