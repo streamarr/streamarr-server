@@ -1,5 +1,7 @@
 package com.streamarr.server.fixtures;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
+
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
@@ -16,8 +18,8 @@ public final class UploadBudgetFixture {
         }
 
         @Override
-        public boolean isWithheldFromPlaylist(StreamSession session, String variantLabel) {
-          return false;
+        public String topKeptVariant(StreamSession session) {
+          return firstListedVariant(session);
         }
 
         @Override
