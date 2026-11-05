@@ -21,6 +21,7 @@ import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
@@ -6296,8 +6297,8 @@ class StreamingResolverTest {
     }
 
     @Override
-    public boolean isWithheldFromPlaylist(StreamSession session, String variantLabel) {
-      return false;
+    public String topKeptVariant(StreamSession session) {
+      return firstListedVariant(session);
     }
 
     @Override
