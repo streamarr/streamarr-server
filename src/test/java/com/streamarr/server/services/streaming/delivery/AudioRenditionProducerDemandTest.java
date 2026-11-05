@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.delivery;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
@@ -118,7 +119,7 @@ class AudioRenditionProducerDemandTest {
           + " attempt")
   void shouldLeaveAnotherStreamSessionsLeftVariantRunningWhenAnAudioRequestFindsNoFreeJobSlot() {
     transcodeExecutor.limitJobSlots(3);
-    var switching = switchingSession(fullTranscodeDecision("h264"));
+    var switching = switchingSession(defaultLadderSessionBuilder().build());
     var recovering = startedRenditionsLadderSession();
     deliveredVideo(recovering, FIRST_LISTED_VARIANT, 0);
     transcodeExecutor.markDead(recovering, FIRST_LISTED_VARIANT);
@@ -140,16 +141,15 @@ class AudioRenditionProducerDemandTest {
           + " requests any video media segment")
   void
       shouldLeaveAnotherStreamSessionsLeftCopyRunningWhenAnAudioInitRequestPrecedesAnyVideoRequest() {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
-    var switching = switchingSession(remuxDecision());
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
+    var switching = switchingSession(copyLadderSessionBuilder().build());
     var refused = startedRenditionsCopySession();
     assertThat(transcodeExecutor.refusedCopyStart(reg(refused), attemptOf(refused, COPY)))
         .contains(ExecutionTargetId.LOCAL);
 
     awaitSettled(audio(refused, "init.mp4"));
 
-    assertThat(transcodeExecutor.getStoppedVariants())
-        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
+    assertThat(transcodeExecutor.getStoppedVariants()).doesNotContain(variantKey(switching, COPY));
     assertThat(starts(refused)).isEmpty();
   }
 
@@ -161,8 +161,8 @@ class AudioRenditionProducerDemandTest {
           + " an audio rendition's request starts in place of the requested variant's dead job"
           + " attempt")
   void shouldLeaveAnotherStreamSessionsLeftCopyRunningWhenAWorkerRefusesAnAudioRequestsCopy() {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 3);
-    var switching = switchingSession(remuxDecision());
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
+    var switching = switchingSession(copyLadderSessionBuilder().build());
     var recovering = startedRenditionsCopySession();
     deliveredVideo(recovering, COPY, 0);
     transcodeExecutor.markDead(recovering, COPY);
@@ -170,8 +170,7 @@ class AudioRenditionProducerDemandTest {
 
     awaitSettled(audio(recovering, "segment1.m4s"));
 
-    assertThat(transcodeExecutor.getStoppedVariants())
-        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
+    assertThat(transcodeExecutor.getStoppedVariants()).doesNotContain(variantKey(switching, COPY));
     assertThat(starts(recovering)).containsExactly(COPY + "@0");
   }
 
@@ -596,10 +595,10 @@ class AudioRenditionProducerDemandTest {
   }
 
   // The player left the first-listed variant, which keeps running beside the switched variant.
-  private UUID switchingSession(TranscodeDecision decision) {
-    var sessionId = started(defaultLadderSessionBuilder().transcodeDecision(decision).build());
+  private UUID switchingSession(StreamSession session) {
+    var sessionId = started(session);
     for (var index = 0; index < 3; index++) {
-      deliveredVideo(sessionId, FIRST_LISTED_VARIANT, index);
+      deliveredVideo(sessionId, firstListedVariant(session), index);
     }
 
     waiting(() ->

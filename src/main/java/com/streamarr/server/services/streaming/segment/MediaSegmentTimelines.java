@@ -52,6 +52,26 @@ public final class MediaSegmentTimelines {
         session.getTranscodeDecision().transcodeMode());
   }
 
+  /**
+   * The segments that a variant's job attempts write. An encoded lower variant beside a copy writes
+   * the copy's segments (ADR 0050).
+   */
+  public static MediaSegmentTimeline of(
+      StreamSession session, String variantLabel, StreamingProperties properties) {
+    var timeline = of(session, properties);
+    if (!(timeline instanceof MediaSegmentTimeline.StreamCopy copy)
+        || session.decisionOf(variantLabel).transcodeMode().copiesVideo()) {
+      return timeline;
+    }
+
+    return new MediaSegmentTimeline.EncodeOnCopyList(
+        copy,
+        seekingGrid(
+            session.getMediaProbe(),
+            session.getMediaProbe().keyframes().usablePositions().orElseThrow(),
+            gridOf(session, properties)));
+  }
+
   /** The plain grid ending at the session's media end, on which an encode lists its segments. */
   public static MediaSegmentTimeline.PlainGrid gridOf(
       StreamSession session, StreamingProperties properties) {
@@ -145,6 +165,7 @@ public final class MediaSegmentTimelines {
       case MediaSegmentTimeline.PlainGrid grid -> grid.exactStarts();
       case MediaSegmentTimeline.KeyframeSeekingGrid seekingGrid -> seekingGrid.grid().exactStarts();
       case MediaSegmentTimeline.StreamCopy copy -> copyStartsOf(session, copy);
+      case MediaSegmentTimeline.EncodeOnCopyList(var copy, _) -> copyStartsOf(session, copy);
     };
   }
 
@@ -156,13 +177,17 @@ public final class MediaSegmentTimelines {
   // Without the keyframes, the worker finds the keyframe that an attempt reads from in the source.
   private static MediaSegmentTimeline encodeIn(
       MediaProbe probe, MediaSegmentTimeline.PlainGrid grid) {
-    var positions = probe.keyframes().usablePositions();
-    if (positions.isEmpty()) {
-      return grid;
-    }
+    return probe
+        .keyframes()
+        .usablePositions()
+        .<MediaSegmentTimeline>map(positions -> seekingGrid(probe, positions, grid))
+        .orElse(grid);
+  }
 
+  private static MediaSegmentTimeline.KeyframeSeekingGrid seekingGrid(
+      MediaProbe probe, KeyframePositions positions, MediaSegmentTimeline.PlainGrid grid) {
     return new MediaSegmentTimeline.KeyframeSeekingGrid(
-        grid, positions.get(), DemuxerSeekTime.of(probe.containerFormat()));
+        grid, positions, DemuxerSeekTime.of(probe.containerFormat()));
   }
 
   /**

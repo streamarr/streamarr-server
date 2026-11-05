@@ -142,8 +142,8 @@ public class ServerUploadBudget implements UploadBudget {
     return anyPlayable ? overTheShare : Set.of();
   }
 
-  // The lowest variant always stays, so the budget never leaves out a copy, which lists no other
-  // variant.
+  // The lowest variant always stays, so the budget never leaves out a copy without encoded lower
+  // variants.
   private Set<String> variantsOverTheShare(StreamSession session) {
     var share = serverSettings.uploadBudget().streamShareBitsPerSecond();
     if (share.isEmpty() || useOf(session, true) != UploadBudgetUse.COUNTED) {
@@ -169,7 +169,7 @@ public class ServerUploadBudget implements UploadBudget {
   // In the order that the playlist lists the variants.
   private Map<String, Long> listedVariantAverages(StreamSession session) {
     var averages = new LinkedHashMap<String, Long>();
-    if (session.getVariants().isEmpty()) {
+    if (session.listsDefaultVariant()) {
       averages.put(
           StreamSession.defaultVariant(), average(session, StreamSession.defaultVariant()));
     }

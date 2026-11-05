@@ -6,12 +6,12 @@ import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProg
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
-import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
@@ -83,6 +83,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -1746,8 +1747,9 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private List<String> runningVariants(StreamSession session) {
-    return session.getVariants().stream()
-        .map(QualityVariant::label)
+    var defaultVariant =
+        Stream.of(StreamSession.defaultVariant()).filter(_ -> session.listsDefaultVariant());
+    return Stream.concat(defaultVariant, session.getVariants().stream().map(QualityVariant::label))
         .filter(label -> transcodeExecutor.isRunning(session.getRegistration(), label))
         .toList();
   }
@@ -2195,12 +2197,14 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private StreamSession playingFirstListedVariant(StreamSession session, int deliveredSegments) {
+    var variant = firstListedVariant(session);
     for (var index = 0; index < deliveredSegments; index++) {
-      var segmentName = "480p/" + SegmentNames.mediaSegmentName(index);
+      var segmentName =
+          SegmentNames.storedSegmentName(variant, SegmentNames.mediaSegmentName(index));
       upload(session.getStreamSessionId(), segmentName, new byte[] {1});
       assertThat(
               StoredSegments.bytes(
-                  coordinator.deliver(session.getRegistration(), "480p", segmentName)))
+                  coordinator.deliver(session.getRegistration(), variant, segmentName)))
           .containsExactly(1);
     }
 
@@ -2960,7 +2964,7 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldStopAnotherStreamSessionsLeftCopyAndStartARefusedCopyWhenTheWorkerThatRefusedItRunsThatLeftCopy()
           throws Exception {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
     var switching = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
     var refusedId = refused.getStreamSessionId();
@@ -2981,7 +2985,7 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldStopAnotherStreamSessionsLeftCopyAndStartARefusedCopyWhenThePlayerFirstRequestsTheCopysInitializationSegment()
           throws Exception {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
     var switching = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
     var refusedId = refused.getStreamSessionId();
@@ -3224,7 +3228,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStopAnotherStreamSessionsLeftCopyAndStartARefusedCopyOnTheWorkerThatRefusedItWhenRecoveryHasAlreadyTriedThatWorker()
           throws Exception {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
-    transcodeExecutor.limitCopies(TARGET_A, 2);
+    transcodeExecutor.limitCopies(TARGET_A, 1);
     var switching = switchingTo1080p(startedCopyLadderSession());
     // The refused copy starts on TARGET_B, which runs no left copy, so recovery tries TARGET_B and
     // then TARGET_A, whose refusal finds the left copy.
@@ -3286,7 +3290,7 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     var switching = switchingTo1080p(startedCopyLadderSession());
-    assertThat(transcodeExecutor.runningExecutionTarget(reg(switching.sessionId()), "480p"))
+    assertThat(transcodeExecutor.runningExecutionTarget(reg(switching.sessionId()), "default"))
         .contains(TARGET_A);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B, TARGET_A));
     transcodeExecutor.limitCopies(TARGET_B, 1);
@@ -3297,7 +3301,7 @@ class SegmentDeliveryCoordinatorTest {
     var delivery = deliverAsync(refusedId, "segment0.m4s");
     transcodeExecutor.awaitStartedTarget(TARGET_A);
 
-    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("default", "1080p");
     assertThat(runningCopyTarget(refused)).contains(TARGET_A);
     upload(refusedId, "segment0.m4s", new byte[] {0});
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -3310,7 +3314,7 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldFailARefusedCopysRequestWithoutWaitingWhenTheOnlyOtherStreamSessionThatKeepsALeftCopyIsBusy()
           throws Exception {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
     var busy = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
     var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
@@ -3321,7 +3325,7 @@ class SegmentDeliveryCoordinatorTest {
 
       assertThat(delivery.get(2, TimeUnit.SECONDS))
           .isInstanceOf(SegmentDelivery.Unrecoverable.class);
-      assertThat(runningVariants(busy.session())).containsExactlyInAnyOrder("480p", "1080p");
+      assertThat(runningVariants(busy.session())).containsExactlyInAnyOrder("default", "1080p");
     } finally {
       busyMutex.unlock();
     }
@@ -3335,7 +3339,7 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldStopTheLeftCopyOfAStreamSessionThatIsNotBusyWhenAnotherStreamSessionThatKeepsALeftCopyIsBusy()
           throws Exception {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 4);
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var busy = switchingTo1080p(startedCopyLadderSession());
     var idle = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
@@ -3347,7 +3351,7 @@ class SegmentDeliveryCoordinatorTest {
       var delivery = deliverAsync(refusedId, "segment0.m4s");
       transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
 
-      assertThat(runningVariants(busy.session())).containsExactlyInAnyOrder("480p", "1080p");
+      assertThat(runningVariants(busy.session())).containsExactlyInAnyOrder("default", "1080p");
       assertThat(runningVariants(idle.session())).containsExactly("1080p");
       upload(refusedId, "segment0.m4s", new byte[] {0});
       assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -3373,7 +3377,7 @@ class SegmentDeliveryCoordinatorTest {
     var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("default", "1080p");
     deliverSwitch(switching);
   }
 
@@ -3389,7 +3393,7 @@ class SegmentDeliveryCoordinatorTest {
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
-    holding.limitCopies(ExecutionTargetId.LOCAL, 2);
+    holding.limitCopies(ExecutionTargetId.LOCAL, 1);
     var switching = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
     var refusedId = refused.getStreamSessionId();
@@ -3440,7 +3444,6 @@ class SegmentDeliveryCoordinatorTest {
         .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     // The failed copy's last job attempt ended long before a worker connects.
     clock.advance(Duration.ofHours(1));
-    holding.limitCopies(TARGET_A, 2);
     var switching = switchingTo1080p(donor);
     holding.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     var startedTargetsBefore = holding.getStartedTargets().size();
@@ -3472,7 +3475,7 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
-  // Each donor's left copy holds one of the worker's four copy places. The first request finds its
+  // Each donor's left copy holds one of the worker's two copy places. The first request finds its
   // segment stored on its next pass, so the refused copy's job attempt stays for the next request.
   @Test
   @DisplayName(
@@ -3485,7 +3488,7 @@ class SegmentDeliveryCoordinatorTest {
     var refusedId = UUID.randomUUID();
     var gate = new UnlockGate(refusedId);
     rebuildRig(gate.mutexFactory());
-    holding.limitCopies(ExecutionTargetId.LOCAL, 4);
+    holding.limitCopies(ExecutionTargetId.LOCAL, 2);
     var donors =
         List.of(
             switchingTo1080p(startedCopyLadderSession()),
@@ -3552,7 +3555,7 @@ class SegmentDeliveryCoordinatorTest {
     var failing = new UnexpectedStopFailureExecutor();
     transcodeExecutor = failing;
     rebuildRig(sessionMutex);
-    failing.limitCopies(ExecutionTargetId.LOCAL, 2);
+    failing.limitCopies(ExecutionTargetId.LOCAL, 1);
     var donor = switchingTo1080p(startedCopyLadderSession());
     var refusedId = startedRefusedCopy(ExecutionTargetId.LOCAL).getStreamSessionId();
     var copy = StreamSession.defaultVariant();
@@ -3588,7 +3591,7 @@ class SegmentDeliveryCoordinatorTest {
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
-    holding.limitCopies(ExecutionTargetId.LOCAL, 2);
+    holding.limitCopies(ExecutionTargetId.LOCAL, 1);
     var donor = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
     var id = refused.getStreamSessionId();
@@ -3618,7 +3621,7 @@ class SegmentDeliveryCoordinatorTest {
   // A stream session whose every variant copies the video, so the variant that its player leaves
   // is a copy.
   private StreamSession startedCopyLadderSession() {
-    return started(defaultLadderSessionBuilder().transcodeDecision(remuxDecision()).build());
+    return started(copyLadderSessionBuilder().build());
   }
 
   // A stream session that copies the video, whose first job attempt the target refused.

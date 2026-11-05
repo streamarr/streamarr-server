@@ -24,7 +24,6 @@ import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
-import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
@@ -87,7 +86,7 @@ public class ProducerLifecycleService {
     this.clock = clock == null ? Clock.systemUTC() : clock;
     this.media = new VariantMedia.Source(segmentStore, properties, jobAttemptPauser);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
-    var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
+    var requests = new VariantJobRequests(properties);
     this.dispatch =
         VariantDispatcher.builder()
             .connectedWorkers(connectedWorkers)

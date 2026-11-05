@@ -273,18 +273,48 @@ final class StartDecider {
 
   private StartDecision plan(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
-    var encoders = chooseVariantEncoders(command, request, admission);
-    if (encoders.isEmpty()) {
-      return new StartDecision.Refused(unavailableVideoFormat(request));
+    if (admission.decision().transcodeMode().copiesVideo()) {
+      return copyPlan(request, admission);
     }
 
+    return chooseEncoder(command, request, admission.decision())
+        .<StartDecision>map(encoder -> ladderPlan(request, admission, encoder))
+        .orElseGet(() -> new StartDecision.Refused(unavailableVideoFormat(request)));
+  }
+
+  // A copy starts alone when no worker has an encoder that can run its lower variants.
+  private StartDecision.Hls copyPlan(TranscodeDecisionRequest request, Admission admission) {
+    return admission
+        .decision()
+        .lowerVariantDecision()
+        .filter(_ -> !admission.variants().isEmpty())
+        .flatMap(this::chooseLowerVariantEncoder)
+        .map(encoder -> ladderPlan(request, admission, encoder))
+        .orElseGet(() ->
+            hlsPlan(request, admission.decision().withoutLowerVariants())
+                .variants(List.of())
+                .variantEncoders(Map.of())
+                .build());
+  }
+
+  // Every variant of the ladder runs the same encoder.
+  private StartDecision.Hls ladderPlan(
+      TranscodeDecisionRequest request, Admission admission, VariantEncoder encoder) {
+    var variants = admission.variants();
+    return hlsPlan(request, admission.decision())
+        .variants(variants)
+        .variantEncoders(
+            variants.stream()
+                .collect(Collectors.toUnmodifiableMap(QualityVariant::label, _ -> encoder)))
+        .build();
+  }
+
+  private StartDecision.Hls.HlsBuilder hlsPlan(
+      TranscodeDecisionRequest request, TranscodeDecision decision) {
     return StartDecision.Hls.builder()
         .source(request.source())
-        .transcodeDecision(admission.decision())
-        .variants(admission.variants())
-        .variantEncoders(encoders.get())
-        .fixedMediaEnd(fixedMediaEndFor(request, admission.decision()))
-        .build();
+        .transcodeDecision(decision)
+        .fixedMediaEnd(fixedMediaEndFor(request, decision));
   }
 
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
@@ -368,7 +398,7 @@ final class StartDecider {
   private Outcome<Admission, CreateStreamSessionRejection> admission(
       TranscodeDecisionRequest request, TranscodeDecision decision) {
     if (decision.encodeCodecProfile().isEmpty()) {
-      return Outcome.accepted(new Admission(decision, List.of()));
+      return Outcome.accepted(new Admission(decision, lowerVariantsOf(request, decision)));
     }
 
     if (decision.outputFrameRate().isEmpty()) {
@@ -531,17 +561,13 @@ final class StartDecider {
     return new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
   }
 
-  // Every ladder variant runs the encoder a new variant would run now on a free worker that can run
-  // the session. A start at or past the media end starts no job (ADR 0064), so a busy such worker's
-  // or one the decision read also serves. The setting gives the preset (ADR 0098).
-  private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
-      CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
-    var decision = admission.decision();
-    var variants = admission.variants();
-    if (variants.isEmpty()) {
-      return Optional.of(Map.of());
-    }
-
+  // Every encode runs the encoder a new variant would run now on a free worker that can run the
+  // session. A start at or past the media end starts no job (ADR 0064), so a busy such worker's or
+  // one the decision read also serves.
+  private Optional<VariantEncoder> chooseEncoder(
+      CreateStreamSessionCommand command,
+      TranscodeDecisionRequest request,
+      TranscodeDecision decision) {
     var encoder = connectedWorkers.encoders(FREE_NOW, decision).preferredFor(decision);
     if (startsAtOrPastMediaEnd(command, request, decision)) {
       encoder =
@@ -550,40 +576,67 @@ final class StartDecider {
               .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision));
     }
 
-    var preset = serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
-    return encoder
-        .map(chosen -> new VariantEncoder(chosen, preset))
-        .map(chosen ->
-            variants.stream()
-                .collect(Collectors.toUnmodifiableMap(QualityVariant::label, _ -> chosen)));
+    return encoder.map(chosen -> withPreset(chosen, decision));
   }
 
-  // Every encode runs as a variant of the ladder; a copy keeps the source and the session's audio
-  // and has no ladder.
+  // A lower variant starts only once the player switches to it, so a busy worker's encoder also
+  // serves.
+  private Optional<VariantEncoder> chooseLowerVariantEncoder(TranscodeDecision lowerVariant) {
+    return connectedWorkers
+        .encoders(FREE_NOW, lowerVariant)
+        .preferredFor(lowerVariant)
+        .or(() -> connectedWorkers.encoders(VERIFIED, lowerVariant).preferredFor(lowerVariant))
+        .map(chosen -> withPreset(chosen, lowerVariant));
+  }
+
+  // The setting gives the preset (ADR 0098).
+  private VariantEncoder withPreset(WorkerVerifiedEncoder encoder, TranscodeDecision encode) {
+    return new VariantEncoder(
+        encoder, serverSettings.resolveEncoderPreset(encode.videoCodecFamily()));
+  }
+
+  // Every encode runs as a variant of the ladder.
   private QualityLadder encodedLadder(
       TranscodeDecisionRequest decisionRequest, TranscodeDecision decision) {
     var request =
-        ladderRequest(
-            decisionRequest,
-            decision,
-            transcodeDecisionService.audioSteps(decisionRequest, decision));
+        ladderRequest(decisionRequest, decision)
+            .audioSteps(transcodeDecisionService.audioSteps(decisionRequest, decision))
+            .stepCost(
+                step -> transcodeDecisionService.audioStepCost(decisionRequest, decision, step))
+            .build();
     var ladder = qualityLadderService.generateVariants(request);
     return ladder.inPlaylistOrder(request.stepCost().applyAsLong(ladder.audio()));
   }
 
+  // In Auto a copy lists the encoded variants of Auto's ladder below it (ADR 0050). They keep the
+  // copy's audio, because every variant shares its audio renditions (ADR 0043).
+  private List<QualityVariant> lowerVariantsOf(
+      TranscodeDecisionRequest decisionRequest, TranscodeDecision copy) {
+    var lowerVariant = copy.lowerVariantDecision();
+    if (lowerVariant.isEmpty()) {
+      return List.of();
+    }
+
+    var copyAudio = transcodeDecisionService.audioSteps(decisionRequest, copy).sessionAudio();
+    var request =
+        ladderRequest(decisionRequest, lowerVariant.get())
+            .audioSteps(new AudioSteps(List.of(copyAudio)))
+            .stepCost(step -> transcodeDecisionService.audioStepCost(decisionRequest, copy, step))
+            .build();
+    return qualityLadderService.variantsBelowCopy(
+        request, transcodeDecisionService.knownCopyBandwidth(decisionRequest, copy));
+  }
+
   // The stream session refuses an encode without an output frame rate before it sizes a variant.
-  private QualityLadderRequest ladderRequest(
-      TranscodeDecisionRequest decisionRequest, TranscodeDecision encode, AudioSteps audioSteps) {
+  private static QualityLadderRequest.QualityLadderRequestBuilder ladderRequest(
+      TranscodeDecisionRequest decisionRequest, TranscodeDecision encode) {
     return QualityLadderRequest.builder()
         .probe(decisionRequest.source())
         .viewerLimits(decisionRequest.viewerLimits().forEncodedLadder())
         .capabilityDeclaration(decisionRequest.capabilityDeclaration())
         .codecProfile(encode.encodeCodecProfile().orElseThrow())
         .encodeFormat(encode.videoEncodeFormat())
-        .frameRate(encode.outputFrameRate().orElseThrow())
-        .audioSteps(audioSteps)
-        .stepCost(step -> transcodeDecisionService.audioStepCost(decisionRequest, encode, step))
-        .build();
+        .frameRate(encode.outputFrameRate().orElseThrow());
   }
 
   // Creating a stream session starts one job attempt, so a session needs one free slot whatever
