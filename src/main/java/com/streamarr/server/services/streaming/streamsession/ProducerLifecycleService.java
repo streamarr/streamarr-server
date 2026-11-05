@@ -382,7 +382,7 @@ public class ProducerLifecycleService {
                   .startFirst(variant);
               return current;
             });
-    publishUnmeasuredCopyStart(started);
+    publishUnmeasuredCopyStart(started, variantLabel);
     return started;
   }
 
@@ -444,8 +444,8 @@ public class ProducerLifecycleService {
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
   // accepts no bitrate scan chunk from the start of a job attempt, so no chunk of the scan that
   // the library then moves forward starts on the job attempt's worker (ADR 0054).
-  private void publishUnmeasuredCopyStart(StreamSession session) {
-    if (!session.getTranscodeDecision().transcodeMode().copiesVideo()
+  private void publishUnmeasuredCopyStart(StreamSession session, String variantLabel) {
+    if (!session.decisionOf(variantLabel).transcodeMode().copiesVideo()
         || session.getMediaProbe().streamMeasurements().isPresent()) {
       return;
     }

@@ -61,7 +61,7 @@ final class VariantJobRequests {
         .audioStreamEnds(audioStreamEnds(session))
         .exactSegmentStarts(MediaSegmentTimelines.exactSegmentStartsOf(session, timeline))
         .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
-        .transcodeDecision(session.getTranscodeDecision())
+        .transcodeDecision(session.decisionOf(variantLabel))
         .startSequenceNumber(startSequenceNumber)
         .mediaSegmentCount(timeline.mediaSegmentCount())
         .advertisedEnd(advertisedEnd(timeline));
