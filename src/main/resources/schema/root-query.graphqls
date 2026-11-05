@@ -116,4 +116,5 @@ type Query {
     ): ProfileActivityConnection!
     encoderPresetSetting: EncoderPresetSetting!
     idleSegmentRetentionSetting: IdleSegmentRetentionSetting!
+    uploadBudgetSetting: UploadBudgetSetting!
 }
