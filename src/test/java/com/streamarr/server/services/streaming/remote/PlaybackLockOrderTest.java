@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,7 +116,7 @@ class PlaybackLockOrderTest {
             .filter(found -> found.getPlaybackSessionId().equals(command.playbackSessionId()))
             .findFirst()
             .orElseThrow();
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     var registration = session.getRegistration();
     return new Viewer(
         started,

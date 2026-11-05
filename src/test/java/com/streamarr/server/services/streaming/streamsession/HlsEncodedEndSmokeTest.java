@@ -4,6 +4,7 @@ import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -546,7 +547,7 @@ class HlsEncodedEndSmokeTest {
             .build();
     runtimeRegistry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 

@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -374,7 +375,7 @@ class HeldSegmentRequestConcurrencyIT {
     registry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
     startedSessionIds.add(session.getStreamSessionId());
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     var job = worker.nextJob();
     var delivery = deliverAsync(session);
     transcodeExecutor.awaitLooks(1);
@@ -467,7 +468,7 @@ class HeldSegmentRequestConcurrencyIT {
       registry.register(session);
       segmentStore.acceptSegmentsOf(session.getRegistration());
       startedSessionIds.add(session.getStreamSessionId());
-      rig.lifecycle().startFirstListedVariant(session);
+      rig.lifecycle().startListedVariant(session, firstListedVariant(session));
       var job = encodingWorker.nextJob();
       var delivery =
           requests.submit(() ->
@@ -502,7 +503,7 @@ class HeldSegmentRequestConcurrencyIT {
     registry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
     startedSessionIds.add(session.getStreamSessionId());
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     return session;
   }
 

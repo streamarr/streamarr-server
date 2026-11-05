@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProg
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -621,7 +622,7 @@ class AudioRenditionProducerDemandTest {
   private UUID started(StreamSession session) {
     runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session.getStreamSessionId();
   }
 

@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
@@ -470,7 +471,7 @@ class RemoteFormatFailureIT {
     try (var rig = new FailureRig(events, mergedPlainGridEncodeSession());
         var worker = new TestWorker(rig);
         var tasks = Executors.newVirtualThreadPerTaskExecutor()) {
-      rig.streaming.lifecycle().startFirstListedVariant(rig.session);
+      rig.streaming.lifecycle().startListedVariant(rig.session, firstListedVariant(rig.session));
       var failed = worker.nextJob();
       worker.fail(failed, JobAttemptFailure.JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED);
       rig.awaitStopped();
