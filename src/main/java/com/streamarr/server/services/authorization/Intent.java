@@ -360,4 +360,10 @@ public sealed interface Intent {
 
   /** Mark the signed-in Account's own Notifications read: the same seats as viewing them. */
   record MarkNotificationsRead() implements UnitIntent {}
+
+  /** Read the server's total upload budget; a whole-surface gate. */
+  record ViewUploadBudget() implements UnitIntent {}
+
+  /** Change the server's total upload budget; a whole-surface gate. */
+  record ChangeUploadBudget() implements UnitIntent {}
 }

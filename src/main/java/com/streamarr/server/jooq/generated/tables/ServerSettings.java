@@ -123,6 +123,12 @@ public class ServerSettings extends TableImpl<ServerSettingsRecord> {
      */
     public final TableField<ServerSettingsRecord, Integer> SHARE_CODE_LIMIT = createField(DSL.name("share_code_limit"), SQLDataType.INTEGER.nullable(false).defaultValue(DSL.field(DSL.raw("10"), SQLDataType.INTEGER)), this, "");
 
+    /**
+     * The column
+     * <code>public.server_settings.internet_upload_megabits_per_second</code>.
+     */
+    public final TableField<ServerSettingsRecord, Integer> INTERNET_UPLOAD_MEGABITS_PER_SECOND = createField(DSL.name("internet_upload_megabits_per_second"), SQLDataType.INTEGER, this, "");
+
     private ServerSettings(Name alias, Table<ServerSettingsRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -172,6 +178,7 @@ public class ServerSettings extends TableImpl<ServerSettingsRecord> {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("chk_server_settings_encoder_preset"), "((encoder_preset = ANY (ARRAY['AUTOMATIC'::text, 'SUPERFAST'::text, 'VERYFAST'::text, 'FASTER'::text, 'FAST'::text, 'MEDIUM'::text, 'SLOW'::text, 'SLOWER'::text, 'VERYSLOW'::text])))", true),
             Internal.createCheck(this, DSL.name("chk_server_settings_idle_segment_retention_minutes"), "(((idle_segment_retention_minutes >= 5) AND (idle_segment_retention_minutes <= 10080)))", true),
+            Internal.createCheck(this, DSL.name("chk_server_settings_internet_upload_megabits_per_second"), "(((internet_upload_megabits_per_second >= 1) AND (internet_upload_megabits_per_second <= 10000)))", true),
             Internal.createCheck(this, DSL.name("chk_server_settings_invitation_lifetime_hours"), "(((invitation_lifetime_hours >= 1) AND (invitation_lifetime_hours <= 720)))", true),
             Internal.createCheck(this, DSL.name("chk_server_settings_notification_retention_days"), "(((notification_retention_days >= 1) AND (notification_retention_days <= 365)))", true),
             Internal.createCheck(this, DSL.name("chk_server_settings_share_code_lifetime_hours"), "(((share_code_lifetime_hours >= 1) AND (share_code_lifetime_hours <= 720)))", true),

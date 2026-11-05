@@ -37,6 +37,7 @@ public final class ServerSettingsTestSupport {
                 .set(
                     SERVER_SETTINGS.SHARE_CODE_LIMIT,
                     DSL.defaultValue(SERVER_SETTINGS.SHARE_CODE_LIMIT))
+                .setNull(SERVER_SETTINGS.INTERNET_UPLOAD_MEGABITS_PER_SECOND)
                 .execute());
   }
 

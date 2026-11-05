@@ -207,6 +207,22 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         return (Integer) get(12);
     }
 
+    /**
+     * Setter for
+     * <code>public.server_settings.internet_upload_megabits_per_second</code>.
+     */
+    public void setInternetUploadMegabitsPerSecond(Integer value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for
+     * <code>public.server_settings.internet_upload_megabits_per_second</code>.
+     */
+    public Integer getInternetUploadMegabitsPerSecond() {
+        return (Integer) get(13);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -230,7 +246,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
     /**
      * Create a detached, initialised ServerSettingsRecord
      */
-    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unknownEmailLoginKey, Integer notificationRetentionDays, Integer shareCodeLifetimeHours, Integer invitationLifetimeHours, Integer shareCodeLimit) {
+    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unknownEmailLoginKey, Integer notificationRetentionDays, Integer shareCodeLifetimeHours, Integer invitationLifetimeHours, Integer shareCodeLimit, Integer internetUploadMegabitsPerSecond) {
         super(ServerSettings.SERVER_SETTINGS);
 
         setId(id);
@@ -246,6 +262,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         setShareCodeLifetimeHours(shareCodeLifetimeHours);
         setInvitationLifetimeHours(invitationLifetimeHours);
         setShareCodeLimit(shareCodeLimit);
+        setInternetUploadMegabitsPerSecond(internetUploadMegabitsPerSecond);
         resetTouchedOnNotNull();
     }
 }
