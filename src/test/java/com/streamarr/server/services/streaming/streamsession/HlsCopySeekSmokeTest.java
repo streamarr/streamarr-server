@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
+import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -26,6 +27,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.Fmp4Fixture;
+import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.fixtures.UploadBudgetFixture;
@@ -69,9 +71,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Real-FFmpeg proof that a stream copy seeks to the keyframe opening the requested segment, a
- * replacement delivering the same video samples even across merged slots (ADR 0093), and that a
- * copy whose audio long outlasts its video keeps its producer while copying that audio.
+ * Real-FFmpeg proof that a stream copy seeks to the keyframe that opens the requested segment (ADR
+ * 0093), that a copy keeps its producer while it copies audio that outlasts its video, and that an
+ * encoded lower variant beside a copy starts only on the player's request (ADR 0050).
  */
 @Tag("SmokeTest")
 @DisplayName("HLS Stream Copy Seek Smoke Tests")
@@ -164,6 +166,36 @@ class HlsCopySeekSmokeTest {
         exec ffmpeg "${paced[@]}"
       fi
       """;
+
+  // 854x480 noise at 24 fps with a keyframe every 2 s keeps the copy's bitrate above the 360p
+  // variant's, so Auto lists that variant beside the copy.
+  private static final List<String> NOISY_480P =
+      List.of(
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=size=854x480:duration=36:rate=24,noise=alls=40:allf=t",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440:duration=36",
+          "-c:v",
+          "libx264",
+          "-pix_fmt",
+          "yuv420p",
+          "-crf",
+          "18",
+          "-g",
+          "48",
+          "-keyint_min",
+          "48",
+          "-sc_threshold",
+          "0",
+          "-c:a",
+          "aac",
+          "-shortest",
+          "-f",
+          "matroska");
 
   private FakeMediaFileRepository mediaFileRepository;
   private FakeMediaFileContainerInfoRepository probeRepository;
@@ -334,6 +366,42 @@ class HlsCopySeekSmokeTest {
     assertThat(videoPresentationTimes(session))
         .as("the replacement's segment 2 holds the same video as the copy from the start")
         .isEqualTo(fromStart);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a lower variant's encode at its segment's start when the player first requests"
+          + " the segment beside a running copy")
+  void shouldStartALowerVariantsEncodeAtItsSegmentsStartWhenThePlayerFirstRequestsItBesideACopy()
+      throws Exception {
+    var source =
+        workerFixture.worker().generateMedia(sourceRoot.resolve("noisy-480p.mkv"), NOISY_480P);
+    storeProbeWithKeyframes(source);
+    var session = createSession(source);
+    var registration = session.getRegistration();
+    var lowerSegment = "360p/" + SegmentNames.mediaSegmentName(1);
+
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(session.getVariants()).extracting(QualityVariant::label).contains("360p");
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .until(() -> segmentStore.segmentExists(registration, SegmentNames.mediaSegmentName(0)));
+    assertThat(transcodeExecutor.isRunning(registration, StreamSession.defaultVariant())).isTrue();
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
+
+    var delivery = coordinator.deliver(registration, "360p", lowerSegment);
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(
+            Fmp4Fixture.avcCodecString(
+                StoredSegments.bytes(segmentStore, registration, "360p/init.mp4")))
+        .isEqualTo("avc1.64001E");
+    assertThat(
+            Fmp4Fixture.firstVideoPresentationTime(
+                Fmp4Fixture.withInitializationSegmentBeside(
+                    segmentStore, registration, lowerSegment)))
+        .as("the encode forces a keyframe at the start of the copy's segment 1")
+        .isCloseTo(SEGMENT_SECONDS, within(0.05));
   }
 
   static Stream<Arguments> irregularKeyframeSources() {
