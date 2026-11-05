@@ -8150,6 +8150,30 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should start the first-listed variant in the place of the variant that creation started"
+          + " when the first playlist no longer leaves the first-listed variant out")
+  void shouldStartTheFirstListedVariantInThePlaceOfTheCreationStartedVariantWhenTheBudgetFrees() {
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    // Creation starts 360p instead of 480p, and two other encodes take the rest of the workers' 3
+    // job slots. The copy ends before the player reads its playlist, so 480p fits again.
+    transcodeExecutor.limitJobSlots(3);
+    var copy = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    for (var encode = 0; encode < 2; encode++) {
+      accepted(service.createSession(localNetworkEncode()));
+    }
+
+    service.endStreamSession(copy.getRegistration());
+
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+
+    assertThat(coordinator.deliver(session.getRegistration(), "480p", "480p/init.mp4"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep the playlist whole when the upload budget turns on after creation and no worker"
           + " has a free job slot for the variants that the budget keeps")
   void shouldKeepThePlaylistWholeWhenNoWorkerHasAFreeJobSlotForTheKeptVariants() {
