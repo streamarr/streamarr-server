@@ -30,6 +30,7 @@ import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -60,6 +61,7 @@ public class StreamSessionService implements StreamingService {
   private final ProducerLifecycleService producerLifecycle;
   private final SessionDeliveryCleanup deliveryCoordinator;
   private final UnservedSegments unservedSegments;
+  private final UploadBudget uploadBudget;
   private final SessionMedia.Chooser sessionMedia;
   private final StartDecider startDecider;
   private final VariantWakes variantWakes;
@@ -82,6 +84,7 @@ public class StreamSessionService implements StreamingService {
       MeterRegistry meterRegistry,
       @NonNull ServerSettingsService serverSettings,
       @NonNull UnservedSegments unservedSegments,
+      @NonNull UploadBudget uploadBudget,
       @NonNull SessionMedia.Chooser sessionMedia,
       @NonNull VariantWakes variantWakes,
       Clock clock) {
@@ -94,6 +97,7 @@ public class StreamSessionService implements StreamingService {
     this.producerLifecycle = producerLifecycle;
     this.deliveryCoordinator = deliveryCoordinator;
     this.unservedSegments = unservedSegments;
+    this.uploadBudget = uploadBudget;
     this.sessionMedia = sessionMedia;
     this.variantWakes = variantWakes;
     this.clock = clock == null ? Clock.systemUTC() : clock;
@@ -184,10 +188,7 @@ public class StreamSessionService implements StreamingService {
     }
 
     try {
-      var started =
-          plan.asksFullWorkers()
-              ? starting.firstStart().start(session)
-              : producerLifecycle.startFirstListedVariant(session);
+      var started = startUnlessWithheld(starting.firstStart(), plan, session);
       log.info(
           "Created streaming session {} for media file {} (mode: {}, variants: {})",
           started.getStreamSessionId(),
@@ -235,6 +236,19 @@ public class StreamSessionService implements StreamingService {
     }
 
     return session;
+  }
+
+  // A variant that the upload budget leaves out of the playlist would run for no player, so the top
+  // variant that stays starts when the server serves the playlist instead (ADR 0104).
+  private StreamSession startUnlessWithheld(
+      FirstStart firstStart, StartDecision.Hls plan, StreamSession session) {
+    if (uploadBudget.isWithheldFromPlaylist(session, VariantMedia.firstListed(session))) {
+      return session;
+    }
+
+    return plan.asksFullWorkers()
+        ? firstStart.start(session)
+        : producerLifecycle.startFirstListedVariant(session);
   }
 
   @Override
@@ -320,6 +334,7 @@ public class StreamSessionService implements StreamingService {
         .subtitleModeAfterOff(media.subtitleModeAfterOff())
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
+        .networkRoute(command.networkRoute())
         .createdAt(Instant.now());
   }
 

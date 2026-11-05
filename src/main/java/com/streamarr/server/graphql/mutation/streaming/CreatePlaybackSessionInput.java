@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.mutation.streaming;
 
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.graphql.dto.StreamingOptionsInput;
 
 public record CreatePlaybackSessionInput(
@@ -8,4 +9,5 @@ public record CreatePlaybackSessionInput(
     StreamingOptionsInput options,
     ClientCapabilityDeclarationInput capabilities,
     Double startPositionSeconds,
-    Integer subtitleTrackPosition) {}
+    Integer subtitleTrackPosition,
+    NetworkRoute networkRoute) {}

@@ -26,6 +26,7 @@ import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -411,6 +412,36 @@ public class ProducerLifecycleService {
     return media.untrackedTimeout();
   }
 
+  /**
+   * Starts the first of the variants that a served multivariant playlist lists, unless a listed one
+   * runs, so that it holds a job slot before the player requests it (ADR 0104). Answers whether a
+   * listed variant runs afterward.
+   */
+  boolean startTopListedVariantUnlessOneRuns(StreamSession session, List<String> listedVariants) {
+    var registration = session.getRegistration();
+    return withSessionVariants(
+        registration,
+        lookup -> {
+          var owner = lookup.find();
+          var current = runtimeRegistry.find(registration);
+          if (owner.isEmpty() || current.isEmpty()) {
+            return false;
+          }
+
+          var top = media.of(current.get(), listedVariants.getFirst());
+          return owner.get().startTopListedUnlessOneRuns(top, listedVariants);
+        });
+  }
+
+  /**
+   * Whether the variant can serve its player without waiting for room: its job attempt runs, or a
+   * worker job slot is free for its start.
+   */
+  boolean isRunningOrStartable(StreamSession session, String variantLabel) {
+    return dispatch.getJobAttemptControl().isRunning(session.getRegistration(), variantLabel)
+        || dispatch.hasRoomFor(media.of(session, variantLabel));
+  }
+
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
   // accepts no bitrate scan chunk from the start of a job attempt, so no chunk of the scan that
   // the library then moves forward starts on the job attempt's worker (ADR 0054).
@@ -753,7 +784,11 @@ public class ProducerLifecycleService {
     return media.of(session, requestedVariant(session)).producedRangeAround(position);
   }
 
-  private String requestedVariant(StreamSession session) {
+  /**
+   * The variant of the player's newest media-segment request, or the first-listed variant before
+   * the player requests a media segment.
+   */
+  String requestedVariant(StreamSession session) {
     return selection(session.getRegistration())
         .map(VariantSwitchState::requestedLabel)
         .orElseGet(() -> VariantMedia.firstListed(session));

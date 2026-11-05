@@ -28,6 +28,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.ShortCopy;
@@ -728,6 +729,7 @@ class ImageSubtitleTrackSwitchTest {
     return accepted(
         playback.start(
             StartPlaybackSessionCommand.builder()
+                .networkRoute(NetworkRoute.INTERNET)
                 .playbackSessionId(UUID.randomUUID())
                 .mediaFileId(rig.storeFile(request))
                 .identity(viewer)

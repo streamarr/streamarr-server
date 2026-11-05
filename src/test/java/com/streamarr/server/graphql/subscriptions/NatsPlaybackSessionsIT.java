@@ -456,7 +456,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
             """
             mutation {
               createPlaybackSession(
-                input: {playbackSessionId: "%s", mediaFileId: "%s", capabilities: %s}
+                input: {playbackSessionId: "%s", mediaFileId: "%s", networkRoute: INTERNET, capabilities: %s}
               ) {
                 playbackSession { id }
               }

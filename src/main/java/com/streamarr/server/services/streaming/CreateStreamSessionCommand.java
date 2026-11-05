@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
@@ -33,6 +34,7 @@ public record CreateStreamSessionCommand(
     @NonNull AuthenticatedIdentity identity,
     @NonNull StreamingOptions options,
     @NonNull ClientCapabilityDeclaration capabilityDeclaration,
+    @NonNull NetworkRoute networkRoute,
     @NonNull VideoFormatConstraint videoFormatConstraint,
     @NonNull Set<String> excludedEncodeCodecFamilies,
     @NonNull Set<EncodeFormat> excludedEncodeFormats,
@@ -99,6 +101,7 @@ public record CreateStreamSessionCommand(
           identity,
           options,
           capabilityDeclaration,
+          networkRoute,
           videoFormatConstraint,
           excludedEncodeCodecFamilies,
           excludedEncodeFormats,

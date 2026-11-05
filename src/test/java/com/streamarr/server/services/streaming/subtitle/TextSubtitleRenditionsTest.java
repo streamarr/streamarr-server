@@ -48,6 +48,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
@@ -126,7 +127,8 @@ class TextSubtitleRenditionsTest {
       new FakeMediaFileContainerInfoRepository();
   private final FakeSubtitleExtractionRepository extractions =
       new FakeSubtitleExtractionRepository();
-  private final HlsPlaylistService playlists = new HlsPlaylistService(PROPERTIES);
+  private final HlsPlaylistService playlists =
+      new HlsPlaylistService(PROPERTIES, UploadBudgetFixture.OFF);
   private final Map<UUID, List<StreamInfo>> subtitleStreams = new HashMap<>();
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private SubtitleDocumentStore documents;

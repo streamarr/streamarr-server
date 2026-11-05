@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import java.time.Duration;
@@ -11,9 +12,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Every format attempt of the playback session replays the options and capability declaration. A
- * format attempt starts at {@code startPosition} until playback moves from it, and on the subtitle
- * track at {@code subtitleTrackPosition} until the viewer switches subtitle tracks.
+ * Every format attempt of the playback session replays the options, capability declaration and
+ * network route. A format attempt starts at {@code startPosition} until playback moves from it, and
+ * on the subtitle track at {@code subtitleTrackPosition} until the viewer switches subtitle tracks.
  */
 @Builder
 public record StartPlaybackSessionCommand(
@@ -23,7 +24,8 @@ public record StartPlaybackSessionCommand(
     @NonNull StreamingOptions options,
     @NonNull ClientCapabilityDeclaration capabilityDeclaration,
     @NonNull Optional<Duration> startPosition,
-    @NonNull OptionalInt subtitleTrackPosition) {
+    @NonNull OptionalInt subtitleTrackPosition,
+    @NonNull NetworkRoute networkRoute) {
 
   // Lombok builder default — its generated setter assigns it
   @SuppressWarnings({"java:S1068", "java:S9438"})

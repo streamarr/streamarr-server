@@ -14,12 +14,14 @@ body:graphql {
   mutation CreatePlaybackSession(
     $playbackSessionId: ID!
     $mediaFileId: ID!
+    $networkRoute: NetworkRoute!
     $capabilities: ClientCapabilityDeclarationInput!
   ) {
     createPlaybackSession(
       input: {
         playbackSessionId: $playbackSessionId
         mediaFileId: $mediaFileId
+        networkRoute: $networkRoute
         capabilities: $capabilities
       }
     ) {
@@ -76,6 +78,7 @@ body:graphql:vars {
   {
     "playbackSessionId": "{{PLAYBACK_SESSION_ID}}",
     "mediaFileId": "{{MEDIA_FILE_ID}}",
+    "networkRoute": "LOCAL_NETWORK",
     "capabilities": {
       "video": [
         {

@@ -10,6 +10,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -25,6 +26,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ConformanceClient;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
@@ -101,7 +103,7 @@ record ConformanceCell(
     }
 
     var streamInfs =
-        new HlsPlaylistService(PROPERTIES)
+        new HlsPlaylistService(PROPERTIES, UploadBudgetFixture.OFF)
             .generateMultivariantPlaylist(session, "conformance")
             .lines()
             .filter(line -> line.startsWith("#EXT-X-STREAM-INF:"))
@@ -151,6 +153,7 @@ record ConformanceCell(
                 .size(1_000_000L)
                 .build());
     return StartPlaybackSessionCommand.builder()
+        .networkRoute(NetworkRoute.INTERNET)
         .playbackSessionId(UUID.randomUUID())
         .mediaFileId(file.getId())
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))

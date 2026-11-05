@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import java.time.Duration;
@@ -67,7 +68,8 @@ class AudioRenditionPlaylistTest {
           StreamingProperties.builder()
               .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
               .sessionTimeout(Duration.ofSeconds(60))
-              .build());
+              .build(),
+          UploadBudgetFixture.OFF);
 
   @BeforeEach
   void deliverAudioRenditions() {

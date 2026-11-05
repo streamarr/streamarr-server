@@ -2,25 +2,98 @@ package com.streamarr.server.services.streaming.playlist;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylist;
 import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.function.Supplier;
 import lombok.NonNull;
 
 /** A variant's BANDWIDTH and AVERAGE-BANDWIDTH in the multivariant playlist (RFC 8216 §4.3.4.2). */
-record VariantBandwidth(long peak, long average) {
+public record VariantBandwidth(long peak, long average) {
 
   // RFC 8216 §4.3.4.2: BANDWIDTH is the peak segment bit rate, AVERAGE-BANDWIDTH the average. An
   // encoded variant or an unmeasured copy knows only an average, so BANDWIDTH adds headroom for
   // container overhead and rate variation (ADR 0044).
   private static final int PEAK_HEADROOM_PERCENT = 20;
+
+  private static final long MILLIS_PER_SECOND = 1_000;
+
+  /**
+   * The average bitrate at which a stream session that plays the variant counts against the upload
+   * budget (ADR 0104): the variant's AVERAGE-BANDWIDTH, or the source file's average for direct
+   * play. A variant that the stream session does not offer sends nothing.
+   */
+  public static long averageOf(
+      @NonNull StreamSession session,
+      @NonNull String variantLabel,
+      @NonNull StreamingProperties properties) {
+    if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
+      return sourceFileAverage(session.getMediaProbe());
+    }
+
+    if (!session.offersVariant(variantLabel)) {
+      return 0;
+    }
+
+    var renditions = countedRenditions(session, properties);
+    return session.getVariants().stream()
+        .filter(variant -> variant.label().equals(variantLabel))
+        .mapToLong(variant -> averageOfEncoded(variant, renditions))
+        .findFirst()
+        .orElseGet(() ->
+            averageOfCopy(renditions, CopyMediaPlaylist.of(session.getMediaProbe(), properties)));
+  }
+
+  // Direct play sends the whole source file. The probed container bitrate stands in until the
+  // bitrate scan has measured every video stream (ADR 0054).
+  private static long sourceFileAverage(MediaProbe probe) {
+    var durationMillis = probe.duration().toMillis();
+    var measurements = probe.streamMeasurements();
+    if (measurements.isEmpty()
+        || durationMillis <= 0
+        || !measuresEveryVideoStream(probe, measurements.get())) {
+      return probe.bitrate();
+    }
+
+    var measuredBits =
+        measurements.get().streams().stream()
+            .map(stream -> BigInteger.valueOf(stream.measuredBytes()))
+            .reduce(BigInteger.ZERO, BigInteger::add)
+            .shiftLeft(3);
+    return new BigDecimal(measuredBits.multiply(BigInteger.valueOf(MILLIS_PER_SECOND)))
+        .divide(BigDecimal.valueOf(durationMillis), 0, RoundingMode.CEILING)
+        .min(BigDecimal.valueOf(Long.MAX_VALUE))
+        .longValueExact();
+  }
+
+  private static boolean measuresEveryVideoStream(
+      MediaProbe probe, StreamMeasurements measurements) {
+    return probe.streams().stream()
+        .filter(stream -> "video".equals(stream.codecType()))
+        .allMatch(stream -> measurements.stream(stream.index()).isPresent());
+  }
+
+  private static long averageOfEncoded(
+      QualityVariant variant, List<CountedAudioRendition> renditions) {
+    return variant.averageBandwidth(CountedAudioRendition.largestCount(renditions));
+  }
+
+  private static long averageOfCopy(
+      List<CountedAudioRendition> renditions, CopyMediaPlaylist playlist) {
+    return VideoCopyBandwidth.averageBandwidthOfRenditions(renditions, playlist);
+  }
 
   /**
    * An encoded variant adds headroom to its average (ADR 0054), or beside a FLAC or ALAC encode to
@@ -31,7 +104,7 @@ record VariantBandwidth(long peak, long average) {
       @NonNull QualityVariant variant,
       @NonNull StreamingProperties properties) {
     var renditions = countedRenditions(session, properties);
-    var average = variant.averageBandwidth(CountedAudioRendition.largestCount(renditions));
+    var average = averageOfEncoded(variant, renditions);
     var losslessPeak =
         largestPeakBesideLossless(
             renditions,
@@ -54,7 +127,7 @@ record VariantBandwidth(long peak, long average) {
     var probe = session.getMediaProbe();
     var renditions = countedRenditions(session, properties);
     var playlist = CopyMediaPlaylist.of(probe, properties);
-    var average = VideoCopyBandwidth.averageBandwidthOfRenditions(renditions, playlist);
+    var average = averageOfCopy(renditions, playlist);
     var peak = VideoCopyBandwidth.peakBandwidthOfRenditions(renditions, playlist);
     if (peak.isPresent()) {
       return new VariantBandwidth(peak.getAsLong(), average);

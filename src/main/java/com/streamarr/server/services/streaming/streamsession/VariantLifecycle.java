@@ -71,11 +71,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final Optional<String> startOnDemand(VariantMedia media, SegmentRequest request, int index) {
-    waitForRoom.startOver();
-    try {
-      dispatch.start(media, index);
-    } catch (TranscodeException refusal) {
-      return Optional.of(refusal.getMessage());
+    var refusal = tryStart(media, index);
+    if (refusal.isPresent()) {
+      return refusal;
     }
 
     positionedBy = request;
@@ -84,6 +82,33 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         media.label(),
         media.id(),
         index);
+    return Optional.empty();
+  }
+
+  // No request positions this start, so an earlier one no longer positions the variant.
+  final Optional<String> startForPlaylist(VariantMedia media, int index) {
+    var refusal = tryStart(media, index);
+    if (refusal.isPresent()) {
+      return refusal;
+    }
+
+    positionedBy = null;
+    log.info(
+        "Started variant {} of session {} for its playlist at segment {}",
+        media.label(),
+        media.id(),
+        index);
+    return Optional.empty();
+  }
+
+  private Optional<String> tryStart(VariantMedia media, int index) {
+    waitForRoom.startOver();
+    try {
+      dispatch.start(media, index);
+    } catch (TranscodeException refusal) {
+      return Optional.of(refusal.getMessage());
+    }
+
     return Optional.empty();
   }
 
@@ -299,13 +324,17 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   // Where one recovery pass ends.
-  sealed interface Settled permits Finished, NeedsRoom {}
+  sealed interface Settled permits Finished, NeedsRoom, NeedsPlaylistPlace {}
 
   record Finished(@NonNull RecoveryResult result) implements Settled {}
 
   // Every worker that can run the variant is full, and one of the stream session's other variants
   // may make room there.
   record NeedsRoom(@NonNull Set<ExecutionTargetId> fullWorkers) implements Settled {}
+
+  // The request may take the place of the variant that the server started for the playlist, and
+  // recovers once more whether or not it does (ADR 0089).
+  record NeedsPlaylistPlace(@NonNull Set<ExecutionTargetId> fullWorkers) implements Settled {}
 
   // The workers found full in this pass are skipped until it ends: each keeps its try (ADR 0019).
   private record Pending(
@@ -490,8 +519,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     delivery.observeRefusal(handle.attemptId(), refusingWorker);
     delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
     var untried = delivery.nextTarget(eligible, pending.fullTargets());
-    if (untried.isEmpty() && asksForRoom(media, pending)) {
-      return needsRoom(media, pending);
+    var room = untried.isPresent() ? Optional.<Settled>empty() : roomToAskFor(media, pending);
+    if (room.isPresent()) {
+      return room.get();
     }
 
     var asked =
@@ -552,18 +582,24 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   // Asks for room only once every remaining worker refused as full, and only on those workers, so
   // a free job slot elsewhere starts the attempt before any variant stops (ADR 0089).
-  private boolean asksForRoom(VariantMedia media, Pending pending) {
+  private Optional<Settled> roomToAskFor(VariantMedia media, Pending pending) {
     var request = pending.request();
     if (pending.fullTargets().isEmpty() || request.ownRoom() != OwnRoom.NOT_LOOKED_FOR) {
-      return false;
+      return Optional.empty();
     }
 
-    // Only a worker's refusal at its maximum lets an initialization request stop a producer.
+    if (request.switches().mayTakePlaylistPlace(request.segment())) {
+      return Optional.of(new NeedsPlaylistPlace(Set.copyOf(pending.fullTargets())));
+    }
+
+    // Only a worker's refusal at its maximum lets any other initialization request stop a producer.
     var refusedAtMaximum =
         pending.fullTargets().stream().anyMatch(delivery.fullTargets()::contains);
-    return refusedAtMaximum
-        ? request.makesRoomOnceRefused(media.session())
-        : request.makesRoomForReplacementAttempt();
+    var makesRoom =
+        refusedAtMaximum
+            ? request.makesRoomOnceRefused(media.session())
+            : request.makesRoomForReplacementAttempt();
+    return makesRoom ? Optional.of(needsRoom(media, pending)) : Optional.empty();
   }
 
   private static NeedsRoom needsRoom(VariantMedia media, Pending pending) {

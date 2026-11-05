@@ -35,7 +35,8 @@ public sealed interface StreamSessionDto {
       Double mediaEndSeconds,
       Double startPositionSeconds,
       SubtitleRendition startingSubtitleRendition,
-      Integer burnedInSubtitleTrackPosition)
+      Integer burnedInSubtitleTrackPosition,
+      String uploadBudgetUse)
       implements StreamSessionDto {
 
     public static class HlsStreamSessionBuilder {
@@ -65,7 +66,8 @@ public sealed interface StreamSessionDto {
       List<SubtitleTrack> subtitleTracks,
       List<PgsTrack> pgsTracks,
       Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>> replacementSubtitleTrackReader,
-      List<Font> fonts)
+      List<Font> fonts,
+      String uploadBudgetUse)
       implements StreamSessionDto {
 
     public static class DirectPlayStreamSessionBuilder {

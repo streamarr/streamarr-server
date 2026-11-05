@@ -1,6 +1,7 @@
 package com.streamarr.server.fixtures;
 
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionDetails;
@@ -41,6 +42,7 @@ public class PlaybackSessionDetailsFixture {
         .mediaEnd(Duration.ofMinutes(90))
         .signedDecisions("signed-decisions-of-the-details")
         .videoRange(VideoRange.SDR)
+        .uploadBudgetUse(UploadBudgetUse.BUDGET_OFF)
         .startPosition(Optional.empty())
         .subtitleTracks(List.of())
         .pgsDocuments(List.of())

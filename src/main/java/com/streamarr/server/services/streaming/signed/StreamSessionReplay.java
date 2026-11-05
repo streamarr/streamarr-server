@@ -83,6 +83,7 @@ final class StreamSessionReplay {
                     .mapToObj(Duration::ofNanos)
                     .findFirst()
                     .orElse(null))
+            .networkRoute(decisions.networkRoute())
             .createdAt(stored.now());
     // A record that the stored probe contradicts fails a decision's own checks.
     try {

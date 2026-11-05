@@ -11,6 +11,7 @@ import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.VideoRange;
 import java.util.List;
@@ -37,6 +38,7 @@ public record SignedDecisions(
     // The track number, within the subtitle extraction attempt, of the starting text rendition.
     @JsonProperty("st") @NonNull OptionalInt startingSubtitleTrackNumber,
     @JsonProperty("sp") @NonNull OptionalLong startPositionNanos,
+    @JsonProperty("nr") @NonNull NetworkRoute networkRoute,
     @JsonProperty("d") @NonNull Delivery delivery) {
 
   /** The size and modification time of the source file that the server decided from. */

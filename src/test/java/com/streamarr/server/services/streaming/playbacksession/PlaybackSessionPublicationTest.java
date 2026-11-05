@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -151,7 +152,9 @@ class PlaybackSessionPublicationTest {
             elsewhere.start(startPlaybackBuilder().identity(identityFor(owner)).build()));
     return PlaybackSessionChange.builder()
         .owner(owner)
-        .details(PlaybackSessionDetails.of(started, _ -> "signed decisions"))
+        .details(
+            PlaybackSessionDetails.of(
+                started, _ -> "signed decisions", _ -> UploadBudgetUse.BUDGET_OFF))
         .replacementSubtitleTracks(List.of())
         .build();
   }

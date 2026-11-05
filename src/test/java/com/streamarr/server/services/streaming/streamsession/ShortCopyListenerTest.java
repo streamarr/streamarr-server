@@ -28,6 +28,7 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
@@ -354,7 +355,8 @@ class ShortCopyListenerTest {
         new HlsPlaylistService(
             StreamingProperties.builder()
                 .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
-                .build());
+                .build(),
+            UploadBudgetFixture.OFF);
     assertThat(playlists.generateMediaPlaylist(copy, StreamSession.defaultVariant(), "t"))
         .contains("segment4.m4s");
     return new StartedCopy(copy, playbackRequest(initial, command));

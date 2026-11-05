@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceContainer;
@@ -181,6 +182,17 @@ class StreamSessionReplayTest {
     var rebuilt = replay(session, StreamSessionSubtitles.none());
 
     assertThat(rebuilt.getStartPosition()).contains(Duration.ofMinutes(5));
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName("Should keep the signed network route when the record is replayed")
+  void shouldKeepTheSignedNetworkRouteWhenTheRecordIsReplayed(StreamDelivery delivery) {
+    var session = sessionThatDelivers(delivery).networkRoute(NetworkRoute.LOCAL_NETWORK).build();
+
+    var rebuilt = replay(session, StreamSessionSubtitles.none());
+
+    assertThat(rebuilt.getNetworkRoute()).isEqualTo(NetworkRoute.LOCAL_NETWORK);
   }
 
   private static StreamSession replay(StreamSession session, StreamSessionSubtitles stored) {

@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
@@ -255,6 +256,8 @@ public final class PlaybackSessionMessages {
             .setMediaEnd(duration(session.mediaEnd()))
             .setSignedDecisions(session.signedDecisions())
             .setVideoRange(toProtobuf(session.videoRange(), PlaybackDecisionProto.VideoRange.class))
+            .setUploadBudgetUse(
+                toProtobuf(session.uploadBudgetUse(), PlaybackSessionProto.UploadBudgetUse.class))
             .addAllSubtitleTracks(each(session.subtitleTracks(), PlaybackSessionMessages::subtitle))
             .addAllPgsDocuments(each(session.pgsDocuments(), PlaybackSessionMessages::pgsDocument))
             .addAllFonts(each(session.fonts(), PlaybackSessionMessages::font));
@@ -278,6 +281,7 @@ public final class PlaybackSessionMessages {
         .mediaEnd(duration(required(message.hasMediaEnd(), message::getMediaEnd, "media end")))
         .signedDecisions(nonBlank(message.getSignedDecisions(), "signed decisions"))
         .videoRange(requiredFromProtobuf(message.getVideoRange(), VideoRange.class))
+        .uploadBudgetUse(requiredFromProtobuf(message.getUploadBudgetUse(), UploadBudgetUse.class))
         .startPosition(
             optional(message.hasStartPosition(), () -> duration(message.getStartPosition())))
         .subtitleTracks(each(message.getSubtitleTracksList(), PlaybackSessionMessages::subtitle))

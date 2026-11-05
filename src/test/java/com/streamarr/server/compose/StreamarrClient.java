@@ -282,7 +282,7 @@ final class StreamarrClient implements AutoCloseable {
               createPlaybackSession(
                 input: {
                   playbackSessionId: $playbackSessionId
-                  mediaFileId: $mediaFileId
+                  mediaFileId: $mediaFileId, networkRoute: INTERNET
                   capabilities: $capabilities
                   options: { quality: $quality }
                 }
