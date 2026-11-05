@@ -7948,25 +7948,20 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should start no job up front when the upload budget leaves the first-listed variant out of"
-          + " the playlist")
-  void shouldStartNoJobUpFrontWhenTheUploadBudgetLeavesTheFirstListedVariantOutOfThePlaylist() {
+      "Should start the top variant that the upload budget keeps when it creates a stream session"
+          + " whose first-listed variant the budget leaves out")
+  void shouldStartTheTopKeptVariantWhenItCreatesAStreamSessionWhoseFirstListedVariantIsLeftOut() {
     // 80% of 8 Mb/s leaves 1.4 Mb/s beside the active copy's 5 Mb/s average, so the encode's
-    // playlist leaves out its first-listed 480p and starts at 360p.
+    // playlist leaves out its first-listed 480p and keeps only 360p.
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     setInternetUploadMegabitsPerSecond(8);
 
     var session = createEncodeSession();
 
     assertThat(transcodeExecutor.getStartedRequests())
-        .extracting(TranscodeRequest::registration)
-        .doesNotContain(session.getRegistration());
-    requestAndDeliver(session, "360p", "360p/segment0.m4s");
-    assertThat(transcodeExecutor.getStartedRequests().getLast())
-        .satisfies(started -> {
-          assertThat(started.registration()).isEqualTo(session.getRegistration());
-          assertThat(started.variantLabel()).isEqualTo("360p");
-        });
+        .filteredOn(started -> started.registration().equals(session.getRegistration()))
+        .extracting(TranscodeRequest::variantLabel)
+        .containsExactly("360p");
   }
 
   @Test
@@ -8130,18 +8125,43 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep the playlist whole when no worker has a free job slot for the variants that the"
-          + " upload budget keeps")
-  void shouldKeepThePlaylistWholeWhenNoWorkerHasAFreeJobSlotForTheKeptVariants() {
-    // 80% of 8 Mb/s leaves 1.4 Mb/s beside the active copy, so the budget leaves out 480p. Three
-    // encodes take the workers' 3 job slots before the playlist is served, so 360p cannot start.
+      "Should deliver the first variant of the playlist when the worker job slots fill between"
+          + " creating the stream session and serving its first playlist")
+  void shouldDeliverThePlaylistsFirstVariantWhenTheJobSlotsFillBeforeTheFirstPlaylist() {
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    // The budget leaves out the encode's first-listed 480p. Encodes over the local network then ask
+    // for each of the workers' 3 job slots before the player reads its playlist.
     transcodeExecutor.limitJobSlots(3);
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     setInternetUploadMegabitsPerSecond(8);
     var session = createEncodeSession();
     for (var encode = 0; encode < 3; encode++) {
+      service.createSession(localNetworkEncode());
+    }
+
+    assertThat(transcodeExecutor.availableSlots()).isZero();
+
+    var firstVariant = listedVariants(session).getFirst().split("/")[0];
+    assertThat(
+            coordinator.deliver(
+                session.getRegistration(), firstVariant, firstVariant + "/segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the playlist whole when the upload budget turns on after creation and no worker"
+          + " has a free job slot for the variants that the budget keeps")
+  void shouldKeepThePlaylistWholeWhenNoWorkerHasAFreeJobSlotForTheKeptVariants() {
+    // Before the budget turns on, 480p and two other encodes take the workers' 3 job slots. The
+    // budget would then leave out 480p, but 360p could not start.
+    transcodeExecutor.limitJobSlots(3);
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var session = createEncodeSession();
+    for (var encode = 0; encode < 2; encode++) {
       accepted(service.createSession(localNetworkEncode()));
     }
+    setInternetUploadMegabitsPerSecond(8);
 
     assertThat(transcodeExecutor.availableSlots()).isZero();
 
@@ -8384,11 +8404,11 @@ class StreamSessionServiceTest {
       "Should list the first-listed variant when the top kept variant cannot start as the playlist"
           + " is served")
   void shouldListTheFirstListedVariantWhenTheTopKeptVariantCannotStartAsThePlaylistIsServed() {
-    // 80% of 8 Mb/s leaves 1.4 Mb/s beside the active copy, which would leave out the encode's
-    // first-listed 480p, but no worker takes the 360p job, so the playlist stays whole.
+    // The encode starts its first-listed 480p while the budget is off. The budget would then leave
+    // out 480p, but no worker takes the 360p job.
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    setInternetUploadMegabitsPerSecond(8);
     var session = createEncodeSession();
+    setInternetUploadMegabitsPerSecond(8);
     transcodeExecutor.failUntargetedStarts();
 
     assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
