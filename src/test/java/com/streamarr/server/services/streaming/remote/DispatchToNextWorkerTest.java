@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -112,7 +113,7 @@ class DispatchToNextWorkerTest {
             .build();
     var streamSessionId = session.getStreamSessionId();
     registry.save(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     var waiting =
         earliestArrivingSegmentRequestBuilder()
             .registration(reg(streamSessionId))

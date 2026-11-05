@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.declaring;
@@ -379,7 +380,7 @@ class ShortCopyListenerTest {
 
   private StreamSession started(StreamSession session) {
     runtimeRegistry.save(session);
-    return lifecycle.startFirstListedVariant(session);
+    return lifecycle.startListedVariant(session, firstListedVariant(session));
   }
 
   private void storeSegments(StreamSession session, int count) {

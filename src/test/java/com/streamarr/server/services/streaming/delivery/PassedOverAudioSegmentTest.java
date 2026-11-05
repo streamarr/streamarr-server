@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -654,7 +655,7 @@ class PassedOverAudioSegmentTest {
   private StreamSession started(StreamSession session) {
     runtimeRegistry.save(session);
     sessionIds.add(session.getStreamSessionId());
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     return session;
   }
 

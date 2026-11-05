@@ -283,6 +283,14 @@ public final class StreamSessionFixture {
     return session;
   }
 
+  /** The label of the variant that the stream session's multivariant playlist lists first. */
+  public static String firstListedVariant(StreamSession session) {
+    return session.getVariants().stream()
+        .findFirst()
+        .map(QualityVariant::label)
+        .orElseGet(StreamSession::defaultVariant);
+  }
+
   public static StreamSession buildActiveSession() {
     return buildActiveSessionOwnedBy(UUID.randomUUID());
   }

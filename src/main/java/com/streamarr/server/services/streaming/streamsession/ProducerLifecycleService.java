@@ -355,15 +355,13 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Starts the variant the multivariant playlist lists first at the session's current segment (ADR
+   * Starts a variant that the multivariant playlist lists, at the session's current segment (ADR
    * 0089).
    */
-  public StreamSession startFirstListedVariant(StreamSession session) {
+  public StreamSession startListedVariant(StreamSession session, String variantLabel) {
     var registration = session.getRegistration();
     var sessionId = registration.streamSessionId();
-    var shortage =
-        dispatch.shortage(
-            VariantDispatcher.requirements(session, VariantMedia.firstListed(session)));
+    var shortage = dispatch.shortage(VariantDispatcher.requirements(session, variantLabel));
     var started =
         withSessionVariantsAfterReclaim(
             registration,
@@ -373,7 +371,7 @@ public class ProducerLifecycleService {
                   runtimeRegistry
                       .find(registration)
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
-              var variant = media.of(current, VariantMedia.firstListed(current));
+              var variant = media.of(current, variantLabel);
               lookup
                   .find()
                   .orElseThrow(() -> new SessionNotFoundException(sessionId))

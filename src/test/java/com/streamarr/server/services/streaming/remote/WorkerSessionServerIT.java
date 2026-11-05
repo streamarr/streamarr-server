@@ -11,6 +11,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.attemptFailure;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
@@ -1513,7 +1514,7 @@ class WorkerSessionServerIT {
                 .runtimeRegistry(runtimeRegistry)
                 .build()
                 .lifecycle();
-        lifecycle.startFirstListedVariant(session);
+        lifecycle.startListedVariant(session, firstListedVariant(session));
         var initial = libx264Worker.nextResponse().getStartVariant().getJob();
 
         try (var nvencWorker =
@@ -1645,7 +1646,7 @@ class WorkerSessionServerIT {
     }
 
     private RunningJob start() throws InterruptedException {
-      lifecycle.startFirstListedVariant(session);
+      lifecycle.startListedVariant(session, firstListedVariant(session));
       return running();
     }
 

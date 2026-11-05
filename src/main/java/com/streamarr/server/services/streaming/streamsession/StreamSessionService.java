@@ -215,11 +215,12 @@ public class StreamSessionService implements StreamingService {
   // A variant that the upload budget leaves out of the playlist would run for no player, so the top
   // variant that stays starts when the server serves the playlist instead (ADR 0104).
   private StreamSession startUnlessWithheld(StreamSession session) {
-    if (uploadBudget.isWithheldFromPlaylist(session, VariantMedia.firstListed(session))) {
+    var firstListed = VariantMedia.firstListed(session);
+    if (uploadBudget.isWithheldFromPlaylist(session, firstListed)) {
       return session;
     }
 
-    return producerLifecycle.startFirstListedVariant(session);
+    return producerLifecycle.startListedVariant(session, firstListed);
   }
 
   @Override

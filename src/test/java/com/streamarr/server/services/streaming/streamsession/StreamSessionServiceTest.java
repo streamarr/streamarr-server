@@ -32,6 +32,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlayCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
@@ -6098,7 +6099,7 @@ class StreamSessionServiceTest {
             .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
             .build();
     service.startAgain(restarted);
-    producerLifecycle.startFirstListedVariant(restarted);
+    producerLifecycle.startListedVariant(restarted, firstListedVariant(restarted));
     segmentStore.addSegment(restarted.getRegistration(), "segment0.m4s", "data".getBytes());
     restarted.setLastAccessedAt(Instant.EPOCH);
 
@@ -7574,7 +7575,7 @@ class StreamSessionServiceTest {
     var session = defaultLadderSessionBuilder().build();
     var id = session.getStreamSessionId();
     registry.save(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     var older = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment1.m4s");
     var seek = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment40.m4s");
 

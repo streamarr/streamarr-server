@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
@@ -224,7 +225,9 @@ class RequestsDuringAnotherDispatchTest {
     streamSessions.beforeNextLookupOf(
         switching.getStreamSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
 
-    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
+    try (var start =
+        BoundedTask.start(
+            () -> lifecycle.startListedVariant(newcomer, firstListedVariant(newcomer)))) {
       await().atMost(BOUND).until(start::isBlockedOnAMonitor);
       streamSessions.remove(newcomer.getRegistration());
       otherDispatch.get().release();
@@ -394,7 +397,9 @@ class RequestsDuringAnotherDispatchTest {
       AtomicReference<GatedDispatch> otherDispatch,
       BoundedTask.Action action)
       throws Exception {
-    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
+    try (var start =
+        BoundedTask.start(
+            () -> lifecycle.startListedVariant(newcomer, firstListedVariant(newcomer)))) {
       try {
         await()
             .atMost(BOUND)
@@ -465,7 +470,7 @@ class RequestsDuringAnotherDispatchTest {
 
   private StreamSession watching480p() {
     var session = registeredLadderSession();
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 
