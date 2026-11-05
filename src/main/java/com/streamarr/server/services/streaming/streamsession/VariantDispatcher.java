@@ -37,8 +37,7 @@ final class VariantDispatcher {
 
   static VariantRequirements requirements(StreamSession session, String label) {
     return new VariantRequirements(
-        session.getTranscodeDecision(),
-        session.getVariantEncoder(label).map(VariantEncoder::encoder));
+        session.decisionOf(label), session.getVariantEncoder(label).map(VariantEncoder::encoder));
   }
 
   Set<ExecutionTargetId> targets(VariantMedia media) {
