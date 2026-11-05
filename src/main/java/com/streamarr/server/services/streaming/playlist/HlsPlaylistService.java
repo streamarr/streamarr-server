@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.playlist;
 
-import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.DecimalSeconds;
 import com.streamarr.server.domain.streaming.DolbyVision;
@@ -22,18 +21,14 @@ import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
 import com.streamarr.server.services.streaming.segment.ExtinfDurations;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylist;
-import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
-import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.IntFunction;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -64,7 +59,7 @@ public class HlsPlaylistService {
     var query = StreamUrlQuery.of(session, token);
     var audio = session.getTranscodeDecision().defaultTrackAudio();
     var hasAudio = audio.mode() != AudioMode.NONE;
-    var renditions = countedRenditions(session);
+    var renditions = VariantBandwidth.countedRenditions(session, properties);
 
     var sb = new StringBuilder();
     sb.append(HEADER_TAG);
@@ -85,7 +80,12 @@ public class HlsPlaylistService {
       var size = probe.displayedSize();
       var codecs = codecs(copiedVideoCodecString(session), renditions);
       appendStreamInf(
-          sb, copyBandwidth(probe, renditions), size.width(), size.height(), codecs, hasAudio);
+          sb,
+          VariantBandwidth.ofCopy(session, properties),
+          size.width(),
+          size.height(),
+          codecs,
+          hasAudio);
       appendCopiedFrameRate(sb, probe);
       appendVideoRange(sb, session);
       appendSupplementalCodecs(sb, session);
@@ -96,15 +96,8 @@ public class HlsPlaylistService {
       return sb.toString();
     }
 
-    var largestCount = CountedAudioRendition.largestCount(renditions);
-    var losslessPeak =
-        largestPeakBesideLossless(
-            renditions,
-            () ->
-                CopyMediaPlaylist.ofEncode(
-                    session.getMediaProbe(), MediaSegmentTimelines.gridOf(session, properties)));
     for (var variant : session.getVariants()) {
-      var bandwidth = encodedBandwidth(variant, largestCount, losslessPeak);
+      var bandwidth = VariantBandwidth.ofEncoded(session, variant, properties);
       var codecs = codecs(encodedVideoCodecString(session, variant), renditions);
       appendStreamInf(sb, bandwidth, variant.width(), variant.height(), codecs, hasAudio);
       appendFrameRate(sb, variant);
@@ -118,15 +111,6 @@ public class HlsPlaylistService {
     return sb.toString();
   }
 
-  // Every variant's cost holds the largest of the renditions that the session delivers (ADR 0043).
-  private List<CountedAudioRendition> countedRenditions(StreamSession session) {
-    var decision = session.getTranscodeDecision();
-    return CountedAudioRendition.delivered(
-        new CountedAudioRendition(
-            session.getMediaProbe(), decision.audioDecision(), properties.targetSegmentDuration()),
-        decision.audioDelivery());
-  }
-
   // RFC 8216bis section 4.4.2.2: the player starts at the start position, in the segment that holds
   // it, and renders nothing that presents before it. The multivariant playlist carries the tag, so
   // no media playlist repeats it.
@@ -137,83 +121,6 @@ public class HlsPlaylistService {
             sb.append("#EXT-X-START:TIME-OFFSET=")
                 .append(DecimalSeconds.of(start).stripTrailingZeros().toPlainString())
                 .append(",PRECISE=YES\n"));
-  }
-
-  // An encoded variant adds headroom to its average (ADR 0054), or beside a FLAC or ALAC encode to
-  // its video alone (#503).
-  private static Bandwidth encodedBandwidth(
-      QualityVariant variant, long largestCount, OptionalLong losslessPeak) {
-    var average = variant.averageBandwidth(largestCount);
-    if (losslessPeak.isEmpty()) {
-      return Bandwidth.withHeadroom(average);
-    }
-
-    return Bandwidth.besideLossless(variant.videoBitrate(), losslessPeak.getAsLong(), average);
-  }
-
-  // A measured copy advertises its measured peak. An unmeasured copy, like an encoded variant, adds
-  // headroom to its average, or beside a FLAC or ALAC encode to the copy without its audio (#503).
-  private Bandwidth copyBandwidth(MediaProbe probe, List<CountedAudioRendition> renditions) {
-    var playlist = CopyMediaPlaylist.of(probe, properties);
-    var average = VideoCopyBandwidth.averageBandwidthOfRenditions(renditions, playlist);
-    var peak = VideoCopyBandwidth.peakBandwidthOfRenditions(renditions, playlist);
-    if (peak.isPresent()) {
-      return new Bandwidth(peak.getAsLong(), average);
-    }
-
-    if (!CountedAudioRendition.anyLossless(renditions)) {
-      return Bandwidth.withHeadroom(average);
-    }
-
-    var losslessPeak =
-        renditions.stream().mapToLong(rendition -> peakInCopy(rendition, playlist)).max();
-    var withoutAudio = VideoCopyBandwidth.averageBandwidth(probe, AudioDecision.none(), playlist);
-    return Bandwidth.besideLossless(withoutAudio, losslessPeak.orElseThrow(), average);
-  }
-
-  // The largest rendition peak that a variant adds beside a FLAC or ALAC encode, empty without one
-  // (#503). A copied rendition's measured peak reads the encode's segments, which it lists.
-  private static OptionalLong largestPeakBesideLossless(
-      List<CountedAudioRendition> renditions, Supplier<CopyMediaPlaylist> copyPlaylist) {
-    if (!CountedAudioRendition.anyLossless(renditions)) {
-      return OptionalLong.empty();
-    }
-
-    var playlist = copyPlaylist.get();
-    return renditions.stream().mapToLong(rendition -> peakOf(rendition, playlist)).max();
-  }
-
-  // Outside a measured copy a rendition peaks at a lossless encode's largest frames, or else at its
-  // count with headroom, which keeps a variant's peak above its average; a copied track's measured
-  // peak raises that floor (#503).
-  private static long peakOf(CountedAudioRendition rendition, CopyMediaPlaylist playlist) {
-    var lossless = rendition.lossless();
-    if (lossless.isPresent()) {
-      return lossless.get().peak();
-    }
-
-    var withHeadroom = Bandwidth.withHeadroom(rendition.count()).peak();
-    if (rendition.decision().mode() != AudioMode.COPY) {
-      return withHeadroom;
-    }
-
-    return Math.max(
-        VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(0L), withHeadroom);
-  }
-
-  // A copied track peaks at no less than its share of the copy's average with headroom, because
-  // that average counts the track at its share, so the variant's peak never falls below its
-  // average (#503).
-  private static long peakInCopy(CountedAudioRendition rendition, CopyMediaPlaylist playlist) {
-    if (rendition.decision().mode() != AudioMode.COPY) {
-      return peakOf(rendition, playlist);
-    }
-
-    var counted = Bandwidth.withHeadroom(rendition.count()).peak();
-    var share =
-        Bandwidth.withHeadroom(VideoCopyBandwidth.copiedAudioShare(rendition, playlist)).peak();
-    return Math.max(
-        VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(counted), share);
   }
 
   // RFC 8216 section 4.3.4.2: CODECS lists the format of every rendition that the variant
@@ -381,28 +288,9 @@ public class HlsPlaylistService {
     }
   }
 
-  /** A variant's BANDWIDTH and AVERAGE-BANDWIDTH (RFC 8216 §4.3.4.2). */
-  private record Bandwidth(long peak, long average) {
-
-    // RFC 8216 §4.3.4.2: BANDWIDTH is the peak segment bit rate, AVERAGE-BANDWIDTH the average. An
-    // encoded variant or an unmeasured copy knows only an average, so BANDWIDTH adds headroom for
-    // container overhead and rate variation (ADR 0044).
-    private static final int PEAK_HEADROOM_PERCENT = 20;
-
-    static Bandwidth withHeadroom(long average) {
-      return new Bandwidth(average + average * PEAK_HEADROOM_PERCENT / 100, average);
-    }
-
-    // A lossless encode has no target bitrate, so the variant adds the headroom to the average
-    // without the audio and then the largest rendition's own peak (#503).
-    static Bandwidth besideLossless(long averageWithoutAudio, long audioPeak, long average) {
-      return new Bandwidth(withHeadroom(averageWithoutAudio).peak() + audioPeak, average);
-    }
-  }
-
   private void appendStreamInf(
       StringBuilder sb,
-      Bandwidth bandwidth,
+      VariantBandwidth bandwidth,
       int width,
       int height,
       String codecs,
