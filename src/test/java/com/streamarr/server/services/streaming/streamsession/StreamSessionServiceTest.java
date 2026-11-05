@@ -8185,6 +8185,7 @@ class StreamSessionServiceTest {
     for (var encode = 0; encode < 2; encode++) {
       accepted(service.createSession(localNetworkEncode()));
     }
+
     setInternetUploadMegabitsPerSecond(8);
 
     assertThat(transcodeExecutor.availableSlots()).isZero();
