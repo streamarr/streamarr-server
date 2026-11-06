@@ -340,6 +340,11 @@ public class StreamSessionService implements StreamingService {
   }
 
   @Override
+  public Optional<String> playedVariantOf(StreamSessionRegistration registration) {
+    return producerLifecycle.playedVariantOf(registration);
+  }
+
+  @Override
   public void endStreamSessions(@NonNull Collection<StreamSessionRegistration> registrations) {
     endEach(registrations, unservedSegments::countAfterSessionEnded);
   }

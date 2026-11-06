@@ -850,7 +850,10 @@ class PlaybackSessionTransitionsTest {
     if (failure instanceof StreamSessionFailure.ClientReportedFormatError formatError) {
       return playback.apply(
           new PlaybackSessionEvent.FormatErrorReported(
-              formatError.registration().streamSessionId(), formatError.reason(), next));
+              formatError.registration().streamSessionId(),
+              Optional.empty(),
+              formatError.reason(),
+              next));
     }
 
     var reported =
