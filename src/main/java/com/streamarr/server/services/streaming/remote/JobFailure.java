@@ -8,6 +8,7 @@ import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.SourceStreamWithoutSamples;
 import com.streamarr.transcode.v1.TranscodeDecision;
+import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoMode;
 import java.util.Optional;
 import java.util.Set;
@@ -59,8 +60,8 @@ sealed interface JobFailure {
     }
   }
 
-  static JobFailure classify(
-      @NonNull TranscodeDecision decision, @NonNull JobAttemptFailed failed) {
+  static JobFailure classify(@NonNull VariantJob job, @NonNull JobAttemptFailed failed) {
+    var decision = job.getDecision();
     return switch (failed.getFailure()) {
       case JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH -> byVideoMode(decision, Copy.OUTPUT_MISMATCH);
       case JOB_ATTEMPT_FAILURE_DOLBY_VISION_CONVERSION_FAILED ->
@@ -69,7 +70,7 @@ sealed interface JobFailure {
           new General(TranscodeFailure.INVALID_SPECIFICATION);
       case JOB_ATTEMPT_FAILURE_FIRST_SEGMENT_OPENED_LATE ->
           new General(TranscodeFailure.FIRST_SEGMENT_OPENED_LATE);
-      case JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED -> segmentCapFailure(decision);
+      case JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED -> segmentCapFailure(job);
       case JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED -> copyCapFailure(decision);
       case JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED -> Recovery.ENCODE_CAP_REACHED;
       case JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED -> hardwareFailure(decision);
@@ -87,12 +88,24 @@ sealed interface JobFailure {
     return copiesVideo(decision) ? failure : new General(failure.reason());
   }
 
-  // Only copies repeat the same keyframe-merged cuts. Encodes retain ordinary recovery even
-  // when the last two slots on their plain grid merge (ADR 0037).
-  private static JobFailure segmentCapFailure(TranscodeDecision decision) {
-    return copiesVideo(decision)
+  // A copy, and each encoded lower variant beside it (ADR 0050), repeats the same keyframe-merged
+  // cuts. An encode on the plain grid keeps ordinary recovery even when the grid's last two slots
+  // merge (ADR 0037).
+  private static JobFailure segmentCapFailure(VariantJob job) {
+    return copiesVideo(job.getDecision()) || listsKeyframeTicks(job)
         ? new General(TranscodeFailure.SEGMENT_CAP_EXCEEDED)
         : Recovery.RETRY;
+  }
+
+  // A merged plain grid counts its starts in whole seconds, the time base 1/1.
+  private static boolean listsKeyframeTicks(VariantJob job) {
+    var execution = job.getExecution();
+    if (execution.getSegmentStartTicksCount() == 0) {
+      return false;
+    }
+
+    var timeBase = execution.getSegmentStartTimeBase();
+    return timeBase.getNumerator() != 1 || timeBase.getDenominator() != 1;
   }
 
   private static Recovery copyCapFailure(TranscodeDecision decision) {

@@ -163,7 +163,7 @@ final class JobAttempts {
 
     attempt.releaseUploads();
     try {
-      var failure = JobFailure.classify(attempt.job.getDecision(), failed);
+      var failure = JobFailure.classify(attempt.job, failed);
       rememberFailure(attempt, failure);
       return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt), failure);
     } finally {
