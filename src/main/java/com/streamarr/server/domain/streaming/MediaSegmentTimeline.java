@@ -37,11 +37,11 @@ public sealed interface MediaSegmentTimeline {
 
   /**
    * The latest presentation time of the keyframe that an encoded attempt reads from when its first
-   * segment starts at this second: half a second before that start, so that the attempt decodes the
+   * segment starts at this time: half a second before that start, so that the attempt decodes the
    * pictures before it (streamarr/streamarr-server#502).
    */
-  static Duration latestReadKeyframePresentation(int startSeconds) {
-    return Duration.ofSeconds(startSeconds).minusMillis(500);
+  static Duration latestReadKeyframePresentation(Duration segmentStart) {
+    return segmentStart.minusMillis(500);
   }
 
   default int targetSegmentDurationSeconds() {
@@ -180,7 +180,8 @@ public sealed interface MediaSegmentTimeline {
       }
 
       return Optional.of(
-          MediaSegmentTimeline.latestReadKeyframePresentation(mediaSegmentStartSeconds(index)));
+          MediaSegmentTimeline.latestReadKeyframePresentation(
+              Duration.ofSeconds(mediaSegmentStartSeconds(index))));
     }
 
     /**
@@ -256,27 +257,29 @@ public sealed interface MediaSegmentTimeline {
       return grid.mediaSegmentDuration(index);
     }
 
-    /**
-     * The chosen keyframe's time that the container's demuxer seeks by. An attempt reads from the
-     * source's start when no keyframe presents early enough or the keyframe decodes before zero.
-     */
     @Override
     public Optional<Duration> keyframeSeekPosition(int index) {
       if (index == 0) {
         return Optional.empty();
       }
 
-      var latestPresentation =
-          MediaSegmentTimeline.latestReadKeyframePresentation(mediaSegmentStartSeconds(index));
+      return Optional.of(encodeSeekPosition(Duration.ofSeconds(mediaSegmentStartSeconds(index))));
+    }
+
+    /**
+     * The time, by which the container's demuxer seeks, of the keyframe that an encode reads from
+     * when its first segment starts at the given time. An attempt reads from the source's start
+     * when no keyframe presents early enough or the keyframe decodes before zero.
+     */
+    public Duration encodeSeekPosition(@NonNull Duration segmentStart) {
+      var latestPresentation = MediaSegmentTimeline.latestReadKeyframePresentation(segmentStart);
       // Rounding up keeps a seek from reaching back to the keyframe before.
-      var position =
-          positions.keyframes().stream()
-              .filter(keyframe -> presentsAtOrBefore(keyframe, latestPresentation))
-              .reduce((earlier, later) -> later)
-              .map(keyframe -> positions.timeOf(seekTime.ticksOf(keyframe), RoundingMode.CEILING))
-              .filter(time -> !time.isNegative())
-              .orElse(Duration.ZERO);
-      return Optional.of(position);
+      return positions.keyframes().stream()
+          .filter(keyframe -> presentsAtOrBefore(keyframe, latestPresentation))
+          .reduce((earlier, later) -> later)
+          .map(keyframe -> positions.timeOf(seekTime.ticksOf(keyframe), RoundingMode.CEILING))
+          .filter(time -> !time.isNegative())
+          .orElse(Duration.ZERO);
     }
 
     @Override
@@ -443,10 +446,10 @@ public sealed interface MediaSegmentTimeline {
     public Duration mediaSegmentDuration(int index) {
       var end = mediaDuration;
       if (index + 1 < openingKeyframes.size()) {
-        end = openingTime(index + 1);
+        end = segmentStart(index + 1);
       }
 
-      return end.minus(openingTime(index));
+      return end.minus(segmentStart(index));
     }
 
     /**
@@ -473,7 +476,11 @@ public sealed interface MediaSegmentTimeline {
       return Optional.empty();
     }
 
-    private Duration openingTime(int index) {
+    /**
+     * Where segment {@code index} starts: zero for segment 0, and its opening keyframe's
+     * presentation time, rounded down to a nanosecond, for every later segment.
+     */
+    public Duration segmentStart(int index) {
       if (index == 0) {
         return Duration.ZERO;
       }
