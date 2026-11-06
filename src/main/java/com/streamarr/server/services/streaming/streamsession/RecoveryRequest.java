@@ -23,14 +23,14 @@ record RecoveryRequest(
         && latest().filter(last -> last.variantLabel().equals(segment.variantLabel())).isPresent();
   }
 
-  // The first-listed copy, or an encode that a worker refused as full, can need room even before
-  // the player requests its first media segment.
+  // The variant that the stream session started for its player can need room even before the player
+  // requests its first media segment: a copy, or an encode that a worker refused as full.
   boolean makesRoomForCopy(StreamSession session) {
     if (latest().isPresent()) {
       return makesRoomForReplacementAttempt();
     }
 
-    return !segment.isAudioRendition()
-        && segment.variantLabel().equals(VariantMedia.firstListed(session));
+    var started = switches.playlistPlaceHolder().orElseGet(() -> VariantMedia.firstListed(session));
+    return !segment.isAudioRendition() && segment.variantLabel().equals(started);
   }
 }
