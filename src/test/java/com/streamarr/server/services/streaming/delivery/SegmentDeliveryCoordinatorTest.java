@@ -1,9 +1,11 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -54,6 +56,7 @@ import com.streamarr.server.services.streaming.streamsession.EndedStarts;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
+import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
@@ -3012,6 +3015,122 @@ class SegmentDeliveryCoordinatorTest {
     upload(refusedId, "480p/init.mp4", new byte[] {0x66});
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to start the variant that creation started under the upload budget when the worker refused it at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToStartTheVariantThatCreationStartedUnderTheUploadBudgetWhenTheWorkerRefusedItAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
+    var switching = switchingLadderSession();
+    // The upload budget left the first-listed 480p out, so creation started the top kept 360p.
+    var newViewer = sessionStartedForItsPlayerAt("360p");
+    var newViewerId = newViewer.getStreamSessionId();
+    assertThat(runningVariants(newViewer)).isEmpty();
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the variant that a served playlist started when the worker refuses the replacement at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToReplaceTheDeadJobAttemptOfTheVariantThatAServedPlaylistStartedWhenTheWorkerRefusesTheReplacementAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var newViewer = sessionStartedForItsPlayerAt("480p");
+    var newViewerId = newViewer.getStreamSessionId();
+    transcodeExecutor.markDead(newViewerId, "480p");
+    // The upload budget turned on after creation, so the served playlist starts 360p.
+    servePlaylistThatKeepsOnly360p(newViewer);
+    transcodeExecutor.markDead(newViewerId, "360p");
+    startedLadderSession();
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  // Its own first-listed variant, which the playlist leaves out, stops first (ADR 0089).
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant and stop the new viewer's own first-listed variant when the worker that refuses the variant of the served playlist at its maximum runs both")
+  void
+      shouldKeepAnotherStreamSessionsLeftVariantAndStopTheOwnFirstListedVariantWhenTheWorkerThatRefusesTheVariantOfTheServedPlaylistAtItsMaximumRunsBoth()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var newViewer = sessionStartedForItsPlayerAt("480p");
+    var newViewerId = newViewer.getStreamSessionId();
+    servePlaylistThatKeepsOnly360p(newViewer);
+    assertThat(runningVariants(newViewer)).containsExactly("480p");
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when an initialization request replaces the started variant after the player's first media-segment request")
+  void
+      shouldKeepAnotherStreamSessionsLeftVariantWhenAnInitializationRequestReplacesTheStartedVariantAfterThePlayersFirstMediaSegmentRequest()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var viewer = sessionStartedForItsPlayerAt("480p");
+    var viewerId = viewer.getStreamSessionId();
+    var firstSegment = deliverAsync(viewerId, "480p", "480p/segment0.m4s");
+    upload(viewerId, "480p/segment0.m4s", new byte[] {0});
+    assertThat(firstSegment.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    transcodeExecutor.markDead(viewerId, "480p");
+    startedLadderSession();
+
+    var recovery = deliverAsync(viewerId, "480p", "480p/init.mp4");
+
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    deliverSwitch(switching);
+  }
+
+  // Starts the variant that a new stream session starts for its player: the first-listed variant,
+  // or the top variant that stays when the upload budget leaves the first-listed variant out.
+  private StreamSession sessionStartedForItsPlayerAt(String variantLabel) {
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.register(session);
+    lifecycle.startListedVariant(session, variantLabel);
+    return session;
+  }
+
+  // The streams' share of 1 Mb/s leaves room for no variant, so only the lowest one stays.
+  private void servePlaylistThatKeepsOnly360p(StreamSession session) {
+    var settings = defaultServerSettings();
+    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(1));
+    var budget =
+        new ServerUploadBudget(
+            settings, runtimeRegistry, lifecycle, properties, new SimpleMeterRegistry());
+    assertThat(budget.withholdFromPlaylist(session))
+        .containsExactlyInAnyOrder("480p", "1080p", "720p");
   }
 
   // TARGET_A ran the first-listed variant and left. TARGET_B runs another stream session's
