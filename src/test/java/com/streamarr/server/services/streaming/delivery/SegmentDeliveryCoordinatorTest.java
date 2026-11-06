@@ -1,9 +1,11 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -49,6 +51,7 @@ import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEn
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
@@ -2741,6 +2744,37 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.markDead(recoveringId, "480p");
     transcodeExecutor.limitJobSlots(1);
     return new FullWorker(recoveringId, otherId);
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop the new viewer's own first-listed variant when the worker that runs it refuses the variant of the served playlist at its maximum")
+  void
+      shouldStopTheOwnFirstListedVariantWhenTheWorkerThatRunsItRefusesTheVariantOfTheServedPlaylistAtItsMaximum()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
+    var newViewer = startedLadderSession();
+    var newViewerId = newViewer.getStreamSessionId();
+    servePlaylistThatKeepsOnly360p(newViewer);
+    assertThat(runningVariants(newViewer)).containsExactly("480p");
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  // The streams' share of 1 Mb/s leaves room for no variant, so only the lowest one stays.
+  private void servePlaylistThatKeepsOnly360p(StreamSession session) {
+    var settings = defaultServerSettings();
+    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(1));
+    var budget =
+        new ServerUploadBudget(
+            settings, runtimeRegistry, lifecycle, properties, new SimpleMeterRegistry());
+    assertThat(budget.withholdFromPlaylist(session))
+        .containsExactlyInAnyOrder("480p", "1080p", "720p");
   }
 
   @Test
