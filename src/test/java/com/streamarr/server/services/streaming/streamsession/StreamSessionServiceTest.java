@@ -9793,6 +9793,29 @@ class StreamSessionServiceTest {
         .toList();
   }
 
+  // The copy stores its segments at the stream session's root, not under its label. Its segment 0
+  // shows that its attempt reaches segment 4 without a relocation, so it keeps running even when
+  // no worker has room for the lower variant.
+  @Test
+  @DisplayName(
+      "Should keep the copy running when the player requests a lower variant's segment that the"
+          + " copy reaches without a relocation")
+  void shouldKeepTheCopyRunningWhenThePlayerRequestsALowerVariantsSegmentTheCopyReaches() {
+    transcodeExecutor.limitJobSlots(1);
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var registration = session.getRegistration();
+    publishFirstSegmentFromTheRunningAttempt(session);
+    producerLifecycle.completeVariantSwitch(
+        producerLifecycle.prepareRequestedVariant(
+            registration, StreamSession.defaultVariant(), "segment0.m4s"));
+    createEncodeSession();
+
+    producerLifecycle.prepareRequestedVariant(registration, "720p", "720p/segment4.m4s");
+
+    assertThat(transcodeExecutor.isRunning(registration, "720p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(registration, StreamSession.defaultVariant())).isTrue();
+  }
+
   @Test
   @DisplayName("Should use single variant when explicit quality is specified")
   void shouldUseSingleVariantWhenExplicitQualityIsSpecified() {
@@ -10384,6 +10407,19 @@ class StreamSessionServiceTest {
     transcodeExecutor.heldSegmentRequests().wakeVariant(session.getRegistration(), variantLabel);
   }
 
+  // Stores the default variant's first segment and credits it to the running job attempt.
+  private void publishFirstSegmentFromTheRunningAttempt(StreamSession session) {
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
+    jobAttemptPauser.mediaSegmentPublished(
+        MediaSegmentPublishedEvent.builder()
+            .registration(session.getRegistration())
+            .jobAttemptId(session.getHandle().orElseThrow().attemptId())
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentIndex(0)
+            .executionTarget(ExecutionTargetId.LOCAL)
+            .build());
+  }
+
   // Fails once, saving a stream session whose first job attempt the worker accepted and whose
   // first media segment that attempt already uploaded.
   private final class FailingAcceptedStartupSave extends FakeRuntimeStreamSessionRegistry {
@@ -10398,15 +10434,7 @@ class StreamSessionServiceTest {
       }
 
       failed = session;
-      segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
-      jobAttemptPauser.mediaSegmentPublished(
-          MediaSegmentPublishedEvent.builder()
-              .registration(session.getRegistration())
-              .jobAttemptId(session.getHandle().orElseThrow().attemptId())
-              .variantLabel(StreamSession.defaultVariant())
-              .segmentIndex(0)
-              .executionTarget(ExecutionTargetId.LOCAL)
-              .build());
+      publishFirstSegmentFromTheRunningAttempt(session);
       throw new IllegalStateException("Simulated registry save failure");
     }
   }
