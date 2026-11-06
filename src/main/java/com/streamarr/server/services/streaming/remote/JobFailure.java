@@ -8,11 +8,13 @@ import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.SourceStreamWithoutSamples;
 import com.streamarr.transcode.v1.TranscodeDecision;
+import com.streamarr.transcode.v1.TranscodeExecution;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoMode;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
@@ -97,15 +99,22 @@ sealed interface JobFailure {
         : Recovery.RETRY;
   }
 
-  // A merged plain grid counts its starts in whole seconds, the time base 1/1.
+  // A merged plain grid lists segment N at N periods in the time base 1/1. Any other list counts a
+  // copy's keyframe ticks, even in a 1/1 keyframe time base.
   private static boolean listsKeyframeTicks(VariantJob job) {
     var execution = job.getExecution();
-    if (execution.getSegmentStartTicksCount() == 0) {
+    return execution.getSegmentStartTicksCount() > 0 && !listsThePlainGrid(execution);
+  }
+
+  private static boolean listsThePlainGrid(TranscodeExecution execution) {
+    var timeBase = execution.getSegmentStartTimeBase();
+    if (timeBase.getNumerator() != 1 || timeBase.getDenominator() != 1) {
       return false;
     }
 
-    var timeBase = execution.getSegmentStartTimeBase();
-    return timeBase.getNumerator() != 1 || timeBase.getDenominator() != 1;
+    long period = execution.getTargetSegmentDurationSeconds();
+    var ticks = execution.getSegmentStartTicksList();
+    return IntStream.range(0, ticks.size()).allMatch(index -> ticks.get(index) == index * period);
   }
 
   private static Recovery copyCapFailure(TranscodeDecision decision) {
