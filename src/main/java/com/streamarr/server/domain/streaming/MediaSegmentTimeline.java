@@ -296,8 +296,8 @@ public sealed interface MediaSegmentTimeline {
 
   /**
    * A copy's segments as an encoded lower variant beside it lists them (ADR 0050). An attempt reads
-   * the source as every encode does, from a keyframe before the grid slot where its first segment
-   * starts, and never from the copy's keyframe (ADR 0095).
+   * the source as every encode does, from the last keyframe at least half a second before the
+   * copy's start of its first segment, and never from the copy's keyframe (ADR 0095).
    */
   record EncodeOnCopyList(@NonNull StreamCopy copy, @NonNull KeyframeSeekingGrid reading)
       implements MediaSegmentTimeline {
@@ -334,12 +334,21 @@ public sealed interface MediaSegmentTimeline {
 
     @Override
     public Optional<Duration> keyframeSeekPosition(int index) {
-      return reading.keyframeSeekPosition(mediaSegmentStartSlot(index));
+      if (index == 0) {
+        return Optional.empty();
+      }
+
+      return Optional.of(reading.encodeSeekPosition(copy.segmentStart(index)));
     }
 
     @Override
     public Optional<Duration> lastKeyframeReadTime(int index) {
-      return reading.lastKeyframeReadTime(mediaSegmentStartSlot(index));
+      if (index == 0) {
+        return Optional.empty();
+      }
+
+      return Optional.of(
+          MediaSegmentTimeline.latestReadKeyframePresentation(copy.segmentStart(index)));
     }
   }
 
