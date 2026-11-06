@@ -8091,6 +8091,74 @@ class StreamSessionServiceTest {
         .containsExactly("720p/stream.m3u8", "480p/stream.m3u8", "360p/stream.m3u8");
   }
 
+  // The player plays the variant that the stream session started for its playlist until it
+  // receives a segment, so a failure that it reports before then is that variant's.
+  @Test
+  @DisplayName(
+      "Should answer the variant started for the playlist as the played one when the upload budget"
+          + " leaves out the copy and the player has received no segment")
+  void shouldAnswerTheVariantStartedForThePlaylistAsPlayedWhenTheBudgetLeavesOutTheCopy() {
+    var session = createCopyThatTheUploadBudgetLeavesOut();
+
+    assertThat(service.playedVariantOf(session.getRegistration())).contains("720p");
+  }
+
+  // The player's first media request arrives before its segment does, and a failure that it reports
+  // in between is that variant's.
+  @Test
+  @DisplayName(
+      "Should answer the requested variant as the played one when the player has requested a media"
+          + " segment and received none")
+  void shouldAnswerTheRequestedVariantAsPlayedWhenThePlayerHasRequestedASegmentAndReceivedNone() {
+    var session = createCopyThatTheUploadBudgetLeavesOut();
+
+    producerLifecycle.prepareRequestedVariant(
+        session.getRegistration(), "480p", "480p/segment0.m4s");
+
+    assertThat(service.playedVariantOf(session.getRegistration())).contains("480p");
+  }
+
+  // The player shows what it buffered while it waits for the variant that it switches to.
+  @Test
+  @DisplayName(
+      "Should answer the last delivered variant as the played one when the player requests another"
+          + " variant and has received no segment of it")
+  void shouldAnswerTheLastDeliveredVariantAsPlayedWhenThePlayerRequestsAnother() {
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    var session = createCopyThatTheUploadBudgetLeavesOut();
+    assertThat(coordinator.deliver(session.getRegistration(), "720p", "720p/segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+
+    producerLifecycle.prepareRequestedVariant(
+        session.getRegistration(), "480p", "480p/segment1.m4s");
+
+    assertThat(service.playedVariantOf(session.getRegistration())).contains("720p");
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer no played variant when the copy started and the player has requested no media"
+          + " segment, or when the stream session ended")
+  void shouldAnswerNoPlayedVariantWhenThePlayerRequestedNoneOrTheStreamSessionEnded() {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var beforeAnyRequest = service.playedVariantOf(session.getRegistration());
+    producerLifecycle.prepareRequestedVariant(
+        session.getRegistration(), "720p", "720p/segment0.m4s");
+
+    service.endStreamSession(session.getRegistration());
+
+    assertThat(beforeAnyRequest).isEmpty();
+    assertThat(service.playedVariantOf(session.getRegistration())).isEmpty();
+  }
+
+  // Streams get 80% of 11 Mb/s. Another copy counts at its 5 Mb/s average, so this one does not
+  // fit, and its 720p variant does.
+  private StreamSession createCopyThatTheUploadBudgetLeavesOut() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(11);
+    return createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+  }
+
   @Test
   @DisplayName(
       "Should count another stream session at the variant that its player requests when that is not"

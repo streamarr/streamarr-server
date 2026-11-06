@@ -247,6 +247,11 @@ class PlaybackSession {
     return locked(() -> isClosed() ? Optional.empty() : Optional.of(state.snapshot(shown())));
   }
 
+  /** The start that a client names by {@code streamSessionId}, or empty when it started none. */
+  Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
+    return locked(() -> state.registrationOf(streamSessionId));
+  }
+
   OptionalInt chosenAudioFor(StreamSession session) {
     return locked(() -> {
       if (isClosed() || !state.current().registration().equals(session.getRegistration())) {

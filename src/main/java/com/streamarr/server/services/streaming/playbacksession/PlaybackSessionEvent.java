@@ -56,11 +56,13 @@ sealed interface PlaybackSessionEvent {
   }
 
   /**
-   * The client reported that its player could not play the format of {@code streamSessionId}. A
-   * stream session that the playback session never started changes nothing.
+   * The client reported that its player could not play the format of {@code streamSessionId}, whose
+   * {@code playedVariant} the server names when it knows one. A stream session that the playback
+   * session never started changes nothing.
    */
   record FormatErrorReported(
       @NonNull UUID streamSessionId,
+      @NonNull Optional<String> playedVariant,
       @NonNull PlaybackFormatFailure reason,
       @NonNull StreamSessionRegistration next)
       implements PlaybackSessionEvent {}

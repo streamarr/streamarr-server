@@ -375,9 +375,17 @@ public class PlaybackSessionService implements AutoCloseable {
               playback,
               playback.apply(
                   new PlaybackSessionEvent.FormatErrorReported(
-                      command.streamSessionId(), command.reason(), newRegistration())));
+                      command.streamSessionId(),
+                      playedVariantIn(playback, command.streamSessionId()),
+                      command.reason(),
+                      newRegistration())));
           return playback.snapshot();
         });
+  }
+
+  // The report names no variant, so the server attributes it to the one that the player plays.
+  private Optional<String> playedVariantIn(PlaybackSession playback, UUID streamSessionId) {
+    return playback.registrationOf(streamSessionId).flatMap(streamingService::playedVariantOf);
   }
 
   // A rendition switch leaves the playlist's default track in the probe. A later subtitle

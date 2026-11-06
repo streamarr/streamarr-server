@@ -745,6 +745,16 @@ public class ProducerLifecycleService {
   }
 
   /**
+   * The variant that the player plays, or that it waits for before its first segment. Empty when
+   * the start ended, or before the player requests a media segment of a playlist whose first-listed
+   * variant started.
+   */
+  public Optional<String> playedVariantOf(@NonNull StreamSessionRegistration registration) {
+    return Optional.ofNullable(sessions.get(registration))
+        .flatMap(session -> session.switches().played());
+  }
+
+  /**
    * Whether the variant is the one that the player requests: the variant of the stream session's
    * newest media-segment request, or any variant before the player requests a media segment.
    */

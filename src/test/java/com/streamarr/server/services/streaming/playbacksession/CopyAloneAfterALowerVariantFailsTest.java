@@ -1,14 +1,21 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.dolbyVisionSource;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.x265;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -42,6 +49,132 @@ class CopyAloneAfterALowerVariantFailsTest {
   private final StreamingRig rig = server.getRig();
   private final PlaybackSessionService playback = server.getPlayback();
   private final StartPlaybackSessionCommand command = server.startAuto(clientThatPlaysEveryRange());
+
+  // The player loads the copy alone as it loads any replacement.
+  @Test
+  @DisplayName(
+      "Should replace the stream session with the HDR copy alone when the player reports a format"
+          + " failure on a lower variant")
+  void shouldReplaceTheStreamSessionWithTheHdrCopyAloneWhenThePlayerFailsOnALowerVariant() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var replaced = sessionOf(copy);
+    var registration = replaced.getRegistration();
+    rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+
+    var afterTheFailure = server.rejectCurrentFormatAttempt(copy, command);
+
+    assertThatTheCopyAloneReplaced(afterTheFailure, replaced);
+    assertThatTheReplacedStreamSessionEnded(registration);
+  }
+
+  // The replaced stream session ends with every job attempt in it. The initialization request
+  // starts 480p beside the 720p that the player plays.
+  @Test
+  @DisplayName(
+      "Should stop every running lower variant when the player's format failure on a lower variant"
+          + " replaces the stream session")
+  void shouldStopEveryRunningLowerVariantWhenThePlayersFailureOnALowerVariantReplacesTheSession() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var registration = sessionOf(copy).getRegistration();
+    rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+    rig.lifecycle().prepareRequestedVariant(registration, "480p", "480p/init.mp4");
+    var runningBeforeTheFailure = server.runningVariants(registration);
+
+    server.rejectCurrentFormatAttempt(copy, command);
+
+    assertThat(runningBeforeTheFailure).contains("720p", "480p");
+    assertThat(server.runningVariants(registration)).isEmpty();
+  }
+
+  // ADR 0052: the copy's own failure still moves Auto to an HDR encode in a new stream session, and
+  // only that encode's failure gives HDR up.
+  @Test
+  @DisplayName(
+      "Should start an HDR encode in a new stream session when the player reports a format failure"
+          + " on the copy itself beside lower variants")
+  void shouldStartAnHdrEncodeInANewStreamSessionWhenThePlayerFailsOnTheCopyItself() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var registration = sessionOf(copy).getRegistration();
+    rig.lifecycle()
+        .prepareRequestedVariant(registration, StreamSession.defaultVariant(), "segment0.m4s");
+
+    var afterTheCopy = server.rejectCurrentFormatAttempt(copy, command);
+
+    assertThatAnHdrEncodeSpentTheSecondFormatAttempt(afterTheCopy);
+  }
+
+  // The copy alone fails as any copy does, so its failure takes ADR 0052's recovery: an HDR encode
+  // first, in a format attempt that counts.
+  @Test
+  @DisplayName(
+      "Should recover as a failed copy does when the player reports a format failure on the copy"
+          + " alone that replaced the stream session")
+  void shouldRecoverAsAFailedCopyDoesWhenThePlayerFailsOnTheCopyAloneThatReplacedTheSession() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    rig.lifecycle()
+        .prepareRequestedVariant(sessionOf(copy).getRegistration(), "720p", "720p/segment0.m4s");
+    var copyAlone = server.rejectCurrentFormatAttempt(copy, command);
+    rig.lifecycle()
+        .prepareRequestedVariant(
+            sessionOf(copyAlone).getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
+
+    var afterTheCopy = server.rejectCurrentFormatAttempt(copyAlone, command);
+
+    assertThatAnHdrEncodeSpentTheSecondFormatAttempt(afterTheCopy);
+  }
+
+  // A lower variant's job can fail while the player still plays that variant's segments, so the
+  // player's report can follow the replacement. It names the replaced stream session, which no
+  // longer plays, so it changes nothing.
+  @Test
+  @DisplayName(
+      "Should keep the copy alone when the player reports a format failure on the stream session"
+          + " that a lower variant's job failure replaced")
+  void shouldKeepTheCopyAloneWhenThePlayerFailsOnTheStreamSessionThatALowerVariantReplaced() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var replaced = sessionOf(copy);
+    var registration = replaced.getRegistration();
+    rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+    workers.failTerminally(registration, "720p", TranscodeFailure.OUTPUT_MISMATCH);
+    playback.onTerminalTranscodeFailure(
+        terminalFailure(registration, "720p", TranscodeFailure.OUTPUT_MISMATCH));
+
+    var afterTheReport = server.rejectCurrentFormatAttempt(copy, command);
+
+    assertThatTheCopyAloneReplaced(afterTheReport, replaced);
+  }
+
+  // ADR 0052: after the client fails a Dolby Vision copy, only the copy with Dolby Vision stripped
+  // may follow, and it lists 10-bit PQ lower variants. When one of them fails, the copy alone that
+  // replaces it strips Dolby Vision too, instead of offering the copy that failed again.
+  @Test
+  @DisplayName(
+      "Should strip Dolby Vision from the copy alone when a lower variant fails beside the copy"
+          + " that followed a failed Dolby Vision copy")
+  void shouldStripDolbyVisionFromTheCopyAloneWhenALowerVariantFailsAfterADolbyVisionCopyFailed() {
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL, List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264")));
+    server.getProbes().setDefaultProbe(dolbyVisionSource(DolbyVisionProfile.PROFILE_8_1));
+    var dolbyVisionCopy = accepted(playback.start(command));
+    var stripped = server.rejectCurrentFormatAttempt(dolbyVisionCopy, command);
+    var replaced = sessionOf(stripped);
+    rig.lifecycle()
+        .prepareRequestedVariant(replaced.getRegistration(), "720p", "720p/segment0.m4s");
+
+    var afterTheLowerVariant = server.rejectCurrentFormatAttempt(stripped, command);
+
+    assertThat(replaced.getTranscodeDecision().videoBitstreamRewrites())
+        .contains(BitstreamRewrite.STRIP_DOLBY_VISION);
+    assertThat(replaced.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+    var copyAlone = sessionOf(afterTheLowerVariant);
+    assertThat(copyAlone.getRegistration()).isNotEqualTo(replaced.getRegistration());
+    assertThat(copyAlone.getTranscodeDecision().plannedVideoOutput())
+        .isEqualTo(replaced.getTranscodeDecision().plannedVideoOutput());
+    assertThat(copyAlone.getVariants()).isEmpty();
+    assertThat(afterTheLowerVariant.formatAttemptCount()).isEqualTo(2);
+  }
 
   // The worker contract says that every job attempt with the same decision repeats these failures.
   // The copy runs another decision, so it plays on in the stream session that replaces this one.
@@ -207,6 +340,19 @@ class CopyAloneAfterALowerVariantFailsTest {
         .isNotEmpty()
         .allSatisfy(request ->
             assertThat(request.transcodeDecision().videoRange()).isEqualTo(VideoRange.PQ));
+  }
+
+  private static void assertThatAnHdrEncodeSpentTheSecondFormatAttempt(
+      PlaybackSessionSnapshot snapshot) {
+    assertThat(snapshot.formatAttemptCount()).isEqualTo(2);
+    assertThat(snapshot.decisions().getLast().reasons())
+        .first()
+        .isEqualTo(DecisionReason.COPY_FAILED);
+    assertThat(sessionOf(snapshot).getTranscodeDecision())
+        .satisfies(decision -> {
+          assertThat(decision.transcodeMode().copiesVideo()).isFalse();
+          assertThat(decision.videoEncodeFormat()).isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+        });
   }
 
   // The replaced stream session ends as every replaced stream session does: its job attempts stop,
