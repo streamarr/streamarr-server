@@ -107,12 +107,16 @@ public record StreamSessionFacts(
 
   /** The encode of this variant when it is a lower variant beside a copy (ADR 0050). */
   public Optional<LowerVariantEncode> lowerVariantEncodeOf(@NonNull String variantLabel) {
-    if (delivery instanceof Hls(var decision, _)
-        && !StreamSession.defaultVariant().equals(variantLabel)) {
-      return decision.lowerVariantEncode();
-    }
+    return StreamSession.defaultVariant().equals(variantLabel)
+        ? Optional.empty()
+        : lowerVariantEncode();
+  }
 
-    return Optional.empty();
+  /** The encode of the lower variants beside a copy, or empty when it lists none (ADR 0050). */
+  public Optional<LowerVariantEncode> lowerVariantEncode() {
+    return delivery instanceof Hls(var decision, _)
+        ? decision.lowerVariantEncode()
+        : Optional.empty();
   }
 
   /** Its audio renditions, or empty for direct play and for multiplexed audio. */

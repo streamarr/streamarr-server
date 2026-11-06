@@ -244,6 +244,19 @@ final class LowerVariantPlayback {
         .toList();
   }
 
+  PlaybackSessionSnapshot rejectCurrentFormatAttempt(
+      PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command) {
+    return playback
+        .reportFormatFailure(
+            ReportPlaybackFormatFailureCommand.builder()
+                .playbackSessionId(snapshot.playbackSessionId())
+                .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+                .identity(command.identity())
+                .reason(PlaybackFormatFailure.DECODE_ERROR)
+                .build())
+        .orElseThrow();
+  }
+
   PlaybackSessionSnapshot snapshotOf(
       PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command) {
     return playback.access(playbackRequest(snapshot, command)).orElseThrow();

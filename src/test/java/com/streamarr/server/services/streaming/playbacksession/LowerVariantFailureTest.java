@@ -194,6 +194,57 @@ class LowerVariantFailureTest {
     assertThat(snapshotOf(first).formatAttemptCount()).isEqualTo(2);
   }
 
+  // Before the player's first media request, the server knows no played variant. The player starts
+  // on the first-listed variant, which is the copy.
+  @Test
+  @DisplayName(
+      "Should encode and spend a format attempt when the player reports a format failure before it"
+          + " requested a media segment")
+  void shouldEncodeAndSpendAFormatAttemptWhenThePlayerFailsBeforeItRequestedAMediaSegment() {
+    var first = accepted(playback.start(start));
+
+    var after = reportAFormatFailureOn(first);
+
+    assertThat(commands.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(after.formatAttemptCount()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the stream session when the player reports a format failure on a lower variant"
+          + " after the copy ended normally")
+  void shouldKeepTheNormalEndWhenThePlayerFailsOnALowerVariantAfterTheCopyEndedNormally() {
+    var first = accepted(playback.start(start));
+    sessionOf(first).tryMarkShortCopy(new ShortCopy(3, Duration.ofSeconds(24), true));
+    streams.playVariant(sessionOf(first), LOWER_VARIANT);
+
+    var after = reportAFormatFailureOn(first);
+
+    assertThat(after.currentFormatAttempt())
+        .isEqualTo(new PlaybackFormatAttempt.Ready(sessionOf(first)));
+    assertThat(commands).hasSize(1);
+  }
+
+  // Once a track switch replaced the stream session, the server no longer knows which variant
+  // played, and the report names none.
+  @Test
+  @DisplayName(
+      "Should count the player's format failure as the copy's and encode later when it arrives after"
+          + " a track switch")
+  void shouldCountThePlayersFormatFailureAsTheCopysWhenItArrivesAfterATrackSwitch() {
+    var first = accepted(playback.start(start));
+    streams.playVariant(sessionOf(first), LOWER_VARIANT);
+    var switched = accepted(playback.switchAudioTrack(switchOf(first, FRENCH_AUDIO)));
+
+    var afterTheFailure = reportAFormatFailureOn(first);
+    accepted(playback.switchAudioTrack(switchOf(switched, 0)));
+
+    assertThat(afterTheFailure).isEqualTo(switched);
+    assertThat(commands.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+  }
+
   // The copy alone fails as any copy does.
   @Test
   @DisplayName(
@@ -294,6 +345,18 @@ class LowerVariantFailureTest {
     assertThat(commands.getLast().streamsEndingEarly()).containsExactly(1);
     assertThat(commands.getLast().withoutLowerVariants()).isFalse();
     assertThat(snapshotOf(first).formatAttemptCount()).isEqualTo(2);
+  }
+
+  private PlaybackSessionSnapshot reportAFormatFailureOn(PlaybackSessionSnapshot playing) {
+    return playback
+        .reportFormatFailure(
+            ReportPlaybackFormatFailureCommand.builder()
+                .playbackSessionId(playing.playbackSessionId())
+                .streamSessionId(playing.currentFormatAttempt().streamSessionId())
+                .identity(start.identity())
+                .reason(PlaybackFormatFailure.DECODE_ERROR)
+                .build())
+        .orElseThrow();
   }
 
   private PlaybackSessionSnapshot snapshotOf(PlaybackSessionSnapshot earlier) {

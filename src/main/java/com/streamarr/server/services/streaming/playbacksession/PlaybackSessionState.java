@@ -172,8 +172,8 @@ record PlaybackSessionState(
           Transition.quiet(knowing(shortCopy, playbackMoved));
       case StreamSessionStarted started -> afterTheStart(started);
       case StreamSessionNotStarted notStarted -> afterNoStart(notStarted);
-      case PlaybackSessionEvent.FormatErrorReported(var streamSessionId, var reason, var next) ->
-          recoveringLater(afterAFormatErrorIn(streamSessionId, reason, next));
+      case PlaybackSessionEvent.FormatErrorReported reported ->
+          recoveringLater(afterAFormatErrorIn(reported));
       case PlaybackSessionEvent.WorkerReportedFailure(var failure, var reported, var next) ->
           recoveringLater(afterAWorkersReport(failure, reported, next));
       case TrackSwitchRequested(var request, var shown) -> afterTheRequest(request, shown);
@@ -616,16 +616,32 @@ record PlaybackSessionState(
   }
 
   private PlaybackSessionState afterAFormatErrorIn(
-      UUID streamSessionId, PlaybackFormatFailure reason, StreamSessionRegistration next) {
-    return registrationOf(streamSessionId)
-        .map(failed -> new StreamSessionFailure.ClientReportedFormatError(failed, reason))
-        .map(failure -> afterAFailureOf(failure, Optional.empty(), next))
+      PlaybackSessionEvent.FormatErrorReported reported) {
+    return registrationOf(reported.streamSessionId())
+        .map(
+            failed -> new StreamSessionFailure.ClientReportedFormatError(failed, reported.reason()))
+        .map(failure -> afterAClientsReport(failure, reported))
         .orElse(this);
+  }
+
+  // Without a known variant, the failure counts as the first-listed copy's. The server knows none
+  // before the first media request, or once the stream session ended.
+  private PlaybackSessionState afterAClientsReport(
+      StreamSessionFailure.ClientReportedFormatError failure,
+      PlaybackSessionEvent.FormatErrorReported reported) {
+    var encode =
+        factsOf(failure.registration())
+            .flatMap(session -> reported.playedVariant().flatMap(session::lowerVariantEncodeOf));
+    if (encode.isPresent()) {
+      return afterAFailedLowerVariant(encode.get(), failure, reported.next());
+    }
+
+    return afterAFailureOf(failure, Optional.empty(), reported.next());
   }
 
   // A client names a stream session by its identifier. The playback session starts each of its
   // stream sessions once, so an identifier belongs to one registration here.
-  private Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
+  Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
     return streamSessions.stream()
         .filter(registration -> registration.streamSessionId().equals(streamSessionId))
         .findFirst();

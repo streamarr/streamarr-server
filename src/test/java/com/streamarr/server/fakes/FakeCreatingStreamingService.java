@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -45,6 +46,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
           StreamSession.StreamSessionBuilder>
       sessionShape = (_, session) -> session;
   private final Set<UUID> failingEnds = ConcurrentHashMap.newKeySet();
+  private final Map<StreamSessionRegistration, String> playedVariants = new ConcurrentHashMap<>();
   private Optional<CreateStreamSessionRejection> nextRejection = Optional.empty();
   private int transcodeSlots = Integer.MAX_VALUE;
 
@@ -114,6 +116,16 @@ public final class FakeCreatingStreamingService implements StreamingService {
    */
   public void limitEncodingStreamSessionsTo(int slots) {
     transcodeSlots = slots;
+  }
+
+  /** The player plays this variant until the stream session ends. */
+  public void playVariant(StreamSession session, String variantLabel) {
+    playedVariants.put(session.getRegistration(), variantLabel);
+  }
+
+  @Override
+  public Optional<String> playedVariantOf(StreamSessionRegistration registration) {
+    return findSession(registration).map(_ -> playedVariants.get(registration));
   }
 
   public void addSession(StreamSession session) {

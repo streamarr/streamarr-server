@@ -782,7 +782,7 @@ class PlaybackSessionStateTest {
   private static PlaybackSessionEvent aClientReportOn(
       StreamSessionRegistration registration, StreamSessionRegistration next) {
     return new PlaybackSessionEvent.FormatErrorReported(
-        registration.streamSessionId(), PlaybackFormatFailure.DECODE_ERROR, next);
+        registration.streamSessionId(), Optional.empty(), PlaybackFormatFailure.DECODE_ERROR, next);
   }
 
   private static WorkerReportedFailure aReportOf(

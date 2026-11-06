@@ -104,19 +104,32 @@ final class VariantSwitches {
     return selection().flatMap(VariantSwitchState::playingLabel).filter(label::equals).isPresent();
   }
 
+  /**
+   * The variant that the player plays: the last one whose segment it received, or before the first
+   * segment the one that it requests, or before the first request the one that the server started
+   * for its playlist.
+   */
+  Optional<String> played() {
+    // The first request appears before the place ends, so a read beside it finds one of them.
+    var started = startedForThePlaylist();
+    return selection()
+        .map(current -> current.playingLabel().orElseGet(current::requestedLabel))
+        .or(() -> started);
+  }
+
   // A request for the played variant can come from before the player read the playlist that the
   // holder started for.
   boolean requested(SegmentRequest request) {
-    var place = playlistPlace.get();
-    if (place != null && (place.end() == PlaceEnd.NEXT || !plays(request.variantLabel()))) {
-      endPlaylistPlace();
-    }
-
     var next =
         selection()
             .map(current -> current.requested(request))
             .orElseGet(() -> VariantSwitchState.firstRequest(request));
     state.set(next);
+    var place = playlistPlace.get();
+    if (place != null && (place.end() == PlaceEnd.NEXT || !plays(request.variantLabel()))) {
+      endPlaylistPlace();
+    }
+
     return next.startsSwitch();
   }
 
