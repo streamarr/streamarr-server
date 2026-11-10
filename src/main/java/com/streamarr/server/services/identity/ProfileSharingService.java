@@ -506,7 +506,7 @@ public class ProfileSharingService {
   public Optional<ShareChange> shareChange(AuthenticatedIdentity identity, ChangedShare changed) {
     requireViewProfileShareChanges(identity);
     if (!mayViewHousehold(identity, changed.householdId())
-        && !mayViewProfile(identity, changed.profileId())) {
+        && !mayViewProfileShares(identity, changed.profileId())) {
       return Optional.empty();
     }
 
