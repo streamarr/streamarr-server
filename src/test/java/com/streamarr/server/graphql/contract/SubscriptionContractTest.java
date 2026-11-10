@@ -27,6 +27,7 @@ class SubscriptionContractTest {
   private static final TypeDefinitionRegistry SCHEMA = ServerSchema.load();
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
+  private static final String SHARE_FIELD = "profileShareChanged";
   private static final List<String> PLAYBACK_FIELDS =
       List.of("playbackSessionChanged", "playbackSubtitleExtractionFinished");
 
@@ -106,12 +107,27 @@ class SubscriptionContractTest {
 
   @Test
   @DisplayName(
+      "Should name the share queries and refuse device-bound sessions when the share field is"
+          + " documented")
+  void shouldNameTheShareQueriesAndRefuseDeviceBoundSessionsWhenTheShareFieldIsDocumented() {
+    assertThat(descriptionOf(subscriptionField(SHARE_FIELD)))
+        .contains("householdShares")
+        .contains("profileShares")
+        .contains("device-bound session")
+        .contains("FORBIDDEN")
+        .contains("as it delivers it")
+        .doesNotContain("ViewProfileActivity");
+  }
+
+  @Test
+  @DisplayName(
       "Should require a selected Profile and ViewProfileActivity when each other subscription field is documented")
   void
       shouldRequireSelectedProfileAndViewProfileActivityWhenEachOtherSubscriptionFieldIsDocumented() {
     assertThat(subscriptionFields())
         .filteredOn(field -> !SERVER_ADMIN_FIELDS.contains(field.getName()))
         .filteredOn(field -> !PLAYBACK_FIELDS.contains(field.getName()))
+        .filteredOn(field -> !SHARE_FIELD.equals(field.getName()))
         .isNotEmpty()
         .allSatisfy(field ->
             assertThat(descriptionOf(field))
