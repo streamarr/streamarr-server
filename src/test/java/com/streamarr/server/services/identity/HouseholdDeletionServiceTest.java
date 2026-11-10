@@ -11,6 +11,7 @@ import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAccountInvitationRepository;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
@@ -581,7 +582,7 @@ class HouseholdDeletionServiceTest {
             accountRepository,
             profiles,
             shares,
-            new ProfileShareLifecycle(shares),
+            new ProfileShareLifecycle(shares, new CapturingEventPublisher()),
             managers,
             managerInvitations,
             accountInvitations,
@@ -592,7 +593,7 @@ class HouseholdDeletionServiceTest {
         accountRepository,
         profiles,
         shares,
-        new ProfileShareLifecycle(shares),
+        new ProfileShareLifecycle(shares, new CapturingEventPublisher()),
         sessions,
         registrationLifecycle,
         accountInvitations,
