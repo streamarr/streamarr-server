@@ -35,8 +35,15 @@ type Query {
     ): AccountInvitationConnection!
     accountInvitationProfilePreview(profileId: ID!): AccountInvitationProfilePreview
     profileSharePreview(profileId: ID!, householdId: ID!): ProfileSharePreview
-    pendingShareOffers(
+    """
+    The Profiles offered or shared to a Household, newest first, for its HouseholdAdmins and for
+    ServerAdmins. Everyone else gets an empty list. statuses keeps only shares in those statuses,
+    and an offer past its expiry counts as EXPIRED. Leave statuses out, or pass an empty list, to
+    get every share. Pass [PENDING] for the offers waiting for a decision.
+    """
+    householdShares(
         householdId: ID!
+        statuses: [ProfileShareStatus!]
         "The page size forward from after, or from the start. Not with last or before."
         first: Int
         after: String
