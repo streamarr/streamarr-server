@@ -16,6 +16,7 @@ import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
+import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -37,6 +38,7 @@ class AccountRemoval {
   private final UserAccountRepository userAccountRepository;
   private final ProfileRepository profileRepository;
   private final ProfileHouseholdShareRepository shareRepository;
+  private final ProfileShareLifecycle shareLifecycle;
   private final ProfileManagerRepository profileManagerRepository;
   private final ProfileManagerInvitationRepository managerInvitationRepository;
   private final AccountInvitationRepository accountInvitationRepository;
@@ -71,7 +73,7 @@ class AccountRemoval {
             .build());
 
     updateSourceHouseholdAccess(transfer);
-    shareRepository.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
+    shareLifecycle.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
     profileRepository.lockProfileTransitionAcrossHouseholds(
         profileId, List.of(sourceHouseholdId, destinationHouseholdId));
   }
@@ -92,7 +94,7 @@ class AccountRemoval {
 
     var profileId = transfer.profileId();
     var sourceHouseholdId = transfer.sourceHouseholdId();
-    shareRepository.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
+    shareLifecycle.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
     authSessionRepository.clearProfileSelectionFromLiveSessions(profileId, sourceHouseholdId);
   }
 
@@ -115,7 +117,7 @@ class AccountRemoval {
         account.getId(), "recipient deleted", now);
     managerInvitationRepository.invalidatePendingInvitedBy(
         account.getId(), "inviting manager deleted", now);
-    shareRepository.invalidatePendingOfferedBy(account.getId(), "offering manager deleted", now);
+    shareLifecycle.invalidatePendingOfferedBy(account.getId(), "offering manager deleted", now);
 
     switch (deletion.profileDisposition()) {
       case ErasePersonalProfile() -> {
@@ -151,7 +153,7 @@ class AccountRemoval {
     var profileId = account.getPersonalProfileId();
     var sourceHouseholdId = account.getHouseholdId();
     var now = deletion.now();
-    shareRepository.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
+    shareLifecycle.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {
       return;
@@ -161,16 +163,16 @@ class AccountRemoval {
     shareRepository
         .findByProfileIdAndHouseholdIdAndStatus(
             profileId, sourceHouseholdId, ProfileShareStatus.ACTIVE)
-        .ifPresent(share -> shareRepository.tryEndActive(share.getId(), now));
-    shareRepository.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
-    shareRepository.convertMembershipShareToVisitorShare(profileId, destinationHouseholdId);
+        .ifPresent(share -> shareLifecycle.tryEndActive(share.getId(), now));
+    shareLifecycle.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
+    shareLifecycle.convertMembershipShareToVisitorShare(profileId, destinationHouseholdId);
   }
 
   /** Deletes an unlinked Profile with its selections and pending Profile-bound artifacts. */
   void deleteProfile(UUID profileId, Instant now) {
     accountInvitationRepository.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
     managerInvitationRepository.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
-    shareRepository.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
+    shareLifecycle.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
     shareRepository
         .findByProfileIdAndStatus(profileId, ProfileShareStatus.ACTIVE)
         .forEach(share ->
@@ -188,7 +190,7 @@ class AccountRemoval {
     shareRepository
         .findByProfileIdAndHouseholdIdAndStatus(
             profileId, sourceHouseholdId, ProfileShareStatus.ACTIVE)
-        .ifPresent(share -> shareRepository.tryEndActive(share.getId(), now));
+        .ifPresent(share -> shareLifecycle.tryEndActive(share.getId(), now));
     authSessionRepository.clearProfileSelectionFromLiveSessions(profileId, sourceHouseholdId);
     authSessionRepository.clearHouseholdContextFromAccountSessions(accountId, sourceHouseholdId);
     registrationLifecycle.revokeAllByAccountAndHousehold(
