@@ -94,6 +94,18 @@ public class ProfileShareLifecycle {
             profileId, offererAccountId, reason, now));
   }
 
+  /** Announces every share of the Profile, which the database deletes with the Profile. */
+  public void announceDeletionWithProfile(UUID profileId) {
+    shareRepository.findByProfileId(profileId).forEach(share -> announce(ChangedShare.of(share)));
+  }
+
+  /** Announces every share into the Household, which the database deletes with the Household. */
+  public void announceDeletionWithHousehold(UUID householdId) {
+    shareRepository
+        .findByHouseholdId(householdId)
+        .forEach(share -> announce(ChangedShare.of(share)));
+  }
+
   private boolean announced(Optional<ChangedShare> changed) {
     changed.ifPresent(this::announce);
     return changed.isPresent();
