@@ -84,8 +84,15 @@ type Query {
         last: Int
         before: String
     ): ManagerInvitationConnection!
+    """
+    A Household's active Devices, newest first, for its HouseholdAdmins and for ServerAdmins.
+    Everyone else gets an empty list. visitorsOnly: true keeps only the Devices that visitors
+    linked: people who are not members of the Household. Leave it out, or pass false, to get every
+    Device.
+    """
     householdDevices(
         householdId: ID!
+        visitorsOnly: Boolean
         "The page size forward from after, or from the start. Not with last or before."
         first: Int
         after: String
