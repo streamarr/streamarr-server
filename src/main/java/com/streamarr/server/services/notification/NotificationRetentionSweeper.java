@@ -23,7 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class NotificationRetentionSweeper {
 
   private final NotificationRepository notificationRepository;
-  private final ProfileShareGuard guard;
+  private final NotificationReads notificationReads;
   private final ServerSettingsService serverSettingsService;
   private final TransactionTemplate transactionTemplate;
   private final Clock clock;
@@ -41,7 +41,10 @@ class NotificationRetentionSweeper {
     var cutoff = now.minus(serverSettingsService.notificationRetention());
     transactionTemplate.executeWithoutResult(_ -> deleteHistory(cutoff, now));
     var hidden =
-        guard.visibilities(notificationRepository.findUnreadNewsBefore(cutoff)).entrySet().stream()
+        notificationReads
+            .visibilities(notificationRepository.findUnreadNewsBefore(cutoff))
+            .entrySet()
+            .stream()
             .filter(decided -> decided.getValue() == NotificationVisibility.HIDDEN)
             .map(Map.Entry::getKey)
             .toList();
