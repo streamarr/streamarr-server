@@ -462,6 +462,14 @@ public class ProfileSharingService {
         authorizationService.decide(identity, new Intent.ViewHouseholdAdministration(householdId)));
   }
 
+  private boolean householdSideFollows(
+      AuthenticatedIdentity identity, ProfileShareChangedEvent change) {
+    var householdId = change.share().householdId();
+    return change.live()
+        ? mayViewHousehold(identity, householdId)
+        : mayViewHouseholdShareHistory(identity, householdId);
+  }
+
   private boolean mayViewHouseholdShareHistory(AuthenticatedIdentity identity, UUID householdId) {
     return isAllowed(
         authorizationService.decide(identity, new Intent.ViewHouseholdShareHistory(householdId)));
@@ -526,7 +534,7 @@ public class ProfileSharingService {
       AuthenticatedIdentity identity, ProfileShareChangedEvent change) {
     requireViewProfileShareChanges(identity);
     var changed = change.share();
-    if (!mayViewHousehold(identity, changed.householdId())
+    if (!householdSideFollows(identity, change)
         && !mayViewProfileShares(identity, changed.profileId())) {
       return Optional.empty();
     }

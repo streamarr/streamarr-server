@@ -4,8 +4,8 @@ import com.streamarr.server.domain.auth.ChangedShare;
 import lombok.NonNull;
 
 /**
- * A write changed one Profile share, or is about to delete it with its Profile or its Household. It
- * is published inside the writer's transaction, so a listener after commit hears only changes that
- * committed.
+ * A write changed one share, or is about to delete it with its Profile or Household. {@code live}
+ * says the share was pending or active when the change was made, the change that ends it included.
+ * {@code removal} says the change is the share's deletion.
  */
-public record ProfileShareChangedEvent(@NonNull ChangedShare share) {}
+public record ProfileShareChangedEvent(@NonNull ChangedShare share, boolean live) {}
