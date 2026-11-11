@@ -122,6 +122,13 @@ public interface UserAccountRepositoryCustom {
   boolean isEligibleProfileManager(
       UUID accountId, UUID householdId, ProfileManagerEligibility eligibility);
 
+  /**
+   * Holds the Personal Profile of the Account that may accept under a share lock, so a change of
+   * its policy waits for the invitation and then withdraws it. One statement answers for every
+   * address, so its timing never tells whether an Account has it. Lock the Profile first.
+   */
+  Optional<UUID> lockAccountThatMayAcceptManagement(UUID profileId, String email);
+
   boolean tryGrantServerAdmin(UUID accountId);
 
   boolean tryRevokeServerAdmin(UUID accountId);

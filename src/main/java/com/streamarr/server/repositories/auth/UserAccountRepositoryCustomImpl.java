@@ -518,6 +518,26 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   }
 
   @Override
+  public Optional<UUID> lockAccountThatMayAcceptManagement(UUID profileId, String email) {
+    var ownProfile = PROFILE.as("invitee_profile");
+    return dsl.select(USER_ACCOUNT.ID)
+        .from(USER_ACCOUNT)
+        .join(ownProfile)
+        .on(ownProfile.ID.eq(USER_ACCOUNT.PERSONAL_PROFILE_ID))
+        .where(lower(USER_ACCOUNT.EMAIL).eq(lower(DSL.val(email))))
+        .and(ownProfile.RESTRICTED.isFalse())
+        .and(USER_ACCOUNT.PERSONAL_PROFILE_ID.ne(profileId))
+        .andNotExists(
+            DSL.selectOne()
+                .from(PROFILE_MANAGER)
+                .where(PROFILE_MANAGER.ACCOUNT_ID.eq(USER_ACCOUNT.ID))
+                .and(PROFILE_MANAGER.PROFILE_ID.eq(profileId)))
+        .forShare()
+        .of(ownProfile)
+        .fetchOptional(USER_ACCOUNT.ID);
+  }
+
+  @Override
   public boolean isEligibleProfileManager(
       UUID accountId, UUID householdId, ProfileManagerEligibility eligibility) {
     var eligible =
