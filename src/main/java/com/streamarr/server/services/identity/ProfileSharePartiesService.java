@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -49,7 +50,9 @@ public class ProfileSharePartiesService {
     var shown =
         shares.stream()
             .filter(share -> existing.containsKey(share.profileId()))
-            .filter(share -> authority.eitherSide(share, Intent.ViewProfileAdministration::new))
+            .filter(share ->
+                authority.eitherSide(
+                    share, authority::administersTarget, Intent.ViewProfileAdministration::new))
             .toList();
     var personal = personalProfileIds(shown);
 
@@ -94,8 +97,9 @@ public class ProfileSharePartiesService {
   }
 
   /**
-   * The Household each share is into, for that Household's HouseholdAdmins and for the offering
-   * side: the Profile's managers, the Account whose Personal Profile it is, and ServerAdmins.
+   * The Household each share is into, for the offering side: the Profile's managers and
+   * ServerAdmins. The Account of a supervised Personal Profile is not one of its managers, and
+   * administering the Household is not enough.
    */
   @Transactional(readOnly = true)
   public Map<ShareReference, Household> households(
@@ -103,7 +107,11 @@ public class ProfileSharePartiesService {
     var authority = new BatchAuthority(reader, shares, profilesById(shares).keySet());
     var shown =
         shares.stream()
-            .filter(share -> authority.eitherSide(share, Intent.ViewProfileShareHouseholds::new))
+            .filter(share ->
+                authority.eitherSide(
+                    share,
+                    authority::viewsTargetShareHistory,
+                    Intent.ViewProfileShareHouseholds::new))
             .toList();
     var loaded =
         householdRepository.findAllById(distinct(shown, ShareReference::householdId)).stream()
@@ -161,9 +169,16 @@ public class ProfileSharePartiesService {
       return allows(new Intent.ViewHouseholdAdministration(share.householdId()));
     }
 
-    /** Whether the reader administers the target Household, or the Profile side allows it. */
-    boolean eitherSide(ShareReference share, Function<UUID, Intent.UnitIntent> profileSide) {
-      BooleanSupplier target = () -> administersTarget(share);
+    boolean viewsTargetShareHistory(ShareReference share) {
+      return allows(new Intent.ViewHouseholdShareHistory(share.householdId()));
+    }
+
+    /** Whether the target Household's side allows it, or the Profile's side does. */
+    boolean eitherSide(
+        ShareReference share,
+        Predicate<ShareReference> householdSide,
+        Function<UUID, Intent.UnitIntent> profileSide) {
+      BooleanSupplier target = () -> householdSide.test(share);
       BooleanSupplier profile =
           () ->
               existingProfiles.contains(share.profileId())
