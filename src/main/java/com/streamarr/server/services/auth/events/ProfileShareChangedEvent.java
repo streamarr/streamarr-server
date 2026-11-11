@@ -1,18 +1,30 @@
 package com.streamarr.server.services.auth.events;
 
 import com.streamarr.server.domain.auth.ChangedShare;
+import com.streamarr.server.domain.auth.ShareAction;
 import lombok.NonNull;
 
 /**
- * A write changed one share, or is about to delete it with its Profile or Household. {@code live}
- * says the share was pending or active when the change was made, the change that ends it included.
- * {@code removal} says the change is the share's deletion.
+ * A write changed one share, or is about to delete it ({@code removal}). {@code live} says the
+ * share was pending or active when the change was made. {@code changedAt} is the instant the write
+ * records on the share and checks the offer's expiry against; a move or deletion has none.
  */
-public record ProfileShareChangedEvent(@NonNull ChangedShare share, boolean live, boolean removal) {
+public record ProfileShareChangedEvent(
+    @NonNull ChangedShare share, boolean live, boolean removal, @NonNull ShareAction action) {
+
+  /** A change after which the share is still stored, and that tells neither side anything. */
+  public ProfileShareChangedEvent(ChangedShare share, boolean live) {
+    this(share, live, false, new ShareAction.Other());
+  }
 
   /** A change after which the share is still stored. */
-  public ProfileShareChangedEvent(@NonNull ChangedShare share, boolean live) {
-    this(share, live, false);
+  public ProfileShareChangedEvent(ChangedShare share, boolean live, ShareAction action) {
+    this(share, live, false, action);
+  }
+
+  /** A change that tells neither side of the share anything: its deletion when {@code removal}. */
+  public ProfileShareChangedEvent(ChangedShare share, boolean live, boolean removal) {
+    this(share, live, removal, new ShareAction.Other());
   }
 
   /** Whether this change ended the share: it was pending or active until this change. */
