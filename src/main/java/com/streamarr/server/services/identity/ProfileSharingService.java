@@ -453,11 +453,14 @@ public class ProfileSharingService {
         Refusals.<ShareRejections.Accept>hiddenAs(ShareRejections.ShareNotFound::new));
   }
 
+  // A refusal names a share only to those who may read it as it stands now, as the share queries
+  // decide. The share is read again, past the copy this request read first, since another request
+  // may have ended or deleted it since.
   private boolean mayViewShare(AuthenticatedIdentity identity, UUID shareId) {
     return shareRepository
         .findById(shareId)
         .map(share ->
-            mayViewProfile(identity, share.getProfileId())
+            mayViewProfileShares(identity, share.getProfileId())
                 || mayViewHousehold(identity, share.getHouseholdId()))
         .orElse(false);
   }
