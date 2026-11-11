@@ -10,8 +10,8 @@ import lombok.NonNull;
 
 /**
  * Only an encode holds a codec profile; only a copy, rewrites, Dolby Vision output and the encode
- * of its lower variants (ADR 0050). A copy holds 8-bit SDR as {@code videoEncodeFormat}, and {@code
- * assumedSourceMatrix} for them; its own job carries it only with that rewrite (ADR 0013).
+ * of its lower variants. A copy's {@code videoEncodeFormat} is 8-bit SDR. Its {@code
+ * assumedSourceMatrix} is for them, and for its own job only to write that matrix (ADR 0013).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecision(
@@ -58,6 +58,16 @@ public record TranscodeDecision(
     if (!copiesVideo && lowerVariantEncode.isPresent()) {
       throw new IllegalArgumentException(
           "A decision that encodes the video cannot hold a lower variant encode");
+    }
+
+    // A bandwidth dip must not move a television between HDR and SDR (ADR 0050).
+    var lowerVariantFormat = lowerVariantEncode.map(LowerVariantEncode::format);
+    if (lowerVariantFormat.isPresent()
+        && !lowerVariantFormat.equals(
+            PlannedVideoOutput.StreamCopy.of(videoSource.orElseThrow(), videoBitstreamRewrites)
+                .encodeFormatInItsRangeAndBitDepth())) {
+      throw new IllegalArgumentException(
+          "A copy's lower variants must keep the copy's range and bit depth");
     }
 
     videoBitstreamRewrites = List.copyOf(videoBitstreamRewrites);

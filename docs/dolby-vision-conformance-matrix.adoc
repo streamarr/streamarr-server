@@ -114,12 +114,12 @@ HEVC Main 10 under hvc1 in MP4, a profile 5 record of level 3 with compatibility
 |`NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
 |`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
 |`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
+|`dvh1.05.03,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |None
@@ -196,12 +196,12 @@ Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with 
 |`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db1p`
@@ -278,12 +278,12 @@ Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with 
 |`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db1p`
@@ -360,12 +360,12 @@ HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with 
 |`NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db1p`
@@ -442,12 +442,12 @@ HEVC Main 10 under hvc1 in MP4, BT.709 transfer, a profile 8 record of level 3 w
 |None
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |None
@@ -524,12 +524,12 @@ HEVC Main 10 under hvc1 in MP4, HLG transfer, a profile 8 record of level 3 with
 |`NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db4h`
@@ -771,10 +771,10 @@ AV1 Main 10-bit in MP4, PQ transfer, a profile 10 record of level 3 with compati
 
 |CODECS
 |`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
 |`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
 
 |SUPPLEMENTAL-CODECS
@@ -853,10 +853,10 @@ AV1 Main 10-bit in MP4, HLG transfer, a profile 10 record of level 3 with compat
 
 |CODECS
 |`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
-|`av01.0.08M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
 |`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
 
 |SUPPLEMENTAL-CODECS
@@ -934,12 +934,12 @@ The profile 8.1 source with an HDR10+ message in each picture's sample.
 |`STRIP_HDR10_PLUS`, `NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db1p`
@@ -1016,12 +1016,12 @@ HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with 
 |`NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db1p`
@@ -1262,12 +1262,12 @@ HEVC Main 10 under hev1 in MP4, no record, no compatible base, and a profile 5 R
 |`NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
 |`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
 |`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
-|`dvh1.05.03,mp4a.40.2`, the first of 4 variants
+|`dvh1.05.03,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |None
@@ -1344,12 +1344,12 @@ HEVC Main 10 under hvc1 in MP4, PQ transfer, no record, and a profile 8.1 RPU he
 |`NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db1p`
@@ -1426,12 +1426,12 @@ The profile 7 FEL source, whose every picture's sample holds several NAL units o
 |`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |`dvh1.08.03/db1p`
@@ -1508,12 +1508,12 @@ The base layer track of a dual-track source: HEVC Main 10 under hvc1 in MP4, PQ 
 |`STRIP_DOLBY_VISION`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |None
@@ -1590,12 +1590,12 @@ The base layer track of a profile 6 source: HEVC Main 10 under hvc1 in MP4, PQ t
 |`STRIP_DOLBY_VISION`
 
 |CODECS
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
-|`hvc1.2.4.L120.90,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
 
 |SUPPLEMENTAL-CODECS
 |None
