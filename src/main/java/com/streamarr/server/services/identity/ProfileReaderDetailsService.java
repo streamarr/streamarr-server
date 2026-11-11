@@ -1,35 +1,67 @@
 package com.streamarr.server.services.identity;
 
+import com.streamarr.server.domain.auth.Household;
+import com.streamarr.server.domain.auth.ProfileAuthority;
 import com.streamarr.server.domain.auth.ProfileReaderRelation;
+import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.authorization.Intent;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * What each Profile of a response is to the Account that reads it: whether the Account manages it
- * or supervises it. The answer for a whole page takes a fixed number of statements, so the reader's
- * relationships are read in SQL that mirrors the Cedar facts, not decided for each Profile.
+ * What each Profile of a response is to its reader, and the Household it belongs to, in a fixed
+ * number of statements for a whole page, so SQL mirrors the Cedar facts. A HouseholdAdmin does not
+ * learn where a visiting Profile comes from (ADR 0024 §Read authorization).
  */
 @Service
 @RequiredArgsConstructor
 public class ProfileReaderDetailsService {
 
+  private final AuthorizationService authorizationService;
   private final ProfileRepository profileRepository;
+  private final HouseholdRepository householdRepository;
 
   /** What each of the Profiles that exist is to the reader, keyed by its ID. */
   @Transactional(readOnly = true)
   public Map<UUID, ProfileReaderDetails> details(
       AuthenticatedIdentity reader, Set<UUID> profileIds) {
-    return profileRepository.relationsTo(reader.accountId(), profileIds).stream()
-        .collect(
-            Collectors.toMap(
-                ProfileReaderRelation::profileId,
-                relation -> new ProfileReaderDetails(relation.authority())));
+    var relations = profileRepository.relationsTo(reader.accountId(), profileIds);
+    var inspectsEveryHousehold =
+        !relations.isEmpty() && authorizationService.isAllowed(reader, new Intent.ViewHouseholds());
+    var shown =
+        relations.stream()
+            .filter(relation -> inspectsEveryHousehold || knowsTheHousehold(relation))
+            .map(ProfileReaderRelation::householdId)
+            .collect(Collectors.toSet());
+    var households =
+        householdRepository.findAllById(shown).stream()
+            .collect(Collectors.toMap(Household::getId, Function.identity()));
+
+    var details = new HashMap<UUID, ProfileReaderDetails>();
+    relations.forEach(relation ->
+        details.put(
+            relation.profileId(),
+            new ProfileReaderDetails(
+                relation.authority(),
+                shown.contains(relation.householdId())
+                    ? Optional.ofNullable(households.get(relation.householdId()))
+                    : Optional.empty())));
+    return details;
+  }
+
+  private static boolean knowsTheHousehold(ProfileReaderRelation relation) {
+    return relation.belongsToReadersHousehold()
+        || relation.authority().filter(ProfileAuthority.MANAGES::equals).isPresent();
   }
 }
