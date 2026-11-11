@@ -967,6 +967,11 @@ public class TranscodeDecisionService {
   // 10-bit over 8-bit H.264 (decision 179) unless a hardware family comes first; then the codec
   // preference and, within a family, 10-bit SDR before 8-bit SDR.
   private static Optional<EncodeChoice> selectEncode(TranscodeDecisionRequest request) {
+    return fittingEncodes(request).reduce(TranscodeDecisionService::preferredEncode);
+  }
+
+  // Every encode that the request permits and an entry fits, in the order of the codec preference.
+  private static Stream<EncodeChoice> fittingEncodes(TranscodeDecisionRequest request) {
     return codecPreference(request).stream()
         .filter(
             profile -> request.encodableVideoCodecFamilies().contains(profile.codecFamilyName()))
@@ -978,8 +983,7 @@ public class TranscodeDecisionService {
                 .map(SoftwareContinuation::codecFamily)
                 .map(profile.codecFamilyName()::equals)
                 .orElse(true))
-        .flatMap(profile -> fittingEncodes(request, profile))
-        .reduce(TranscodeDecisionService::preferredEncode);
+        .flatMap(profile -> fittingEncodes(request, profile));
   }
 
   private static EncodeChoice preferredEncode(EncodeChoice preferred, EncodeChoice next) {
