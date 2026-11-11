@@ -1,5 +1,6 @@
 package com.streamarr.server.services.identity;
 
+import com.streamarr.server.domain.auth.ChangedShare;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SecurityAuditEntry;
@@ -557,13 +558,27 @@ public class ProfileSharingService {
       AuthenticatedIdentity identity, ProfileShareChangedEvent change) {
     requireViewProfileShareChanges(identity);
     var changed = change.share();
-    if (!householdSideFollows(identity, change)
-        && !mayViewProfileShares(identity, changed.profileId())) {
-      return Optional.empty();
+    if (householdSideFollows(identity, change)) {
+      return Optional.of(
+          change.ended() && !followsEveryChange(identity, changed)
+              ? ShareChange.endedAs(changed)
+              : asItStands(changed));
     }
 
-    return Optional.of(
-        new ShareChange(changed.shareId(), shareRepository.findById(changed.shareId())));
+    if (mayViewProfileShares(identity, changed.profileId())) {
+      return Optional.of(asItStands(changed));
+    }
+
+    return Optional.empty();
+  }
+
+  private boolean followsEveryChange(AuthenticatedIdentity identity, ChangedShare changed) {
+    return mayViewHouseholdShareHistory(identity, changed.householdId())
+        || mayViewProfileShares(identity, changed.profileId());
+  }
+
+  private ShareChange asItStands(ChangedShare changed) {
+    return new ShareChange(changed.shareId(), shareRepository.findById(changed.shareId()));
   }
 
   /** The offerer's whole preflight: nothing else about the target Household leaks. */
