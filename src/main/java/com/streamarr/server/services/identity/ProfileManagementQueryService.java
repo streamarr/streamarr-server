@@ -55,12 +55,15 @@ public class ProfileManagementQueryService {
   @Transactional(readOnly = true)
   public ListPage<HouseholdProfileDetails> householdProfiles(
       AuthenticatedIdentity identity, UUID householdId, PageRequest request) {
-    if (!authorizationService.isAllowed(
-        identity, new Intent.ViewHouseholdAdministration(householdId))) {
+    var administers =
+        authorizationService.isAllowed(
+            identity, new Intent.ViewHouseholdAdministration(householdId));
+    if (!administers
+        && !authorizationService.isAllowed(identity, new Intent.ViewManagedProfiles())) {
       return ListPage.empty();
     }
 
-    var filter = new HouseholdProfilesFilter(householdId, identity.accountId(), true);
+    var filter = new HouseholdProfilesFilter(householdId, identity.accountId(), administers);
     return describedIn(householdId, Pager.page(householdProfilesList, filter, request));
   }
 
