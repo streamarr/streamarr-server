@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -62,6 +63,13 @@ public class FakeTranscodeExecutor
     }
   }
 
+  // The default variant, or the ladder, whose variants run one decision.
+  private record FailedPart(StreamSessionRegistration registration, boolean defaultVariant) {
+    private static FailedPart of(StreamSessionRegistration registration, String variantLabel) {
+      return new FailedPart(registration, StreamSession.defaultVariant().equals(variantLabel));
+    }
+  }
+
   private record RefusedStart(StreamSessionRegistration registration, ExecutionTargetId target) {}
 
   private final Map<RunningVariant, UUID> running = new ConcurrentHashMap<>();
@@ -70,8 +78,7 @@ public class FakeTranscodeExecutor
   private final Set<RunningVariant> runningCopies = ConcurrentHashMap.newKeySet();
   private final Set<ProcessKey> started = ConcurrentHashMap.newKeySet();
   private final Map<UUID, Integer> stopCounts = new ConcurrentHashMap<>();
-  private final Map<StreamSessionRegistration, TranscodeFailure> terminalFailures =
-      new ConcurrentHashMap<>();
+  private final Map<FailedPart, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
   private final Set<RunningVariant> hardwareEncoderFailures = ConcurrentHashMap.newKeySet();
   private final Set<UUID> failingOnStop = ConcurrentHashMap.newKeySet();
   private final List<TranscodeRequest> startedRequests =
@@ -354,7 +361,7 @@ public class FakeTranscodeExecutor
     try {
       stop(registration);
     } finally {
-      terminalFailures.remove(registration);
+      terminalFailures.keySet().removeIf(failed -> failed.registration().equals(registration));
       hardwareEncoderFailures.removeIf(failed -> failed.registration().equals(registration));
       refusedCopyStarts.values().removeIf(refused -> refused.registration().equals(registration));
       refusedEncodeStarts.values().removeIf(refused -> refused.registration().equals(registration));
@@ -516,7 +523,7 @@ public class FakeTranscodeExecutor
   public boolean isRunningWithoutKnownFailure(
       StreamSessionRegistration registration, String variantLabel) {
     return isRunning(registration, variantLabel)
-        && terminalFailure(registration).isEmpty()
+        && terminalFailure(registration, variantLabel).isEmpty()
         && !hasHardwareEncoderFailed(registration, variantLabel);
   }
 
@@ -630,9 +637,10 @@ public class FakeTranscodeExecutor
   }
 
   @Override
-  public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
+  public Optional<TranscodeFailure> terminalFailure(
+      StreamSessionRegistration registration, String variantLabel) {
     Optional.ofNullable(beforeNextTerminalFailureRead.getAndSet(null)).ifPresent(Runnable::run);
-    return Optional.ofNullable(terminalFailures.get(registration));
+    return Optional.ofNullable(terminalFailures.get(FailedPart.of(registration, variantLabel)));
   }
 
   /** Runs once just before recovery next reads a terminal failure, as a worker's report would. */
@@ -640,9 +648,18 @@ public class FakeTranscodeExecutor
     beforeNextTerminalFailureRead.set(callback);
   }
 
+  /** Fails every variant of the stream session. */
   public void failTerminally(StreamSessionRegistration registration, TranscodeFailure failure) {
-    terminalFailures.put(registration, failure);
+    terminalFailures.put(new FailedPart(registration, true), failure);
+    terminalFailures.put(new FailedPart(registration, false), failure);
     endEach(variant -> variant.registration().equals(registration));
+  }
+
+  /** Fails one variant's job attempt, as every attempt of its copy or of its ladder would fail. */
+  public void failTerminally(
+      StreamSessionRegistration registration, String variantLabel, TranscodeFailure failure) {
+    terminalFailures.put(FailedPart.of(registration, variantLabel), failure);
+    end(new RunningVariant(registration, variantLabel));
   }
 
   @Override

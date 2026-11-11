@@ -7087,7 +7087,8 @@ class StreamSessionServiceTest {
 
     assertThat(accessSession(session)).isEmpty();
     assertThat(segmentStore.segmentExists(registration, "segment0.m4s")).isFalse();
-    assertThat(transcodeExecutor.terminalFailure(registration)).isEmpty();
+    assertThat(transcodeExecutor.terminalFailure(registration, StreamSession.defaultVariant()))
+        .isEmpty();
   }
 
   @Test
@@ -7746,7 +7747,7 @@ class StreamSessionServiceTest {
     assertThat(runtimeRegistry.findById(attempted.streamSessionId())).isEmpty();
     assertThat(executor.getRunningCount()).isZero();
     assertThat(segmentStore.segmentExists(attempted, "startup.m4s")).isFalse();
-    assertThat(executor.terminalFailure(attempted)).isEmpty();
+    assertThat(executor.terminalFailure(attempted, StreamSession.defaultVariant())).isEmpty();
   }
 
   @Test

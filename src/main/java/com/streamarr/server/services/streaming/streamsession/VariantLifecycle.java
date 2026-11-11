@@ -351,7 +351,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
-    if (jobAttemptControl().terminalFailure(media.registration()).isPresent()) {
+    if (jobAttemptControl().terminalFailure(media.registration(), media.label()).isPresent()) {
       media.handle().ifPresent(handle -> exhaust(media, handle.attemptId()));
       return new Finished(RecoveryResult.EXHAUSTED);
     }

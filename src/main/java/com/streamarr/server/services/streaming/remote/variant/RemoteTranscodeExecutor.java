@@ -122,8 +122,8 @@ public final class RemoteTranscodeExecutor
 
   @Override
   public Optional<TranscodeFailure> terminalFailure(
-      @NonNull StreamSessionRegistration registration) {
-    return sessions.terminalFailure(registration);
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
+    return sessions.terminalFailure(registration, variantLabel);
   }
 
   @Override

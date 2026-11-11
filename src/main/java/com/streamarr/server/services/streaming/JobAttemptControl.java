@@ -41,9 +41,9 @@ public interface JobAttemptControl {
   boolean isRunning(StreamSessionRegistration registration, String variantLabel);
 
   /**
-   * Whether the variant's job attempt runs, and no failure of its stream session or of its hardware
-   * encoder is known. Never waits for a dispatch or a stop, so another thread can end the job
-   * attempt at once: a caller that starts or stops anything asks the other questions instead.
+   * Whether the variant's job attempt runs, and no terminal failure of the variant or of its
+   * hardware encoder is known. Never waits for a dispatch or a stop, so another thread can end the
+   * job attempt at once: a caller that starts or stops anything asks the other questions.
    */
   boolean isRunningWithoutKnownFailure(StreamSessionRegistration registration, String variantLabel);
 
@@ -54,8 +54,13 @@ public interface JobAttemptControl {
   Optional<ExecutionTargetId> runningExecutionTarget(
       StreamSessionRegistration registration, String variantLabel);
 
-  /** Remains available until the stream session ends, including before its handle is installed. */
-  Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration);
+  /**
+   * The failure that every job attempt of the variant would repeat. A copy and the lower variants
+   * beside it fail apart (ADR 0050). Remains available until the stream session ends, including
+   * before its handle is installed.
+   */
+  Optional<TranscodeFailure> terminalFailure(
+      StreamSessionRegistration registration, String variantLabel);
 
   /**
    * Whether the hardware encoder of one of the variant's job attempts failed (ADR 0044). Remains

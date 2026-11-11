@@ -3069,7 +3069,9 @@ class ProducerLifecycleServiceTest {
         .contains(session.getHandle().orElseThrow().withStatus(TranscodeStatus.FAILED));
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(attemptId);
     assertThat(transcodeExecutor.getStartedRequests()).isEqualTo(startedRequests);
-    assertThat(transcodeExecutor.terminalFailure(session.getRegistration()))
+    assertThat(
+            transcodeExecutor.terminalFailure(
+                session.getRegistration(), StreamSession.defaultVariant()))
         .contains(TranscodeFailure.OUTPUT_MISMATCH);
   }
 
