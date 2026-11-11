@@ -8,8 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Lifetimes of invitation and password-reset codes (ADR 0024), and how long issuance waits for the
- * replacement lock. Defaults live in application.yml.
+ * Lifetimes of invitation, password-reset and share codes (ADR 0024), and how long issuance waits
+ * for the replacement lock. Defaults live in application.yml.
  */
 @Builder
 @Validated
@@ -17,4 +17,5 @@ import org.springframework.validation.annotation.Validated;
 public record CredentialCodeProperties(
     @NotNull @DurationMin(minutes = 5) Duration invitationTtl,
     @NotNull @DurationMin(minutes = 5) Duration passwordResetTtl,
+    @NotNull @DurationMin(minutes = 5) Duration shareCodeTtl,
     @NotNull @DurationMin(millis = 1) Duration replacementLockTimeout) {}
