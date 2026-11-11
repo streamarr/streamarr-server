@@ -38,9 +38,9 @@ public class ProfileSharePartiesService {
   private final HouseholdRepository householdRepository;
 
   /**
-   * The Profile on each share, and whether it is a visitor in the share's Household, for the target
-   * Household's HouseholdAdmins and for readers who may see the Profile's administration: its
-   * managers, a HouseholdAdmin where it is available, and ServerAdmins.
+   * The Profile on each share, and whether it is a visitor in the share's Household, for the
+   * offering side at every status: the Profile's managers and ServerAdmins. The target Household's
+   * HouseholdAdmins see it only while the offer is pending or the share is active.
    */
   @Transactional(readOnly = true)
   public Map<ShareReference, SharedProfile> profiles(
@@ -52,7 +52,7 @@ public class ProfileSharePartiesService {
             .filter(share -> existing.containsKey(share.profileId()))
             .filter(share ->
                 authority.eitherSide(
-                    share, authority::administersTarget, Intent.ViewProfileAdministration::new))
+                    share, authority::targetSees, Intent.ViewProfileShareHouseholds::new))
             .toList();
     var personal = personalProfileIds(shown);
 
@@ -72,7 +72,8 @@ public class ProfileSharePartiesService {
 
   /**
    * The display name of the Account that offered each share, for the target Household's
-   * HouseholdAdmins. A share the system made, or whose offering Account is deleted, names nobody.
+   * HouseholdAdmins while the offer is pending or the share is active, and for ServerAdmins at
+   * every status. A share the system made, or whose offering Account is deleted, names nobody.
    */
   @Transactional(readOnly = true)
   public Map<ShareReference, String> offererNames(
@@ -82,7 +83,7 @@ public class ProfileSharePartiesService {
     var shown =
         shares.stream()
             .filter(share -> share.offeredBy().isPresent())
-            .filter(authority::administersTarget)
+            .filter(authority::targetSees)
             .toList();
     var offererIds =
         shown.stream().flatMap(share -> share.offeredBy().stream()).collect(Collectors.toSet());
@@ -165,8 +166,14 @@ public class ProfileSharePartiesService {
               <= distinct(shares, ShareReference::profileId).size();
     }
 
-    boolean administersTarget(ShareReference share) {
-      return allows(new Intent.ViewHouseholdAdministration(share.householdId()));
+    /**
+     * Whether the target Household's side may see the share's Profile and offerer: its
+     * HouseholdAdmins while the share is live, and afterwards only a reader of its share history.
+     */
+    boolean targetSees(ShareReference share) {
+      return share.live()
+          ? allows(new Intent.ViewHouseholdAdministration(share.householdId()))
+          : viewsTargetShareHistory(share);
     }
 
     boolean viewsTargetShareHistory(ShareReference share) {
