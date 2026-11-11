@@ -16,7 +16,7 @@ import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.repositories.LibraryRepository;
-import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
+import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
