@@ -885,7 +885,7 @@ class WorkerSessionGrpcServiceTest {
                 .build());
 
     assertThat(started.isRunning()).isTrue();
-    assertThat(started.sessions().terminalFailure(reg(streamSessionId))).isEmpty();
+    assertThat(started.sessions().terminalFailure(reg(streamSessionId), "720p")).isEmpty();
   }
 
   @Test
@@ -959,7 +959,7 @@ class WorkerSessionGrpcServiceTest {
                 .build());
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().terminalFailure(reg(fromProto(job.getStreamSessionId()))))
+    assertThat(started.sessions().terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
         .isEmpty();
     assertThat(started.takeStartRefusedAsFull()).isEmpty();
   }
@@ -977,7 +977,9 @@ class WorkerSessionGrpcServiceTest {
 
     assertThat(started.isRunning()).isFalse();
     assertThat(
-            started.sessions().terminalFailure(reg(fromProto(started.job().getStreamSessionId()))))
+            started
+                .sessions()
+                .terminalFailure(reg(fromProto(started.job().getStreamSessionId())), "720p"))
         .isEmpty();
     assertThat(started.takeStartRefusedAsFull())
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
@@ -1949,7 +1951,8 @@ class WorkerSessionGrpcServiceTest {
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH))
             .build());
 
-    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
+        .isEmpty();
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
     assertThat(
             sessions.isRunning(
