@@ -453,11 +453,12 @@ public class TranscodeDecisionService {
   }
 
   // In Auto, encoded lower variants sit beside a copy, in its range and at its bit depth, so that a
-  // bandwidth dip moves no television between HDR and SDR (ADR 0050). A busy worker's verified
-  // encoder counts, because they encode only once the player switches to one.
+  // bandwidth dip takes no television out of HDR, nor out of Dolby Vision, which no encode writes
+  // (ADRs 0013 and 0050). They start late, so a busy worker's verified encoder counts.
   private static Optional<LowerVariantEncode> lowerVariantEncode(
       TranscodeDecisionRequest request, CopyPlan plan) {
-    if (request.viewerLimits().quality() != VideoQuality.AUTO) {
+    if (request.viewerLimits().quality() != VideoQuality.AUTO
+        || plan.dolbyVisionOutput().isPresent()) {
       return Optional.empty();
     }
 

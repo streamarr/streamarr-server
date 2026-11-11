@@ -95,7 +95,7 @@ class DolbyVisionConformanceMatrixTest {
                       assertThat(value).matches(encodedCodecsPattern(decision) + AUDIO_CODECS)));
     }
 
-    assertThat(announced(cell, "SUPPLEMENTAL-CODECS")).containsOnly(supplementalCodecsOf(expected));
+    assertThat(cell.attribute("SUPPLEMENTAL-CODECS")).containsOnly(supplementalCodecsOf(expected));
     assertThat(announced(cell, "VIDEO-RANGE")).containsOnly(videoRangeOf(expected));
     assertThat(cell.attribute("FRAME-RATE")).containsOnly(Optional.of("24.000"));
   }
