@@ -645,8 +645,9 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
-      return delegate.terminalFailure(registration);
+    public Optional<TranscodeFailure> terminalFailure(
+        StreamSessionRegistration registration, String variantLabel) {
+      return delegate.terminalFailure(registration, variantLabel);
     }
 
     @Override

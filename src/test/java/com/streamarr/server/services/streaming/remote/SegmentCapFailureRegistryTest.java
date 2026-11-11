@@ -8,6 +8,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.Fraction;
@@ -33,6 +34,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -94,7 +96,7 @@ class SegmentCapFailureRegistryTest {
 
     failOverTheCap(job);
 
-    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId()))))
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
         .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
   }
 
@@ -109,7 +111,8 @@ class SegmentCapFailureRegistryTest {
 
     failOverTheCap(job);
 
-    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
+        .isEmpty();
   }
 
   // In Auto, an encoded lower variant beside a copy carries the copy's keyframe-merged starts
@@ -132,33 +135,70 @@ class SegmentCapFailureRegistryTest {
 
     failOverTheCap(job);
 
-    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId()))))
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
         .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
+  }
+
+  // The copy runs another decision than the lower variants beside it (ADR 0050), so the failure
+  // that every attempt of a lower variant repeats must not end the copy's recovery.
+  @Test
+  @DisplayName(
+      "Should keep the copy's recovery and end only the lower variants' when a lower variant beside"
+          + " the copy passes the segment cap")
+  void shouldKeepTheCopysRecoveryAndEndOnlyTheLowerVariantsWhenALowerVariantPassesTheSegmentCap() {
+    var lowerVariant =
+        jobRunning(
+            TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE,
+            VideoMode.VIDEO_MODE_ENCODE,
+            EXACT_STARTS);
+    var streamSession = reg(fromProto(lowerVariant.getStreamSessionId()));
+    var copyReplacement =
+        job(TranscodeMode.TRANSCODE_MODE_REMUX, VideoMode.VIDEO_MODE_COPY, EXACT_STARTS).toBuilder()
+            .setStreamSessionId(lowerVariant.getStreamSessionId())
+            .setVariant(VariantSpec.newBuilder().setVariantLabel(StreamSession.defaultVariant()))
+            .build();
+    var otherLowerVariant =
+        lowerVariant.toBuilder()
+            .setJobAttemptId(toProto(UUID.randomUUID()))
+            .setVariant(VariantSpec.newBuilder().setVariantLabel("480p"))
+            .build();
+
+    failOverTheCap(lowerVariant);
+
+    assertThat(sessions.terminalFailure(streamSession, StreamSession.defaultVariant())).isEmpty();
+    assertThat(sessions.terminalFailure(streamSession, "480p"))
+        .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
+    assertThat(sessions.dispatch(registered(copyReplacement), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(otherLowerVariant), Optional.empty())).isEmpty();
   }
 
   private VariantJob jobRunning(
       TranscodeMode mode, VideoMode videoMode, TranscodeExecution execution) {
-    var job =
-        VariantJob.newBuilder()
-            .setStreamSessionId(toProto(UUID.randomUUID()))
-            .setJobId(toProto(UUID.randomUUID()))
-            .setJobAttemptId(toProto(UUID.randomUUID()))
-            .setSource(
-                MediaSourceRef.newBuilder()
-                    .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
-                    .setRelativeKey("movie.mkv"))
-            .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
-            .setDecision(
-                TranscodeDecision.newBuilder()
-                    .setMode(mode)
-                    .setVideo(
-                        VideoDecision.newBuilder()
-                            .setMode(videoMode)
-                            .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264)))
-            .setExecution(execution)
-            .build();
+    var job = job(mode, videoMode, execution);
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     return job;
+  }
+
+  private static VariantJob job(
+      TranscodeMode mode, VideoMode videoMode, TranscodeExecution execution) {
+    return VariantJob.newBuilder()
+        .setStreamSessionId(toProto(UUID.randomUUID()))
+        .setJobId(toProto(UUID.randomUUID()))
+        .setJobAttemptId(toProto(UUID.randomUUID()))
+        .setSource(
+            MediaSourceRef.newBuilder()
+                .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
+                .setRelativeKey("movie.mkv"))
+        .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
+        .setDecision(
+            TranscodeDecision.newBuilder()
+                .setMode(mode)
+                .setVideo(
+                    VideoDecision.newBuilder()
+                        .setMode(videoMode)
+                        .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264)))
+        .setExecution(execution)
+        .build();
   }
 
   private void failOverTheCap(VariantJob job) {

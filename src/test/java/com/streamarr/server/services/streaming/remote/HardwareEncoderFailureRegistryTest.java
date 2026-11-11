@@ -180,7 +180,8 @@ class HardwareEncoderFailureRegistryTest {
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel("720p")
                 .build());
-    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
+        .isEmpty();
     assertThat(sessions.dispatch(registered(h264Encode(false)), Optional.empty())).isPresent();
   }
 

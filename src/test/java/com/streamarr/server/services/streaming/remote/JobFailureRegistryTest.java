@@ -99,7 +99,8 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(sessions.terminalFailure(reg(session))).contains(TranscodeFailure.OUTPUT_MISMATCH);
+      assertThat(sessions.terminalFailure(reg(session), VARIANT))
+          .contains(TranscodeFailure.OUTPUT_MISMATCH);
       published.get(5, TimeUnit.SECONDS);
 
       executor
@@ -133,7 +134,7 @@ class JobFailureRegistryTest {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
       assertThat(sessions.hasHardwareEncoderFailed(reg(session), VARIANT)).isTrue();
-      assertThat(sessions.terminalFailure(reg(session))).isEmpty();
+      assertThat(sessions.terminalFailure(reg(session), VARIANT)).isEmpty();
       resume.complete(null);
       reporting.get(5, TimeUnit.SECONDS);
     }
@@ -159,14 +160,14 @@ class JobFailureRegistryTest {
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
 
     assertThat(published).isNotDone();
-    assertThat(sessions.terminalFailure(reg(session))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(session), VARIANT)).isEmpty();
   }
 
   enum RecordedFailure {
     TERMINAL(streamCopyDecision(), JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH) {
       @Override
       boolean isRecorded(WorkerSessions sessions, VariantJob job) {
-        return sessions.terminalFailure(streamSessionOf(job)).isPresent();
+        return sessions.terminalFailure(streamSessionOf(job), VARIANT).isPresent();
       }
     },
     HARDWARE_ENCODER(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED) {
@@ -301,7 +302,7 @@ class JobFailureRegistryTest {
     fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
     assertThat(unknownReports()).isOne();
     assertThat(sessions.isRunning(reg(session), VARIANT)).isTrue();
-    assertThat(sessions.terminalFailure(reg(session))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(session), VARIANT)).isEmpty();
     assertThat(published).isNotDone();
   }
 

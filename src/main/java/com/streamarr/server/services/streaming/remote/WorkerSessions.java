@@ -301,7 +301,7 @@ public final class WorkerSessions
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();
     return control.isRunning(registration, variantLabel)
-        && jobs.terminalFailure(registration).isEmpty()
+        && jobs.terminalFailure(registration, variantLabel).isEmpty()
         && !jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
@@ -311,8 +311,8 @@ public final class WorkerSessions
   }
 
   public Optional<TranscodeFailure> terminalFailure(
-      @NonNull StreamSessionRegistration registration) {
-    return whileStarted(() -> jobs.terminalFailure(registration));
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
+    return whileStarted(() -> jobs.terminalFailure(registration, variantLabel));
   }
 
   public boolean hasHardwareEncoderFailed(

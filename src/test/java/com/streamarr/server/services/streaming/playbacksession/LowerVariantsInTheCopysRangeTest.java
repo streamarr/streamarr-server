@@ -37,6 +37,7 @@ import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
@@ -64,6 +65,7 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -616,6 +618,43 @@ class LowerVariantsInTheCopysRangeTest {
     assertThat(workers.runningExecutionTarget(registration, "720p")).contains(HDR_WORKER);
     assertThat(workers.getStartedRequests().getLast().transcodeDecision().videoEncodeFormat())
         .isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+  }
+
+  // Recovery reads the failure that each variant's own decision repeats, so a lower variant's
+  // failure ends only that variant's recovery.
+  @Test
+  @DisplayName(
+      "Should end recovery for a lower variant and keep recovering the copy when only the lower"
+          + " variant's job attempts fail for good")
+  void shouldEndRecoveryForALowerVariantAndKeepTheCopysWhenOnlyTheLowerVariantFailsForGood() {
+    var copy = startAnHdr10CopyBesideLowerVariants(startAuto(clientThatPlaysEveryRange()));
+    var registration = sessionOf(copy).getRegistration();
+    var lowerVariantRequest =
+        rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+    workers.failTerminally(registration, "720p", TranscodeFailure.OUTPUT_MISMATCH);
+
+    var lowerVariantRecovery = rig.lifecycle().recoverResolved(lowerVariantRequest).result();
+    var copyRequest =
+        rig.lifecycle()
+            .prepareRequestedVariant(registration, StreamSession.defaultVariant(), "segment0.m4s");
+
+    assertThat(lowerVariantRecovery).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(rig.lifecycle().recoverResolved(copyRequest).result())
+        .isEqualTo(RecoveryResult.WAITING);
+  }
+
+  // A worker whose H.265 and H.264 encoders write every range, and an HDR10 source that Auto
+  // copies above 720p, 480p and 360p in 10-bit PQ H.265.
+  private PlaybackSessionSnapshot startAnHdr10CopyBesideLowerVariants(
+      StartPlaybackSessionCommand command) {
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL, List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264")));
+    probes.setDefaultProbe(hevc(CompatibleBase.PQ));
+    var copy = accepted(playback.start(command));
+    assertThat(sessionOf(copy).getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+    return copy;
   }
 
   private void assertThatTheCopyPlaysAlone(PlaybackSessionSnapshot copy) {

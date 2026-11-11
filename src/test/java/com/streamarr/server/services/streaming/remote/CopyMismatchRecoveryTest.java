@@ -180,7 +180,7 @@ class CopyMismatchRecoveryTest {
       throws Exception {
     try (var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
-      assertThat(workerSessions.terminalFailure(playing)).isEmpty();
+      assertThat(workerSessions.terminalFailure(playing, LABEL)).isEmpty();
       try (var independent = delivery("segment1.m4s")) {
         var copy = awaitReplacement(independent);
         report.finish();
@@ -209,7 +209,7 @@ class CopyMismatchRecoveryTest {
         var copy = awaitReplacement(request);
         report.finish();
         assertThat(unknownReports()).isOne();
-        assertThat(workerSessions.terminalFailure(playing)).isEmpty();
+        assertThat(workerSessions.terminalFailure(playing, LABEL)).isEmpty();
         assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
         assertThat(scheduled).isEmpty();
         assertThat(workerSessions.isRunning(playing, LABEL)).isTrue();
@@ -265,7 +265,8 @@ class CopyMismatchRecoveryTest {
     assertThat(primary.starts()).containsExactly(primary.job());
     assertThat(handle().status()).isEqualTo(TranscodeStatus.FAILED);
     assertThat(workerSessions.isRunning(playing, LABEL)).isFalse();
-    assertThat(workerSessions.terminalFailure(playing)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+    assertThat(workerSessions.terminalFailure(playing, LABEL))
+        .contains(TranscodeFailure.OUTPUT_MISMATCH);
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
         .containsExactly(
             new VideoCopyOutputMismatchEvent(playing, fromProto(failed.getJobAttemptId()), LABEL));
@@ -280,7 +281,7 @@ class CopyMismatchRecoveryTest {
     var changed = next.currentFormatAttempt().streamSessionId();
     assertThat(changed).isNotEqualTo(stream);
     assertThat(sessions.findById(stream)).isEmpty();
-    assertThat(workerSessions.terminalFailure(playing)).isEmpty();
+    assertThat(workerSessions.terminalFailure(playing, LABEL)).isEmpty();
     assertEncodeOnSpare(changed);
   }
 
