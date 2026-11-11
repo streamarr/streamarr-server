@@ -30,6 +30,7 @@ class SubscriptionContractTest {
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
   private static final String SHARE_FIELD = "profileShareChanged";
+  private static final String NOTIFICATIONS_FIELD = "notificationsChanged";
   private static final List<String> PLAYBACK_FIELDS =
       List.of("playbackSessionChanged", "playbackSubtitleExtractionFinished");
 
@@ -123,6 +124,28 @@ class SubscriptionContractTest {
 
   @Test
   @DisplayName(
+      "Should take the Account from the socket's token and the reads of notifications when the"
+          + " Notifications field is documented")
+  void shouldTakeTheAccountFromTheSocketsTokenWhenTheNotificationsFieldIsDocumented() {
+    assertThat(descriptionOf(subscriptionField(NOTIFICATIONS_FIELD)))
+        .contains("access token that opened the socket")
+        .contains("The same access as notifications")
+        .contains("guarded from the Account's live relationships")
+        .doesNotContain("ViewProfileActivity");
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver a non-null list of nullable Notifications when a Notifications change is"
+          + " delivered")
+  void shouldDeliverANonNullListOfNullableNotificationsWhenANotificationsChangeIsDelivered() {
+    assertThat(objectType("NotificationsChange").getFieldDefinitions())
+        .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
+        .containsExactly("notifications: [NotificationChange]!", "unreadNotificationCount: Int");
+  }
+
+  @Test
+  @DisplayName(
       "Should require a selected Profile and ViewProfileActivity when each other subscription field is documented")
   void
       shouldRequireSelectedProfileAndViewProfileActivityWhenEachOtherSubscriptionFieldIsDocumented() {
@@ -130,6 +153,7 @@ class SubscriptionContractTest {
         .filteredOn(field -> !SERVER_ADMIN_FIELDS.contains(field.getName()))
         .filteredOn(field -> !PLAYBACK_FIELDS.contains(field.getName()))
         .filteredOn(field -> !SHARE_FIELD.equals(field.getName()))
+        .filteredOn(field -> !NOTIFICATIONS_FIELD.equals(field.getName()))
         .isNotEmpty()
         .allSatisfy(field ->
             assertThat(descriptionOf(field))
