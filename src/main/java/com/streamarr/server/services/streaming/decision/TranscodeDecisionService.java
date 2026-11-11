@@ -452,9 +452,9 @@ public class TranscodeDecisionService {
     return Stream.concat(videoReasons.stream(), undeclared).distinct().toList();
   }
 
-  // In Auto, encoded lower variants sit beside a copy (ADR 0050). A busy worker's verified encoder
-  // counts, because they encode only once the player switches to one. A copy whose range or bit
-  // depth an 8-bit SDR encode would change plays alone, and so does a source no variant fits.
+  // In Auto, encoded lower variants sit beside a copy, in its range and at its bit depth, so that a
+  // bandwidth dip moves no television between HDR and SDR (ADR 0050). A busy worker's verified
+  // encoder counts, because they encode only once the player switches to one.
   private static Optional<LowerVariantEncode> lowerVariantEncode(
       TranscodeDecisionRequest request, CopyPlan plan) {
     if (request.viewerLimits().quality() != VideoQuality.AUTO) {
@@ -462,18 +462,17 @@ public class TranscodeDecisionService {
     }
 
     var copyFormat = plannedCopy(request, plan).encodeFormatInItsRangeAndBitDepth();
-    if (!copyFormat.equals(Optional.of(EncodeFormat.SDR_8_BIT))) {
-      return Optional.empty();
-    }
-
-    return selectEncode(
-            request.toBuilder()
-                .encodableVideoCodecFamilies(request.verifiedVideoCodecFamilies())
-                .videoEncoders(request.verifiedVideoEncoders())
-                .build())
-        .map(EncodeChoice::codecProfile)
-        .filter(profile -> encodedVariantRequest(request.source(), profile).isPresent())
-        .map(profile -> new LowerVariantEncode(profile, EncodeFormat.SDR_8_BIT));
+    var withVerifiedEncoders =
+        request.toBuilder()
+            .encodableVideoCodecFamilies(request.verifiedVideoCodecFamilies())
+            .videoEncoders(request.verifiedVideoEncoders())
+            .build();
+    return fittingEncodes(withVerifiedEncoders)
+        .filter(encode -> copyFormat.filter(encode.format()::equals).isPresent())
+        .reduce(TranscodeDecisionService::preferredEncode)
+        .filter(
+            encode -> encodedVariantRequest(request.source(), encode.codecProfile()).isPresent())
+        .map(encode -> new LowerVariantEncode(encode.codecProfile(), encode.format()));
   }
 
   // Every decision about the audio reads the source's first audio stream, the session's.
