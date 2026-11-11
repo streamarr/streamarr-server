@@ -47,6 +47,7 @@ import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MatrixCoefficients;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PictureSize;
@@ -540,7 +541,8 @@ class TranscodeDecisionServiceTest {
             .orElseThrow();
 
     assertThat(decision.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-    assertThat(decision.lowerVariantCodecProfile()).contains(EncodeCodecProfile.H264_HIGH);
+    assertThat(decision.lowerVariantEncode())
+        .contains(new LowerVariantEncode(EncodeCodecProfile.H264_HIGH, EncodeFormat.SDR_8_BIT));
     assertThat(decision.lowerVariantDecision().orElseThrow())
         .satisfies(lower -> {
           assertThat(lower.transcodeMode()).isEqualTo(TranscodeMode.VIDEO_TRANSCODE);
@@ -565,8 +567,10 @@ class TranscodeDecisionServiceTest {
     var withoutAv1 =
         service.decide(request.excludedEncodeCodecFamilies(Set.of("av1")).build()).orElseThrow();
 
-    assertThat(preferred.lowerVariantCodecProfile()).contains(EncodeCodecProfile.AV1_MAIN);
-    assertThat(withoutAv1.lowerVariantCodecProfile()).contains(EncodeCodecProfile.H264_HIGH);
+    assertThat(preferred.lowerVariantEncode().map(LowerVariantEncode::codecProfile))
+        .contains(EncodeCodecProfile.AV1_MAIN);
+    assertThat(withoutAv1.lowerVariantEncode().map(LowerVariantEncode::codecProfile))
+        .contains(EncodeCodecProfile.H264_HIGH);
   }
 
   @ParameterizedTest
@@ -589,7 +593,7 @@ class TranscodeDecisionServiceTest {
             .orElseThrow();
 
     assertThat(decision.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-    assertThat(decision.lowerVariantCodecProfile()).isEmpty();
+    assertThat(decision.lowerVariantEncode()).isEmpty();
   }
 
   @Test
@@ -618,7 +622,7 @@ class TranscodeDecisionServiceTest {
             .orElseThrow();
 
     assertThat(decision.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-    assertThat(decision.lowerVariantCodecProfile()).isEmpty();
+    assertThat(decision.lowerVariantEncode()).isEmpty();
   }
 
   @Test
