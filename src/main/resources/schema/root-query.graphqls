@@ -36,6 +36,11 @@ type Query {
         before: String
     ): HouseholdAdministrationConnection!
     accountAdministration(accountId: ID!): AccountAdministration
+    """
+    A Profile's administrative details: for its managers, for the HouseholdAdmins of a Household
+    where it is available, and for ServerAdmins. Null for everyone else, for a device-bound session
+    and when no Profile has the id.
+    """
     profileAdministration(profileId: ID!): ProfileAdministration
     """
     A Household's Profiles for Household settings, by name. Its HouseholdAdmins and ServerAdmins
@@ -54,6 +59,10 @@ type Query {
         last: Int
         before: String
     ): HouseholdProfileConnection!
+    """
+    Every Account invitation, newest first. ServerAdmin work: everyone else, a device-bound session
+    included, gets FORBIDDEN.
+    """
     accountInvitations(
         "The page size forward from after, or from the start. Not with last or before."
         first: Int
@@ -62,6 +71,12 @@ type Query {
         last: Int
         before: String
     ): AccountInvitationConnection!
+    """
+    Before an Account is invited for an existing Profile: the Profile, the Household it belongs to
+    and the other Households where it is available. ServerAdmin work: everyone else, a device-bound
+    session included, gets FORBIDDEN. Null when no Profile has the id, when it is already an
+    Account's Personal Profile, or when its Household no longer exists.
+    """
     accountInvitationProfilePreview(profileId: ID!): AccountInvitationProfilePreview
     """
     What offering this Profile to the Household a share code names would mean: whether the Profile
@@ -134,6 +149,12 @@ type Query {
     A missing code, an unauthorized caller or a device-bound session gets null.
     """
     shareCode(shareCodeId: ID!): ShareCode
+    """
+    The pending invitations to manage a Profile, newest first, for its managers and for
+    ServerAdmins. An invitation leaves the list once it is accepted, declined, canceled, replaced,
+    invalidated or expired. Everyone else gets an empty list, a HouseholdAdmin who only supervises
+    the Profile included, as do a device-bound session and a Profile that does not exist.
+    """
     pendingManagerInvitationsForProfile(
         profileId: ID!
         "The page size forward from after, or from the start. Not with last or before."
@@ -177,6 +198,10 @@ type Query {
         last: Int
         before: String
     ): ProfileManagerConnection!
+    """
+    The pending invitations to manage a Profile that name the signed-in Account, newest first. Empty
+    for a device-bound session and for a disabled Account.
+    """
     pendingManagerInvitations(
         "The page size forward from after, or from the start. Not with last or before."
         first: Int
@@ -227,6 +252,11 @@ type Query {
         last: Int
         before: String
     ): SecurityAuditEventConnection!
+    """
+    A Profile's viewing activity, most recent first: for its managers, for a session whose selected
+    Profile it is, and for ServerAdmins. Everyone else gets an empty list, as does a Profile that
+    does not exist.
+    """
     profileActivity(
         profileId: ID!
         "The page size forward from after, or from the start. Not with last or before."
