@@ -14,6 +14,7 @@ import static com.streamarr.server.jooq.generated.tables.ProfileManager.PROFILE_
 import static com.streamarr.server.jooq.generated.tables.ProfileManagerInvitation.PROFILE_MANAGER_INVITATION;
 import static com.streamarr.server.jooq.generated.tables.ServerSettings.SERVER_SETTINGS;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
+import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.lower;
 import static org.jooq.impl.DSL.row;
 
@@ -113,6 +114,26 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
     }
 
     return rows;
+  }
+
+  @Override
+  public List<Row<UserAccount>> rowsManaging(UUID profileId, Seek seek) {
+    var keyset =
+        Keyset.<String>builder()
+            .sortValue(
+                DSL.when(USER_ACCOUNT.PERSONAL_PROFILE_ID.eq(PROFILE.ID), inline(""))
+                    .otherwise(lower(USER_ACCOUNT.DISPLAY_NAME)))
+            .itemId(USER_ACCOUNT.ID)
+            .build();
+    var query =
+        keyset.rowsBeyond(
+            dsl.select(USER_ACCOUNT.asterisk(), keyset.selectedSortValue())
+                .from(USER_ACCOUNT)
+                .join(PROFILE)
+                .on(PROFILE.ID.eq(profileId)),
+            ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID),
+            seek);
+    return JooqQueryHelper.nativeRows(entityManager, query, UserAccount.class, keyset);
   }
 
   @Override
