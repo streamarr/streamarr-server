@@ -149,6 +149,22 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         return (UUID) get(8);
     }
 
+    /**
+     * Setter for
+     * <code>public.server_settings.notification_retention_days</code>.
+     */
+    public void setNotificationRetentionDays(Integer value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for
+     * <code>public.server_settings.notification_retention_days</code>.
+     */
+    public Integer getNotificationRetentionDays() {
+        return (Integer) get(9);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -172,7 +188,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
     /**
      * Create a detached, initialised ServerSettingsRecord
      */
-    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unknownEmailLoginKey) {
+    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unknownEmailLoginKey, Integer notificationRetentionDays) {
         super(ServerSettings.SERVER_SETTINGS);
 
         setId(id);
@@ -184,6 +200,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         setEncoderPreset(encoderPreset);
         setIdleSegmentRetentionMinutes(idleSegmentRetentionMinutes);
         setUnknownEmailLoginKey(unknownEmailLoginKey);
+        setNotificationRetentionDays(notificationRetentionDays);
         resetTouchedOnNotNull();
     }
 }
