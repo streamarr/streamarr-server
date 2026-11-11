@@ -41,6 +41,9 @@ class ShareCodeIssuerAuthority {
 
   /** Invalidates every live code of an issuer about to be deleted; answers how many. */
   int beforeIssuerDeleted(UUID issuerAccountId, Instant now) {
+    // An issue holds the issuer's row while it decides and stores, so once this lock is granted
+    // every code it stored has committed and is read below, and a later issue finds no Account.
+    userAccountRepository.lockById(issuerAccountId);
     return invalidateLiveCodesIssuedBy(issuerAccountId, now, _ -> true);
   }
 
