@@ -175,4 +175,6 @@ type Query {
     ): ProfileActivityConnection!
     encoderPresetSetting: EncoderPresetSetting!
     idleSegmentRetentionSetting: IdleSegmentRetentionSetting!
+    "How long the server keeps read news and resolved requests. Requires a ServerAdmin."
+    notificationRetentionSetting: NotificationRetentionSetting!
 }
