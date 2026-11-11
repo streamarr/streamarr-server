@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframePositions;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.QualityVariant;
@@ -222,10 +223,12 @@ final class StreamSessionReplay {
       SignedDecisions.Hls hls,
       MediaProbe probe) {
     var video = hls.video();
+    var format = new EncodeFormat(video.encodeRange(), video.encodeBitDepth());
     if (hls.transcodeMode().copiesVideo()) {
       return decision
           .videoCodecFamily(probe.videoCodec())
-          .lowerVariantCodecProfile(video.encodeCodecProfile())
+          .lowerVariantEncode(
+              video.encodeCodecProfile().map(profile -> new LowerVariantEncode(profile, format)))
           .build();
     }
 
@@ -236,7 +239,7 @@ final class StreamSessionReplay {
                 .map(EncodeCodecProfile::codecFamilyName)
                 .orElse(probe.videoCodec()))
         .encodeCodecProfile(video.encodeCodecProfile())
-        .videoEncodeFormat(new EncodeFormat(video.encodeRange(), video.encodeBitDepth()))
+        .videoEncodeFormat(format)
         .softwareEncoder(video.softwareEncoder())
         .build();
   }

@@ -6,8 +6,10 @@ import static com.streamarr.server.fixtures.Registrations.reg;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
@@ -92,7 +94,10 @@ public final class StreamSessionFixture {
     return defaultLadderSessionBuilder()
         .transcodeDecision(
             remuxDecisionBuilder()
-                .lowerVariantCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
+                .lowerVariantEncode(
+                    Optional.of(
+                        new LowerVariantEncode(
+                            EncodeCodecProfile.H264_HIGH, EncodeFormat.SDR_8_BIT)))
                 .build());
   }
 

@@ -240,7 +240,7 @@ class TranscodeDecisionTest {
                         null,
                         Optional.empty())),
         Arguments.of(
-            "lowerVariantCodecProfile",
+            "lowerVariantEncode",
             (ThrowingCallable)
                 () ->
                     new TranscodeDecision(

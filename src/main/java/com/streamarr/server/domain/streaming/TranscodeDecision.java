@@ -9,9 +9,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Only an encode holds a codec profile; only a copy, rewrites, Dolby Vision output and its lower
- * variants' codec profile. A copy's {@code videoEncodeFormat} is 8-bit SDR. Its {@code
- * assumedSourceMatrix} is for them, and for its own job only to write that matrix (ADR 0013).
+ * Only an encode holds a codec profile; only a copy, rewrites, Dolby Vision output and the encode
+ * of its lower variants (ADR 0050). A copy holds 8-bit SDR as {@code videoEncodeFormat}, and {@code
+ * assumedSourceMatrix} for them; its own job carries it only with that rewrite (ADR 0013).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecision(
@@ -32,7 +32,7 @@ public record TranscodeDecision(
     @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix,
     @NonNull SessionAudioDelivery audioDelivery,
     @NonNull Optional<BurnedInSubtitle> burnedInSubtitle,
-    @NonNull Optional<EncodeCodecProfile> lowerVariantCodecProfile) {
+    @NonNull Optional<LowerVariantEncode> lowerVariantEncode) {
 
   public TranscodeDecision {
     var copiesVideo = transcodeMode != null && transcodeMode.copiesVideo();
@@ -55,9 +55,9 @@ public record TranscodeDecision(
           "A decision that encodes the video cannot hold a Dolby Vision output");
     }
 
-    if (!copiesVideo && lowerVariantCodecProfile.isPresent()) {
+    if (!copiesVideo && lowerVariantEncode.isPresent()) {
       throw new IllegalArgumentException(
-          "A decision that encodes the video cannot hold a lower variant codec profile");
+          "A decision that encodes the video cannot hold a lower variant encode");
     }
 
     videoBitstreamRewrites = List.copyOf(videoBitstreamRewrites);
@@ -159,25 +159,26 @@ public record TranscodeDecision(
   }
 
   /**
-   * The decision that the encoded lower variants beside this decision's copy run: an SDR encode of
-   * the same video stream in the lower variant codec profile, with this decision's audio and
-   * subtitles. Empty for a decision without lower variants.
+   * The decision that the encoded lower variants beside this decision's copy run: the lower variant
+   * encode of the same video stream, with this decision's audio and subtitles. Empty for a decision
+   * without lower variants.
    */
   public Optional<TranscodeDecision> lowerVariantDecision() {
-    return lowerVariantCodecProfile.map(profile ->
+    return lowerVariantEncode.map(encode ->
         toBuilder()
             .transcodeMode(TranscodeMode.of(false, audioDecision.mode()))
-            .videoCodecFamily(profile.codecFamilyName())
-            .encodeCodecProfile(Optional.of(profile))
+            .videoCodecFamily(encode.codecProfile().codecFamilyName())
+            .encodeCodecProfile(Optional.of(encode.codecProfile()))
+            .videoEncodeFormat(encode.format())
             .videoBitstreamRewrites(List.of())
             .videoDolbyVisionOutput(Optional.empty())
-            .lowerVariantCodecProfile(Optional.empty())
+            .lowerVariantEncode(Optional.empty())
             .build());
   }
 
   /** This copy without its lower variants. */
   public TranscodeDecision withoutLowerVariants() {
-    return toBuilder().lowerVariantCodecProfile(Optional.empty()).build();
+    return toBuilder().lowerVariantEncode(Optional.empty()).build();
   }
 
   /**
@@ -261,6 +262,6 @@ public record TranscodeDecision(
     private Optional<AssumedSourceMatrix> assumedSourceMatrix = Optional.empty();
     private SessionAudioDelivery audioDelivery = new SessionAudioDelivery.Multiplexed();
     private Optional<BurnedInSubtitle> burnedInSubtitle = Optional.empty();
-    private Optional<EncodeCodecProfile> lowerVariantCodecProfile = Optional.empty();
+    private Optional<LowerVariantEncode> lowerVariantEncode = Optional.empty();
   }
 }
