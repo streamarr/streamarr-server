@@ -85,15 +85,13 @@ type Query {
         before: String
     ): ProfileShareConnection!
     """
-    A Household's share codes, newest first, for its HouseholdAdmins and for ServerAdmins: who
-    issued each, its status and when it expires, never the code. Everyone else gets an empty list,
-    and so does a device-bound session. statuses keeps only codes in those statuses, and a live code
-    past its expiry counts as EXPIRED. Leave statuses out, or pass an empty list, to get every code.
-    Pass [LIVE] for the codes that still work.
+    A Household's live share codes, newest first, for its HouseholdAdmins and for ServerAdmins:
+    who issued each and when it expires, never the code. A code leaves the list once it is spent,
+    withdrawn, invalidated or past its expiry. Everyone else gets an empty list, and so does a
+    device-bound session.
     """
     householdShareCodes(
         householdId: ID!
-        statuses: [ShareCodeStatus!]
         "The page size forward from after, or from the start. Not with last or before."
         first: Int
         after: String
