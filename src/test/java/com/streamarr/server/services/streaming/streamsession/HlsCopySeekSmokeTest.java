@@ -1,8 +1,11 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,17 +15,22 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeMode;
-import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -73,7 +81,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * Real-FFmpeg proof that a stream copy seeks to the keyframe that opens the requested segment (ADR
  * 0093), that a copy keeps its producer while it copies audio that outlasts its video, and that an
- * encoded lower variant beside a copy starts only on the player's request (ADR 0050).
+ * encoded lower variant beside a copy starts only on request, in the copy's range and bit depth.
  */
 @Tag("SmokeTest")
 @DisplayName("HLS Stream Copy Seek Smoke Tests")
@@ -196,6 +204,40 @@ class HlsCopySeekSmokeTest {
           "-shortest",
           "-f",
           "matroska");
+
+  // The same picture as 10-bit PQ H.265 with a mastering display and a content light level, as an
+  // HDR10 source carries them.
+  private static final List<String> NOISY_480P_HDR10 =
+      List.of(
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=size=854x480:duration=36:rate=24,noise=alls=40:allf=t",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440:duration=36",
+          "-c:v",
+          "libx265",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p10le",
+          "-crf",
+          "18",
+          "-x265-params",
+          "keyint=48:min-keyint=48:scenecut=0:bframes=0:log-level=error"
+              + ":colorprim=bt2020:colormatrix=bt2020nc:transfer=smpte2084"
+              + ":master-display=G(8500,39850)B(6550,2300)R(35400,14600)"
+              + "WP(15635,16450)L(10000000,50)"
+              + ":max-cll=1000,400",
+          "-tag:v",
+          "hvc1",
+          "-c:a",
+          "aac",
+          "-shortest",
+          "-f",
+          "mp4");
 
   private FakeMediaFileRepository mediaFileRepository;
   private FakeMediaFileContainerInfoRepository probeRepository;
@@ -401,6 +443,58 @@ class HlsCopySeekSmokeTest {
                     segmentStore, registration, lowerSegment)))
         .as("the encode forces a keyframe at the start of the copy's segment 1")
         .isCloseTo(SEGMENT_SECONDS, within(0.05));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a lower variant in 10-bit PQ H.265 with the source's static HDR metadata when"
+          + " the player requests it beside an HDR10 copy")
+  void shouldEncodeALowerVariantInTenBitPqH265WhenThePlayerRequestsItBesideAnHdr10Copy()
+      throws Exception {
+    var source =
+        workerFixture
+            .worker()
+            .generateMedia(sourceRoot.resolve("noisy-480p-hdr10.mp4"), NOISY_480P_HDR10);
+    storeProbeWithKeyframes(source);
+    var session = createSession(source, h264AndHdrH265Declaration());
+    var registration = session.getRegistration();
+    var lowerSegment = "360p/" + SegmentNames.mediaSegmentName(1);
+
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(session.getTranscodeDecision().lowerVariantEncode())
+        .contains(
+            new LowerVariantEncode(
+                EncodeCodecProfile.HEVC_MAIN_10, EncodeFormat.hdr(VideoRange.PQ)));
+    assertThat(session.getVariants()).extracting(QualityVariant::label).contains("360p");
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .until(() -> segmentStore.segmentExists(registration, SegmentNames.mediaSegmentName(0)));
+
+    var delivery = coordinator.deliver(registration, "360p", lowerSegment);
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    var producedCodecString =
+        Fmp4Fixture.hevcCodecString(
+            StoredSegments.bytes(segmentStore, registration, "360p/init.mp4"));
+    assertThat(producedCodecString).startsWith("hvc1.2.4.");
+    assertThat(streamInfLines(session))
+        .as("every variant announces PQ, and the 360p variant the codec string it delivers")
+        .allSatisfy(line -> assertThat(line).contains("VIDEO-RANGE=PQ"))
+        .anySatisfy(line -> assertThat(line).contains("CODECS=\"" + producedCodecString + ","));
+    var media =
+        Fmp4Fixture.withInitializationSegmentBeside(segmentStore, registration, lowerSegment);
+    assertThat(Fmp4Fixture.firstVideoPresentationTime(media))
+        .as("the encode forces a keyframe at the start of the copy's segment 1")
+        .isCloseTo(SEGMENT_SECONDS, within(0.05));
+    var decodable =
+        Files.write(Files.createTempFile(temporaryDirectory, "lower-variant", ".mp4"), media);
+    assertThat(workerFixture.worker().firstVideoFrame(decodable))
+        .containsEntry("pix_fmt", "yuv420p10le")
+        .containsEntry("color_primaries", "bt2020")
+        .containsEntry("color_transfer", "smpte2084")
+        .containsEntry("max_luminance", "10000000/10000")
+        .containsEntry("max_content", "1000")
+        .containsEntry("max_average", "400");
   }
 
   static Stream<Arguments> irregularKeyframeSources() {
@@ -625,6 +719,24 @@ class HlsCopySeekSmokeTest {
   }
 
   private StreamSession createSession(Path source) throws Exception {
+    return createSession(source, declarationBuilderFor(ProbedCodecFamily.H264).build());
+  }
+
+  // H.264 in 8-bit SDR beside H.265 up to 10 bits in SDR, PQ and HLG.
+  private static ClientCapabilityDeclaration h264AndHdrH265Declaration() {
+    return declarationBuilderFor(ProbedCodecFamily.H264)
+        .video(
+            List.of(
+                h264EntryBuilder().build(),
+                hevcEntryBuilder()
+                    .compatibleBases(
+                        List.of(CompatibleBase.SDR, CompatibleBase.PQ, CompatibleBase.HLG))
+                    .build()))
+        .build();
+  }
+
+  private StreamSession createSession(Path source, ClientCapabilityDeclaration declaration)
+      throws Exception {
     var file =
         mediaFileRepository.save(
             MediaFile.builder()
@@ -633,10 +745,11 @@ class HlsCopySeekSmokeTest {
                 .status(MediaFileStatus.MATCHED)
                 .size(Files.size(source))
                 .build());
-    var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
     return OutcomeTestSupport.accepted(
         streamingService.createSession(
-            createStreamSessionCommand(file.getId(), UUID.randomUUID(), options)));
+            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+                .capabilityDeclaration(declaration)
+                .build()));
   }
 
   private void killProducerAndDropSegmentsFrom(
@@ -670,6 +783,14 @@ class HlsCopySeekSmokeTest {
   // The slots that the media reaches into, counted in whole milliseconds as the plain grid counts.
   private static long gridSlotCount(StreamSession session) {
     return Math.ceilDiv(session.getMediaProbe().duration().toMillis(), SEGMENT_SECONDS * 1000L);
+  }
+
+  private List<String> streamInfLines(StreamSession session) {
+    return playlistService
+        .generateMultivariantPlaylist(session, "smoke-token")
+        .lines()
+        .filter(line -> line.startsWith("#EXT-X-STREAM-INF:"))
+        .toList();
   }
 
   private static List<Double> extinfSeconds(String playlist) {
