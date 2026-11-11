@@ -197,7 +197,9 @@ class StreamSessionTest {
   void shouldOfferTheCopyAndRunEachLowerVariantsEncodeWhenACopySitsBesideLowerVariants() {
     var copy =
         remuxDecisionBuilder()
-            .lowerVariantCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
+            .lowerVariantEncode(
+                Optional.of(
+                    new LowerVariantEncode(EncodeCodecProfile.H264_HIGH, EncodeFormat.SDR_8_BIT)))
             .build();
     var session = abrSessionBuilder().transcodeDecision(copy).build();
 
