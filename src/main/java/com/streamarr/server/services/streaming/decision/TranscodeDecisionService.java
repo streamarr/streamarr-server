@@ -452,9 +452,9 @@ public class TranscodeDecisionService {
     return Stream.concat(videoReasons.stream(), undeclared).distinct().toList();
   }
 
-  // In Auto, encoded lower variants sit beside a copy, in its range and at its bit depth, so that a
-  // bandwidth dip takes no television out of HDR, nor out of Dolby Vision, which no encode writes
-  // (ADRs 0013 and 0050). They start late, so a busy worker's verified encoder counts.
+  // In Auto, encoded lower variants sit beside a copy, in its range, bit depth and codec family: a
+  // player moves only between such variants (ADR 0050). No encode writes Dolby Vision (ADR 0013).
+  // The lower variants start late, so a busy worker's verified encoder counts.
   private static Optional<LowerVariantEncode> lowerVariantEncode(
       TranscodeDecisionRequest request, CopyPlan plan) {
     if (request.viewerLimits().quality() != VideoQuality.AUTO
@@ -463,6 +463,7 @@ public class TranscodeDecisionService {
     }
 
     var copyFormat = plannedCopy(request, plan).encodeFormatInItsRangeAndBitDepth();
+    var copyCodecFamily = request.source().videoCodec();
     var withVerifiedEncoders =
         request.toBuilder()
             .encodableVideoCodecFamilies(request.verifiedVideoCodecFamilies())
@@ -470,6 +471,7 @@ public class TranscodeDecisionService {
             .build();
     return fittingEncodes(withVerifiedEncoders)
         .filter(encode -> copyFormat.filter(encode.format()::equals).isPresent())
+        .filter(encode -> encode.codecProfile().codecFamilyName().equals(copyCodecFamily))
         .reduce(TranscodeDecisionService::preferredEncode)
         .filter(
             encode -> encodedVariantRequest(request.source(), encode.codecProfile()).isPresent())
