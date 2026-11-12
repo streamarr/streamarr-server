@@ -11,10 +11,12 @@ import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.services.events.auth.ProfileManagerInvitationChangedEvent;
 import com.streamarr.server.services.events.notification.ProfileManagementNotificationKinds;
 import com.streamarr.server.services.events.notification.ProfileManagerInvitationAnswer;
+import com.streamarr.server.services.events.notification.ProfileManagerInvitationAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileManagerInvitationReceivedSnapshot;
 import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -37,8 +39,8 @@ class ProfileManagementNotifications {
   public void onProfileManagerInvitationChanged(ProfileManagerInvitationChangedEvent change) {
     switch (change.action()) {
       case ManagerInvitationAction.Issued() -> tellReceived(change);
-      case ManagerInvitationAction.Answered _,
-          ManagerInvitationAction.Canceled _,
+      case ManagerInvitationAction.Answered _ -> answer(change);
+      case ManagerInvitationAction.Canceled _,
           ManagerInvitationAction.StoppedWaiting _,
           ManagerInvitationAction.InvalidatedForItsAccount _ ->
           resolveRequest(change);
@@ -78,6 +80,30 @@ class ProfileManagementNotifications {
             .subject(SubjectReference.profileManagerInvitation(invitation.invitationId()))
             .resolution(settled.resolution())
             .answer(settled.answer().<RequestAnswer>map(answer -> answer))
+            .at(change.changedAt())
+            .build());
+  }
+
+  // The answer settles the request and tells the Account that issued the invitation, which still
+  // manages the Profile: a manager who leaves it invalidates the invitations it sent while they
+  // wait, and an acceptance that finds the inviter gone invalidates the invitation instead.
+  private void answer(ProfileManagerInvitationChangedEvent change) {
+    resolveRequest(change);
+    Settlement.of(change.invitation().status())
+        .answer()
+        .ifPresent(answer -> tellAnswer(change, answer));
+  }
+
+  private void tellAnswer(
+      ProfileManagerInvitationChangedEvent change, ProfileManagerInvitationAnswer answer) {
+    var invitation = change.invitation();
+    events.publishEvent(
+        TellNotificationEvent.builder()
+            .kind(ProfileManagementNotificationKinds.PROFILE_MANAGER_INVITATION_ANSWERED)
+            .subject(SubjectReference.profileManagerInvitation(invitation.invitationId()))
+            .recipients(Set.of(RecipientReference.account(invitation.inviterAccountId())))
+            .snapshot(
+                new ProfileManagerInvitationAnsweredSnapshot(profileNameOf(invitation), answer))
             .at(change.changedAt())
             .build());
   }
