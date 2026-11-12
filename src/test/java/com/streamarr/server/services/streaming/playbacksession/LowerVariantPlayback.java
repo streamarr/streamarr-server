@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -30,6 +31,7 @@ import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
@@ -47,21 +49,26 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
-import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -99,6 +106,8 @@ final class LowerVariantPlayback {
   private final FakeRuntimeStreamSessionRegistry streamSessions =
       new FakeRuntimeStreamSessionRegistry();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final ServerSettingsService settings = ServerSettingsFixture.defaultServerSettings();
+  private final ServerUploadBudget uploadBudget;
 
   LowerVariantPlayback() {
     workers.setEncodableVideoCodecFamilies(ENCODED_CODEC_FAMILIES);
@@ -122,6 +131,16 @@ final class LowerVariantPlayback {
             .properties(PROPERTIES)
             .runtimeRegistry(streamSessions)
             .heldRequests(workers.heldSegmentRequests())
+            .eventPublisher(this::dispatchToPlayback)
+            .build();
+    uploadBudget =
+        ServerUploadBudget.builder()
+            .serverSettings(settings)
+            .runtimeRegistry(streamSessions)
+            .producerLifecycle(rig.lifecycle())
+            .otherInstances(Map::of)
+            .properties(PROPERTIES)
+            .meterRegistry(meters)
             .build();
     playback =
         PlaybackSessionService.builder()
@@ -135,6 +154,8 @@ final class LowerVariantPlayback {
 
   private StreamSessionService streaming() {
     return streamSessionServiceBuilder()
+        .serverSettings(settings)
+        .uploadBudget(uploadBudget)
         .mediaFileRepository(mediaFiles)
         .connectedWorkers(workers)
         .segmentStore(segments)
@@ -149,6 +170,21 @@ final class LowerVariantPlayback {
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
         .build();
+  }
+
+  // Hands the failure events of segment delivery to the playback session service on the publishing
+  // thread, as Spring does.
+  private void dispatchToPlayback(Object event) {
+    if (event instanceof RequestedVariantHardwareEncoderFailedEvent failed) {
+      playback.onRequestedVariantHardwareEncoderFailed(failed);
+    }
+  }
+
+  void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {
+    accepted(
+        settings.changeUploadBudget(
+            AuthenticatedIdentityFixture.accountScopedBuilder().build(),
+            Optional.of(megabitsPerSecond)));
   }
 
   StartPlaybackSessionCommand startAuto(ClientCapabilityDeclaration client) {
@@ -184,11 +220,33 @@ final class LowerVariantPlayback {
   }
 
   List<String> streamInfEntries(PlaybackSessionSnapshot snapshot) {
-    return new HlsPlaylistService(PROPERTIES, UploadBudgetFixture.OFF)
-        .generateMultivariantPlaylist(sessionOf(snapshot), "t")
-        .lines()
+    return multivariantPlaylist(snapshot)
         .filter(line -> line.startsWith("#EXT-X-STREAM-INF:"))
         .toList();
+  }
+
+  List<String> listedPlaylists(PlaybackSessionSnapshot snapshot) {
+    return multivariantPlaylist(snapshot)
+        .filter(line -> !line.startsWith("#"))
+        .map(uri -> uri.substring(0, uri.indexOf('?')))
+        .toList();
+  }
+
+  private Stream<String> multivariantPlaylist(PlaybackSessionSnapshot snapshot) {
+    return new HlsPlaylistService(PROPERTIES, uploadBudget)
+        .generateMultivariantPlaylist(sessionOf(snapshot), "t")
+        .lines();
+  }
+
+  List<String> runningVariants(StreamSessionRegistration registration) {
+    return Stream.of(StreamSession.defaultVariant(), "720p", "480p", "360p")
+        .filter(label -> workers.isRunning(registration, label))
+        .toList();
+  }
+
+  PlaybackSessionSnapshot snapshotOf(
+      PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command) {
+    return playback.access(playbackRequest(snapshot, command)).orElseThrow();
   }
 
   static StreamSession sessionOf(PlaybackSessionSnapshot snapshot) {

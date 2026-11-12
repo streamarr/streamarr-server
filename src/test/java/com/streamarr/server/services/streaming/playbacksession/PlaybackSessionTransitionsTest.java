@@ -855,6 +855,7 @@ class PlaybackSessionTransitionsTest {
 
     var reported =
         ReportedStreamSession.builder()
+            .failedVariant(StreamSession.defaultVariant())
             .streamSession(session.map(StreamSession::facts))
             .endedNormally(false)
             .build();

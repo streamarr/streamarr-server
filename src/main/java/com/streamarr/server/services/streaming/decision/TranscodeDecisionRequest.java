@@ -46,6 +46,8 @@ public record TranscodeDecisionRequest(
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull Optional<Duration> foundMediaEnd,
     @NonNull Set<Integer> streamsEndingEarly,
+    // A lower variant beside its copy failed, so the copy is listed alone (ADR 0086).
+    boolean withoutLowerVariants,
     boolean audioRenditionsDeliverable,
     @NonNull Optional<AudioRendition> chosenRendition,
     @NonNull Optional<StreamInfo> selectedSubtitle)
@@ -170,6 +172,7 @@ public record TranscodeDecisionRequest(
           fixedMediaEnd,
           foundMediaEnd,
           streamsEndingEarly,
+          withoutLowerVariants,
           audioRenditionsDeliverable,
           chosenRendition,
           selectedSubtitle);

@@ -67,7 +67,8 @@ record FormatFailureHistory(
 
   /**
    * A format attempt that counts against the budget. A track switch's format attempt does not (ADR
-   * 0043), nor does a software continuation after a hardware encoder failure (ADR 0044).
+   * 0043), nor does a software continuation after a hardware encoder failure (ADR 0044), nor the
+   * copy alone after a lower variant failed (ADR 0086).
    */
   FormatFailureHistory withASpentFormatAttempt() {
     return toBuilder().formatAttemptsSpent(formatAttemptsSpent + 1).build();
