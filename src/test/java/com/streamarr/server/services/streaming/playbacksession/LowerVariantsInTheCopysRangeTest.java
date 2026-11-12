@@ -37,14 +37,17 @@ import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
+import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
@@ -595,6 +598,61 @@ class LowerVariantsInTheCopysRangeTest {
     assertThat(server.streamInfEntries(copy)).hasSize(1);
   }
 
+  // ADR 0050 for an AV1 copy: a hardware AV1 encoder that writes every range runs beside H.265 and
+  // H.264 encoders, and the client plays AV1 in every range at 10 bits.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("av1Copies")
+  @DisplayName(
+      "Should encode every lower variant of an AV1 copy in AV1 in the copy's range and bit depth"
+          + " when a verified AV1 encoder writes them")
+  void shouldEncodeEveryLowerVariantOfAnAv1CopyInAv1WhenAVerifiedAv1EncoderWritesItsFormat(
+      Av1Copy av1Copy) {
+    workerVerifies(hardwareAv1(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    probes.setDefaultProbe(av1Copy.source());
+
+    var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
+
+    var session = sessionOf(copy);
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+    assertThat(session.getVariants())
+        .allSatisfy(variant -> {
+          var decision = session.decisionOf(variant.label());
+          assertThat(decision.encodeCodecProfile()).contains(EncodeCodecProfile.AV1_MAIN);
+          assertThat(decision.videoEncodeFormat()).isEqualTo(av1Copy.format());
+        });
+    assertThat(server.streamInfEntries(copy))
+        .hasSize(4)
+        .allSatisfy(entry -> {
+          assertThat(videoCodecOf(entry)).startsWith("av01.");
+          assertThat(rangeOf(entry)).isEqualTo(av1Copy.format().range());
+        });
+  }
+
+  static Stream<Av1Copy> av1Copies() {
+    return Stream.of(
+        new Av1Copy(
+            "an 8-bit SDR AV1 copy", av1Source(CompatibleBase.SDR, 8), EncodeFormat.SDR_8_BIT),
+        new Av1Copy(
+            "a 10-bit SDR AV1 copy", av1Source(CompatibleBase.SDR, 10), EncodeFormat.SDR_10_BIT),
+        new Av1Copy(
+            "an HDR10 AV1 copy",
+            av1Source(CompatibleBase.PQ, 10),
+            EncodeFormat.hdr(VideoRange.PQ)));
+  }
+
+  /** An AV1 copy with the format that its lower variants keep. */
+  private record Av1Copy(
+      @NonNull String name, @NonNull MediaProbe source, @NonNull EncodeFormat format) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
   /** A copy that lists lower variants on this client, with the range that its entries announce. */
   @Builder(builderMethodName = "copyLadderBuilder")
   private record CopyLadder(
@@ -772,5 +830,32 @@ class LowerVariantsInTheCopysRangeTest {
                         .vdrBitDepth(12)
                         .build()),
                 DolbyVisionRpuPlacement.AFTER_OWN_PICTURE)));
+  }
+
+  // AV1 Main at 24 fps in the compatible base, with neither HDR10+ nor Dolby Vision.
+  private static MediaProbe av1Source(CompatibleBase base, int bitDepth) {
+    return defaultProbeBuilder()
+        .audioChannels(OptionalInt.of(2))
+        .containerFormat(Optional.of("matroska,webm"))
+        .videoCodec("av1")
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .streamIndex(0)
+                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
+                    .codecFamily(Optional.of(ProbedCodecFamily.AV1))
+                    .bitDepth(OptionalInt.of(bitDepth))
+                    .codecString(Optional.of("av01.0.08M.%02d".formatted(bitDepth)))
+                    .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(base))
+                    .videoProperties(
+                        Optional.of(
+                            VideoStreamProperties.builder()
+                                .codecProfile(Optional.of(VideoCodecProfile.AV1_MAIN))
+                                .codecLevel(OptionalInt.of(40))
+                                .codecTier(Optional.of(VideoCodecTier.MAIN))
+                                .firstFramesRead(true)
+                                .build()))
+                    .build()))
+        .build();
   }
 }
