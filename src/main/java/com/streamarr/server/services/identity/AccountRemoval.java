@@ -135,8 +135,8 @@ class AccountRemoval {
         deleteAccountRow(account);
         deleteProfile(account.getPersonalProfileId(), now);
       }
-      case PreservePersonalProfile(_, var destinationHouseholdId) ->
-          preserveProfile(deletion, destinationHouseholdId);
+      case PreservePersonalProfile(var managerId, var destinationHouseholdId) ->
+          preserveProfile(deletion, managerId, destinationHouseholdId);
     }
   }
 
@@ -159,11 +159,15 @@ class AccountRemoval {
     }
   }
 
-  private void preserveProfile(Deletion deletion, UUID destinationHouseholdId) {
+  private void preserveProfile(
+      Deletion deletion, UUID replacementManagerAccountId, UUID destinationHouseholdId) {
     var account = deletion.account();
     var profileId = account.getPersonalProfileId();
     var sourceHouseholdId = account.getHouseholdId();
     var now = deletion.now();
+    // An invitation to the new manager must not outlive the grant (ADR 0024 §Invitations).
+    managerInvitationLifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+        profileId, replacementManagerAccountId, "named Account became a manager", now);
     shareLifecycle.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {
