@@ -73,11 +73,6 @@ public class FakeProfileRepository extends FakeJpaRepository<Profile> implements
   }
 
   @Override
-  public void lockWithPersonalProfileOf(UUID profileId, UUID accountId) {
-    // Row-lock ordering is a PostgreSQL concern and has no in-memory fake equivalent.
-  }
-
-  @Override
   public void lockHomeProfilesWithPersonalProfilesOf(UUID householdId, List<UUID> accountIds) {
     // Row-lock ordering is a PostgreSQL concern and has no in-memory fake equivalent.
   }
@@ -244,6 +239,11 @@ public class FakeProfileRepository extends FakeJpaRepository<Profile> implements
 
   @Override
   public boolean lockForInvitationTo(UUID profileId, String email) {
+    return findById(profileId).isPresent();
+  }
+
+  @Override
+  public boolean lockWithPersonalProfileOf(UUID profileId, UUID accountId) {
     return findById(profileId).isPresent();
   }
 

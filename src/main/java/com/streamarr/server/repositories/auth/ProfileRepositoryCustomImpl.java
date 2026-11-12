@@ -108,11 +108,6 @@ public class ProfileRepositoryCustomImpl implements ProfileRepositoryCustom {
   }
 
   @Override
-  public void lockWithPersonalProfileOf(UUID profileId, UUID accountId) {
-    lockInOrder(PROFILE.ID.eq(profileId).or(personalProfileOf(List.of(accountId))));
-  }
-
-  @Override
   public void lockHomeProfilesWithPersonalProfilesOf(UUID householdId, List<UUID> accountIds) {
     lockInOrder(PROFILE.HOUSEHOLD_ID.eq(householdId).or(personalProfileOf(accountIds)));
   }
@@ -341,6 +336,11 @@ public class ProfileRepositoryCustomImpl implements ProfileRepositoryCustom {
   public boolean lockForInvitationTo(UUID profileId, String email) {
     return lockWithPersonalProfileOfAccount(
         profileId, lower(USER_ACCOUNT.EMAIL).eq(lower(DSL.val(email))));
+  }
+
+  @Override
+  public boolean lockWithPersonalProfileOf(UUID profileId, UUID accountId) {
+    return lockWithPersonalProfileOfAccount(profileId, USER_ACCOUNT.ID.eq(accountId));
   }
 
   // Whether the Profile exists, having locked it and the Personal Profile of the Account that
