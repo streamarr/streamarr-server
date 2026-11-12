@@ -462,10 +462,11 @@ public class ProfileSharingService {
   // may have ended or deleted it since.
   private boolean mayViewShare(AuthenticatedIdentity identity, UUID shareId) {
     return shareRepository
-        .findById(shareId)
+        .findByIdAndReloadFromDatabase(shareId)
         .map(share ->
-            mayViewProfileShares(identity, share.getProfileId())
-                || mayViewHousehold(identity, share.getHouseholdId()))
+            maySeeOver(identity, share)
+                || (share.statusAt(clock.instant()).isLive()
+                    && mayViewHousehold(identity, share.getHouseholdId())))
         .orElse(false);
   }
 
