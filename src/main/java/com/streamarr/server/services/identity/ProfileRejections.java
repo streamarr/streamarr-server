@@ -1,7 +1,7 @@
 package com.streamarr.server.services.identity;
 
+import com.streamarr.server.domain.auth.Household;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.NonNull;
 
 /**
@@ -82,10 +82,10 @@ public final class ProfileRejections {
 
   /**
    * Removing the PIN would lock the Profile where it is available. The Household is named only for
-   * a caller who may view that Household's administration; everyone else learns just that some
-   * Household's safety policy requires the PIN.
+   * a caller who may already see the Profile there (ADR 0024 §PIN safety); everyone else learns
+   * just that another Household's safety policy requires the PIN.
    */
-  public record WouldLockProfile(@NonNull UUID householdId, @NonNull Optional<String> householdName)
+  public record WouldLockProfile(@NonNull Optional<Household> household)
       implements RemoveProfilePin {}
 
   /** Deletion needs an unlinked, unshared Profile and the caller as sole remaining manager. */
