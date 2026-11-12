@@ -9,6 +9,7 @@ import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
@@ -169,7 +170,9 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   private Optional<SegmentDelivery> terminalDelivery(
       RecoveryResult result, SegmentRequest examined) {
     return switch (result) {
-      case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
+      case EXHAUSTED ->
+          passedOverDelivery(examined).or(() -> Optional.of(reportTheExhaustedRecovery(examined)));
+      case VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
           passedOverDelivery(examined).or(() -> Optional.of(unrecoverableDelivery(examined)));
       case HARDWARE_ENCODER_FAILED ->
           passedOverDelivery(examined)
@@ -225,6 +228,15 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     eventPublisher.publishEvent(
         RequestedVariantHardwareEncoderFailedEvent.builder()
+            .registration(request.registration())
+            .variantLabel(request.variantLabel())
+            .build());
+    return unrecoverableDelivery(request);
+  }
+
+  private SegmentDelivery reportTheExhaustedRecovery(SegmentRequest request) {
+    eventPublisher.publishEvent(
+        VariantRecoveryExhaustedEvent.builder()
             .registration(request.registration())
             .variantLabel(request.variantLabel())
             .build());
