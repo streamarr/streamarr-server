@@ -8,25 +8,22 @@ CREATE TYPE request_resolution AS ENUM ('DECIDED', 'WITHDRAWN', 'EXPIRED');
 
 CREATE TABLE notification
 (
-    id               UUID                     NOT NULL DEFAULT gen_random_uuid(),
-    created_on       TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-    created_by       UUID,
-    last_modified_on TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-    last_modified_by UUID,
-    recipient_type   TEXT                     NOT NULL,
-    recipient_id     UUID                     NOT NULL,
-    kind             TEXT                     NOT NULL,
-    form             notification_form        NOT NULL,
-    subject_type     TEXT                     NOT NULL,
-    subject_id       UUID                     NOT NULL,
-    snapshot         JSONB                    NOT NULL,
-    latest_event_at  TIMESTAMP WITH TIME ZONE NOT NULL,
-    read_at          TIMESTAMP WITH TIME ZONE,
+    id              UUID                     NOT NULL DEFAULT gen_random_uuid(),
+    recipient_type  TEXT                     NOT NULL,
+    recipient_id    UUID                     NOT NULL,
+    kind            TEXT                     NOT NULL,
+    form            notification_form        NOT NULL,
+    subject_type    TEXT                     NOT NULL,
+    subject_id      UUID                     NOT NULL,
+    snapshot        JSONB                    NOT NULL,
+    first_event_at  TIMESTAMP WITH TIME ZONE NOT NULL,
+    latest_event_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    read_at         TIMESTAMP WITH TIME ZONE,
     -- A request's state: null while no event has resolved it, and its subject's expiry, from which
     -- it reads as expired before any event says so.
-    resolution       request_resolution,
-    resolved_at      TIMESTAMP WITH TIME ZONE,
-    expires_at       TIMESTAMP WITH TIME ZONE,
+    resolution      request_resolution,
+    resolved_at     TIMESTAMP WITH TIME ZONE,
+    expires_at      TIMESTAMP WITH TIME ZONE,
     CONSTRAINT notification_pkey PRIMARY KEY (id),
     CONSTRAINT chk_notification_news_has_no_request_state
         CHECK (form = 'REQUEST'
@@ -61,6 +58,3 @@ CREATE INDEX idx_notification_subject ON notification (subject_type, subject_id)
 
 -- Retention.
 CREATE INDEX idx_notification_latest_event ON notification (latest_event_at);
-
-CREATE TRIGGER fill_audit_columns BEFORE INSERT OR UPDATE ON notification
-    FOR EACH ROW EXECUTE FUNCTION fill_audit_columns();
