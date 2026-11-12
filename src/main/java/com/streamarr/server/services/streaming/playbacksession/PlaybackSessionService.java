@@ -31,6 +31,7 @@ import com.streamarr.server.services.streaming.events.RequestedVariantChangedEve
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.ShortCopyEndedNormallyEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
+import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Clock;
 import java.time.Duration;
@@ -808,6 +809,22 @@ public class PlaybackSessionService implements AutoCloseable {
     handleJobFailure(
         event.variantLabel(),
         new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.registration()));
+  }
+
+  /**
+   * Plays the copy alone after a lower variant beside it failed on every worker that can run it
+   * (ADR 0086). The exhausted recovery of any other variant changes nothing.
+   */
+  @EventListener
+  public void onVariantRecoveryExhausted(@NonNull VariantRecoveryExhaustedEvent event) {
+    var registration = event.registration();
+    var label = event.variantLabel();
+    if (streamingService
+        .findSession(registration)
+        .flatMap(session -> session.facts().lowerVariantEncodeOf(label))
+        .isPresent()) {
+      handleJobFailure(label, new StreamSessionFailure.LowerVariantFailed(registration));
+    }
   }
 
   private void retire(PlaybackSession playback, NextStep.Retirement retirement) {

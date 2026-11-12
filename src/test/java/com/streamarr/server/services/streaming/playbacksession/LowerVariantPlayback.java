@@ -61,6 +61,7 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
@@ -175,8 +176,14 @@ final class LowerVariantPlayback {
   // Hands the failure events of segment delivery to the playback session service on the publishing
   // thread, as Spring does.
   private void dispatchToPlayback(Object event) {
-    if (event instanceof RequestedVariantHardwareEncoderFailedEvent failed) {
-      playback.onRequestedVariantHardwareEncoderFailed(failed);
+    switch (event) {
+      case RequestedVariantHardwareEncoderFailedEvent failed ->
+          playback.onRequestedVariantHardwareEncoderFailed(failed);
+      case VariantRecoveryExhaustedEvent exhausted ->
+          playback.onVariantRecoveryExhausted(exhausted);
+      default -> {
+        // The playback session service listens to no other event that the rig publishes.
+      }
     }
   }
 

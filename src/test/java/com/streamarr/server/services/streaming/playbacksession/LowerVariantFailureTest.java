@@ -28,6 +28,7 @@ import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
+import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -157,6 +158,36 @@ class LowerVariantFailureTest {
           assertThat(copyAlone.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
         });
     assertThat(snapshotOf(first).formatAttemptCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the copy alone without spending a format attempt when a lower variant's recovery"
+          + " is exhausted")
+  void shouldStartTheCopyAloneWhenALowerVariantsRecoveryIsExhausted() {
+    var first = accepted(playback.start(start));
+
+    playback.onVariantRecoveryExhausted(exhaustedRecoveryOf(LOWER_VARIANT, sessionOf(first)));
+
+    assertThat(commands)
+        .extracting(CreateStreamSessionCommand::withoutLowerVariants)
+        .containsExactly(false, true);
+    assertThat(snapshotOf(first).formatAttemptCount()).isEqualTo(1);
+  }
+
+  // The copy's own exhausted recovery ends the request as before (ADR 0044).
+  @Test
+  @DisplayName(
+      "Should keep the stream session when the copy's own recovery is exhausted beside lower"
+          + " variants")
+  void shouldKeepTheStreamSessionWhenTheCopysOwnRecoveryIsExhaustedBesideLowerVariants() {
+    var first = accepted(playback.start(start));
+
+    playback.onVariantRecoveryExhausted(
+        exhaustedRecoveryOf(StreamSession.defaultVariant(), sessionOf(first)));
+
+    assertThat(snapshotOf(first)).isEqualTo(first);
+    assertThat(commands).hasSize(1);
   }
 
   // The copy alone spends no format attempt, so a playback session that has none left still gets
@@ -381,6 +412,14 @@ class LowerVariantFailureTest {
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(variantLabel)
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
+        .build();
+  }
+
+  private static VariantRecoveryExhaustedEvent exhaustedRecoveryOf(
+      String variantLabel, StreamSession session) {
+    return VariantRecoveryExhaustedEvent.builder()
+        .registration(session.getRegistration())
+        .variantLabel(variantLabel)
         .build();
   }
 
