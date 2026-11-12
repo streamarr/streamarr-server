@@ -21,8 +21,8 @@ public record TellNotificationEvent(
     @NonNull Optional<Instant> subjectExpiresAt) {
 
   /**
-   * @throws IllegalArgumentException when the subject or the snapshot is not of the kind's type, or
-   *     when news carries an expiry
+   * @throws IllegalArgumentException when the subject or the snapshot is not of the kind's type,
+   *     when news carries an expiry, or when a request carries none
    */
   public TellNotificationEvent {
     kind.requireAbout(subject);
@@ -30,6 +30,12 @@ public record TellNotificationEvent(
     if (kind.form() == NotificationForm.NEWS && subjectExpiresAt.isPresent()) {
       throw new IllegalArgumentException(
           "A %s Notification is news, which has no expiry".formatted(kind.name()));
+    }
+
+    if (kind.form() == NotificationForm.REQUEST && subjectExpiresAt.isEmpty()) {
+      throw new IllegalArgumentException(
+          "A %s Notification is a request, which carries its subject's expiry"
+              .formatted(kind.name()));
     }
 
     recipients = Set.copyOf(recipients);
