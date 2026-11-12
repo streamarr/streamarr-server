@@ -9795,6 +9795,47 @@ class StreamSessionServiceTest {
     return session;
   }
 
+  @Test
+  @DisplayName(
+      "Should leave the copy out of a served playlist when the top variant that the upload budget"
+          + " keeps failed on its hardware encoder and a lower kept variant can start")
+  void shouldLeaveTheCopyOutWhenTheTopKeptVariantFailedOnItsHardwareEncoderAndALowerOneCanStart() {
+    var session = playALowerVariantAfterTheTopKeptVariantsHardwareEncoderFailed();
+
+    assertThat(listedVariants(session)).isNotEmpty().doesNotContain("stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the next variant that the upload budget keeps for a served playlist when the"
+          + " top kept variant failed on its hardware encoder")
+  void shouldStartTheNextKeptVariantForAServedPlaylistWhenTheTopKeptVariantFailedOnItsEncoder() {
+    var session = playALowerVariantAfterTheTopKeptVariantsHardwareEncoderFailed();
+
+    listedVariants(session);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .filteredOn(started -> started.registration().equals(session.getRegistration()))
+        .extracting(TranscodeRequest::variantLabel)
+        .containsExactly("720p", "480p");
+  }
+
+  // 80% of 11 Mb/s leaves 3.8 Mb/s beside the active copy. So the budget leaves this 5 Mb/s copy
+  // out, and creation starts 720p (3.125 Mb/s). Its hardware encoder fails, and the player's
+  // request of a stored 480p segment stops it.
+  private StreamSession playALowerVariantAfterTheTopKeptVariantsHardwareEncoderFailed() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(11);
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var registration = session.getRegistration();
+    transcodeExecutor.failHardwareEncoder(registration, "720p");
+    segmentStore.addSegment(registration, "480p/segment0.m4s", new byte[] {1});
+    assertThat(coordinator.deliver(registration, "480p", "480p/segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(session.getVariantHandles()).isEmpty();
+    return session;
+  }
+
   @ParameterizedTest(name = "container bitrate {0} b/s")
   @ValueSource(longs = {0, 10_000_000})
   @DisplayName(
