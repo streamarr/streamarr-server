@@ -602,8 +602,11 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor),
                                       transferTo(source.account(), firstDestination))),
+                          // The first transfer tells the Household's other HouseholdAdmin that its
+                          // share ended, holding that Account's row until it commits, so the second
+                          // transfer queues at its own move behind it.
                           new Contender(
-                              HOUSEHOLD_GUARD_LOCK,
+                              ACCOUNT_TRANSFER,
                               () ->
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor),
