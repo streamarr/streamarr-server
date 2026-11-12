@@ -630,6 +630,25 @@ class TranscodeDecisionServiceTest {
     assertThat(decision.lowerVariantEncode()).isEmpty();
   }
 
+  // ADR 0086: after a lower variant fails, the stream session that replaces its own lists the same
+  // copy alone, in the same range and bit depth.
+  @Test
+  @DisplayName(
+      "Should copy as before without lower variants when the request rules the lower variants out")
+  void shouldCopyAsBeforeWithoutLowerVariantsWhenTheRequestRulesThemOut() {
+    var besideLowerVariants = service.decide(hdr10CopyBesideABusyPqEncoder().build()).orElseThrow();
+
+    var alone =
+        service
+            .decide(hdr10CopyBesideABusyPqEncoder().withoutLowerVariants(true).build())
+            .orElseThrow();
+
+    assertThat(besideLowerVariants.lowerVariantEncode()).isPresent();
+    assertThat(alone.lowerVariantEncode()).isEmpty();
+    assertThat(alone)
+        .isEqualTo(besideLowerVariants.toBuilder().lowerVariantEncode(Optional.empty()).build());
+  }
+
   // An Auto request for a 10-bit HDR10 HEVC source from a client that plays PQ in HEVC and AV1.
   // The only free worker encodes H.264, and a busy worker's libx265 lists every encode feature.
   private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder hdr10CopyBesideABusyPqEncoder() {

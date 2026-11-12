@@ -190,8 +190,9 @@ record OpenTrackSwitch(
   }
 
   /**
-   * The software continuation of its starting stream session becomes the switch's stream session,
-   * so a failure of the continuation before its first segment returns the earlier choices too.
+   * What continues its starting stream session, in software or as the copy alone, becomes the
+   * switch's stream session, so a failure of that before its first segment returns the earlier
+   * choices too.
    */
   OpenTrackSwitch afterTheContinuationOf(
       StreamSessionRegistration registration, PlannedStreamSession continuation) {

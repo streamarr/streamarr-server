@@ -681,6 +681,7 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onVideoCopyOutputMismatch(@NonNull VideoCopyOutputMismatchEvent event) {
     handleJobFailure(
+        event.variantLabel(),
         new StreamSessionFailure.CopyFailed(
             event.registration(), new PlaybackSessionFailure.OutputMismatch()));
   }
@@ -696,6 +697,7 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onCopiedVariantRanShort(@NonNull CopiedVariantRanShortEvent event) {
     handleJobFailure(
+        event.variantLabel(),
         new StreamSessionFailure.CopyFailed(
             event.registration(), new PlaybackSessionFailure.OutputMismatch()));
   }
@@ -707,6 +709,7 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onCopiedStreamsWithoutSamples(@NonNull CopiedStreamsWithoutSamplesEvent event) {
     handleJobFailure(
+        event.variantLabel(),
         new StreamSessionFailure.CopiedStreamsWithoutSamples(
             event.registration(),
             event.streamIndexes(),
@@ -721,18 +724,19 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onDolbyVisionConversionFailed(@NonNull DolbyVisionConversionFailedEvent event) {
     handleJobFailure(
+        event.variantLabel(),
         new StreamSessionFailure.CopyFailed(
             event.registration(), new PlaybackSessionFailure.DolbyVisionConversionFailed()));
   }
 
   /**
-   * Fails the playback session without another format attempt, which would fail the same way. A
-   * segment over the cap on the segment list starts a new format attempt instead, as a failed copy
-   * does, because that attempt's stream session encodes on the plain grid (ADR 0037).
+   * Fails the playback session without another format attempt, which would fail the same way. The
+   * copy alone follows a lower variant's failure (ADR 0086). A format attempt on the plain grid
+   * follows a segment over the cap on the segment list (ADR 0037).
    */
   @EventListener
   public void onTerminalTranscodeFailure(@NonNull TerminalTranscodeFailureEvent event) {
-    handleJobFailure(failureOf(event));
+    handleJobFailure(event.variantLabel(), failureOf(event));
   }
 
   private static StreamSessionFailure failureOf(TerminalTranscodeFailureEvent event) {
@@ -756,7 +760,7 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  private void handleJobFailure(StreamSessionFailure failure) {
+  private void handleJobFailure(String failedVariant, StreamSessionFailure failure) {
     var failedRegistration = failure.registration();
     var owner = streamOwners.ownerOfAFailedStreamSession(failedRegistration);
     if (owner.isEmpty()) {
@@ -769,6 +773,7 @@ public class PlaybackSessionService implements AutoCloseable {
         var failed = streamingService.findSession(failedRegistration);
         var reported =
             ReportedStreamSession.builder()
+                .failedVariant(failedVariant)
                 .streamSession(failed.map(StreamSession::facts))
                 .endedNormally(failed.flatMap(StreamSession::getNormalEnd).isPresent())
                 .build();
@@ -793,6 +798,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onRequestedVariantHardwareEncoderFailed(
       @NonNull RequestedVariantHardwareEncoderFailedEvent event) {
     handleJobFailure(
+        event.variantLabel(),
         new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.registration()));
   }
 

@@ -17,6 +17,8 @@ record PlannedStreamSession(
     @NonNull StreamSessionRegistration registration,
     @NonNull VideoFormatConstraint widestVideoFormatConstraint,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
+    // A lower variant beside its copy failed, so the copy is listed alone (ADR 0086).
+    boolean withoutLowerVariants,
     @NonNull PlayingChoice playsWhenCopying,
     @NonNull PlayingChoice playsWhenEncoding,
     @NonNull BudgetUse budgetUse) {

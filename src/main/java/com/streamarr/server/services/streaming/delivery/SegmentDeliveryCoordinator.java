@@ -172,7 +172,8 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
           passedOverDelivery(examined).or(() -> Optional.of(unrecoverableDelivery(examined)));
       case HARDWARE_ENCODER_FAILED ->
-          passedOverDelivery(examined).or(() -> Optional.of(continueInSoftware(examined)));
+          passedOverDelivery(examined)
+              .or(() -> Optional.of(reportTheFailedHardwareEncoder(examined)));
       case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
       case WAITING, PAST_THE_NORMAL_END -> Optional.empty();
     };
@@ -214,10 +215,10 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return Optional.empty();
   }
 
-  // Only the variant that the player requests continues on the software encoder; the player reads
-  // the new format attempt once its segment request ends as unrecoverable. A held request for a
-  // variant that the player has left just ends (ADR 0044).
-  private SegmentDelivery continueInSoftware(SegmentRequest request) {
+  // Only the failure of the variant that the player requests starts a new format attempt, which the
+  // player reads once its segment request ends as unrecoverable. A held request for a variant that
+  // the player has left just ends (ADR 0044).
+  private SegmentDelivery reportTheFailedHardwareEncoder(SegmentRequest request) {
     if (!producerLifecycle.isRequestedVariant(request.registration(), request.variantLabel())) {
       return unrecoverableDelivery(request);
     }

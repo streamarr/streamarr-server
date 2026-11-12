@@ -33,6 +33,10 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
       @NonNull FormatRecovery learned, @NonNull CurrentFormatAttempt.Pending next)
       implements Outcome {}
 
+  /** The copy plays on without its lower variants, which spends no format attempt (ADR 0086). */
+  record CopyAlone(@NonNull FormatRecovery learned, @NonNull CurrentFormatAttempt.Pending next)
+      implements Outcome {}
+
   static FormatRecovery beforeAnyFailure(@NonNull FormatRecoveryPolicy policy) {
     return new FormatRecovery(policy, FormatFailureHistory.none());
   }
@@ -64,8 +68,8 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
     return withHistory(history.withStreamsEndingEarly(failure.streamsWithoutSamples()));
   }
 
-  FormatRecovery withoutTheHardwareEncoderOf(@NonNull FailedFormatAttempt.Encode encode) {
-    return withHistory(history.withFailedHardwareEncoder(encode.codecFamily()));
+  FormatRecovery withoutTheHardwareEncoderOf(@NonNull String codecFamily) {
+    return withHistory(history.withFailedHardwareEncoder(codecFamily));
   }
 
   /**
@@ -81,7 +85,7 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
     var learned = learning(failure, Optional.of(late.output()), late.playing());
     return failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
             && late.output() instanceof FailedFormatAttempt.Encode encode
-        ? learned.withoutTheHardwareEncoderOf(encode)
+        ? learned.withoutTheHardwareEncoderOf(encode.codecFamily())
         : learned;
   }
 
@@ -107,6 +111,7 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
           learned.afterCopiedStreamsWithoutSamples(current, found, next);
       case StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
           learned.continuingInSoftware(current, next);
+      case StreamSessionFailure.LowerVariantFailed _ -> learned.playingTheCopyAlone(current, next);
       // Every playback choice falls back from a failed copy to another format attempt, so the
       // failure that this names ends playback only when none follows.
       case StreamSessionFailure.ClientReportedFormatError _,
@@ -144,7 +149,7 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
       case AnotherFormatAttempt(var learned, var next) ->
           new AnotherFormatAttempt(
               learned, next.toBuilder().failedContinuation(Optional.of(reason)).build());
-      case PlaybackEnds _, ContinueInSoftware _ -> outcome;
+      case PlaybackEnds _, ContinueInSoftware _, CopyAlone _ -> outcome;
     };
   }
 
@@ -191,8 +196,14 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
     var encode = FailedFormatAttempt.Encode.in(current.output()).orElseThrow();
     var planned = FormatAttemptPlanner.planASoftwareContinuation(next, current, encode);
     return new ContinueInSoftware(
-        withoutTheHardwareEncoderOf(encode),
+        withoutTheHardwareEncoderOf(encode.codecFamily()),
         pendingAfter(current, planned, DecisionReason.HARDWARE_ENCODER_FAILED));
+  }
+
+  private Outcome playingTheCopyAlone(
+      CurrentFormatAttempt current, StreamSessionRegistration next) {
+    var planned = FormatAttemptPlanner.planTheCopyAlone(next, current);
+    return new CopyAlone(this, pendingAfter(current, planned, DecisionReason.LOWER_VARIANT_FAILED));
   }
 
   private Outcome another(

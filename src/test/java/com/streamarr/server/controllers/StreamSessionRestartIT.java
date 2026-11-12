@@ -579,6 +579,29 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThatTheWorkerSeesTheSameJob(restartedJob, firstJob);
   }
 
+  // The declaration and the failure are gone after the restart, so the signed decisions alone keep
+  // the failed lower variant and its siblings out (ADR 0119).
+  @Test
+  @DisplayName(
+      "Should list the copy alone when the stream session that replaced a failed lower variant's"
+          + " starts again")
+  void shouldListTheCopyAloneWhenTheStreamSessionThatReplacedAFailedLowerVariantsStartsAgain()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    failTerminally(jobServing(segmentOf(playing, "720p", 0)));
+    var copyAlone = replacementOf(playing);
+    var playlists = playlistsOf(copyAlone);
+    stop(copyAlone);
+
+    var playlistsAfterTheRestart = playlistsOf(copyAlone);
+
+    assertThat(urisIn(copyAlone.streamUrl(), playlists.getFirst()))
+        .singleElement()
+        .extracting(URI::getPath)
+        .isEqualTo(copyAlone.streamUrl().resolve("stream.m3u8").getPath());
+    assertThat(playlistsAfterTheRestart).isEqualTo(playlists);
+  }
+
   @ParameterizedTest
   @EnumSource(
       value = VideoQuality.class,
@@ -1256,10 +1279,48 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             """
                 .formatted(playbackSessionId, mediaFile.getId(), route, quality, CAPABILITIES));
     assertThat(answer.read("$.data.createPlaybackSession.userErrors", List.class)).isEmpty();
-    var session = "$.data.createPlaybackSession.playbackSession";
+    return playingIn(answer, playbackSessionId, "$.data.createPlaybackSession.playbackSession");
+  }
+
+  // The stream session that takes the place of the one that failed, once it is ready.
+  private Playing replacementOf(Playing failed) {
+    return await()
+        .atMost(ANSWER_TIMEOUT)
+        .until(
+            () -> currentlyPlaying(failed.playbackSessionId()),
+            current ->
+                current
+                    .filter(it -> !it.streamSessionId().equals(failed.streamSessionId()))
+                    .isPresent())
+        .orElseThrow();
+  }
+
+  private Optional<Playing> currentlyPlaying(UUID playbackSessionId) throws Exception {
+    var answer =
+        graphql(
+            playbackSessionId,
+            """
+            query {
+              playbackSession(id: "%s") {
+                currentFormatAttempt {
+                  __typename
+                  ... on ReadyPlaybackFormatAttempt { streamSession { __typename id streamUrl } }
+                }
+              }
+            }\
+            """
+                .formatted(playbackSessionId));
+    var session = "$.data.playbackSession";
+    var ready = "ReadyPlaybackFormatAttempt";
+    return answer.read(session + ".currentFormatAttempt['__typename']").equals(ready)
+        ? Optional.of(playingIn(answer, playbackSessionId, session))
+        : Optional.empty();
+  }
+
+  private Playing playingIn(DocumentContext answer, UUID playbackSessionId, String session) {
     var streamSession = session + ".currentFormatAttempt.streamSession";
     return new Playing(
-        UUID.fromString(answer.read(session + ".id")),
+        playbackSessionId,
         UUID.fromString(answer.read(streamSession + ".id")),
         answer.read(streamSession + ".__typename"),
         URI.create(
