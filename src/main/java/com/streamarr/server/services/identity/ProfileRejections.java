@@ -68,7 +68,11 @@ public final class ProfileRejections {
    * caller that may read the Profile, so it tells nothing that caller could not read.
    */
   public record ManagersOnly(@NonNull ManagersOnlyReason reason)
-      implements EditRefusal, ChangeProfilePolicy, DeleteProfile {}
+      implements EditRefusal,
+          ChangeProfilePolicy,
+          DeleteProfile,
+          ManagerRejections.Invite,
+          ShareRejections.Offer {}
 
   /** What a caller refused with {@link ManagersOnly} is to the Profile now. */
   public enum ManagersOnlyReason {
