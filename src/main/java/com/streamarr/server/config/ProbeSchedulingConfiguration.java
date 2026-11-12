@@ -18,6 +18,7 @@ import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
+import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.library.BitrateScanExecution;
 import com.streamarr.server.services.library.KeyframePacketScanExecution;
 import com.streamarr.server.services.library.MediaProbeTask;
@@ -189,7 +190,7 @@ public class ProbeSchedulingConfiguration {
   /** Reports how many bitrate scans wait in the keyframe packet scan table (ADR 0054). */
   @Bean
   public BitrateScansWaiting bitrateScansWaiting(
-      DSLContext dsl, BitrateScansWaitingProperties properties) {
+      DSLContext dsl, BitrateScansWaitingProperties properties, NanoClock nanoClock) {
     return BitrateScansWaiting.builder()
         .count(
             () ->
@@ -199,6 +200,7 @@ public class ProbeSchedulingConfiguration {
                         .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
                         .and(DSL.field(DSL.name("picked"), Boolean.class).isFalse())))
         .refreshInterval(properties.refreshInterval())
+        .nanoClock(nanoClock)
         .build();
   }
 
