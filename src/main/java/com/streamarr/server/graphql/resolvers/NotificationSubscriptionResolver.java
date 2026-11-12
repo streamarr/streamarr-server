@@ -17,22 +17,18 @@ public class NotificationSubscriptionResolver {
 
   private final AuthorizationService authorizationService;
   private final NotificationService notificationService;
-  private final NotificationResolver notificationResolver;
   private final KeyedSubscriptionBroadcaster<UUID, NotificationsChange>
       notificationsChangeBroadcaster;
 
-  // The Account comes from the token that opened the socket, never from an argument. Access is
-  // decided once, when the field opens; each change is then read from the Account's own rows, and
-  // a Notification that no longer exists arrives with a null edge.
+  // The Account comes from the token that opened the socket, never from an argument, and access is
+  // decided once, when the field opens. Each change carries only ids; its fields read the Account's
+  // own rows on delivery, so a failed read is an error at that field alone.
   @DgsSubscription
   public Publisher<NotificationsChangeDetails> notificationsChanged() {
     var identity = authorizationService.currentIdentity();
     notificationService.requireViewNotifications(identity);
     return notificationsChangeBroadcaster
         .register(identity.accountId())
-        .map(change ->
-            notificationResolver.changeDetails(
-                identity.accountId(),
-                notificationService.changeOf(identity, change.notificationIds())));
+        .map(change -> new NotificationsChangeDetails(identity, change.notificationIds()));
   }
 }
