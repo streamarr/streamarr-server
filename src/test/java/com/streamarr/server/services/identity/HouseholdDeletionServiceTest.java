@@ -678,6 +678,7 @@ class HouseholdDeletionServiceTest {
         profiles,
         shares,
         new ProfileShareLifecycle(shares, shareEvents),
+        new NotificationDismissals(managerInvitations, shareEvents),
         sessions,
         registrationLifecycle,
         accountInvitations,
