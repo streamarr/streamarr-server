@@ -586,12 +586,13 @@ public class ProfileSharingService {
     return Optional.empty();
   }
 
-  // A change that waited while its share ended or was deleted would show the Household's
-  // HouseholdAdmins what came after; then only the change that ended or removed the share does.
+  // A change that waited while its share ended or was deleted would show the HouseholdAdmins what
+  // came after. A deleted Household has none left to tell, but a session still carrying its admin
+  // claims could hear a Profile deletion that commits beside the Household deletion.
   private boolean stillShown(
       AuthenticatedIdentity identity, ProfileShareChangedEvent change, ShareChange shown) {
     return change.ended()
-        || change.removal()
+        || (change.removal() && householdRepository.existsById(change.share().householdId()))
         || shown.share().filter(share -> share.statusAt(clock.instant()).isLive()).isPresent()
         || followsEveryChange(identity, change.share());
   }
