@@ -67,6 +67,7 @@ class AccountRemoval {
       throw new AccountRemovalConflictException();
     }
 
+    notificationDismissals.accountLeftHousehold(transfer.accountId(), sourceHouseholdId, now);
     profileRepository.rehomePersonalProfile(profileId, sourceHouseholdId, destinationHouseholdId);
     userAccountRepository.lockSharesAndSessions(
         AccountTransferLockCommand.builder()
