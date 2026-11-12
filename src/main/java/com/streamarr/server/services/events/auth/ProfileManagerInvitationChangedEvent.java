@@ -2,6 +2,7 @@ package com.streamarr.server.services.events.auth;
 
 import com.streamarr.server.domain.auth.ChangedManagerInvitation;
 import com.streamarr.server.domain.auth.ManagerInvitationAction;
+import java.time.Instant;
 import lombok.NonNull;
 
 /**
@@ -10,4 +11,6 @@ import lombok.NonNull;
  * records on the invitation and checks its expiry against.
  */
 public record ProfileManagerInvitationChangedEvent(
-    @NonNull ChangedManagerInvitation invitation, @NonNull ManagerInvitationAction action) {}
+    @NonNull ChangedManagerInvitation invitation,
+    @NonNull ManagerInvitationAction action,
+    @NonNull Instant changedAt) {}
