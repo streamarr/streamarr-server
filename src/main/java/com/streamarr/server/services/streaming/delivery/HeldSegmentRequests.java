@@ -15,8 +15,8 @@ import lombok.NonNull;
 
 /**
  * Wakes the segment requests that the server holds until their segment is stored. A held request
- * takes its variant's or rendition's next wake before it looks for its segment, so a segment stored
- * or a job attempt ended while it looks still wakes it.
+ * takes its next wake before it looks for its segment, so a segment stored or a job attempt ended
+ * while it looks still wakes it. Once the server shuts down, every wake fires as it is taken.
  */
 public final class HeldSegmentRequests implements HeldRequestQuery {
 
@@ -33,6 +33,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
   // rendition's request waits on the requested variant's attempt, not on a wake of its own
   // (ADR 0043).
   private final ConcurrentHashMap<VariantKey, Integer> renditionDemands = new ConcurrentHashMap<>();
+  private volatile boolean shuttingDown;
 
   public HeldSegmentRequests(@NonNull MeterRegistry meterRegistry) {
     Gauge.builder(HELD_REQUESTS_METRIC, this, HeldSegmentRequests::heldRequestCount)
@@ -46,9 +47,17 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
    */
   public Wake nextWake(UUID sessionId, String variantLabel) {
     var key = new VariantKey(sessionId, variantLabel);
-    return new Wake(
-        wakes.compute(key, (_, current) -> withOneMoreHolder(current)),
-        state -> wakes.computeIfPresent(key, (_, current) -> withoutHolderOf(current, state)));
+    var wake =
+        new Wake(
+            wakes.compute(key, (_, current) -> withOneMoreHolder(current)),
+            state -> wakes.computeIfPresent(key, (_, current) -> withoutHolderOf(current, state)));
+    // The shutdown marks itself before it fires the wakes, so a wake taken while it fires them is
+    // fired either by the shutdown or here.
+    if (shuttingDown) {
+      fire(wakes.remove(key));
+    }
+
+    return wake;
   }
 
   /**
@@ -66,7 +75,27 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
           taken[0] = takeRenditionWake(renditions, key);
           return renditions;
         });
-    return new Wake(taken[0], state -> forgetRenditionWake(sessionId, key, state));
+    var wake = new Wake(taken[0], state -> forgetRenditionWake(sessionId, key, state));
+    if (shuttingDown) {
+      fireRenditionWakes(sessionId);
+    }
+
+    return wake;
+  }
+
+  /**
+   * Wakes every held request because the server shuts down, and every request that is held later at
+   * once.
+   */
+  public void wakeEveryRequestForShutdown() {
+    shuttingDown = true;
+    wakes.keySet().stream().toList().forEach(key -> fire(wakes.remove(key)));
+    renditionWakes.keySet().stream().toList().forEach(this::fireRenditionWakes);
+  }
+
+  /** Whether the server shuts down, so a held request ends instead of waiting again. */
+  public boolean isShuttingDown() {
+    return shuttingDown;
   }
 
   /**

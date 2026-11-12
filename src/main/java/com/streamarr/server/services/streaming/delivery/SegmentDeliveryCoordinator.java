@@ -111,7 +111,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
 
     producerLifecycle.segmentRequestWaits(examined);
-    if (!tryAwait(wake, examined)) {
+    if (!tryAwait(wake, examined) || heldRequests.isShuttingDown()) {
       return new Pass(examined, Optional.of(new SegmentDelivery.Cancelled()));
     }
 
