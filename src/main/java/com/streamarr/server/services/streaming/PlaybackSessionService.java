@@ -36,6 +36,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Builder;
@@ -46,6 +47,7 @@ import org.springframework.context.event.EventListener;
 
 @Slf4j
 public class PlaybackSessionService implements AutoCloseable {
+  private static final Duration CLOSE_BOUND = Duration.ofSeconds(1);
   private final StreamingService streamingService;
   private final StreamUrlLimit streamUrlLimit;
   private final PlaybackAuthorityGate authorityGate;
@@ -520,7 +522,20 @@ public class PlaybackSessionService implements AutoCloseable {
     try {
       closeAll();
     } finally {
-      ownedExecutor.ifPresent(ExecutorService::close);
+      ownedExecutor.ifPresent(PlaybackSessionService::stopFormatAttemptStarts);
+    }
+  }
+
+  // A start waits for its probe and its worker, so close interrupts the starts instead of waiting
+  // for them. A start that ignores its interrupt stops holding the close after the bound.
+  private static void stopFormatAttemptStarts(ExecutorService starts) {
+    starts.shutdownNow();
+    try {
+      if (!starts.awaitTermination(CLOSE_BOUND.toMillis(), TimeUnit.MILLISECONDS)) {
+        log.warn("A format attempt start still ran {} after its interrupt", CLOSE_BOUND);
+      }
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
     }
   }
 
