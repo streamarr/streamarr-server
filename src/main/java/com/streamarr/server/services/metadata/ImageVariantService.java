@@ -25,6 +25,8 @@ import java.util.function.IntPredicate;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 import lombok.Builder;
 import net.coobird.thumbnailator.Thumbnails;
 import org.springframework.stereotype.Service;
@@ -181,8 +183,11 @@ public class ImageVariantService {
     return variants;
   }
 
+  // The images are in memory, so ImageIO's disk cache only adds files, and the JDK closes that
+  // cache's streams when the JVM begins to shut down, which would fail an image in flight as
+  // invalid media.
   private BufferedImage decodeImage(byte[] imageData) {
-    try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(imageData))) {
+    try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(imageData))) {
       var readers = ImageIO.getImageReaders(input);
       if (!readers.hasNext()) {
         throw new ImageProcessingException("Failed to decode image data.");
@@ -342,18 +347,20 @@ public class ImageVariantService {
     return encode(image, "png");
   }
 
+  // The bytes are complete only once the in-memory stream closes.
   private byte[] encode(BufferedImage image, String formatName) {
-    try (var outputStream = new ByteArrayOutputStream()) {
+    var bytes = new ByteArrayOutputStream();
+    try (var outputStream = new MemoryCacheImageOutputStream(bytes)) {
       // ImageIO.write writes nothing and returns false when no encoder accepts the image.
       if (!ImageIO.write(image, formatName, outputStream)) {
         throw new ImageProcessingException(
             "No %s encoder accepts the image (BufferedImage type %d, %d bits per pixel)."
                 .formatted(formatName, image.getType(), image.getColorModel().getPixelSize()));
       }
-
-      return outputStream.toByteArray();
     } catch (IOException e) {
       throw new ImageProcessingException(e);
     }
+
+    return bytes.toByteArray();
   }
 }
