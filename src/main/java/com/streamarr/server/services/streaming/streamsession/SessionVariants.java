@@ -234,9 +234,9 @@ final class SessionVariants {
   }
 
   /**
-   * Starts the first variant that a served playlist lists, unless a listed one runs. Answers
-   * whether one runs afterward. Starts none while the stream session waits for its player or the
-   * first variant's job attempt waits for recovery (ADR 0104).
+   * Starts the first variant that a served playlist lists, unless a listed one runs, and answers
+   * whether one runs afterward. Starts none while the stream session waits for its player, or when
+   * that variant waits for recovery or its hardware encoder failed (ADR 0104).
    */
   boolean startTopListedUnlessOneRuns(VariantMedia top, List<String> listed) {
     var session = top.session();
@@ -247,7 +247,10 @@ final class SessionVariants {
       return true;
     }
 
-    if (session.startsAtOrPastMediaEnd() || session.waitsForItsPlayer() || waitsForRecovery(top)) {
+    if (session.startsAtOrPastMediaEnd()
+        || session.waitsForItsPlayer()
+        || waitsForRecovery(top)
+        || hasHardwareEncoderFailed(top)) {
       return false;
     }
 
@@ -279,6 +282,12 @@ final class SessionVariants {
 
   boolean runsOrHasCompleted(VariantMedia media) {
     return runs(media) || lifecycle(media).hasCompleted(media);
+  }
+
+  private boolean hasHardwareEncoderFailed(VariantMedia media) {
+    return dispatch
+        .getJobAttemptControl()
+        .hasHardwareEncoderFailed(media.registration(), media.label());
   }
 
   private boolean runs(VariantMedia media) {
