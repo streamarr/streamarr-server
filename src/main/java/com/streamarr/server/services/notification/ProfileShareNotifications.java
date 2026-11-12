@@ -85,8 +85,8 @@ class ProfileShareNotifications {
             requests.stream()
                 .map(request ->
                     new ReadNotification(
-                        request.notificationId(),
-                        request.recipientAccountId(),
+                        request.getId(),
+                        request.getRecipientAccountId(),
                         ReadNotification.Read.RESOLVED))
                 .toList()));
   }
