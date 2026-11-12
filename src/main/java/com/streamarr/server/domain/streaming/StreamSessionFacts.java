@@ -105,6 +105,16 @@ public record StreamSessionFacts(
     return subtitles.renditions().stream().anyMatch(rendition -> rendition.position() == position);
   }
 
+  /** The encode of this variant when it is a lower variant beside a copy (ADR 0050). */
+  public Optional<LowerVariantEncode> lowerVariantEncodeOf(@NonNull String variantLabel) {
+    if (delivery instanceof Hls(var decision, _)
+        && !StreamSession.defaultVariant().equals(variantLabel)) {
+      return decision.lowerVariantEncode();
+    }
+
+    return Optional.empty();
+  }
+
   /** Its audio renditions, or empty for direct play and for multiplexed audio. */
   public Optional<SessionAudioDelivery.Renditions> audioRenditions() {
     if (delivery instanceof Hls(var decision, _)

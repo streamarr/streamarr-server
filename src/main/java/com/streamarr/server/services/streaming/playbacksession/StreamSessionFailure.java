@@ -17,7 +17,8 @@ sealed interface StreamSessionFailure {
       case ClientReportedFormatError _,
           CopyFailed _,
           TranscodeFailedTerminally _,
-          RequestedVariantHardwareEncoderFailed _ ->
+          RequestedVariantHardwareEncoderFailed _,
+          LowerVariantFailed _ ->
           Set.of();
     };
   }
@@ -29,7 +30,10 @@ sealed interface StreamSessionFailure {
   default boolean returnsAStartingTrackSwitch() {
     return switch (this) {
       case ClientReportedFormatError _, CopyFailed _, TranscodeFailedTerminally _ -> true;
-      case CopiedStreamsWithoutSamples _, RequestedVariantHardwareEncoderFailed _ -> false;
+      case CopiedStreamsWithoutSamples _,
+          RequestedVariantHardwareEncoderFailed _,
+          LowerVariantFailed _ ->
+          false;
     };
   }
 
@@ -53,7 +57,9 @@ sealed interface StreamSessionFailure {
       // stream session, and a track switch starts only beside a ready stream session.
       case TranscodeFailedTerminally(var _, var reason) ->
           readyOutput.map(output -> new FailedFormatAttempt(reason, output));
-      case CopiedStreamsWithoutSamples _, RequestedVariantHardwareEncoderFailed _ ->
+      case CopiedStreamsWithoutSamples _,
+          RequestedVariantHardwareEncoderFailed _,
+          LowerVariantFailed _ ->
           Optional.empty();
     };
   }
@@ -97,5 +103,9 @@ sealed interface StreamSessionFailure {
 
   /** The hardware encoder of the variant that the player requests failed (ADR 0044). */
   record RequestedVariantHardwareEncoderFailed(@NonNull StreamSessionRegistration registration)
+      implements StreamSessionFailure {}
+
+  /** An encoded lower variant failed, which names no failure of the copy beside it (ADR 0086). */
+  record LowerVariantFailed(@NonNull StreamSessionRegistration registration)
       implements StreamSessionFailure {}
 }

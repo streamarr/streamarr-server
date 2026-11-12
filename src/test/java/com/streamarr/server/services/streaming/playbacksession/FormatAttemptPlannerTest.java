@@ -138,6 +138,7 @@ class FormatAttemptPlannerTest {
                     START_COMMAND.options().toBuilder().quality(VideoQuality.HIGH_720P).build())
                 .videoFormatConstraint(entryPoint.constraint())
                 .softwareContinuation(entryPoint.softwareContinuation())
+                .withoutLowerVariants(entryPoint.withoutLowerVariants())
                 .excludedEncodeCodecFamilies(Set.of("h264"))
                 .excludedEncodeFormats(Set.of(PQ))
                 .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
@@ -212,6 +213,14 @@ class FormatAttemptPlannerTest {
             .softwareContinuation(Optional.of(new SoftwareContinuation("av1", SDR)))
             .build(),
         EntryPoint.builder()
+            .name("the copy alone after a lower variant failed")
+            .plan((registration, basis) ->
+                FormatAttemptPlanner.planTheCopyAlone(registration, currentOn(basis)))
+            .constraint(FROM_THE_HISTORY)
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
+            .withoutLowerVariants(true)
+            .build(),
+        EntryPoint.builder()
             .name("a track switch after the encode")
             .plan((registration, basis) ->
                 FormatAttemptPlanner.planForATrackSwitch(registration, basis, AN_AUDIO_TRACK))
@@ -232,7 +241,8 @@ class FormatAttemptPlannerTest {
       String name,
       BiFunction<StreamSessionRegistration, FormatAttemptBasis, PlannedStreamSession> plan,
       VideoFormatConstraint constraint,
-      Optional<SoftwareContinuation> softwareContinuation) {
+      Optional<SoftwareContinuation> softwareContinuation,
+      boolean withoutLowerVariants) {
     @Override
     public String toString() {
       return name;
@@ -507,6 +517,29 @@ class FormatAttemptPlannerTest {
                 .softwareContinuation(Optional.of(new SoftwareContinuation("hevc", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
+                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep what the copy may do and plays without lower variants, and spend no format"
+          + " attempt, when a lower variant fails")
+  void shouldKeepWhatTheCopyMayDoAndPlaysWithoutLowerVariantsWhenALowerVariantFails() {
+    var auto = PlayingChoice.requested(VideoQuality.AUTO);
+    var basis = basisBuilder().playing(auto).encodeChoice(auto).build();
+
+    var planned = FormatAttemptPlanner.planTheCopyAlone(registration, currentOn(basis));
+
+    assertThat(planned)
+        .isEqualTo(
+            PlannedStreamSession.builder()
+                .registration(registration)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .softwareContinuation(Optional.empty())
+                .withoutLowerVariants(true)
+                .playsWhenCopying(auto)
+                .playsWhenEncoding(auto)
                 .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
                 .build());
   }

@@ -6,9 +6,11 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What the streaming service held for the start that a worker reported failed: its stream session
- * while that start is registered, and whether it ended normally.
+ * The variant whose job attempt a worker reported failed, and what the streaming service held for
+ * that start: its stream session while that start is registered, and whether it ended normally.
  */
 @Builder
 record ReportedStreamSession(
-    @NonNull Optional<StreamSessionFacts> streamSession, boolean endedNormally) {}
+    @NonNull String failedVariant,
+    @NonNull Optional<StreamSessionFacts> streamSession,
+    boolean endedNormally) {}

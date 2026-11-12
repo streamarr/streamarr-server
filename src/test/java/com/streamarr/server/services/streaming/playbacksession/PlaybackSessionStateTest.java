@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -788,6 +789,7 @@ class PlaybackSessionStateTest {
       StreamSessionFailure failure, StreamSessionFacts failed, StreamSessionRegistration next) {
     var reported =
         ReportedStreamSession.builder()
+            .failedVariant(StreamSession.defaultVariant())
             .streamSession(Optional.of(failed))
             .endedNormally(false)
             .build();

@@ -8,9 +8,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 
 /**
- * Sends the variant that the player requests to the software encoder of the same codec family when
- * its hardware encoder fails. Any other variant's job attempt has already ended, so that variant
- * stops and the stream session keeps playing (ADR 0044).
+ * Tells the playback session when the hardware encoder of the variant that the player requests
+ * fails. Any other variant's job attempt has already ended, so that variant stops and the stream
+ * session keeps playing (ADR 0044).
  */
 @RequiredArgsConstructor
 public class HardwareEncoderFailureListener {

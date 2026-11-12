@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -639,8 +640,50 @@ record PlaybackSessionState(
       return learned;
     }
 
+    var encode = learned.lowerVariantThatFailed(failure, reported);
+    if (encode.isPresent()) {
+      return learned.afterAFailedLowerVariant(encode.get(), failure, next);
+    }
+
     return learned.afterAFailureOf(
         failure, reported.streamSession().map(StreamSessionOutput::of), next);
+  }
+
+  // The copy's own job attempts would name the same copied streams without samples, so that failure
+  // is never a lower variant's alone. No stream session can replace the one of a playback session
+  // started again, so a terminal failure ends it (ADR 0119).
+  private Optional<LowerVariantEncode> lowerVariantThatFailed(
+      StreamSessionFailure failure, ReportedStreamSession reported) {
+    if (origin.startedAgain()
+        || failure instanceof StreamSessionFailure.CopiedStreamsWithoutSamples) {
+      return Optional.empty();
+    }
+
+    return factsOf(failure.registration())
+        .flatMap(session -> session.lowerVariantEncodeOf(reported.failedVariant()));
+  }
+
+  // What the playback session holds of a stream session, also once another one replaced it.
+  private Optional<StreamSessionFacts> factsOf(StreamSessionRegistration registration) {
+    return switch (roleOf(registration)) {
+      case CurrentFormatAttempt.Ready playing -> Optional.of(playing.streamSession());
+      case RetiredStreamSession retiredOne -> Optional.of(retiredOne.streamSession());
+      case CurrentFormatAttempt.Pending _, StartsBeside _, Unknown _ -> Optional.empty();
+    };
+  }
+
+  // No software encoder continues a lower variant, but its hardware encoder still failed for its
+  // codec family (ADR 0086).
+  private PlaybackSessionState afterAFailedLowerVariant(
+      LowerVariantEncode encode, StreamSessionFailure failure, StreamSessionRegistration next) {
+    var learned =
+        failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
+            ? withoutTheHardwareEncoderOf(encode.codecProfile().codecFamilyName())
+            : this;
+    return learned.afterAFailureOf(
+        new StreamSessionFailure.LowerVariantFailed(failure.registration()),
+        Optional.empty(),
+        next);
   }
 
   // Keep the end before reserving recovery: creation can return and retire the old session while
@@ -694,14 +737,19 @@ record PlaybackSessionState(
               .orElse(this);
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
-          StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
+          StreamSessionFailure.CopiedStreamsWithoutSamples _,
+          StreamSessionFailure.LowerVariantFailed _ ->
           withFormatRecovery(formatRecovery.learningTheStreamsEndingEarlyOf(failure))
               .withTrackSwitch(trackSwitch.failedBeside());
     };
   }
 
   private PlaybackSessionState withoutTheHardwareEncoderOf(FailedFormatAttempt.Encode encode) {
-    return withFormatRecovery(formatRecovery.withoutTheHardwareEncoderOf(encode));
+    return withoutTheHardwareEncoderOf(encode.codecFamily());
+  }
+
+  private PlaybackSessionState withoutTheHardwareEncoderOf(String codecFamily) {
+    return withFormatRecovery(formatRecovery.withoutTheHardwareEncoderOf(codecFamily));
   }
 
   // A failure of the current format attempt waits while a track switch starts beside it. That
@@ -741,7 +789,8 @@ record PlaybackSessionState(
           FailedFormatAttempt.Encode.in(current.output()).isEmpty();
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
-          StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
+          StreamSessionFailure.CopiedStreamsWithoutSamples _,
+          StreamSessionFailure.LowerVariantFailed _ ->
           false;
     };
   }
@@ -776,6 +825,8 @@ record PlaybackSessionState(
       case FormatRecovery.PlaybackEnds(_, var reason) -> learned.failing(reason);
       case FormatRecovery.AnotherFormatAttempt(_, var next) -> learned.recoveringWith(next);
       case FormatRecovery.ContinueInSoftware(_, var next) ->
+          learned.recoveringWith(next).continuingASwitchOn(current.registration(), next);
+      case FormatRecovery.CopyAlone(_, var next) ->
           learned.recoveringWith(next).continuingASwitchOn(current.registration(), next);
     };
   }

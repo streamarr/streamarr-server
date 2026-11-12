@@ -200,5 +200,10 @@ public enum DecisionReason {
    * A copied audio rendition of the format attempt before this one delivered no sample, so this one
    * encodes that track or leaves it out, and keeps the video output (ADR 0094).
    */
-  COPIED_AUDIO_WITHOUT_SAMPLES
+  COPIED_AUDIO_WITHOUT_SAMPLES,
+  /**
+   * An encoded lower variant beside the copy of the format attempt before this one failed, so this
+   * one lists the copy alone. It spends no format attempt (ADR 0086).
+   */
+  LOWER_VARIANT_FAILED
 }
