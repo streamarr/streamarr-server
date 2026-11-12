@@ -109,7 +109,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
                 dataSource,
                 List.of(task),
                 schedulerListeners,
-                List.of());
+                List.of(new ReleaseAtShutdown(extractionTasks)));
     return new SubtitleExtractionScheduler(task, client, newScheduler, clock, autoStartup);
   }
 

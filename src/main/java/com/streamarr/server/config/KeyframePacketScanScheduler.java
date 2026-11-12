@@ -126,7 +126,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
                 dataSource,
                 List.of(task, bitrateScanTask),
                 schedulerListeners,
-                List.of());
+                List.of(new ReleaseAtShutdown(scanTasks)));
     return new KeyframePacketScanScheduler(
         new Tasks(task, bitrateScanTask), client, newScheduler, clock, autoStartup);
   }

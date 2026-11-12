@@ -1,14 +1,16 @@
 package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.PollingStrategyConfig;
+import com.github.kagkarlsson.scheduler.Scheduler;
+import com.github.kagkarlsson.scheduler.SystemClock;
 import com.github.kagkarlsson.scheduler.TaskRepository;
-import com.github.kagkarlsson.scheduler.TaskResolver;
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
-import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
-import com.github.kagkarlsson.scheduler.jdbc.AutodetectJdbcCustomization;
+import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
+import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
@@ -32,8 +34,10 @@ import java.util.List;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -99,11 +103,45 @@ public class ProbeSchedulingConfiguration {
         .build();
   }
 
-  /** The overrides that the db-scheduler starter builds the probe scheduler with. */
+  /** The overrides that the probe scheduler builds from, as the db-scheduler starter would. */
   @Bean
   public DbSchedulerOverrides dbSchedulerOverrides(
       SchedulerOverridesFactory schedulerOverridesFactory) {
     return schedulerOverridesFactory.newOverrides();
+  }
+
+  /**
+   * The probe scheduler, built as the db-scheduler starter builds it, which then backs off. Its
+   * executions that a shutdown cuts off are released for the next start, and {@link
+   * ProbeSchedulerStop} stops it with the server's other background work instead of when the
+   * context destroys it.
+   */
+  @Bean(destroyMethod = "")
+  @ConditionalOnProperty(name = "db-scheduler.enabled", havingValue = "true", matchIfMissing = true)
+  @DependsOnDatabaseInitialization
+  public Scheduler probeScheduler(
+      DbSchedulerProperties properties,
+      DbSchedulerOverrides dbSchedulerOverrides,
+      StatsRegistry statsRegistry,
+      DataSource dataSource,
+      List<Task<?>> tasks,
+      List<SchedulerListener> listeners,
+      TaskRepository probeTaskRepository) {
+    return DbSchedulerConfigurationSupport.buildScheduler(
+        properties,
+        dbSchedulerOverrides,
+        statsRegistry,
+        new SystemClock(),
+        dataSource,
+        tasks,
+        listeners,
+        List.of(new ReleaseAtShutdown(probeTaskRepository)));
+  }
+
+  @Bean
+  @ConditionalOnProperty(name = "db-scheduler.enabled", havingValue = "true", matchIfMissing = true)
+  public ProbeSchedulerStop probeSchedulerStop(Scheduler probeScheduler) {
+    return new ProbeSchedulerStop(probeScheduler);
   }
 
   @Bean

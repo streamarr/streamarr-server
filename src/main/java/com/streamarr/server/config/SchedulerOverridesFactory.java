@@ -4,6 +4,7 @@ import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcCustomization;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.streamarr.server.services.audit.SystemWork;
+import java.util.concurrent.Executors;
 import javax.sql.DataSource;
 import lombok.Builder;
 import lombok.Getter;
@@ -12,6 +13,10 @@ import lombok.NonNull;
 /** Makes the db-scheduler overrides that every scheduler shares, with new executors each time. */
 @Builder
 public final class SchedulerOverridesFactory {
+
+  // As many threads as db-scheduler's own housekeeper, which runs the heartbeats and the check for
+  // dead executions.
+  private static final int HOUSEKEEPER_THREADS = 3;
 
   /** The task data serializer of every scheduler and of the clients on its table. */
   @Getter @NonNull private final Serializer serializer;
@@ -31,6 +36,16 @@ public final class SchedulerOverridesFactory {
     return DbSchedulerOverrides.builder()
         .dataSource(new SchedulerTransactionDataSource(dataSource))
         .executorService(SystemWork.newExecutorRunningAsSystemActor("scheduled-task-"))
+        // A scheduler's stop waits up to 5 s for its poll and its heartbeats to end after their
+        // interrupt. A virtual thread that waits for the database ends at the interrupt, where a
+        // platform thread in a socket read waits for the database to answer.
+        .dueExecutor(
+            Executors.newSingleThreadExecutor(
+                SystemWork.newThreadFactoryRunningAsSystemActor("scheduler-poll-")))
+        .housekeeperExecutor(
+            Executors.newScheduledThreadPool(
+                HOUSEKEEPER_THREADS,
+                SystemWork.newThreadFactoryRunningAsSystemActor("scheduler-housekeeper-")))
         .jdbcCustomization(jdbcCustomization)
         .serializer(serializer)
         .build();

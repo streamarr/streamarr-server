@@ -116,16 +116,29 @@ class ProbeSchedulingConfigurationTest {
   @ParameterizedTest
   @EnumSource(SchedulerBuilder.class)
   @DisplayName(
-      "Should leave the scheduler name, the poll and heartbeat executors and the builder to"
-          + " db-scheduler when building a scheduler")
-  void shouldLeaveTheNameExecutorsAndBuilderToDbSchedulerWhenBuildingAScheduler(
+      "Should leave the scheduler name and the builder to db-scheduler when building a scheduler")
+  void shouldLeaveTheSchedulerNameAndTheBuilderToDbSchedulerWhenBuildingAScheduler(
       SchedulerBuilder builder) {
     var overrides = overrides(builder);
     try (var _ = overrides.executorService().orElseThrow()) {
       assertThat(overrides.schedulerName()).isEmpty();
-      assertThat(overrides.dueExecutor()).isEmpty();
-      assertThat(overrides.housekeeperExecutor()).isEmpty();
       assertThat(overrides.builderCustomizer()).isEmpty();
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SchedulerBuilder.class)
+  @DisplayName("Should poll and send heartbeats on virtual threads when building a scheduler")
+  void shouldPollAndSendHeartbeatsOnVirtualThreadsWhenBuildingAScheduler(SchedulerBuilder builder)
+      throws InterruptedException, ExecutionException, TimeoutException {
+    var overrides = overrides(builder);
+    try (var poll = overrides.dueExecutor().orElseThrow();
+        var housekeeper = overrides.housekeeperExecutor().orElseThrow()) {
+      var polls = poll.submit(() -> Thread.currentThread().isVirtual());
+      var heartbeats = housekeeper.submit(() -> Thread.currentThread().isVirtual());
+
+      assertThat(polls.get(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
+      assertThat(heartbeats.get(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
     }
   }
 
@@ -276,11 +289,11 @@ class ProbeSchedulingConfigurationTest {
         .build();
   }
 
-  // The db-scheduler starter builds the probe scheduler; the server builds every other scheduler.
+  // The probe scheduler builds from the overrides bean, and every other scheduler makes its own.
   @RequiredArgsConstructor
   private enum SchedulerBuilder {
-    SERVER(SchedulerOverridesFactory::newOverrides),
-    DB_SCHEDULER_STARTER(new ProbeSchedulingConfiguration()::dbSchedulerOverrides);
+    EVERY_OTHER_SCHEDULER(SchedulerOverridesFactory::newOverrides),
+    PROBE_SCHEDULER(new ProbeSchedulingConfiguration()::dbSchedulerOverrides);
 
     private final Function<SchedulerOverridesFactory, DbSchedulerOverrides> overrides;
 
