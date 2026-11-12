@@ -12,6 +12,8 @@ import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
+import com.streamarr.server.services.events.notification.DismissNotificationsEvent;
+import com.streamarr.server.services.events.notification.DismissalSelector;
 import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
@@ -47,6 +49,11 @@ class SharingNotifications {
 
   @EventListener
   public void onProfileShareChanged(ProfileShareChangedEvent change) {
+    if (change.removal()) {
+      dismissEverythingAbout(change.share());
+      return;
+    }
+
     switch (change.action()) {
       case ShareAction.Offered() -> tellOffer(change);
       case ShareAction.Answered(var answeredBy) -> answer(change, answeredBy);
@@ -60,6 +67,15 @@ class SharingNotifications {
           tellEndTo(bothSides(change.share()), change, ProfileShareEndedBy.SERVER);
       case ShareAction.EndedWithHousehold _, ShareAction.Other _ -> {}
     }
+  }
+
+  // A share deleted with its Profile or its Household leaves nothing to link to, so every
+  // recipient loses what it was told about it.
+  private void dismissEverythingAbout(ChangedShare share) {
+    events.publishEvent(
+        new DismissNotificationsEvent(
+            DismissalSelector.bySubject(Set.of(SubjectReference.profileShare(share.shareId())))
+                .build()));
   }
 
   // The share records the Account that made the offer; an automatic re-offer is made in the name
