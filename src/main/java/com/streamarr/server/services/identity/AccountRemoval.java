@@ -180,7 +180,7 @@ class AccountRemoval {
         .forEach(share ->
             authSessionRepository.clearProfileSelectionFromLiveSessions(
                 profileId, share.getHouseholdId()));
-    shareLifecycle.announceDeletionWithProfile(profileId);
+    shareLifecycle.announceDeletionWithProfile(profileId, now);
     profileRepository.deleteById(profileId);
     profileRepository.flush();
   }
