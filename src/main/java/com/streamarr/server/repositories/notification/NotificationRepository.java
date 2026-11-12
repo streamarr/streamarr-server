@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories.notification;
 
+import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.notification.events.ChangedNotification;
 import java.util.List;
@@ -23,4 +24,11 @@ public interface NotificationRepository {
    * no second one, and nothing of the first changes.
    */
   List<ChangedNotification> tellRequests(TellNotificationEvent tell);
+
+  /**
+   * Settles the subject's unresolved requests of the kind. The resolution's instant, never the time
+   * it is handled, is compared with each request's stored expiry: before it, the request takes the
+   * resolution; at or after it, the request expired at its expiry. Its time and read state stay.
+   */
+  List<ChangedNotification> resolve(ResolveRequestsEvent resolution);
 }
