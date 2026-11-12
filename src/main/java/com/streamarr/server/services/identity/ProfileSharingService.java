@@ -569,10 +569,11 @@ public class ProfileSharingService {
     requireViewProfileShareChanges(identity);
     var changed = change.share();
     if (householdSideFollows(identity, change)) {
-      return Optional.of(
+      var shown =
           change.ended() && !followsEveryChange(identity, changed)
               ? ShareChange.endedAs(changed)
-              : asItStands(changed));
+              : asItStands(changed);
+      return Optional.of(shown).filter(_ -> stillShown(identity, change, shown));
     }
 
     if (mayViewProfileShares(identity, changed.profileId())) {
@@ -580,6 +581,16 @@ public class ProfileSharingService {
     }
 
     return Optional.empty();
+  }
+
+  // A change that waited while its share ended or was deleted would show the Household's
+  // HouseholdAdmins what came after; then only the change that ended or removed the share does.
+  private boolean stillShown(
+      AuthenticatedIdentity identity, ProfileShareChangedEvent change, ShareChange shown) {
+    return change.ended()
+        || change.removal()
+        || shown.share().filter(share -> share.statusAt(clock.instant()).isLive()).isPresent()
+        || followsEveryChange(identity, change.share());
   }
 
   private boolean followsEveryChange(AuthenticatedIdentity identity, ChangedShare changed) {
