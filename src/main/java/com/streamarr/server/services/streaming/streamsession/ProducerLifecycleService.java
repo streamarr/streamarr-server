@@ -397,11 +397,13 @@ public class ProducerLifecycleService {
         lookup ->
             runtimeRegistry
                 .find(registration)
-                .map(current -> media.of(current, listedVariants.getFirst()))
-                .flatMap(top ->
-                    lookup
-                        .find()
-                        .map(owner -> owner.startTopListedUnlessOneRuns(top, listedVariants)))
+                .flatMap(current -> {
+                  var listed =
+                      listedVariants.stream().map(label -> media.of(current, label)).toList();
+                  return lookup
+                      .find()
+                      .map(owner -> owner.startTopListedUnlessOneRuns(current, listed));
+                })
                 .orElse(false));
   }
 
