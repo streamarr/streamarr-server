@@ -105,6 +105,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
 
     assertThat(rows.about(share)).extracting(Row::recipient).containsExactlyInAnyOrder(sam, kai);
     assertThat(rows.about(share))
+        .hasSize(2)
         .allSatisfy(row -> {
           assertThat(row.kind()).isEqualTo("PROFILE_SHARE_ANSWERED");
           assertThat(row.form()).isEqualTo("NEWS");
@@ -308,6 +309,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
 
     assertThat(rows.about(share)).extracting(Row::recipient).containsExactlyInAnyOrder(sam, kai);
     assertThat(rows.about(share))
+        .hasSize(2)
         .allSatisfy(row -> {
           assertThat(row.kind()).isEqualTo("PROFILE_SHARE_OFFERED");
           assertThat(row.form()).isEqualTo("REQUEST");
