@@ -268,6 +268,26 @@ class CopyAloneAfterALowerVariantFailsTest {
     assertThatTheCopyAloneReplaced(server.snapshotOf(copy, command), replaced);
   }
 
+  // A lower variant fails for good when its job attempts fail on every worker that can run it. The
+  // request that finds its recovery exhausted replaces the stream session on its way out.
+  @Test
+  @DisplayName(
+      "Should replace the stream session with the HDR copy alone when a lower variant's job attempt"
+          + " fails on every worker that can run it")
+  void shouldReplaceTheStreamSessionWhenALowerVariantsJobAttemptFailsOnEveryWorker() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var replaced = sessionOf(copy);
+    var registration = replaced.getRegistration();
+    rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+    workers.markDead(registration.streamSessionId(), "720p");
+    workers.refuseTarget(ExecutionTargetId.LOCAL);
+
+    var lowerVariantSegment = rig.coordinator().deliver(registration, "720p", "720p/segment0.m4s");
+
+    assertThat(lowerVariantSegment).isEqualTo(new SegmentDelivery.Unrecoverable());
+    assertThatTheCopyAloneReplaced(server.snapshotOf(copy, command), replaced);
+  }
+
   // The upload budget leaves the copy out of the playlist that the player read, so it plays the
   // lower variants alone. The budget sizes the stream session of the copy alone again. The copy is
   // its lowest variant, so it stays.
