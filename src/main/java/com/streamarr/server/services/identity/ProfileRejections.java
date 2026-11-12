@@ -79,7 +79,12 @@ public final class ProfileRejections {
     /** It supervises the restricted Profile there, and supervision does not cover this. */
     NOT_MANAGER,
     /** The Profile is unrestricted, so it administers the Profile there without supervising it. */
-    NOT_RESTRICTED
+    NOT_RESTRICTED,
+    /**
+     * Its session's token was issued while it was a HouseholdAdmin there, and it no longer is, so
+     * it reads the Profile only until that token is renewed (ADR 0024 §Stateless JWT snapshots).
+     */
+    NOT_HOUSEHOLD_ADMIN
   }
 
   /** The Profile may not keep the audio languages, for the reason the language rule gives. */
