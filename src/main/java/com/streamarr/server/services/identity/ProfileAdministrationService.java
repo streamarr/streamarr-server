@@ -65,6 +65,7 @@ public class ProfileAdministrationService {
   private final AccountInvitationRepository accountInvitationRepository;
   private final ProfileManagerInvitationLifecycle managerInvitationLifecycle;
   private final ProfileManagerInvitationRepository managerInvitationRepository;
+  private final LeavingManagerProposals leavingManagerProposals;
   private final SecurityAuditEventRepository securityAuditEventRepository;
   private final ProfilePinHasher profilePinHasher;
   private final MutationTransactions mutationTransactions;
@@ -498,8 +499,7 @@ public class ProfileAdministrationService {
     var now = clock.instant();
     managerInvitationLifecycle.invalidatePendingByRecipientAccountId(
         restrictedAccountId, "recipient became ineligible", now);
-    managerInvitationLifecycle.invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-        restrictedAccountId, personalProfileId, "inviting manager became ineligible", now);
+    leavingManagerProposals.withdraw(personalProfileId, restrictedAccountId, now);
   }
 
   private ProfilePolicyTransition decideTransition(
