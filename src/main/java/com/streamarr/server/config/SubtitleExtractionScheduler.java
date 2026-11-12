@@ -2,14 +2,9 @@ package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
-import com.github.kagkarlsson.scheduler.SchedulerName;
-import com.github.kagkarlsson.scheduler.TaskResolver;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
-import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
-import com.github.kagkarlsson.scheduler.jdbc.AutodetectJdbcCustomization;
-import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
@@ -77,16 +72,13 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
     var serializer = overridesFactory.getSerializer();
     var extractionTasks =
-        new JdbcTaskRepository(
-            transactionalDataSource,
-            false,
-            new AutodetectJdbcCustomization(dataSource),
-            SubtitleExtractionScheduledTasks.TABLE_NAME,
-            new TaskResolver(SchedulerListeners.NOOP, clock::instant, List.of()),
-            new SchedulerName.Fixed("subtitle-extraction-completion"),
-            serializer,
-            false,
-            clock::instant);
+        SchedulerTables.taskRepository()
+            .dataSource(dataSource)
+            .tableName(SubtitleExtractionScheduledTasks.TABLE_NAME)
+            .name("subtitle-extraction-completion")
+            .serializer(serializer)
+            .clock(clock)
+            .build();
     var completion =
         SubtitleExtractionCompletion.builder()
             .repository(extractions)

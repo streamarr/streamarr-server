@@ -1,8 +1,6 @@
 package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.PollingStrategyConfig;
-import com.github.kagkarlsson.scheduler.SchedulerName;
-import com.github.kagkarlsson.scheduler.SystemClock;
 import com.github.kagkarlsson.scheduler.TaskRepository;
 import com.github.kagkarlsson.scheduler.TaskResolver;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
@@ -175,16 +173,12 @@ public class ProbeSchedulingConfiguration {
    */
   @Bean
   public TaskRepository probeTaskRepository(DataSource dataSource, Serializer probeTaskSerializer) {
-    var clock = new SystemClock();
-    return new JdbcTaskRepository(
-        new SchedulerTransactionDataSource(dataSource),
-        false,
-        new AutodetectJdbcCustomization(dataSource),
-        JdbcTaskRepository.DEFAULT_TABLE_NAME,
-        new TaskResolver(SchedulerListeners.NOOP, clock, List.of()),
-        new SchedulerName.Fixed("probe-task-completion"),
-        probeTaskSerializer,
-        false,
-        clock);
+    return SchedulerTables.taskRepository()
+        .dataSource(dataSource)
+        .tableName(JdbcTaskRepository.DEFAULT_TABLE_NAME)
+        .name("probe-task-completion")
+        .serializer(probeTaskSerializer)
+        .clock(Clock.systemUTC())
+        .build();
   }
 }
