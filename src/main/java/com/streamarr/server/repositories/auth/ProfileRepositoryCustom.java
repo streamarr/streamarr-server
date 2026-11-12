@@ -62,6 +62,13 @@ public interface ProfileRepositoryCustom {
    */
   Optional<ProfilePolicySnapshot> lockPolicyById(UUID profileId);
 
+  /**
+   * Locks the Profile and the Personal Profile of the Account with the address, if any, in id order
+   * in one statement, so two invitations that each name the other's inviter wait rather than
+   * deadlock (ADR 0024: one global lock order). Whether the Profile exists.
+   */
+  boolean lockForInvitationTo(UUID profileId, String email);
+
   /** Locks and confirms the Profile is unrestricted for a Share sovereignty decision. */
   boolean lockIfUnrestricted(UUID profileId);
 
