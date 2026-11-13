@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import graphql.language.AstPrinter;
 import graphql.language.Description;
 import graphql.language.FieldDefinition;
+import graphql.language.ListType;
 import graphql.language.NonNullType;
 import graphql.language.ObjectTypeDefinition;
+import graphql.language.Type;
 import graphql.language.TypeName;
 import graphql.language.UnionTypeDefinition;
 import graphql.schema.idl.TypeDefinitionRegistry;
@@ -218,6 +220,45 @@ class SubscriptionContractTest {
     assertThat(objectType(type).getFieldDefinitions())
         .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
         .containsExactly(id + ": ID!");
+  }
+
+  @Test
+  @DisplayName("Should implement OrderedEdge when a subscription change carries a list's edge")
+  void shouldImplementOrderedEdgeWhenASubscriptionChangeCarriesAListsEdge() {
+    var edgeTypes =
+        subscriptionFields().stream()
+            .flatMap(field -> changeFields(typeName(field.getType())))
+            .map(field -> typeName(field.getType()))
+            .filter(name -> name.endsWith("Edge"))
+            .distinct()
+            .toList();
+
+    assertThat(edgeTypes).contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge");
+    assertThat(edgeTypes)
+        .allSatisfy(name ->
+            assertThat(objectType(name).getImplements())
+                .extracting(SubscriptionContractTest::typeName)
+                .contains("OrderedEdge"));
+  }
+
+  // The fields of a change, and of the changes it lists, such as a watch-state change's Continue
+  // Watching changes.
+  private static Stream<FieldDefinition> changeFields(String typeName) {
+    return SCHEMA.getType(typeName, ObjectTypeDefinition.class).stream()
+        .flatMap(type -> type.getFieldDefinitions().stream())
+        .flatMap(field ->
+            typeName(field.getType()).endsWith("Change")
+                ? Stream.concat(Stream.of(field), changeFields(typeName(field.getType())))
+                : Stream.of(field));
+  }
+
+  private static String typeName(Type<?> type) {
+    return switch (type) {
+      case NonNullType nonNull -> typeName(nonNull.getType());
+      case ListType list -> typeName(list.getType());
+      case TypeName name -> name.getName();
+      default -> throw new IllegalArgumentException("unexpected type " + type);
+    };
   }
 
   private static List<FieldDefinition> subscriptionFields() {
