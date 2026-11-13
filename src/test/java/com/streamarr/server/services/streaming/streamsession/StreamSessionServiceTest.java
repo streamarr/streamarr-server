@@ -8267,10 +8267,14 @@ class StreamSessionServiceTest {
     transcodeExecutor.markDead(registration.streamSessionId(), "720p");
     setInternetUploadMegabitsPerSecond(8);
     assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    assertThat(transcodeExecutor.availableSlots()).isZero();
     storeFirstSegmentsAsEachLadderVariantStarts();
 
-    assertThat(coordinator.deliver(registration, "720p", "720p/init.mp4"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
+    var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
   }
 
   @Test
