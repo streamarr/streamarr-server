@@ -8347,6 +8347,38 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should ask the full worker for room to replace the dead job attempt of the first-listed"
+          + " variant that took the place of the variant that creation started when a new viewer"
+          + " asks for its initialization segment again")
+  void shouldAskForRoomToReplaceTheVariantThatTookCreationsPlaceWhenANewViewerRetriesItsInit() {
+    // Creation starts 360p, but the first playlist lists 480p first again, and the worker has only
+    // 1 job slot. So 480p starts in 360p's place. 480p's job attempt ends, and the worker then runs
+    // its maximum number of encodes.
+    transcodeExecutor.limitJobSlots(1);
+    var copy = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    var registration = session.getRegistration();
+    service.endStreamSession(copy.getRegistration());
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+    producerLifecycle.prepareRequestedVariant(registration, "480p", "480p/init.mp4");
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
+    transcodeExecutor.markDead(registration.streamSessionId(), "480p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    var delivery = coordinator.deliver(registration, "480p", "480p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .last()
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .isEqualTo(PreemptionPolicy.LEFT_VARIANT);
+  }
+
+  @Test
+  @DisplayName(
       "Should start the variant whose initialization segment the player requests in the place of"
           + " the variant that a playlist served again started")
   void shouldStartTheRequestedInitializationVariantInThePlaceOfARefetchedPlaylistsVariant() {
