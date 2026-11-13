@@ -104,8 +104,11 @@ final class LowerVariantPlayback {
   @Getter private final PlaybackSessionService playback;
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeSegmentStore segments = new FakeSegmentStore();
+
+  @Getter
   private final FakeRuntimeStreamSessionRegistry streamSessions =
       new FakeRuntimeStreamSessionRegistry();
+
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final ServerSettingsService settings = ServerSettingsFixture.defaultServerSettings();
   private final ServerUploadBudget uploadBudget;
@@ -224,6 +227,17 @@ final class LowerVariantPlayback {
         .extracting(QualityVariant::label)
         .containsExactly("720p", "480p", "360p");
     return copy;
+  }
+
+  // An H.264 source that Auto copies above 720p, 480p and 360p, and a first playback whose copy
+  // leaves room under an 11 Mb/s upload budget for the next playback's lower variants but not for
+  // its copy.
+  PlaybackSessionSnapshot startAPlaybackThatLeavesNoRoomForTheNextCopy() {
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(encoder("h264", "libx264")));
+    probes.setDefaultProbe(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build());
+    var first = accepted(playback.start(startAuto(clientThatPlaysEveryRange())));
+    setInternetUploadMegabitsPerSecond(11);
+    return first;
   }
 
   List<String> streamInfEntries(PlaybackSessionSnapshot snapshot) {

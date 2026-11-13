@@ -193,9 +193,7 @@ public class StreamSessionService implements StreamingService {
     // alone.
     producerLifecycle.register(session);
     try {
-      // When the upload budget leaves out the first-listed variant, the top variant that it keeps
-      // holds the job slot until the player reads its playlist (ADR 0104).
-      session = producerLifecycle.startListedVariant(session, uploadBudget.topKeptVariant(session));
+      session = startTheTopVariantThatTheBudgetKeeps(session);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(registration);
@@ -212,6 +210,23 @@ public class StreamSessionService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  // When the upload budget leaves out the first-listed variant, the top variant that it keeps holds
+  // the job slot until the player reads its playlist. The budget never refuses playback, so the
+  // first-listed variant starts when another start took that slot: a copy needs none (ADR 0104).
+  private StreamSession startTheTopVariantThatTheBudgetKeeps(StreamSession session) {
+    var topKept = uploadBudget.topKeptVariant(session);
+    var firstListed = VariantMedia.firstListed(session);
+    try {
+      return producerLifecycle.startListedVariant(session, topKept);
+    } catch (NoFreeJobSlotException refused) {
+      if (topKept.equals(firstListed)) {
+        throw refused;
+      }
+
+      return producerLifecycle.startListedVariant(session, firstListed);
+    }
   }
 
   @Override

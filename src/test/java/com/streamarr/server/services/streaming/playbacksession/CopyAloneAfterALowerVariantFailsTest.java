@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.dolbyVisionSource;
@@ -27,7 +26,6 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import java.util.List;
-import java.util.OptionalInt;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -296,7 +294,7 @@ class CopyAloneAfterALowerVariantFailsTest {
       "Should create the copy alone through the upload budget when a lower variant fails while the"
           + " budget leaves the copy out")
   void shouldCreateTheCopyAloneThroughTheUploadBudgetWhenALowerVariantFailsWhileItLeavesItOut() {
-    startAPlaybackThatLeavesNoRoomForTheNextCopy();
+    server.startAPlaybackThatLeavesNoRoomForTheNextCopy();
     var second = accepted(playback.start(command));
     var registration = sessionOf(second).getRegistration();
     var servedFirst = server.listedPlaylists(second);
@@ -314,18 +312,6 @@ class CopyAloneAfterALowerVariantFailsTest {
     assertThat(after.formatAttemptCount()).isEqualTo(1);
     assertThat(server.listedPlaylists(after)).containsExactly("stream.m3u8");
     assertThat(workers.isRunning(copyAlone, StreamSession.defaultVariant())).isTrue();
-  }
-
-  // An H.264 source that Auto copies above 720p, 480p and 360p, and a first playback whose copy
-  // leaves room under an 11 Mb/s upload budget for the next playback's lower variants but not for
-  // its copy.
-  private void startAPlaybackThatLeavesNoRoomForTheNextCopy() {
-    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(encoder("h264", "libx264")));
-    server
-        .getProbes()
-        .setDefaultProbe(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build());
-    accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
-    server.setInternetUploadMegabitsPerSecond(11);
   }
 
   // The same planned copy plays, in PQ and in the same playback choice, and no format attempt was
