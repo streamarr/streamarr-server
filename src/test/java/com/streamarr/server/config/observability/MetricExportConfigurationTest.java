@@ -5,8 +5,8 @@ import static com.streamarr.server.config.observability.OtlpExports.metricsNamed
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.config.BitrateScansWaiting;
-import com.streamarr.server.config.BitrateScansWaitingProperties;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
+import com.streamarr.server.properties.BitrateScansWaitingProperties;
 import com.streamarr.server.support.BoundedTask;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
