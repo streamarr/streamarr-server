@@ -97,6 +97,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.PictureSize;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -8313,6 +8314,35 @@ class StreamSessionServiceTest {
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
     assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask the full worker for room to replace the dead job attempt of the running variant"
+          + " that a served playlist keeps when a new viewer asks for its initialization segment"
+          + " again")
+  void shouldAskForRoomToReplaceTheKeptVariantWhenANewViewerRetriesItsInit() {
+    // Creation starts 480p, the player's initialization request starts 360p, and the playlist keeps
+    // 360p. Both job attempts end, and the worker then runs its maximum number of encodes.
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var session = createEncodeSession();
+    var registration = session.getRegistration();
+    producerLifecycle.prepareRequestedVariant(registration, "360p", "360p/init.mp4");
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    transcodeExecutor.markDead(registration.streamSessionId(), "480p");
+    transcodeExecutor.markDead(registration.streamSessionId(), "360p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    var delivery = coordinator.deliver(registration, "360p", "360p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .last()
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .isEqualTo(PreemptionPolicy.LEFT_VARIANT);
   }
 
   @Test
