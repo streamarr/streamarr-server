@@ -351,10 +351,7 @@ record PlaybackSessionState(
     }
 
     var completed = now.completing(beside, started);
-    var continued =
-        beside.stage().hardwareEncoderFailed()
-            ? completed.continuingInSoftwareAsItStarted(event)
-            : completed;
+    var continued = completed.continuingAsItCompleted(beside.stage(), event);
     var step =
         EndStreamSessions.builder()
             .registrations(Set.of(beside.trackSwitch().replaced()))
@@ -458,6 +455,20 @@ record PlaybackSessionState(
         QualityLadderService.offeredChoicesFor(
             started.mediaProbe(), origin.command().orElseThrow().capabilityDeclaration());
     return withOffer(SourceOffer.of(choices, started.mediaProbe()));
+  }
+
+  // A worker reported the failure while the switch's stream session started, and that failure does
+  // not fail the switch.
+  private PlaybackSessionState continuingAsItCompleted(
+      OpenTrackSwitch.StartingBeside stage, StreamSessionStarted event) {
+    if (stage.lowerVariantFailed()) {
+      return recovering(
+          new StreamSessionFailure.LowerVariantFailed(current.registration()),
+          Optional.empty(),
+          event.next());
+    }
+
+    return stage.hardwareEncoderFailed() ? continuingInSoftwareAsItStarted(event) : this;
   }
 
   // The hardware encoder of the stream session failed before the playback session adopted it.
@@ -675,8 +686,20 @@ record PlaybackSessionState(
       return Optional.empty();
     }
 
-    return factsOf(failure.registration())
-        .flatMap(session -> session.lowerVariantEncodeOf(reported.failedVariant()));
+    var session =
+        waitsForTheStartOf(failure.registration())
+            ? reported.streamSession()
+            : factsOf(failure.registration());
+    return session.flatMap(facts -> facts.lowerVariantEncodeOf(reported.failedVariant()));
+  }
+
+  // A worker can fail a job before the playback session adopts the stream session. Only the
+  // streaming service knows until then what that stream session lists.
+  private boolean waitsForTheStartOf(StreamSessionRegistration registration) {
+    return switch (roleOf(registration)) {
+      case CurrentFormatAttempt.Pending _, StartsBeside _ -> true;
+      case CurrentFormatAttempt.Ready _, RetiredStreamSession _, Unknown _ -> false;
+    };
   }
 
   // What the playback session holds of a stream session, also once another one replaced it.
@@ -736,7 +759,8 @@ record PlaybackSessionState(
     };
   }
 
-  // The replaced stream session still plays, so the failure fails only the switch.
+  // The replaced stream session still plays, so the failure fails only the switch. A failed
+  // hardware encoder or lower variant leaves the switch to complete.
   private PlaybackSessionState afterAFailureBeside(
       StartsBeside beside, StreamSessionFailure failure, Optional<StreamSessionOutput> found) {
     if (beside.stage().failed()) {
@@ -751,10 +775,11 @@ record PlaybackSessionState(
               .map(this::withoutTheHardwareEncoderOf)
               .map(learned -> learned.withTrackSwitch(trackSwitch.withAFailedHardwareEncoder()))
               .orElse(this);
+      case StreamSessionFailure.LowerVariantFailed _ ->
+          withTrackSwitch(trackSwitch.withAFailedLowerVariant());
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
-          StreamSessionFailure.CopiedStreamsWithoutSamples _,
-          StreamSessionFailure.LowerVariantFailed _ ->
+          StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
           withFormatRecovery(formatRecovery.learningTheStreamsEndingEarlyOf(failure))
               .withTrackSwitch(trackSwitch.failedBeside());
     };

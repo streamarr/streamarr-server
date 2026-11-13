@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
@@ -36,10 +37,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * What the playback session starts, and what it learns, after a worker reports that an encoded
@@ -65,6 +71,7 @@ class LowerVariantFailureTest {
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams).maximumFormatAttempts(4).build();
   private final StartPlaybackSessionCommand start = startPlaybackBuilder().build();
+  private boolean copiesTheSource = true;
 
   @BeforeEach
   void setUp() {
@@ -84,8 +91,8 @@ class LowerVariantFailureTest {
 
   // Auto copies the source beside H.264 lower variants, unless the command rules them or the copy
   // out.
-  private static StreamSession decidedFor(CreateStreamSessionCommand command) {
-    if (command.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY) {
+  private StreamSession decidedFor(CreateStreamSessionCommand command) {
+    if (!copiesTheSource || command.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY) {
       return defaultLadderSessionBuilder().build();
     }
 
@@ -144,11 +151,7 @@ class LowerVariantFailureTest {
   void shouldHoldTheCodecFamilyToSoftwareWhenALowerVariantsHardwareEncoderFails() {
     var first = accepted(playback.start(start));
 
-    playback.onRequestedVariantHardwareEncoderFailed(
-        RequestedVariantHardwareEncoderFailedEvent.builder()
-            .registration(sessionOf(first).getRegistration())
-            .variantLabel(LOWER_VARIANT)
-            .build());
+    playback.onRequestedVariantHardwareEncoderFailed(failedHardwareEncoderIn(sessionOf(first)));
 
     assertThat(commands)
         .last()
@@ -356,6 +359,124 @@ class LowerVariantFailureTest {
     assertThat(sessionOf(snapshotOf(first)).getVariants()).isEmpty();
   }
 
+  // A worker can report the failure while the server still creates the stream session, for example
+  // when the upload budget leaves the copy out and starts a lower variant.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresOfALowerVariant")
+  @DisplayName(
+      "Should start the copy alone at the start position when a lower variant fails before the"
+          + " stream session is ready")
+  void shouldStartTheCopyAloneWhenALowerVariantFailsBeforeTheStreamSessionIsReady(
+      BiConsumer<PlaybackSessionService, StreamSession> failure) {
+    streams.whileNextSessionStarts(() -> failure.accept(playback, startingSession()));
+    var startLater =
+        startPlaybackBuilder().startPosition(Optional.of(Duration.ofSeconds(600))).build();
+
+    var first = accepted(playback.start(startLater));
+
+    var after = playback.access(playbackRequest(first, startLater)).orElseThrow();
+    assertThat(commands)
+        .extracting(CreateStreamSessionCommand::withoutLowerVariants)
+        .containsExactly(false, true);
+    assertThat(commands.getLast().startPosition()).contains(Duration.ofSeconds(600));
+    assertThat(streams.getAllSessions()).containsExactly(sessionOf(after));
+    assertThat(sessionOf(after).getVariants()).isEmpty();
+    assertThat(after.formatAttemptCount()).isEqualTo(1);
+    assertThat(after.decisions().getLast().reasons())
+        .containsExactly(DecisionReason.LOWER_VARIANT_FAILED);
+  }
+
+  // The copy can still play the chosen track, so the failure does not fail the switch.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresOfALowerVariant")
+  @DisplayName(
+      "Should complete the switch and play the chosen track in the copy alone when a lower variant"
+          + " fails while the switch's stream session starts beside a copy")
+  void shouldPlayTheChosenTrackInTheCopyAloneWhenALowerVariantFailsWhileASwitchStartsBesideACopy(
+      BiConsumer<PlaybackSessionService, StreamSession> failure) {
+    var first = accepted(playback.start(start));
+    streams.whileNextSessionStarts(() -> failure.accept(playback, startingSession()));
+
+    var switched = playback.switchAudioTrack(switchOf(first, FRENCH_AUDIO));
+
+    assertThat(switched).isInstanceOf(Outcome.Accepted.class);
+    assertThatTheCopyAlonePlaysTheFrenchTrack(first);
+  }
+
+  // An encode ends before the switch's stream session starts, so nothing plays meanwhile.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresOfALowerVariant")
+  @DisplayName(
+      "Should complete the switch and play the chosen track in the copy alone when a lower variant"
+          + " fails while the switch's stream session starts after an encode")
+  void shouldPlayTheChosenTrackInTheCopyAloneWhenALowerVariantFailsWhileASwitchStartsAfterAnEncode(
+      BiConsumer<PlaybackSessionService, StreamSession> failure) {
+    copiesTheSource = false;
+    var first = accepted(playback.start(start));
+    copiesTheSource = true;
+    streams.whileNextSessionStarts(() -> failure.accept(playback, startingSession()));
+
+    var switched = playback.switchAudioTrack(switchOf(first, FRENCH_AUDIO));
+
+    assertThat(switched).isInstanceOf(Outcome.Accepted.class);
+    assertThatTheCopyAlonePlaysTheFrenchTrack(first);
+  }
+
+  private void assertThatTheCopyAlonePlaysTheFrenchTrack(PlaybackSessionSnapshot first) {
+    var after = snapshotOf(first);
+    assertThat(commands)
+        .extracting(CreateStreamSessionCommand::withoutLowerVariants)
+        .containsExactly(false, false, true);
+    assertThat(commands.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(streams.getAllSessions()).containsExactly(sessionOf(after));
+    assertThat(sessionOf(after).getVariants()).isEmpty();
+    assertThat(after.formatAttemptCount()).isEqualTo(1);
+    assertThat(after.decisions().getLast().reasons())
+        .containsExactly(DecisionReason.LOWER_VARIANT_FAILED);
+  }
+
+  // The switch's stream session cannot play once its copy failed, whatever its lower variant did.
+  @Test
+  @DisplayName(
+      "Should fail the switch and keep what plays when the copy fails after a lower variant while"
+          + " the switch's stream session starts")
+  void shouldFailTheSwitchWhenTheCopyFailsAfterALowerVariantWhileTheSwitchStarts() {
+    var first = accepted(playback.start(start));
+    streams.whileNextSessionStarts(() -> {
+      playback.onTerminalTranscodeFailure(terminalFailureOf(LOWER_VARIANT, startingSession()));
+      playback.onVideoCopyOutputMismatch(copyMismatchIn(startingSession()));
+    });
+
+    var switched = playback.switchAudioTrack(switchOf(first, FRENCH_AUDIO));
+
+    assertThat(switched)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(snapshotOf(first).currentFormatAttempt()).isEqualTo(first.currentFormatAttempt());
+    assertThat(streams.getAllSessions()).containsExactly(sessionOf(first));
+  }
+
+  private static Stream<Named<BiConsumer<PlaybackSessionService, StreamSession>>>
+      failuresOfALowerVariant() {
+    return Stream.of(
+        Named.of(
+            "a terminal failure",
+            (playback, session) ->
+                playback.onTerminalTranscodeFailure(terminalFailureOf(LOWER_VARIANT, session))),
+        Named.of(
+            "a failed hardware encoder",
+            (playback, session) ->
+                playback.onRequestedVariantHardwareEncoderFailed(failedHardwareEncoderIn(session))),
+        Named.of(
+            "an exhausted recovery",
+            (playback, session) ->
+                playback.onVariantRecoveryExhausted(exhaustedRecoveryOf(LOWER_VARIANT, session))));
+  }
+
+  // The stream session that the server creates now.
+  private StreamSession startingSession() {
+    return streams.findSession(commands.getLast().registration()).orElseThrow();
+  }
+
   // Every job attempt that copies the stream finds the same thing, so it says as much about the
   // copy as about the lower variant that reported it (ADR 0094).
   @Test
@@ -412,6 +533,14 @@ class LowerVariantFailureTest {
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(variantLabel)
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
+        .build();
+  }
+
+  private static RequestedVariantHardwareEncoderFailedEvent failedHardwareEncoderIn(
+      StreamSession session) {
+    return RequestedVariantHardwareEncoderFailedEvent.builder()
+        .registration(session.getRegistration())
+        .variantLabel(LOWER_VARIANT)
         .build();
   }
 

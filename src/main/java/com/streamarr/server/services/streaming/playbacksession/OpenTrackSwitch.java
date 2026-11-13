@@ -38,7 +38,9 @@ record OpenTrackSwitch(
       @NonNull Optional<StreamSessionFailure> heldBackFailure,
       @NonNull StreamSessionStatus streamSessionStatus,
       // Its stream session's encode continues in software once the switch completes (ADR 0100).
-      boolean hardwareEncoderFailed)
+      boolean hardwareEncoderFailed,
+      // The copy alone plays the switch's track once the switch completes (ADR 0086).
+      boolean lowerVariantFailed)
       implements Stage {
 
     static StartingBeside starting() {
@@ -63,6 +65,10 @@ record OpenTrackSwitch(
 
     private StartingBeside withAFailedHardwareEncoder() {
       return toBuilder().hardwareEncoderFailed(true).build();
+    }
+
+    private StartingBeside withAFailedLowerVariant() {
+      return toBuilder().lowerVariantFailed(true).build();
     }
 
     private StartingBeside failedByAWorker() {
@@ -175,6 +181,14 @@ record OpenTrackSwitch(
     }
 
     return in(beside.withAFailedHardwareEncoder());
+  }
+
+  OpenTrackSwitch withAFailedLowerVariant() {
+    if (!(stage instanceof StartingBeside beside)) {
+      return this;
+    }
+
+    return in(beside.withAFailedLowerVariant());
   }
 
   OpenTrackSwitch afterAMediaSegmentOf(StreamSessionRegistration registration) {
