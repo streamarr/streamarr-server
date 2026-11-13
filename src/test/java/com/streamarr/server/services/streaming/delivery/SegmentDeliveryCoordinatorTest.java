@@ -3094,6 +3094,34 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the variant that took the place of the variant that creation started under the upload budget when the worker refuses the replacement at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToReplaceTheDeadJobAttemptOfTheVariantThatTookThePlaceOfTheVariantThatCreationStartedWhenTheWorkerRefusesTheReplacementAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitJobSlots(3);
+    var switching = switchingLadderSession();
+    // The upload budget left the first-listed 480p out, so creation started the top kept 360p. The
+    // first playlist lists 480p first again, and the player's initialization request of 480p stops
+    // 360p and starts 480p in its job slot.
+    var newViewer = sessionStartedForItsPlayerAt("360p");
+    var newViewerId = newViewer.getStreamSessionId();
+    lifecycle.prepareRequestedVariant(newViewer.getRegistration(), "480p", "480p/init.mp4");
+    assertThat(runningVariants(newViewer)).containsExactly("480p");
+    transcodeExecutor.markDead(newViewerId, "480p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
+
+    var recovery = deliverAsync(newViewerId, "480p", "480p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("480p");
+    upload(newViewerId, "480p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
   // Its own first-listed variant, which the playlist leaves out, stops first (ADR 0089).
   @Test
   @DisplayName(

@@ -8306,6 +8306,35 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the"
+          + " first-listed variant that took the place of the variant that creation started when a"
+          + " new viewer asks for its initialization segment again")
+  void shouldStopAnotherSessionsLeftVariantToReplaceTheVariantThatTookCreationsPlaceOnInitRetry() {
+    // Creation starts 360p, but the first playlist lists 480p first again. Another viewer's two
+    // variants take the rest of the worker's 3 job slots, so 480p starts in 360p's place. 480p's
+    // job attempt ends, and the worker then refuses a third encode at its maximum.
+    transcodeExecutor.limitJobSlots(3);
+    var copy = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    var registration = session.getRegistration();
+    service.endStreamSession(copy.getRegistration());
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+    var switching = switchTo1080p(createLocalNetworkSession());
+    producerLifecycle.prepareRequestedVariant(registration, "480p", "480p/init.mp4");
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
+    transcodeExecutor.markDead(registration.streamSessionId(), "480p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    var delivery = coordinator.deliver(registration, "480p", "480p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(switching.runningVariants()).containsExactly("1080p");
+  }
+
+  @Test
+  @DisplayName(
       "Should start the variant whose initialization segment the player requests in the place of"
           + " the variant that a playlist served again started")
   void shouldStartTheRequestedInitializationVariantInThePlaceOfARefetchedPlaylistsVariant() {
