@@ -33,6 +33,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
@@ -61,6 +62,7 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
@@ -74,6 +76,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.stream.Stream;
 import lombok.Getter;
 
@@ -114,6 +117,11 @@ final class LowerVariantPlayback {
   private final ServerUploadBudget uploadBudget;
 
   LowerVariantPlayback() {
+    this(Runnable::run);
+  }
+
+  // Each later format attempt starts on the executor.
+  LowerVariantPlayback(Executor formatAttempts) {
     workers.setEncodableVideoCodecFamilies(ENCODED_CODEC_FAMILIES);
     workers.setVerifiedVideoCodecFamiliesByWorker(
         List.of(
@@ -151,7 +159,7 @@ final class LowerVariantPlayback {
             .eventPublisher(_ -> {})
             .streamingService(streaming())
             .authorityGate(new FakePlaybackAuthorityGate())
-            .executor(Runnable::run)
+            .executor(formatAttempts)
             .maximumFormatAttempts(4)
             .build();
   }
@@ -289,6 +297,16 @@ final class LowerVariantPlayback {
     }
 
     throw new AssertionError("Expected a ready format attempt: " + snapshot.currentFormatAttempt());
+  }
+
+  static TerminalTranscodeFailureEvent terminalFailure(
+      StreamSessionRegistration registration, String variantLabel, TranscodeFailure failure) {
+    return TerminalTranscodeFailureEvent.builder()
+        .registration(registration)
+        .jobAttemptId(UUID.randomUUID())
+        .variantLabel(variantLabel)
+        .failure(failure)
+        .build();
   }
 
   // An HEVC entry that declares every range, HDR10+ and Dolby Vision profiles 5, 8.1 and 8.4, and
