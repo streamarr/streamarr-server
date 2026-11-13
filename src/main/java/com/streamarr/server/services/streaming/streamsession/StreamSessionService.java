@@ -188,13 +188,7 @@ public class StreamSessionService implements StreamingService {
     }
 
     try {
-      // When the upload budget leaves out the first-listed variant, the top variant that it keeps
-      // holds the job slot until the player reads its playlist (ADR 0104).
-      var topKept = uploadBudget.topKeptVariant(session);
-      var started =
-          plan.asksFullWorkers()
-              ? starting.firstStart().start(session, topKept)
-              : producerLifecycle.startListedVariant(session, topKept);
+      var started = startTheTopVariantThatTheBudgetKeeps(starting, plan, session);
       log.info(
           "Created streaming session {} for media file {} (mode: {}, variants: {})",
           started.getStreamSessionId(),
@@ -204,6 +198,27 @@ public class StreamSessionService implements StreamingService {
       return Outcome.accepted(started);
     } catch (NoFreeJobSlotException _) {
       return startWithTheNextPlan(starting, plan, session.getRegistration());
+    }
+  }
+
+  // When the upload budget leaves out the first-listed variant, the top variant that it keeps holds
+  // the job slot until the player reads its playlist (ADR 0104).
+  private StreamSession startTheTopVariantThatTheBudgetKeeps(
+      NewStreamSession starting, StartDecision.Hls plan, StreamSession session) {
+    var topKept = uploadBudget.topKeptVariant(session);
+    var firstListed = VariantMedia.firstListed(session);
+    if (topKept.equals(firstListed) || !plan.transcodeDecision().transcodeMode().copiesVideo()) {
+      return plan.asksFullWorkers()
+          ? starting.firstStart().start(session, topKept)
+          : producerLifecycle.startListedVariant(session, topKept);
+    }
+
+    // The budget never refuses playback, and a copy needs no job slot. So the copy starts when
+    // another start took that slot, and its lower variant asks no full worker for room.
+    try {
+      return producerLifecycle.startListedVariant(session, topKept);
+    } catch (NoFreeJobSlotException _) {
+      return starting.firstStart().start(session, firstListed);
     }
   }
 
