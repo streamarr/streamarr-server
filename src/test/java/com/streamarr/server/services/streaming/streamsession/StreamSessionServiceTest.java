@@ -8324,6 +8324,32 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should keep the played variant running when the player asks for another variant's"
+          + " initialization segment after it switched to the running variant that a playlist"
+          + " served again lists first")
+  void shouldKeepThePlayedVariantWhenAnotherVariantsInitFollowsASwitchToTheRunningKeptVariant() {
+    // The player requests a 360p segment, and a playlist served again leaves out 480p and keeps
+    // 360p. The player receives the segment, so 480p stops and another encode takes its slot, the
+    // last of 3. From the playlist it read before the budget was on, the player asks for 720p.
+    transcodeExecutor.limitJobSlots(3);
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    accepted(service.createSession(localNetworkEncode()));
+    var switchDown =
+        producerLifecycle.prepareRequestedVariant(registration, "360p", "360p/segment1.m4s");
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    producerLifecycle.completeVariantSwitch(switchDown);
+    accepted(service.createSession(localNetworkEncode()));
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
       "Should list the first-listed variant when the top kept variant has a job attempt that does"
           + " not run as the playlist is served")
   void shouldListTheFirstListedVariantWhenTheTopKeptVariantHasAJobAttemptThatDoesNotRun() {

@@ -2613,6 +2613,26 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
+      "Should keep the variant that the player switches to running when another variant's request"
+          + " finds no free job slot and a served playlist kept that variant")
+  void shouldKeepTheVariantThePlayerSwitchesToWhenAnotherFindsNoFreeSlotAfterAPlaylistKeptIt() {
+    // The requested 360p takes the last of 2 job slots, and a served playlist that lists only 360p
+    // keeps it before its segment reaches the player.
+    transcodeExecutor.limitJobSlots(2);
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(registration, "360p", "360p/segment1.m4s");
+    assertThat(lifecycle.startTopListedVariantUnlessOneRuns(session, List.of("360p"))).isTrue();
+
+    lifecycle.prepareRequestedVariant(registration, "720p", "720p/init.mp4");
+
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
       "Should stop the stream session's own left variant to start the switched variant when the"
           + " worker refuses the switched variant at its maximum number of encodes")
   void shouldStopTheOwnLeftVariantToStartTheSwitchedVariantWhenTheWorkerRefusesItAtItsMaximum() {
