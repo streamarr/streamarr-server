@@ -5,6 +5,7 @@ import static com.streamarr.server.services.streaming.playbacksession.LowerVaria
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.dolbyVisionSource;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.terminalFailure;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.x265;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,9 +25,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
-import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -369,15 +368,5 @@ class CopyAloneAfterALowerVariantFailsTest {
         .isEqualTo(new SegmentDelivery.SessionEnded());
     assertThat(rig.coordinator().deliver(replaced, "720p", "720p/segment1.m4s"))
         .isEqualTo(new SegmentDelivery.SessionEnded());
-  }
-
-  private static TerminalTranscodeFailureEvent terminalFailure(
-      StreamSessionRegistration registration, String variantLabel, TranscodeFailure failure) {
-    return TerminalTranscodeFailureEvent.builder()
-        .registration(registration)
-        .jobAttemptId(UUID.randomUUID())
-        .variantLabel(variantLabel)
-        .failure(failure)
-        .build();
   }
 }
