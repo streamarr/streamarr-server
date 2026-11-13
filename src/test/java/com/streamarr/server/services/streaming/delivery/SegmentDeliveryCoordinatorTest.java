@@ -3024,6 +3024,34 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the running variant that a served playlist keeps when the worker refuses the replacement at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToReplaceTheDeadJobAttemptOfTheRunningVariantThatAServedPlaylistKeepsWhenTheWorkerRefusesTheReplacementAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var newViewer = sessionStartedForItsPlayerAt("480p");
+    var newViewerId = newViewer.getStreamSessionId();
+    transcodeExecutor.markDead(newViewerId, "480p");
+    // The player's initialization request starts 360p. The upload budget turned on after creation,
+    // so the served playlist lists only 360p and keeps it running.
+    lifecycle.prepareRequestedVariant(newViewer.getRegistration(), "360p", "360p/init.mp4");
+    servePlaylistThatKeepsOnly360p(newViewer);
+    transcodeExecutor.markDead(newViewerId, "360p");
+    startedLadderSession();
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
   // Its own first-listed variant, which the playlist leaves out, stops first (ADR 0089).
   @Test
   @DisplayName(

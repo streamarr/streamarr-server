@@ -8349,6 +8349,33 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the"
+          + " running variant that a playlist served again keeps when a new viewer asks for its"
+          + " initialization segment again")
+  void shouldStopAnotherSessionsLeftVariantToReplaceTheKeptVariantWhenANewViewerRetriesItsInit() {
+    // The worker runs at most 2 encodes. Creation starts 480p, the player's initialization request
+    // starts 360p, and the playlist keeps 360p. Both job attempts end. Another viewer's left 480p
+    // and requested 1080p, over the local network, then fill the worker.
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var session = createEncodeSession();
+    var registration = session.getRegistration();
+    producerLifecycle.prepareRequestedVariant(registration, "360p", "360p/init.mp4");
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    transcodeExecutor.markDead(registration.streamSessionId(), "480p");
+    transcodeExecutor.markDead(registration.streamSessionId(), "360p");
+    var switching = switchTo1080p(createLocalNetworkSession());
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    var delivery = coordinator.deliver(registration, "360p", "360p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(switching.runningVariants()).containsExactly("1080p");
+  }
+
+  @Test
+  @DisplayName(
       "Should start the variant whose initialization segment the player requests in the place of"
           + " the variant that a playlist served again started")
   void shouldStartTheRequestedInitializationVariantInThePlaceOfARefetchedPlaylistsVariant() {
@@ -8560,6 +8587,15 @@ class StreamSessionServiceTest {
   // (0.925 Mb/s) (ADR 0008).
   private static MediaProbe encodedSourceProbe() {
     return defaultProbeBuilder().videoCodec("hevc").build();
+  }
+
+  // Its client reached the server over the local network, so the budget leaves its playlist whole.
+  private StreamSession createLocalNetworkSession() {
+    return accepted(
+        service.createSession(
+            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                .networkRoute(NetworkRoute.LOCAL_NETWORK)
+                .build()));
   }
 
   private StreamSession createEncodeSession() {
