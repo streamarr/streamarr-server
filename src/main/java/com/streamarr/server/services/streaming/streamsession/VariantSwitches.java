@@ -56,7 +56,13 @@ final class VariantSwitches {
         && SegmentNames.indexOf(request.segmentName()).isEmpty()
         && playlistPlaceHolder()
             .filter(holder -> !holder.equals(request.variantLabel()))
+            .filter(holder -> !requestsMediaOf(holder))
             .isPresent();
+  }
+
+  // A served playlist can keep a variant that the player already plays or switches to.
+  private boolean requestsMediaOf(String label) {
+    return latest().map(SegmentRequest::variantLabel).filter(label::equals).isPresent();
   }
 
   void holdPlaylistPlace(String label) {
