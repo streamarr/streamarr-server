@@ -127,6 +127,7 @@ final class RemoteVariantJobMapper {
                 .setSourceCodecFamily(sourceCodecFamily(facts))
                 .setSourcePacketsCarryPresentationTimes(
                     sourcePacketsCarryPresentationTimes(facts)));
+    source.ifPresent(facts -> facts.rotationDegrees().ifPresent(video::setSourceRotationDegrees));
     encode.tier().map(RemoteVariantJobMapper::tier).ifPresent(video::setTier);
     request
         .transcodeDecision()
@@ -193,6 +194,7 @@ final class RemoteVariantJobMapper {
             .setSourceCodecFamily(sourceCodecFamily(source))
             .setSourcePacketsCarryPresentationTimes(sourcePacketsCarryPresentationTimes(source))
             .setCopyKeepsPacketBytes(copyKeepsPacketBytes(source));
+    source.rotationDegrees().ifPresent(video::setSourceRotationDegrees);
     if (decision.videoBitstreamRewrites().contains(BitstreamRewrite.NAME_ASSUMED_SOURCE_MATRIX)) {
       video.setAssumedSourceMatrix(
           matrixCoefficients(decision.assumedSourceMatrix().orElseThrow()));

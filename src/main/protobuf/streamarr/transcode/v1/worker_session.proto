@@ -573,6 +573,12 @@ message VideoDecision {
   // a copy preserves the source's colour description. The worker refuses any
   // other value and a source whose compatible base is PQ, HLG or NONE.
   MatrixCoefficients assumed_source_matrix = 22;
+  // This field copies the chosen stream's stored
+  // ProbeStreamInfo.rotation_degrees: the counterclockwise angle of its display
+  // matrix, from -180 to 180 degrees. It is absent when the probe stored none.
+  // The worker keeps a source with a non-zero value off every filter that
+  // cannot turn the picture.
+  optional sint32 source_rotation_degrees = 23;
 }
 
 message Deinterlace {

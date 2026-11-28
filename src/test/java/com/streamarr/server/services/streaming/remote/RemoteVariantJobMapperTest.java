@@ -1728,6 +1728,50 @@ class RemoteVariantJobMapperTest {
     assertThat(video.hasDeinterlace()).isFalse();
   }
 
+  @ParameterizedTest(name = "{0}, {1} degrees")
+  @CsvSource({
+    "FULL_TRANSCODE, 90",
+    "FULL_TRANSCODE, -90",
+    "VIDEO_TRANSCODE, 180",
+    "AUDIO_TRANSCODE, -90",
+    "REMUX, 90",
+    "REMUX, 0"
+  })
+  @DisplayName("Should send the stored rotation when the probe stored one for the chosen stream")
+  void shouldSendTheStoredRotationWhenTheProbeStoredOneForTheChosenStream(
+      TranscodeMode mode, int storedRotation) {
+    var request = attemptRotatedBy(mode, OptionalInt.of(storedRotation));
+
+    var video = mapper.map(request).getDecision().getVideo();
+
+    assertThat(video.hasSourceRotationDegrees()).isTrue();
+    assertThat(video.getSourceRotationDegrees()).isEqualTo(storedRotation);
+  }
+
+  @ParameterizedTest
+  @EnumSource(TranscodeMode.class)
+  @DisplayName("Should send no rotation when the probe stored none for the chosen stream")
+  void shouldSendNoRotationWhenTheProbeStoredNoneForTheChosenStream(TranscodeMode mode) {
+    var request = attemptRotatedBy(mode, OptionalInt.empty());
+
+    var video = mapper.map(request).getDecision().getVideo();
+
+    assertThat(video.hasSourceRotationDegrees()).isFalse();
+  }
+
+  private static TranscodeRequest attemptRotatedBy(TranscodeMode mode, OptionalInt rotation) {
+    var attempt = attemptIn(mode);
+    var decision = attempt.build().transcodeDecision();
+    var source =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .frameRateRule(decision.videoSource().orElseThrow().frameRateRule())
+            .rotationDegrees(rotation)
+            .build();
+    return attempt
+        .transcodeDecision(decision.toBuilder().videoSource(Optional.of(source)).build())
+        .build();
+  }
+
   @Test
   @DisplayName("Should send no output frame rate when the job copies the video")
   void shouldSendNoOutputFrameRateWhenTheJobCopiesTheVideo() {

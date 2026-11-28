@@ -179,6 +179,15 @@ class VideoEncodeWorkerContractTest {
             tuple("MATRIX_COEFFICIENTS_SMPTE170M", 5));
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the source rotation's field number, type and presence when publishing the video"
+          + " encode contract")
+  void shouldKeepTheSourceRotationsFieldNumberTypeAndPresenceWhenPublishingTheContract() {
+    assertThat(fields(VideoDecision.getDescriptor(), "source_rotation_degrees"))
+        .containsExactly(tuple("source_rotation_degrees", 23, Type.SINT32, true));
+  }
+
   private static VideoDecision.Builder av1Encode() {
     return VideoDecision.newBuilder()
         .setMode(VideoMode.VIDEO_MODE_ENCODE)
