@@ -19,7 +19,9 @@ Each release records a fixed version and source revision; later commits belong t
 
 Open the draft on GitHub's **Releases** page and curate its description. Use a release-wide summary and sections such as Features, Bug Fixes, and Housekeeping, as in [v0.0.10](https://github.com/streamarr/streamarr-server/releases/tag/v0.0.10).
 Edit the draft GitHub release, not the generated release PR or `CHANGELOG.md`. Normal Release Please runs have already processed the merged PR and leave the draft's edited notes intact. The generated changelog remains the commit-level record; curated notes are not copied back into it.
-Keep the draft's generated tag and stable-release classification. When the notes are ready, click **Publish release**. The stable release's `released` event starts **Release Publisher**, which builds and publishes the images.
+Keep the draft's generated tag and stable-release classification. When the notes are ready, check that the draft's tag exists at the release PR's merge commit, then click **Publish release**.
+Release Please creates the tag before the draft and treats any refusal of that tag as an existing tag, so a refused tag leaves a draft without one; until it is published, the next release PR counts its version and changelog from the previous tag. Publishing such a draft creates its tag at the draft's target, the merge commit.
+The stable release's `released` event starts **Release Publisher**, which builds and publishes the images.
 Creating the tag or draft and editing its notes do not start stable image publication. Main CI continues publishing commit and snapshot images independently.
 
 The release publisher checks that the tag is stable SemVer, the tagged commit belongs to `main`, and the POM version matches the tag.
@@ -66,7 +68,8 @@ Local tests cover workflow inputs and gates, build-before-push behavior, and nat
 Reusable workflows are pinned to a reviewed commit and maintained by Renovate. Merge the shared workflow change before adopting its commit here. The shared repository pins the official Release Please action; upstream owns the Maven engine and its tests.
 The action's documented `skip-github-pull-request` and `skip-github-release` inputs separate publication from PR preparation. Between those phases, **Verify merged releases were processed** checks for merged PRs still labeled `autorelease: pending` and fails with recovery instructions.
 
-Re-run **Release Please** with `workflow_dispatch` after an API failure; it reconciles already merged PRs and pending releases. Wait for that workflow to finish successfully before editing the draft's notes.
+Re-run **Release Please** with `workflow_dispatch` after an API failure; it reconciles already merged PRs and pending releases.
+A rerun adopts a release that the failed run already created for the merged PR's version tag at its merge commit, so the tag keeps a single draft; a release with that tag at another commit stops the rerun. Wait for that workflow to finish successfully before editing the draft's notes.
 If it reports an unprocessed merged release PR, restore that PR's original release title and structured release body before retrying. A pending release must be processed before another release PR is prepared.
 Re-run **Release Publisher** with the already-published release's tag after an image publishing failure.
 Correct a failed required check through the normal PR workflow; keep the release PR pending until the ruleset allows it to merge.
