@@ -8459,8 +8459,8 @@ class HlsStreamingServiceTest {
       "Should continue a 10-bit SDR encode in 8-bit SDR on a worker without 10 bits when a left"
           + " variant stopped there frees its slot and the only worker whose software encoder"
           + " writes 10 bits is busy")
-  void
-      shouldContinueA10BitSdrEncodeIn8BitSdrOnAWorkerWithout10BitsWhenAStoppedLeftVariantFreesIt() {
+  void shouldContinueA10BitSdrEncodeIn8BitSdrOnAWorkerWithout10BitsWhenAStoppedLeftVariantFreesIt()
+      throws Exception {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
     var switchingId = left.session().getSessionId();
     transcodeExecutor.setTargetSoftwareEncoders(AV1_WORKER, List.of(libsvtav1()));
@@ -8494,6 +8494,8 @@ class HlsStreamingServiceTest {
             transcodeExecutor.runningExecutionTarget(started.sessionId(), started.variantLabel()))
         .contains(AV1_WORKER);
     assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isFalse();
+    upload(switchingId, "1080p", "1080p/segment1.m4s");
+    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
   // A codec family whose hardware encoder failed earlier in the playback session encodes on its
@@ -8536,8 +8538,8 @@ class HlsStreamingServiceTest {
   @DisplayName(
       "Should encode 8-bit SDR with the software encoder on a worker that a stopped left variant"
           + " frees when its hardware encoder writes PQ but failed earlier in the playback session")
-  void
-      shouldEncode8BitSdrWithTheSoftwareEncoderOnAFreedWorkerWhenItsHardwareEncoderFailedEarlier() {
+  void shouldEncode8BitSdrWithTheSoftwareEncoderOnAFreedWorkerWhenItsHardwareEncoderFailedEarlier()
+      throws Exception {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
     var switchingId = left.session().getSessionId();
     transcodeExecutor.setTargetEncoders(
@@ -8569,6 +8571,8 @@ class HlsStreamingServiceTest {
             transcodeExecutor.runningExecutionTarget(started.sessionId(), started.variantLabel()))
         .contains(AV1_WORKER);
     assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isFalse();
+    upload(switchingId, "1080p", "1080p/segment1.m4s");
+    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
   // A worker runs a software encode only on a software encoder of its codec family (ADR 0044). The
