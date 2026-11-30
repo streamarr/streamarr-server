@@ -37,7 +37,8 @@ record SampleCheck(
                   + " records name compatibility 6 or 4 and compression 3, and a profile 8.1 source"
                   + " without a record whose RPUs carry a header that names the profile. Each picture"
                   + " keeps one RPU as its sample's last NAL unit, byte for byte the RPU that the source"
-                  + " wrote behind that picture, and the initialization segment holds the normalized"
+                  + " wrote behind that picture, each sample holds the slices of the source's access"
+                  + " unit for its picture, and the initialization segment holds the normalized"
                   + " record that SUPPLEMENTAL-CODECS names.")
           .readsSamples(true)
           .build();
@@ -143,8 +144,8 @@ record SampleCheck(
                   + " type, the VPS, SPS and PPS that libx265 wrote, compared after dropping trailing"
                   + " zero bytes, which a NAL unit cannot end with,"
                   + " the profile 5 record at the level that CODECS names, and in each picture's"
-                  + " sample one picture and, as the last NAL unit, byte for byte the RPU that the"
-                  + " source wrote behind it. The check"
+                  + " sample the slices of the source's access unit for that picture and, as the last"
+                  + " NAL unit, byte for byte the RPU that the source wrote behind it. The check"
                   + " does not read whether the samples also carry parameter sets.")
           .readsSamples(true)
           .build();
@@ -250,7 +251,7 @@ record SampleCheck(
                   + " six clients' declarations in Auto, the server plans an SDR encode and no copy:"
                   + " no variant names a VIDEO-RANGE or SUPPLEMENTAL-CODECS, and the delivered encode"
                   + " holds a BT.709 colr and no record.")
-          .readsSamples(true)
+          .readsSamples(false)
           .build();
 
   static final SampleCheck SERVER_ENCODE =
@@ -267,7 +268,8 @@ record SampleCheck(
                   + " 10.1 and 10.4 sources. Each RPU is a whole one that FFmpeg's decoder parses:"
                   + " the source's decoded frames carry its Dolby Vision metadata, and its HDR10+"
                   + " message. The delivered segment holds the planned sample entry and colr, no"
-                  + " record, and no RPU, type 63 unit, HDR10+ message or T.35 metadata OBU. Each"
+                  + " record, no HDR10+ message in an HEVC encode's hvcC, and no RPU, type 63 unit,"
+                  + " HDR10+ message or T.35 metadata OBU in a sample. Each"
                   + " sample holds a slice or a frame OBU and decodes to one frame. An"
                   + " encode writes its samples afresh, so this check covers the encode cells of"
                   + " every row by encoder and range.")

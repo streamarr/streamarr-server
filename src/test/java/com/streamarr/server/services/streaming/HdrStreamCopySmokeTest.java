@@ -323,6 +323,7 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredRpus(session, RPU_TYPE))
         .as("each delivered picture's RPU, as the source wrote it behind that picture")
         .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
+    assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
   // streamarr/streamarr-server#399 and #501: a profile 8.2 copy keeps its RPUs under the SDR base's
@@ -605,6 +606,7 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredRpus(session, RPU_TYPE))
         .as("each delivered picture's RPU, as the source wrote it behind that picture")
         .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
+    assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
   static Stream<Profile5Copy> profile5Copies() {
@@ -779,11 +781,12 @@ class HdrStreamCopySmokeTest {
   void shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource(
       DolbyVisionEncode encode) throws Exception {
     var source = writtenEncodeSource(encode);
-    assertThat(workerFixture.worker().decodedVideoFrames(source))
+    var sourceFrames = workerFixture.worker().decodedVideoFrames(source);
+    assertThat(sourceFrames)
         .as("the source's decoded frames, whose Dolby Vision metadata the encode must not keep")
         .contains("side_data_type=" + DOLBY_VISION_SIDE_DATA);
     if (encode.source().hdr10Plus()) {
-      assertThat(workerFixture.worker().decodedVideoFrames(source))
+      assertThat(sourceFrames)
           .as("the source's decoded frames, whose HDR10+ the encode must not keep")
           .contains("side_data_type=" + HDR10_PLUS_SIDE_DATA);
     }
@@ -828,6 +831,9 @@ class HdrStreamCopySmokeTest {
         .isNotEmpty()
         .allSatisfy(
             messages -> assertThat(messages).noneMatch(HdrStreamCopySmokeTest::isHdr10Plus));
+    assertThat(Fmp4Fixture.hvccSeiMessages(initialization).stream().flatMap(List::stream))
+        .as("the SEI messages of the delivered hvcC")
+        .noneMatch(HdrStreamCopySmokeTest::isHdr10Plus);
   }
 
   // The HEVC sources carry RPUs, type 63 units, a record and an HDR10+ message in each picture; the
