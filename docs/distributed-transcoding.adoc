@@ -516,7 +516,9 @@ An encoder that the GPU lacks fails the test encode, and that codec stays on its
 In the example, av1_nvenc passed its test encode, but AV1 still uses libsvtav1.
 A test encode that fails at startup runs again only when the worker restarts.
 A GPU reshape test encode that is still running at its 10-second startup deadline shows `gpuDolbyVisionReshape=UNFINISHED` instead.
-The worker runs it again a minute after the session opens and then a minute after each retest ends, allowing it 60 seconds, until it passes or fails, and profile 5 sources reshape on the CPU until it passes.
+The worker runs it again, allowing it 60 seconds, until it passes or fails, and profile 5 sources reshape on the CPU until it passes.
+The first retest starts no sooner than a minute after the session opens, and each later one no sooner than a minute after the previous one ends. The recheck of a withdrawn encoder runs on the same thread and can delay it.
+Each retest logs its outcome in a `GPU reshape test encodes run again:` line.
 When a hardware encoder fails during a job, the worker withdraws it, tests it again at intervals, and offers it again once its test encodes pass.
 The worker's `Offered encoder backends:` line then lists the backends it offers.
 
