@@ -530,9 +530,12 @@ class HdrStreamCopySmokeTest {
     assertThat(Fmp4Fixture.hvccArrays(initialization))
         .as("the parameter set arrays of the dvh1 entry's hvcC")
         .filteredOn(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
-        .extracting(Fmp4Fixture.HvccArray::nalUnitType, Fmp4Fixture.HvccArray::complete)
+        .extracting(
+            Fmp4Fixture.HvccArray::nalUnitType,
+            Fmp4Fixture.HvccArray::complete,
+            Fmp4Fixture.HvccArray::holdsOnlyUnitsOfItsType)
         .containsExactlyInAnyOrder(
-            tuple(VPS_TYPE, true), tuple(SPS_TYPE, true), tuple(PPS_TYPE, true));
+            tuple(VPS_TYPE, true, true), tuple(SPS_TYPE, true, true), tuple(PPS_TYPE, true, true));
     assertThat(Fmp4Fixture.dolbyVisionRecords(initialization))
         .containsExactly(
             DolbyVisionConfigurationBox.builder()

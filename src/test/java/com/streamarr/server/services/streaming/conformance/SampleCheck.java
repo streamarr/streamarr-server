@@ -130,7 +130,8 @@ record SampleCheck(
               "A profile 5 source from libx265 without a colour description, under hvc1 with a profile 5"
                   + " record, and under hev1 without a record, with RPU headers that name profile 5"
                   + " and the parameter sets in its samples and in incomplete hvcC arrays. The copy"
-                  + " delivers a dvh1 entry whose hvcC holds the VPS, SPS and PPS in complete arrays,"
+                  + " delivers a dvh1 entry whose hvcC holds the VPS, SPS and PPS in complete arrays"
+                  + " of NAL units with payloads of their type,"
                   + " the profile 5 record at the level that CODECS names, and in each picture's"
                   + " sample one picture and its own numbered RPU as the last NAL unit. The check"
                   + " does not read whether the samples also carry parameter sets.")

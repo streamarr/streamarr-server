@@ -292,7 +292,7 @@ public final class Fmp4Fixture {
 
   /**
    * The hvcC's arrays (ISO/IEC 14496-15 8.3.3.1.2): each array's completeness, NAL unit type and
-   * count of NAL units. A complete array holds every NAL unit of its type, and the samples none.
+   * NAL units. A complete array holds every NAL unit of its type, and the samples none.
    */
   public static List<HvccArray> hvccArrays(byte[] initialization) {
     var hvcC = videoSampleEntry(initialization).visualChild("hvcC").payload();
@@ -302,19 +302,35 @@ public final class Fmp4Fixture {
     for (var array = 0; array < arrays; array++) {
       var completenessAndType = Byte.toUnsignedInt(hvcC.get());
       var count = Short.toUnsignedInt(hvcC.getShort());
+      var units = new ArrayList<String>();
       for (var unit = 0; unit < count; unit++) {
-        var length = Short.toUnsignedInt(hvcC.getShort());
-        hvcC.position(hvcC.position() + length);
+        var bytes = new byte[Short.toUnsignedInt(hvcC.getShort())];
+        hvcC.get(bytes);
+        units.add(HexFormat.of().withUpperCase().formatHex(bytes));
       }
 
-      read.add(new HvccArray((completenessAndType & 0x80) != 0, completenessAndType & 0x3F, count));
+      read.add(
+          new HvccArray(
+              (completenessAndType & 0x80) != 0, completenessAndType & 0x3F, List.copyOf(units)));
     }
 
     return read;
   }
 
-  /** One hvcC array: whether it is complete, its NAL unit type and its count of NAL units. */
-  public record HvccArray(boolean complete, int nalUnitType, int count) {}
+  /** One hvcC array: whether it is complete, its NAL unit type and its NAL units as hex. */
+  public record HvccArray(boolean complete, int nalUnitType, List<String> unitsHex) {
+
+    /**
+     * Whether the array holds at least one NAL unit and each one has a payload behind a NAL unit
+     * header of the array's type (ITU-T H.265 7.3.1.2), as a decoder needs a parameter set.
+     */
+    public boolean holdsOnlyUnitsOfItsType() {
+      return !unitsHex.isEmpty()
+          && unitsHex.stream()
+              .map(HexFormat.of()::parseHex)
+              .allMatch(unit -> unit.length > 2 && Fmp4Fixture.nalUnitType(unit) == nalUnitType);
+    }
+  }
 
   // Where a track run's first sample starts in the media, and the size of each of its samples.
   private record TrackRun(long dataStart, List<Integer> sampleSizes) {}
