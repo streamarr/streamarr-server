@@ -16,7 +16,7 @@ toc::[]
 
 == How the cells are planned
 
-* Each cell is the first format attempt of a playback session in Auto. When a copy fails, the next attempt is an encode, and Original changes to Auto (ADR 0052). The matrix shows only the first attempt, and no direct play.
+* Each cell is the first format attempt of a playback session in Auto. After a format error during a Dolby Vision copy of profile 8.1, 8.4, 10.1 or 10.4, or during a profile 7 copy that converts to profile 8.1, the next attempt is the copy with Dolby Vision stripped, and then an encode. After a failed profile 5 or 10.0 copy, the next attempt is an encode. Original takes the same steps after direct play, and an encode that Original reaches plays in Auto (ADR 0052). The matrix shows only the first attempt, and no direct play.
 * One software worker is connected. It advertises what the pinned worker image advertises: libx264 for SDR, libx265 and SVT-AV1 with 10-bit, PQ, HLG and the reshape of Dolby Vision into PQ, every bitstream rewrite, and the `dvh1` sample entry but not `dav1`.
 * Every source is a stored probe outcome that the test builds in code. No row reads a media file. Each source is 1920x1080 at 24 fps with a keyframe every 2 s, at codec level 4.0, beside stereo AAC, and its Dolby Vision level is 3, the level of Dolby's table for that size and rate.
 * A cell's planned output and rewrites must equal what the epic's "Dolby Vision delivery" rules name for the client's declaration. A cell's playlist attributes must follow the planned output as ADR 0013 describes it. Both checks run in the same test class.
