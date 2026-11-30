@@ -442,8 +442,9 @@ class HdrStreamCopySmokeTest {
   // The base layer track first, as a dual-track source stores it, then the enhancement layer
   // track, each with its own record.
   private Path dualTrackSource(int profile) throws Exception {
-    var base = layerTrack(profile, CompatibleBase.PQ, false);
-    var enhancement = layerTrack(profile, CompatibleBase.NONE, true);
+    var base = layerTrack(profile, DolbyVisionConfigurationBox.Layers.BASE_LAYER);
+    var enhancement =
+        layerTrack(profile, DolbyVisionConfigurationBox.Layers.RPU_AND_ENHANCEMENT_LAYER);
     var worker = workerFixture.worker();
     var muxed =
         worker.generateMedia(
@@ -473,12 +474,18 @@ class HdrStreamCopySmokeTest {
                     .box())));
   }
 
-  // An enhancement layer track's samples carry the RPUs, which the record of the muxed track names.
-  private Path layerTrack(int profile, CompatibleBase base, boolean rpus) throws Exception {
-    return SyntheticHdrSource.hevcSourceBuilder()
-        .name("profile-%d-%s-layer-track".formatted(profile, rpus ? "enhancement" : "base"))
-        .compatibleBase(base)
-        .rpuHeader(rpus ? Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_8_1) : Optional.empty())
+  // A base layer track carries the PQ picture and no RPU; an enhancement layer track carries the
+  // RPUs and no colour description. The record of each goes into the muxed track.
+  private Path layerTrack(int profile, DolbyVisionConfigurationBox.Layers layers) throws Exception {
+    var base =
+        layers.rpuPresent()
+            ? SyntheticHdrSource.hevcSourceBuilder()
+                .compatibleBase(CompatibleBase.NONE)
+                .rpuHeader(Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_8_1))
+            : SyntheticHdrSource.hevcSourceBuilder().compatibleBase(CompatibleBase.PQ);
+    return base.name(
+            "profile-%d-%s-track"
+                .formatted(profile, layers.name().toLowerCase(Locale.ROOT).replace('_', '-')))
         .build()
         .writtenBy(workerFixture.worker(), sourceRoot);
   }
