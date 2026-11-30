@@ -227,6 +227,23 @@ class Fmp4FixtureTest {
 
   @Test
   @DisplayName(
+      "Should read each sample's own NAL units of the type when two samples hold one RPU each and"
+          + " a third holds none")
+  void shouldReadEachSamplesOwnNalUnitsOfTheTypeWhenTwoSamplesHoldOneRpuEach() {
+    // Two RPUs that differ only in their last byte, so a reader that moved either to another
+    // sample, or repeated one, reads a different list.
+    var seventh = HexFormat.of().parseHex("000000047C011907");
+    var eighth = HexFormat.of().parseHex("000000047C011908");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 3, 0, 1, 15, 1, 15, 1, 7));
+    media.writeBytes(box("mdat", IDR_UNIT, seventh, TRAILING_UNIT, eighth, TRAILING_UNIT));
+
+    assertThat(Fmp4Fixture.sampleNalUnitsOfType(main10Initialization(), media.toByteArray(), 62))
+        .containsExactly(List.of("7C011907"), List.of("7C011908"), List.of());
+  }
+
+  @Test
+  @DisplayName(
       "Should refuse to read the samples when the track run's data offset points past the mdat")
   void shouldRefuseToReadTheSamplesWhenTheTrackRunsDataOffsetPointsPastTheMdat() {
     var media = new ByteArrayOutputStream();

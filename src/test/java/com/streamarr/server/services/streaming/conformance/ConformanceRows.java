@@ -202,8 +202,7 @@ class ConformanceRows {
                 .firefox(encoding(VideoRange.SDR))
                 .media3(copyingTheSdrBase())
                 .build())
-        .sampleChecks(
-            Map.of(OutputKind.SDR_BASE_COPY, List.of(SampleCheck.WORKER_SAMPLES_PASSED_THROUGH)))
+        .sampleChecks(Map.of(OutputKind.SDR_BASE_COPY, List.of(SampleCheck.SERVER_SDR_BASE_KEPT)))
         .build();
   }
 
@@ -375,7 +374,8 @@ class ConformanceRows {
 
   // Without a record, the server takes the profile from the first RPU header and the level from
   // the stored size and maximum frame rate. For an hev1 source, the worker writes a genuine dvh1
-  // output with the parameter sets in the record.
+  // output with the parameter sets in the record. The constructed source of every copy check
+  // carries a record, so no check covers the output of these two rows.
   private static ConformanceRow hev1Profile5WithoutARecord() {
     return ConformanceRow.builder()
         .title("hev1 profile 5 without a record")
@@ -394,8 +394,7 @@ class ConformanceRows {
                 .build()
                 .probe())
         .expected(PROFILE_5)
-        .sampleChecks(
-            Map.of(OutputKind.DOLBY_VISION_COPY, List.of(SampleCheck.WORKER_PROFILE_5_ENTRY)))
+        .sampleChecks(Map.of())
         .build();
   }
 
@@ -416,7 +415,7 @@ class ConformanceRows {
                 .build()
                 .probe())
         .expected(PROFILE_8_1)
-        .sampleChecks(profile8Checks())
+        .sampleChecks(Map.of())
         .build();
   }
 

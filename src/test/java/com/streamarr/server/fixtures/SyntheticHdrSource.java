@@ -23,8 +23,9 @@ import lombok.NonNull;
  * A synthetic HEVC Main 10 source that the worker image's FFmpeg encodes with libx265 at test time,
  * so no media bytes live in the repository: {@value #SOURCE_SECONDS} s of 128x72 at 24 fps with a
  * keyframe every {@value #KEYFRAME_SECONDS} s, BT.2020 primaries and the PQ or HLG transfer, and an
- * access unit delimiter in front of each picture. With static HDR metadata, libx265 writes the
- * mastering display and content light level messages into each keyframe's sample.
+ * access unit delimiter in front of each picture. An SDR base, as profile 8.2 has, takes BT.709
+ * primaries, matrix and transfer instead. With static HDR metadata, libx265 writes the mastering
+ * display and content light level messages into each keyframe's sample.
  *
  * <p>A Dolby Vision source gets an RPU, a NAL unit of type 62, behind each picture's slice as the
  * sample's last NAL unit, and the configuration record in its MP4 sample entry. With
@@ -131,8 +132,7 @@ public record SyntheticHdrSource(
         new StringBuilder(
                 "keyint=%d:min-keyint=%d".formatted(keyframeInterval(), keyframeInterval()))
             .append(":scenecut=0:bframes=0:aud=1:log-level=error")
-            .append(":colorprim=bt2020:colormatrix=bt2020nc:transfer=")
-            .append(transfer());
+            .append(colorimetry());
     if (staticHdrMetadata) {
       parameters
           .append(":master-display=")
@@ -165,12 +165,13 @@ public record SyntheticHdrSource(
     return FRAME_RATE * KEYFRAME_SECONDS;
   }
 
-  private String transfer() {
+  private String colorimetry() {
     return switch (compatibleBase) {
-      case PQ -> "smpte2084";
-      case HLG -> "arib-std-b67";
-      case SDR, NONE, UNSPECIFIED ->
-          throw new IllegalArgumentException("A synthetic HDR source is PQ or HLG");
+      case PQ -> ":colorprim=bt2020:colormatrix=bt2020nc:transfer=smpte2084";
+      case HLG -> ":colorprim=bt2020:colormatrix=bt2020nc:transfer=arib-std-b67";
+      case SDR -> ":colorprim=bt709:colormatrix=bt709:transfer=bt709";
+      case NONE, UNSPECIFIED ->
+          throw new IllegalArgumentException("A synthetic source has a PQ, HLG or SDR base");
     };
   }
 

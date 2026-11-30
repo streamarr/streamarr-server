@@ -287,6 +287,38 @@ class HdrStreamCopySmokeTest {
               assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
               assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
             });
+    assertThat(deliveredRpuNumbers(session))
+        .as("each delivered picture's RPU, numbered by the source picture that it describes")
+        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
+  }
+
+  // streamarr/streamarr-server#399 and #501: a profile 8.2 copy keeps its RPUs under the SDR base's
+  // sample entry, whatever the client declares, and its playlist entry announces only the base.
+  @Test
+  @DisplayName(
+      "Should deliver each picture's own RPU under hvc1 and announce only the SDR base when the"
+          + " copied source is profile 8.2")
+  void shouldDeliverEachPicturesOwnRpuUnderHvc1WhenTheCopiedSourceIsProfile82() throws Exception {
+    var source =
+        SyntheticHdrSource.hevcSourceBuilder()
+            .name("profile-8.2")
+            .compatibleBase(CompatibleBase.SDR)
+            .dolbyVisionRecord(Optional.of(profile8Record(2, 0)))
+            .build()
+            .writtenBy(workerFixture.worker(), sourceRoot);
+    var session = sessionFor(source, hevcEntryBuilder().build());
+
+    assertThat(plannedCopy(session).bitstreamRewrites()).isEmpty();
+    var initialization = deliveredInitializationSegment(session);
+    assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("hvc1");
+    var streamInf = streamInf(session);
+    assertThat(attribute(streamInf, "CODECS"))
+        .contains(Fmp4Fixture.hevcCodecString(initialization));
+    assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
+    assertThat(attribute(streamInf, "VIDEO-RANGE")).contains("SDR");
+    assertThat(deliveredRpuNumbers(session))
+        .as("each delivered picture's RPU, numbered by the source picture that it describes")
+        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
   }
 
   static Stream<DolbyVisionCopy> dolbyVisionCopies() {
@@ -375,6 +407,9 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .allSatisfy(types -> assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE));
+    assertThat(deliveredRpuNumbers(session))
+        .as("each delivered picture's RPU, numbered by the source picture that it describes")
+        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
   }
 
   // streamarr/streamarr-server#399: a copy that strips Dolby Vision keeps HDR10+ for a client that
@@ -745,6 +780,30 @@ class HdrStreamCopySmokeTest {
                         segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
                     .stream())
         .toList();
+  }
+
+  // SyntheticHdrSource numbers each RPU in its fifth byte with its picture's place in decode order,
+  // modulo 256, so an RPU moved to another picture or repeated shows as a wrong number.
+  private List<List<Integer>> deliveredRpuNumbers(StreamSession session) {
+    var sessionId = session.getSessionId();
+    var initialization = deliveredInitializationSegment(session);
+    return IntStream.range(0, mediaSegmentCount(session))
+        .boxed()
+        .flatMap(
+            segment ->
+                Fmp4Fixture.sampleNalUnitsOfType(
+                    initialization,
+                    StoredSegments.bytes(
+                        segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)),
+                    RPU_TYPE)
+                    .stream())
+        .map(rpus -> rpus.stream().map(rpu -> Integer.parseInt(rpu.substring(8, 10), 16)).toList())
+        .toList();
+  }
+
+  // libx265 writes no B-frames here, so decode order is picture order and the copy keeps it.
+  private static List<List<Integer>> eachPicturesOwnRpuNumber() {
+    return IntStream.range(0, SOURCE_FRAMES).mapToObj(picture -> List.of(picture % 256)).toList();
   }
 
   private List<List<Integer>> segmentSamples(StreamSession session, int segment) {

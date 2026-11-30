@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.conformance;
 
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
-import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.Presence;
@@ -10,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fixtures.ConformanceClient;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
@@ -30,9 +30,8 @@ class ConformanceMatrixDocument {
 
   private static final String EPIC =
       "https://github.com/streamarr/streamarr-server/issues/399[#399]";
-  private static final String ACCEPTED =
-      "No constructed media of this row checks these samples; the maintainer accepted the row on"
-          + " 2026-11-13.";
+  private static final String SAMPLES_PENDING =
+      "Sample check pending: no constructed media checks this cell's samples yet.";
 
   /** The document, one section for each row in the order of the cells. */
   static String render(List<ConformanceCell> cells) {
@@ -121,8 +120,10 @@ class ConformanceMatrixDocument {
         generates when it runs: FFmpeg test patterns, with RPUs, HDR10+ messages, records and \
         enhancement-layer units constructed in code. A cell names the checks that cover its kind \
         of output from this row's kind of source.
-        * A cell that no constructed media checks says so, and names the maintainer's acceptance \
-        of the row on 2026-11-13.
+        * A cell whose samples no constructed media checks says that its sample check is \
+        pending. The epic records that the maintainer accepted, on 2026-11-13, each row for \
+        which no public or constructed sample exists, but it does not list those rows, so no \
+        row here claims that acceptance.
         * A cell of a constructed profile 10 sample says that its RPUs check the plumbing only, \
         not the colours.
         * The device round of %s plays the tvOS and Media3 columns. The Safari and iOS columns \
@@ -282,7 +283,7 @@ class ConformanceMatrixDocument {
     return switch (kind) {
       case DOLBY_VISION_COPY, CONVERTED_COPY ->
           entry + " with " + plannedRecord(decision.videoDolbyVisionOutput().orElseThrow());
-      case SDR_BASE_COPY -> entry + " with the source's record unchanged: " + sourceRecord(cell);
+      case SDR_BASE_COPY -> entry + "; the plan requires no record" + sdrBaseRecordNote(entry);
       case STRIPPED_COPY, PLAIN_COPY, ENCODE -> entry + " without a Dolby Vision record";
     };
   }
@@ -306,15 +307,15 @@ class ConformanceMatrixDocument {
         .formatted(number <= 7 ? "dvcC" : "dvvC", number, output.level(), compatibility);
   }
 
-  private static String sourceRecord(ConformanceCell cell) {
-    return dolbyVision(cell)
-        .flatMap(DolbyVision.Present::declared)
-        .map(
-            record ->
-                "profile %d and compatibility %d"
-                    .formatted(
-                        record.profile().orElse(0), record.baseLayerCompatibilityId().orElse(0)))
-        .orElse("none");
+  // ADR 0013: the pinned FFmpeg build drops the record from a 10-bit profile 8.2 copy, and
+  // Streamarr accepts that loss.
+  private static String sdrBaseRecordNote(String entry) {
+    if (!entry.equals("`hvc1`")) {
+      return "";
+    }
+
+    return ", and ADR 0013 accepts that the pinned FFmpeg build drops it from a 10-bit profile 8.2"
+        + " copy";
   }
 
   private static String sampleFacts(ConformanceCell cell) {
@@ -357,28 +358,30 @@ class ConformanceMatrixDocument {
   }
 
   private static String evidenceOf(ConformanceCell cell) {
-    var text = new StringBuilder("Structural only. ");
     var checks =
         cell.decision()
             .map(OutputKind::of)
             .map(kind -> cell.row().sampleChecks().getOrDefault(kind, List.of()))
             .orElse(List.of());
-    if (checks.isEmpty()) {
-      text.append(ACCEPTED);
-    } else {
-      text.append("Constructed media: ")
-          .append(
-              checks.stream()
-                  .map(check -> "<<" + check.getAnchor() + "," + check.getTitle() + ">>")
-                  .collect(Collectors.joining(", ")))
-          .append(".");
+    var sentences = new ArrayList<String>();
+    sentences.add("Structural only.");
+    if (!checks.isEmpty()) {
+      sentences.add(
+          checks.stream()
+              .map(check -> "<<" + check.getAnchor() + "," + check.getTitle() + ">>")
+              .collect(Collectors.joining(", ", "Constructed media: ", ".")));
+    }
+
+    if (checks.stream().noneMatch(SampleCheck::isReadsSamples)) {
+      sentences.add(SAMPLES_PENDING);
     }
 
     if (cell.row().plumbingOnly()) {
-      text.append(" Constructed sample: plumbing only, not colours.");
+      sentences.add("Constructed sample: plumbing only, not colours.");
     }
 
-    return text.append(" ").append(deviceRound(cell.client())).toString();
+    sentences.add(deviceRound(cell.client()));
+    return String.join(" ", sentences);
   }
 
   private static String deviceRound(ConformanceClient client) {
@@ -393,15 +396,6 @@ class ConformanceMatrixDocument {
               + " https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].";
       case CHROMIUM, FIREFOX -> "No device round is planned.";
     };
-  }
-
-  private static Optional<DolbyVision.Present> dolbyVision(ConformanceCell cell) {
-    return cell.row()
-        .source()
-        .videoPlaybackFacts()
-        .map(facts -> facts.dynamicRange().dolbyVision())
-        .filter(DolbyVision.Present.class::isInstance)
-        .map(DolbyVision.Present.class::cast);
   }
 
   private static boolean isAv1(ConformanceCell cell) {

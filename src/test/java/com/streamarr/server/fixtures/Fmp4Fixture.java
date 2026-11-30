@@ -162,6 +162,23 @@ public final class Fmp4Fixture {
         .toList();
   }
 
+  /**
+   * Each sample's NAL units of the type, in order, each as upper-case hex with its two-byte header
+   * and any emulation prevention bytes, for media that {@link #sampleNalUnitTypes} reads.
+   */
+  public static List<List<String>> sampleNalUnitsOfType(
+      byte[] initialization, byte[] media, int type) {
+    var hex = HexFormat.of().withUpperCase();
+    return sampleNalUnits(initialization, media).stream()
+        .map(
+            units ->
+                units.stream()
+                    .filter(unit -> nalUnitType(unit) == type)
+                    .map(hex::formatHex)
+                    .toList())
+        .toList();
+  }
+
   // Each sample's NAL units, each without its length.
   private static List<List<byte[]>> sampleNalUnits(byte[] initialization, byte[] media) {
     var hvcC = videoSampleEntry(initialization).visualChild("hvcC").payload();
