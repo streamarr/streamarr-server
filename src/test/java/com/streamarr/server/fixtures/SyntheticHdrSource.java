@@ -240,7 +240,7 @@ public record SyntheticHdrSource(
 
   /**
    * The VPS, SPS and PPS that libx265 wrote into the written source's stream, as upper-case hex:
-   * the parameter sets that a sample entry built from this source must hold byte for byte.
+   * the parameter sets that a sample entry built from this source must hold.
    */
   public List<String> parameterSetsHex(Path sourceRoot) throws IOException {
     return SyntheticBitstreams.hevcParameterSetsOf(writtenAnnexB(sourceRoot));

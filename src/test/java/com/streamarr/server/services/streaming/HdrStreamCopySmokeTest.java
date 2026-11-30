@@ -548,24 +548,29 @@ class HdrStreamCopySmokeTest {
     // ISO/IEC 14496-15 8.4.1.1.1: a dvh1 entry, as an hvc1 entry, holds every parameter set in
     // complete arrays. The mp4 muxer writes an hev1 entry's arrays incomplete, so complete arrays
     // show the worker's own dvh1 entry rather than a renamed hev1 one. This check does not read
-    // whether the samples also carry parameter sets. Each set must be the one that libx265 wrote,
-    // which the hev1 source carries in its samples alone.
-    var parameterSetArrays =
-        Fmp4Fixture.hvccArrays(initialization).stream()
-            .filter(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
-            .toList();
-    assertThat(parameterSetArrays)
-        .as("the parameter set arrays of the dvh1 entry's hvcC")
-        .extracting(Fmp4Fixture.HvccArray::nalUnitType, Fmp4Fixture.HvccArray::complete)
-        .containsExactlyInAnyOrder(
-            tuple(VPS_TYPE, true), tuple(SPS_TYPE, true), tuple(PPS_TYPE, true));
-    assertThat(
-            parameterSetArrays.stream()
-                .flatMap(array -> array.unitsHex().stream())
-                .map(HdrStreamCopySmokeTest::withoutTrailingZeroBytes)
-                .toList())
-        .as("the VPS, SPS and PPS of the dvh1 entry's hvcC")
-        .containsExactlyInAnyOrderElementsOf(synthetic.parameterSetsHex(sourceRoot));
+    // whether the samples also carry parameter sets. Each array must hold the sets of its own type
+    // that libx265 wrote, which the hev1 source carries in its samples alone.
+    var sourceSets = synthetic.parameterSetsHex(sourceRoot);
+    assertThat(Fmp4Fixture.hvccArrays(initialization))
+        .as(
+            "the parameter set arrays of the dvh1 entry's hvcC, each with the source's sets of its type")
+        .filteredOn(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
+        .extracting(
+            Fmp4Fixture.HvccArray::nalUnitType,
+            Fmp4Fixture.HvccArray::complete,
+            array ->
+                array.unitsHex().stream()
+                    .map(HdrStreamCopySmokeTest::withoutTrailingZeroBytes)
+                    .toList())
+        .containsExactlyInAnyOrderElementsOf(
+            PARAMETER_SET_TYPES.stream()
+                .map(
+                    type ->
+                        tuple(
+                            type,
+                            true,
+                            sourceSets.stream().filter(set -> nalUnitTypeOf(set) == type).toList()))
+                .toList());
     assertThat(Fmp4Fixture.dolbyVisionRecords(initialization))
         .containsExactly(
             DolbyVisionConfigurationBox.builder()
@@ -1331,7 +1336,12 @@ class HdrStreamCopySmokeTest {
 
   // ITU-T H.265 7.4.2: a NAL unit's last byte is never 0x00. The delivered hvcC can keep the zero
   // byte of the 4-byte start code that follows a parameter set in the source's stream, so the
-  // comparison drops trailing zero bytes.
+  // comparison drops trailing zero bytes. It therefore accepts zero bytes appended to a set, but
+  // not a set that loses or changes any of its own bytes.
+  private static int nalUnitTypeOf(String unitHex) {
+    return (HexFormat.fromHexDigits(unitHex, 0, 2) >> 1) & 0x3F;
+  }
+
   private static String withoutTrailingZeroBytes(String unitHex) {
     var end = unitHex.length();
     while (end >= 2 && unitHex.startsWith("00", end - 2)) {
