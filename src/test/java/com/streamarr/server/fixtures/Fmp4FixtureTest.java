@@ -132,6 +132,17 @@ class Fmp4FixtureTest {
         .isEmpty();
   }
 
+  // ITU-T H.265 D.2.1 lets a suffix SEI unit carry user data registered by ITU-T T.35, such as a
+  // message with the HDR10+ identifier, which a check for leftover HDR10+ must also read.
+  @Test
+  @DisplayName("Should read each suffix SEI unit's messages when the hvcC holds a suffix SEI unit")
+  void shouldReadEachSuffixSeiUnitsMessagesWhenTheHvccHoldsASuffixSeiUnit() {
+    var initialization = initializationWithSei("5001" + "0406B5003C000104" + "80");
+
+    assertThat(Fmp4Fixture.hvccSuffixSeiMessages(initialization))
+        .containsExactly(List.of(new Fmp4Fixture.SeiMessage(4, "B5003C000104")));
+  }
+
   // ITU-T H.265 7.4.2.2: forbidden_zero_bit is 0, the base layer has nuh_layer_id 0, and
   // nuh_temporal_id_plus1 is never 0.
   @ParameterizedTest
@@ -144,6 +155,43 @@ class Fmp4FixtureTest {
     assertThatThrownBy(() -> Fmp4Fixture.hvccSeiMessages(initialization))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining(field);
+  }
+
+  // ITU-T H.265 7.3.2.4: sei_rbsp() holds at least one sei_message(), so a strip that leaves an SEI
+  // NAL unit with only its RBSP stop bit has not removed the unit.
+  @Test
+  @DisplayName("Should refuse an SEI unit when it holds no message before its RBSP stop bit")
+  void shouldRefuseAnSeiUnitWhenItHoldsNoMessageBeforeItsRbspStopBit() {
+    var emptyUnit = HexFormat.of().parseHex("00000003" + "4E01" + "80");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 1, 0, 1, 7 + 7));
+    media.writeBytes(box("mdat", emptyUnit, IDR_UNIT));
+    var initialization = main10Initialization();
+    var segment = media.toByteArray();
+
+    assertThatThrownBy(() -> Fmp4Fixture.sampleSeiMessages(initialization, segment))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("the messages of an SEI NAL unit");
+  }
+
+  @Test
+  @DisplayName(
+      "Should read an SEI unit's messages without emulation prevention bytes when the unit comes"
+          + " from an Annex B stream")
+  void shouldReadAnSeiUnitsMessagesWhenTheUnitComesFromAnAnnexBStream() {
+    assertThat(Fmp4Fixture.seiMessagesOfUnit("4E01" + "0406B5003C000104" + "050300000301" + "80"))
+        .containsExactly(
+            new Fmp4Fixture.SeiMessage(4, "B5003C000104"), new Fmp4Fixture.SeiMessage(5, "000001"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({"a slice, 2601AF", "an SEI unit without a message, 4E0180"})
+  @DisplayName("Should refuse a unit when it is not an SEI unit or holds no SEI message")
+  void shouldRefuseAUnitWhenItIsNotAnSeiUnitOrHoldsNoSeiMessage(
+      String description, String unitHex) {
+    assertThatThrownBy(() -> Fmp4Fixture.seiMessagesOfUnit(unitHex))
+        .as(description)
+        .isInstanceOf(AssertionError.class);
   }
 
   // A Main 10 initialization segment whose hvcC holds one array with the one SEI unit.
@@ -203,6 +251,193 @@ class Fmp4FixtureTest {
         .containsExactly(List.of(19), List.of(62, 1), List.of(19));
   }
 
+  // An HDR10+ message (ITU-T T.35: country 0xB5, provider 0x003C, provider-oriented code 0x0001,
+  // application 4) in a prefix SEI unit ahead of the first sample's slice, and a user data
+  // unregistered message whose payload needs an emulation prevention byte in a suffix SEI unit
+  // behind the second sample's slice. The third sample holds no SEI unit.
+  @Test
+  @DisplayName(
+      "Should read each sample's SEI messages without emulation prevention bytes when prefix and"
+          + " suffix SEI units sit beside the slices")
+  void shouldReadEachSamplesSeiMessagesWhenPrefixAndSuffixSeiUnitsSitBesideTheSlices() {
+    var hdr10PlusUnit = HexFormat.of().parseHex("0000000B" + "4E01" + "0406B5003C000104" + "80");
+    var suffixUnit = HexFormat.of().parseHex("00000009" + "5001" + "050300000301" + "80");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 3, 0, 1, 22, 1, 20, 1, 7));
+    media.writeBytes(box("mdat", hdr10PlusUnit, IDR_UNIT, IDR_UNIT, suffixUnit, TRAILING_UNIT));
+
+    assertThat(Fmp4Fixture.sampleSeiMessages(main10Initialization(), media.toByteArray()))
+        .containsExactly(
+            List.of(new Fmp4Fixture.SeiMessage(4, "B5003C000104")),
+            List.of(new Fmp4Fixture.SeiMessage(5, "000001")),
+            List.of());
+  }
+
+  @Test
+  @DisplayName(
+      "Should read each sample's own NAL units of the type when two samples hold one RPU each and"
+          + " a third holds none")
+  void shouldReadEachSamplesOwnNalUnitsOfTheTypeWhenTwoSamplesHoldOneRpuEach() {
+    // Two RPUs that differ only in their last byte, so a reader that moved either to another
+    // sample, or repeated one, reads a different list.
+    var seventh = HexFormat.of().parseHex("000000047C011907");
+    var eighth = HexFormat.of().parseHex("000000047C011908");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 3, 0, 1, 15, 1, 15, 1, 7));
+    media.writeBytes(box("mdat", IDR_UNIT, seventh, TRAILING_UNIT, eighth, TRAILING_UNIT));
+
+    assertThat(Fmp4Fixture.sampleNalUnitsOfType(main10Initialization(), media.toByteArray(), 62))
+        .containsExactly(List.of("7C011907"), List.of("7C011908"), List.of());
+  }
+
+  @Test
+  @DisplayName(
+      "Should read each sample's NAL units of an H.264 type when the sample entry is avc1, whose"
+          + " NAL unit header is one byte")
+  void shouldReadEachSamplesNalUnitsOfAnH264TypeWhenTheSampleEntryIsAvc1() {
+    // An HEVC reader would take 0x1C for type 14 and find no unit of type 28.
+    var idrSlice = HexFormat.of().parseHex("00000003658884");
+    var rpu = HexFormat.of().parseHex("000000051C1900077F");
+    var slice = HexFormat.of().parseHex("00000003419A01");
+    var avcC = box("avcC", HexFormat.of().parseHex("01640028FFE000"));
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 2, 0, 1, 16, 1, 7));
+    media.writeBytes(box("mdat", idrSlice, rpu, slice));
+
+    assertThat(
+            Fmp4Fixture.sampleNalUnitsOfType(
+                hevcInitialization("avc1", avcC), media.toByteArray(), 28))
+        .containsExactly(List.of("1C1900077F"), List.of());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "a one-byte metadata type, 04B5003C0001",
+    "a metadata type in two bytes, 8400B5003C0001",
+    "a metadata type in three bytes, 848000B5003C0001"
+  })
+  @DisplayName(
+      "Should read the T.35 country code when a metadata OBU's leb128 metadata type is ITU-T T.35"
+          + " in however many bytes it takes")
+  void shouldReadTheT35CountryCodeWhenAMetadataObusLeb128MetadataTypeIsItuTT35(
+      String description, String payloadHex) {
+    assertThat(new Fmp4Fixture.Obu(5, payloadHex).t35CountryCode()).as(description).hasValue(0xB5);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "a frame OBU whose payload starts as a T.35 one would, 6, 04B5003C0001",
+    "metadata of another type, 5, 01000003E8",
+    "a T.35 metadata type without a country code, 5, 04"
+  })
+  @DisplayName(
+      "Should read no T.35 country code when the OBU is not metadata, its metadata is of another"
+          + " type, or it ends before the country code")
+  void shouldReadNoT35CountryCodeWhenTheObuIsNotT35MetadataWithACountryCode(
+      String description, int type, String payloadHex) {
+    assertThat(new Fmp4Fixture.Obu(type, payloadHex).t35CountryCode()).as(description).isEmpty();
+  }
+
+  // AV1 4.10.5: 81 80 80 80 90 00 encodes 2^32 + 1, whose low 32 bits would read as a size of 1.
+  @Test
+  @DisplayName("Should refuse the OBU when its leb128 size exceeds what an int holds")
+  void shouldRefuseTheObuWhenItsLeb128SizeExceedsWhatAnIntHolds() {
+    var frame = HexFormat.of().parseHex("32" + "818080809000" + "AB");
+
+    assertThatThrownBy(() -> Fmp4Fixture.obusOf(frame)).isInstanceOf(AssertionError.class);
+  }
+
+  // FF FF FF FF 07 declares a payload of 2^31 - 1 bytes that the OBU does not hold.
+  @Test
+  @DisplayName("Should refuse the OBU when its leb128 size exceeds the bytes that remain")
+  void shouldRefuseTheObuWhenItsLeb128SizeExceedsTheBytesThatRemain() {
+    var frame = HexFormat.of().parseHex("32" + "FFFFFFFF07");
+
+    assertThatThrownBy(() -> Fmp4Fixture.obusOf(frame))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("the bytes that remain");
+  }
+
+  // AV1 4.10.5 reads at most eight bytes, so a value whose eighth byte continues is malformed.
+  @Test
+  @DisplayName("Should refuse the metadata type when its leb128 value takes more than eight bytes")
+  void shouldRefuseTheMetadataTypeWhenItsLeb128ValueTakesMoreThanEightBytes() {
+    var metadata = new Fmp4Fixture.Obu(5, "848080808080808000" + "B5003C0001");
+
+    assertThatThrownBy(metadata::t35CountryCode).isInstanceOf(AssertionError.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should read each sample's OBUs with their types and payloads when the sample entry is av01")
+  void shouldReadEachSamplesObusWhenTheSampleEntryIsAv01() {
+    // A temporal delimiter, a metadata OBU and a frame OBU, each with its size field (AV1 5.3).
+    var first = HexFormat.of().parseHex("1200" + "2A0304B580" + "3202ABCD");
+    var second = HexFormat.of().parseHex("1200" + "3201EF");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 2, 0, 1, 11, 1, 5));
+    media.writeBytes(box("mdat", first, second));
+
+    assertThat(
+            Fmp4Fixture.sampleObus(
+                hevcInitialization("av01", box("av1C", HexFormat.of().parseHex("81000C00"))),
+                media.toByteArray()))
+        .containsExactly(
+            List.of(
+                new Fmp4Fixture.Obu(2, ""),
+                new Fmp4Fixture.Obu(5, "04B580"),
+                new Fmp4Fixture.Obu(6, "ABCD")),
+            List.of(new Fmp4Fixture.Obu(2, ""), new Fmp4Fixture.Obu(6, "EF")));
+  }
+
+  // AV1 ISOBMFF binding: seq_profile 0 and seq_level_idx_0 8 in the second byte; seq_tier_0 0 and
+  // high_bitdepth 1 in the third.
+  @Test
+  @DisplayName(
+      "Should build the AV1 codec parameter when the av1C names the profile, level, tier and bit"
+          + " depth")
+  void shouldBuildTheAv1CodecParameterWhenTheAv1cNamesTheProfileLevelTierAndBitDepth() {
+    var initialization =
+        hevcInitialization("av01", box("av1C", HexFormat.of().parseHex("81084C00")));
+
+    assertThat(Fmp4Fixture.av1CodecString(initialization)).isEqualTo("av01.0.08M.10");
+  }
+
+  @Test
+  @DisplayName(
+      "Should read the primaries, transfer and matrix when the sample entry carries an nclx colr"
+          + " box")
+  void shouldReadThePrimariesTransferAndMatrixWhenTheSampleEntryCarriesAnNclxColrBox() {
+    var colr = box("colr", HexFormat.of().parseHex("6E636C78" + "0009" + "0010" + "0009" + "00"));
+
+    assertThat(
+            Fmp4Fixture.colourDescription(
+                hevcInitialization(
+                    "hvc1", box("hvcC", hvcc(MAIN_10_FIELDS, 30, new byte[0])), colr)))
+        .isEqualTo(new Fmp4Fixture.ColourDescription(9, 16, 9));
+  }
+
+  @Test
+  @DisplayName(
+      "Should read each array's completeness, type and count when the hvcC holds a complete and an"
+          + " incomplete array")
+  void shouldReadEachArraysCompletenessTypeAndCountWhenTheHvccHoldsTwoArrays() {
+    // A complete array of two VPSs, then an incomplete array of one SPS, each NAL unit behind its
+    // 2-byte length.
+    var arrays =
+        HexFormat.of()
+            .parseHex(
+                "A0" + "0002" + "0002" + "4001" + "0002" + "4001" + "21" + "0001" + "0002"
+                    + "4201");
+
+    assertThat(
+            Fmp4Fixture.hvccArrays(
+                hevcInitialization("dvh1", box("hvcC", hvcc(MAIN_10_FIELDS, 30, arrays)))))
+        .containsExactly(
+            new Fmp4Fixture.HvccArray(true, 32, List.of("4001", "4001")),
+            new Fmp4Fixture.HvccArray(false, 33, List.of("4201")));
+  }
+
   @Test
   @DisplayName(
       "Should refuse to read the samples when the track run's data offset points past the mdat")
@@ -240,8 +475,27 @@ class Fmp4FixtureTest {
     var hvcC = ByteBuffer.allocate(23 + arrays.length).put((byte) 1);
     hvcC.put(profileCompatibilityAndConstraints).put((byte) level);
     hvcC.position(21);
-    hvcC.put((byte) 0x03).put((byte) (arrays.length == 0 ? 0 : 1)).put(arrays);
+    hvcC.put((byte) 0x03).put((byte) arrayCountOf(arrays)).put(arrays);
     return hvcC.array();
+  }
+
+  // Each array: its completeness and type, its 2-byte count, then each NAL unit behind its 2-byte
+  // length.
+  private static int arrayCountOf(byte[] arrays) {
+    var reading = ByteBuffer.wrap(arrays);
+    var count = 0;
+    while (reading.hasRemaining()) {
+      reading.get();
+      var units = Short.toUnsignedInt(reading.getShort());
+      for (var unit = 0; unit < units; unit++) {
+        var length = Short.toUnsignedInt(reading.getShort());
+        reading.position(reading.position() + length);
+      }
+
+      count++;
+    }
+
+    return count;
   }
 
   // A video track whose stsd holds the one sample entry with its 78 fixed bytes and the children.

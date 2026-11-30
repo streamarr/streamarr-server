@@ -1,0 +1,1727 @@
+= Dolby Vision Conformance Matrix
+:toc: macro
+
+// DolbyVisionConformanceMatrixTest renders this file from production code. Do not edit it by hand.
+
+This is the Dolby Vision conformance matrix of https://github.com/streamarr/streamarr-server/issues/399[#399]. Each section below is a source. Each column is a client. Each cell names the planned output, the bitstream rewrites, the playlist attributes, the initialization segment, the facts that the cell's samples must show, and the evidence behind the cell.
+
+`DolbyVisionConformanceMatrixTest` renders every cell from the real playback session service, transcode decision and playlist writer, and fails when this file differs. A pull request that changes a cell therefore changes this file in its diff. Regenerate the file with:
+
+[source,shell]
+----
+./mvnw test -Dtest=DolbyVisionConformanceMatrixTest -Djacoco.skip=true -Dconformance.matrix.write=true
+----
+
+toc::[]
+
+== How the cells are planned
+
+* Each cell is the first format attempt of a playback session in Auto. After a format error during a Dolby Vision copy of profile 8.1, 8.4, 10.1 or 10.4, or during a profile 7 copy that converts to profile 8.1, the next attempt is the copy with Dolby Vision stripped, and then an encode. After a failed profile 5 or 10.0 copy, the next attempt is an encode. Original takes the same steps after direct play, and an encode that Original reaches plays in Auto (ADR 0052). The matrix shows only the first attempt, and no direct play.
+* One software worker is connected. It advertises what the pinned worker image advertises: libx264 for SDR, libx265 and SVT-AV1 with 10-bit, PQ, HLG and the reshape of Dolby Vision into PQ, every bitstream rewrite, and the `dvh1` sample entry but not `dav1`.
+* Every source is a stored probe outcome that the test builds in code. No row reads a media file. Each source is 1920x1080 at 24 fps with a keyframe every 2 s, at codec level 4.0, beside stereo AAC, and its Dolby Vision level is 3, the level of Dolby's table for that size and rate.
+* A cell's planned output and rewrites must equal what the epic's "Dolby Vision delivery" rules name for the client's declaration. A cell's playlist attributes must follow the planned output as ADR 0013 describes it. Both checks run in the same test class.
+
+== Clients
+
+Each column is the declaration that the client's code on its main branch sends with an HDR display, under the platform answers that the column names. A declaration lives in `ConformanceClient` and changes only by hand, together with its provenance.
+
+tvOS::
+streamarr/streamarr-apple `Shared/Networking/SystemPlaybackCapabilityProvider.swift`, `Shared/Models/VideoCapabilityEntry.swift` and `Shared/Models/PlaybackHDRCapability.swift`. Assumed answers on an Apple TV 4K (3rd generation) with a Dolby Vision display: HEVC hardware decode, no AV1 hardware decode, `AVPlayer.eligibleForHDRPlayback` true, the display's HDR modes include HDR10 and HLG, `dvh1.05.07` and `dvh1.08.07` play, and the HDMI output has 8 channels.
+iOS::
+streamarr/streamarr-apple, the same files as tvOS. Assumed answers on an iPhone 15 Pro: HEVC and AV1 hardware decode, `AVPlayer.eligibleForHDRPlayback` true, the display's HDR modes include HDR10 and HLG, `dvh1.05.09`, `dvh1.08.09` and `dav1.10.09` play, and the built-in speaker has 2 channels without Spatial Audio.
+Safari::
+streamarr/streamarr-web `src/streaming/playbackCapabilities.ts`. Assumed answers in Safari on a Mac with an M3 chip or later and an HDR display: `(dynamic-range: high)` matches, `decodingInfo` answers HEVC smooth up to level 6.2 in SDR, PQ and HLG, `dvh1.05.09` and `dvh1.08.09` supported and smooth, AV1 10-bit in SDR, PQ and HLG, no `dav1`, and a stereo output.
+Chromium::
+streamarr/streamarr-web `src/streaming/playbackCapabilities.ts`. Assumed answers in Chromium with hardware HEVC decode and an HDR display: `(dynamic-range: high)` matches, HEVC Main 10 and AV1 10-bit smooth in SDR, PQ and HLG, no `dvh1` and no `dav1`, Opus and FLAC, and a stereo output.
+Firefox::
+streamarr/streamarr-web `src/streaming/playbackCapabilities.ts`. Assumed answers in Firefox with an HDR display: `(dynamic-range: high)` matches, no HEVC, AV1 10-bit smooth in SDR, PQ and HLG, no `dav1`, Opus and FLAC, and a stereo output. Whether Firefox answers the PQ and HLG questions is uncertain.
+Media3 test app::
+Assumed declaration; no client yet. No Android client exists, so this column assumes what a Media3 test app on a SHIELD TV Pro (2019) with its stock software and a Dolby Vision display would declare: H.264 and HEVC Main 10 up to 3840x2160 at 60 fps, SDR, PQ and HLG, Dolby Vision profiles 5, 8.1 and 8.4 at level 9, no AV1, no HDR10+, and AAC, AC-3 and E-AC-3 over 8 channels.
+
+== Evidence
+
+Real playback and colour evidence comes from a constructed sample played on a real device. No cell has such evidence yet, so every cell says "Structural only". Structural evidence comes from headless checks of the decision, the playlist, the initialization segment and the samples:
+
+* This document's test checks the decision and the playlist of every cell.
+* The initialization segment and the samples are checked by the smoke tests below. Each reads the output of real FFmpeg in the pinned worker image from a source that the test generates when it runs: FFmpeg test patterns, with RPUs, HDR10+ messages, records and enhancement-layer units constructed in code. A cell names the checks that cover its kind of output from this row's kind of source.
+* A cell whose samples no constructed media checks says that its sample check is pending. The epic records that the maintainer accepted, on 2026-11-13, each row for which no public or constructed sample exists, but it does not list those rows, so no row here claims that acceptance.
+* A cell of a constructed profile 10 sample says that its RPUs check the plumbing only, not the colours.
+* The device round of https://github.com/streamarr/streamarr-server/issues/399[#399] plays the tvOS and Media3 columns. The Safari and iOS columns have their own device gates. No device round is planned for Chromium and Firefox.
+
+[[server-dolby-vision-kept]]Server copy that keeps Dolby Vision::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldAnnounceTheNormalizedRecordAndSampleEntryThatTheCopyDeliversWhenTheClientDeclares`. Profile 8.1 and 8.4 sources from libx265 with a synthetic RPU behind each picture, whose records name compatibility 6 or 4 and compression 3, and a profile 8.1 source without a record whose RPUs carry a header that names the profile. Each picture keeps one RPU as its sample's last NAL unit, byte for byte the RPU that the source wrote behind that picture, each sample holds the slices of the source's access unit for its picture, and the initialization segment holds the normalized record that SUPPLEMENTAL-CODECS names.
+[[server-dolby-vision-stripped]]Server copy that strips Dolby Vision::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoRpuEnhancementLayerUnitOrRecordWhenTheClientDeclaresOnlyTheBase`. A profile 8.1 source from libx265 with a synthetic RPU and NAL units of type 63 on both sides of each slice. From the start, every source frame's sample is delivered and holds the slices of the source's access unit for its picture. From the start and after a seek, no sample holds a NAL unit of type 62 or 63 and no initialization segment holds a record.
+[[server-hdr10-plus-stripped]]Server copy that keeps Dolby Vision and strips HDR10+::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoHdr10PlusMessageAndEachRpuWhenTheClientDeclaresTheDolbyVisionButNotHdr10Plus`. A profile 8.1 source from libx265 with a synthetic RPU and a constructed HDR10+ message for each picture. No sample holds an HDR10+ message, and each picture keeps one RPU as its sample's last NAL unit, byte for byte the RPU that the source wrote behind that picture. Each sample holds the slices of the source's access unit for its picture.
+[[server-sdr-base-kept]]Server copy of profile 8.2::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachPicturesOwnRpuUnderHvc1WhenTheCopiedSourceIsProfile82`. A profile 8.2 source from libx265 with BT.709 colours, a profile 8 record with compatibility 2 and a synthetic RPU behind each picture, copied for a client that declares only SDR HEVC. The copy lists no rewrite, the initialization segment holds an hvc1 sample entry and, as ADR 0013 accepts for every 10-bit profile 8.2 copy, no record, the playlist names CODECS from it, VIDEO-RANGE=SDR and no SUPPLEMENTAL-CODECS, and each delivered sample holds exactly the NAL units of the source's access unit, its RPU included.
+[[server-both-stripped]]Server copy that strips Dolby Vision and HDR10+::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoHdr10PlusMessageOrDolbyVisionWhenTheClientDeclaresOnlyPq`. The profile 8.1 source with a constructed HDR10+ message for each picture and NAL units of type 63 on both sides of each slice, for a client that declares PQ but neither HDR10+ nor a Dolby Vision profile. No sample holds an HDR10+ message or a NAL unit of type 62 or 63, each holds the slices of the source's access unit for its picture, and the initialization segment holds no record.
+[[server-hdr10-plus-kept]]Server copy that strips Dolby Vision and keeps HDR10+::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachHdr10PlusMessageWithoutDolbyVisionWhenTheClientDeclaresPqAndHdr10Plus`. The same source with NAL units of type 63 on both sides of each slice, for a client that declares PQ and HDR10+. Each picture keeps its one HDR10+ message, which differs from every other picture's, whole as the source wrote it for that picture, no sample holds a NAL unit of type 62 or 63, each holds the slices of the source's access unit for its picture, and the initialization segment holds no record. None of the six columns declares HDR10+, so no cell cites this check; it shows the rule that keeps HDR10+ for a client that declares it.
+[[server-profile-5-kept]]Server copy of profile 5 under dvh1::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachPicturesOwnRpuUnderDvh1WhenTheClientDeclaresProfile5`. A profile 5 source from libx265 without a colour description, under hvc1 with a profile 5 record, and under hev1 without a record, with RPU headers that name profile 5 and the parameter sets in its samples and in incomplete hvcC arrays. The copy delivers a dvh1 entry whose hvcC holds, each in a complete array of its own type, the VPS, SPS and PPS that libx265 wrote, compared after dropping trailing zero bytes, which a NAL unit cannot end with, the profile 5 record at the level that CODECS names, and in each picture's sample the slices of the source's access unit for that picture and, as the last NAL unit, byte for byte the RPU that the source wrote behind it. The check does not read whether the samples also carry parameter sets.
+[[server-profile-8-1-without-a-record-stripped]]Server copy that strips Dolby Vision from profile 8.1 without a record::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoRpuOrRecordWhenTheClientDeclaresTheBaseOfAProfile81SourceWithoutARecord`. A profile 8.1 source from libx265 without a record, whose RPUs carry a header that names the profile, with NAL units of type 63 on both sides of each slice. Every source frame's sample is delivered and holds the slices of the source's access unit for its picture, none holds a NAL unit of type 62 or 63, and no initialization segment holds a record.
+[[server-dual-track-stripped]]Server copy of a dual-track source::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverTheBaseLayerTrackWithoutARecordOrRpuWhenTheClientDeclaresThePqBaseOfADualTrackSource`. Dual-track profile 6 and profile 7 sources from libx265: a PQ base layer track whose record names the base layer and no RPU, then an enhancement layer track without a colour description whose record names an RPU and an enhancement layer and whose samples carry RPUs. The base layer track never carried an RPU or a NAL unit of type 63, so only the record and colr checks apply: the copy delivers every frame of the base layer track with its PQ colr and VIDEO-RANGE=PQ, and no record, and each sample holds the slices of that track's access unit for its picture.
+[[server-profile-9-kept]]Server copy of profile 9 under avc1::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachPicturesOwnRpuUnderAvc1WhenTheCopiedSourceIsProfile9`. A profile 9 source from libx264's High profile with BT.709 colours, a profile 9 record with compatibility 2 and a synthetic RPU, a NAL unit of type 28, behind each picture. The copy lists no rewrite, delivers avc1 whose avcC names the High profile, CODECS from it, VIDEO-RANGE=SDR and no SUPPLEMENTAL-CODECS, and each delivered sample holds exactly the NAL units of the source's access unit, its RPU included.
+[[server-av1-kept]]Server copy that keeps AV1 Dolby Vision::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachTemporalUnitsOwnRpuUnderAv01WhenTheClientDeclaresTheProfile10`. SVT-AV1 PQ and HLG sources with a profile 10 record and, in front of each temporal unit's frame, a metadata OBU of Dolby's T.35 registration that numbers the temporal unit. The copy lists the record's normalization and delivers av01 with a dvvC record of profile 10, its level and compatibility 1 or 4, CODECS from the av1C, the SUPPLEMENTAL-CODECS that the record names and the base's VIDEO-RANGE. Each delivered temporal unit holds exactly the OBUs of the source's temporal unit, its own numbered RPU in front of its own frame.
+[[server-av1-stripped]]Server copy that strips AV1 Dolby Vision::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoDolbyVisionMetadataObuOrRecordWhenTheClientDeclaresOnlyTheAv1Base`. The same AV1 sources, for a client that declares only the base. Each delivered temporal unit holds exactly the OBUs of the source's temporal unit less its RPU, so none holds a T.35 metadata OBU and each holds its own frame, and the initialization segment holds no record.
+[[server-disagreeing-compatibility-encoded]]Server encode of a stream whose compatibility disagrees with its transfer::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverAnSdrEncodeWhenTheRecordsCompatibilityClaimsPqButTheStreamSignalsBt709`. A profile 8 source from libx265 with a BT.709 colour description and a record of compatibility 1, which claims a PQ base, and an RPU behind each picture. The stored probe of the source holds the row's Dolby Vision facts. For each of the six clients' declarations in Auto, the server plans an SDR encode and no copy: no variant names a VIDEO-RANGE or SUPPLEMENTAL-CODECS, and the delivered encode holds a BT.709 colr and no record.
+[[server-encode]]Server encode of a Dolby Vision source::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource`. Encodes with libx265 and SVT-AV1 in PQ, HLG and SDR from libx265 profile 8.1, 8.2 and 8.4 sources that carry an RPU, NAL units of type 63 and an HDR10+ message in each picture and a record, from a profile 5 source, and from SVT-AV1 profile 10.0, 10.1 and 10.4 sources. Each RPU is a whole one that FFmpeg's decoder parses: the source's decoded frames carry its Dolby Vision metadata, and its HDR10+ message. The delivered segment holds the planned sample entry and colr, no record, no HDR10+ message in an HEVC encode's hvcC, and no RPU, type 63 unit, HDR10+ message or T.35 metadata OBU in a sample. Each sample holds a slice or a frame OBU and decodes to one frame. An encode writes its samples afresh, so this check covers the encode cells of every row by encoder and range.
+[[worker-profile-7-converted]]Worker copy that converts profile 7::
+`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverEachRpuConvertedToProfile81LastAndTheProfile81RecordWhenTheCopyConvertsProfile7`. A libx265 source with a synthetic FEL RPU, several NAL units of type 63 in each picture's sample and a profile 7 record. Each picture keeps exactly one RPU, which parses as profile 8.1, as its sample's last NAL unit, no sample holds a NAL unit of type 63, and ffprobe counts one Dolby Vision frame for each picture.
+[[worker-profile-7-stripped]]Worker copy that strips Dolby Vision from profile 7::
+`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverNoNalUnitOf62Or63AndNoRecordWhenTheCopyStripsDolbyVision`. The same profile 7 source. No sample holds a NAL unit of type 62 or 63, and the initialization segment holds no record, from the start and after a seek.
+[[worker-av1-dolby-vision-kept]]Worker copy that keeps AV1 Dolby Vision::
+`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/HdrCopySmokeTest.java`, `shouldKeepEachTemporalUnitsRpuInFrontOfItsFrameWhenTheCopyPlansAProfile10Output`. SVT-AV1 PQ and HLG sources whose every temporal unit carries a numbered RPU in an ITU-T T.35 metadata OBU. Each temporal unit keeps its own RPU in front of its frame.
+
+== Sources
+
+=== Profile 5
+
+HEVC Main 10 under hvc1 in MP4, a profile 5 record of level 3 with compatibility 0, no compatible base, and an RPU at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Dolby Vision copy, profile 5 at level 3, PQ
+|Dolby Vision copy, profile 5 at level 3, PQ
+|Dolby Vision copy, profile 5 at level 3, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|Dolby Vision copy, profile 5 at level 3, PQ
+
+|Bitstream rewrites
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|None
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`dvh1.05.03,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+
+|Sample facts
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays the last NAL unit of its own picture's sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 7 MEL
+
+Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with compatibility 6, an enhancement layer and an RPU, PQ transfer, and an RPU of the MEL type at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Profile 7 copy converted to profile 8.1 at level 3
+|Profile 7 copy converted to profile 8.1 at level 3
+|Profile 7 copy converted to profile 8.1 at level 3
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Profile 7 copy converted to profile 8.1 at level 3
+
+|Bitstream rewrites
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|None
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|None
+|None
+|`dvh1.08.03/db1p`
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+
+|Sample facts
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+
+|Evidence
+|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 7 FEL
+
+Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with compatibility 6, an enhancement layer and an RPU, PQ transfer, and an RPU of the FEL type at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Profile 7 copy converted to profile 8.1 at level 3
+|Profile 7 copy converted to profile 8.1 at level 3
+|Profile 7 copy converted to profile 8.1 at level 3
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Profile 7 copy converted to profile 8.1 at level 3
+
+|Bitstream rewrites
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|None
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|None
+|None
+|`dvh1.08.03/db1p`
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+
+|Sample facts
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+
+|Evidence
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 8.1
+
+HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with compatibility 1, and an RPU at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+
+|Bitstream rewrites
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|None
+|None
+|`dvh1.08.03/db1p`
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+
+|Sample facts
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays the last NAL unit of its own picture's sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-dolby-vision-stripped,Server copy that strips Dolby Vision>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 8.2
+
+HEVC Main 10 under hvc1 in MP4, BT.709 transfer, a profile 8 record of level 3 with compatibility 2, and an RPU at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+|SDR encode, AV1 Main, 10-bit
+|Copy that keeps Dolby Vision under its SDR base
+
+|Bitstream rewrites
+|None
+|None
+|None
+|None
+|None
+|None
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`SDR`
+|`SDR`
+|`SDR`
+|`SDR`
+|None
+|`SDR`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1`; the plan requires no record, and ADR 0013 accepts that the pinned FFmpeg build drops it from a 10-bit profile 8.2 copy
+|`hvc1`; the plan requires no record, and ADR 0013 accepts that the pinned FFmpeg build drops it from a 10-bit profile 8.2 copy
+|`hvc1`; the plan requires no record, and ADR 0013 accepts that the pinned FFmpeg build drops it from a 10-bit profile 8.2 copy
+|`hvc1`; the plan requires no record, and ADR 0013 accepts that the pinned FFmpeg build drops it from a 10-bit profile 8.2 copy
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1`; the plan requires no record, and ADR 0013 accepts that the pinned FFmpeg build drops it from a 10-bit profile 8.2 copy
+
+|Sample facts
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 8.4
+
+HEVC Main 10 under hvc1 in MP4, HLG transfer, a profile 8 record of level 3 with compatibility 4, and an RPU at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Dolby Vision copy, profile 8.4 at level 3, HLG
+|Dolby Vision copy, profile 8.4 at level 3, HLG
+|Dolby Vision copy, profile 8.4 at level 3, HLG
+|Copy with Dolby Vision stripped, HLG
+|HLG encode, AV1 Main, 10-bit
+|Dolby Vision copy, profile 8.4 at level 3, HLG
+
+|Bitstream rewrites
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db4h`
+|`dvh1.08.03/db4h`
+|`dvh1.08.03/db4h`
+|None
+|None
+|`dvh1.08.03/db4h`
+
+|VIDEO-RANGE
+|`HLG`
+|`HLG`
+|`HLG`
+|`HLG`
+|`HLG`
+|`HLG`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 4
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 4
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 4
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 4
+
+|Sample facts
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays the last NAL unit of its own picture's sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-dolby-vision-stripped,Server copy that strips Dolby Vision>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 9
+
+8-bit H.264 High under avc1 in MP4, BT.709 transfer, a profile 9 record of level 3 with compatibility 2, and an RPU at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+|Copy that keeps Dolby Vision under its SDR base
+
+|Bitstream rewrites
+|None
+|None
+|None
+|None
+|None
+|None
+
+|CODECS
+|`avc1.640028,mp4a.40.2`
+|`avc1.640028,mp4a.40.2`
+|`avc1.640028,mp4a.40.2`
+|`avc1.640028,mp4a.40.2`
+|`avc1.640028,mp4a.40.2`
+|`avc1.640028,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`SDR`
+|`SDR`
+|`SDR`
+|`SDR`
+|`SDR`
+|`SDR`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`avc1`; the plan requires no record
+|`avc1`; the plan requires no record
+|`avc1`; the plan requires no record
+|`avc1`; the plan requires no record
+|`avc1`; the plan requires no record
+|`avc1`; the plan requires no record
+
+|Sample facts
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+|Each RPU stays with its own picture: the copy rewrites no sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 10.0
+
+AV1 Main 10-bit in MP4, a profile 10 record of level 3 with compatibility 0, no compatible base, and an RPU in front of each frame.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|HDR10 encode, HEVC Main 10, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, HEVC Main 10, 10-bit
+
+|Bitstream rewrites
+|None
+|None
+|None
+|None
+|None
+|None
+
+|CODECS
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` from the encoder, without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 10.1
+
+AV1 Main 10-bit in MP4, PQ transfer, a profile 10 record of level 3 with compatibility 1, and an RPU in front of each frame.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|HDR10 encode, HEVC Main 10, 10-bit
+|Dolby Vision copy, profile 10.1 at level 3, PQ
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, HEVC Main 10, 10-bit
+
+|Bitstream rewrites
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|None
+
+|CODECS
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+
+|SUPPLEMENTAL-CODECS
+|None
+|`dav1.10.03/db1p`
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` from the encoder, without a Dolby Vision record
+|`av01` with a `dvvC` record of profile 10, level 3 and compatibility 1
+|`av01` without a Dolby Vision record
+|`av01` without a Dolby Vision record
+|`av01` without a Dolby Vision record
+|`hvc1` from the encoder, without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+|Each RPU stays in front of its own frame.
+|No Dolby Vision metadata OBU and no record.
+|No Dolby Vision metadata OBU and no record.
+|No Dolby Vision metadata OBU and no record.
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-av1-kept,Server copy that keeps AV1 Dolby Vision>>, <<worker-av1-dolby-vision-kept,Worker copy that keeps AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 10.4
+
+AV1 Main 10-bit in MP4, HLG transfer, a profile 10 record of level 3 with compatibility 4, and an RPU in front of each frame.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|HLG encode, HEVC Main 10, 10-bit
+|Dolby Vision copy, profile 10.4 at level 3, HLG
+|Copy with Dolby Vision stripped, HLG
+|Copy with Dolby Vision stripped, HLG
+|Copy with Dolby Vision stripped, HLG
+|HLG encode, HEVC Main 10, 10-bit
+
+|Bitstream rewrites
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|None
+
+|CODECS
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`av01.0.08M.10,mp4a.40.2`
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+
+|SUPPLEMENTAL-CODECS
+|None
+|`dav1.10.03/db4h`
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`HLG`
+|`HLG`
+|`HLG`
+|`HLG`
+|`HLG`
+|`HLG`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` from the encoder, without a Dolby Vision record
+|`av01` with a `dvvC` record of profile 10, level 3 and compatibility 4
+|`av01` without a Dolby Vision record
+|`av01` without a Dolby Vision record
+|`av01` without a Dolby Vision record
+|`hvc1` from the encoder, without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+|Each RPU stays in front of its own frame.
+|No Dolby Vision metadata OBU and no record.
+|No Dolby Vision metadata OBU and no record.
+|No Dolby Vision metadata OBU and no record.
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-av1-kept,Server copy that keeps AV1 Dolby Vision>>, <<worker-av1-dolby-vision-kept,Worker copy that keeps AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 8.1 with HDR10+
+
+The profile 8.1 source with an HDR10+ message in each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+
+|Bitstream rewrites
+|`STRIP_HDR10_PLUS`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_HDR10_PLUS`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_HDR10_PLUS`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`, `STRIP_HDR10_PLUS`
+|None
+|`STRIP_HDR10_PLUS`, `NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|None
+|None
+|`dvh1.08.03/db1p`
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+
+|Sample facts
+|Each RPU stays the last NAL unit of its own picture's sample. No HDR10+ message.
+|Each RPU stays the last NAL unit of its own picture's sample. No HDR10+ message.
+|Each RPU stays the last NAL unit of its own picture's sample. No HDR10+ message.
+|No RPU, no NAL unit of type 63 and no record. No HDR10+ message.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays the last NAL unit of its own picture's sample. No HDR10+ message.
+
+|Evidence
+|Structural only. Constructed media: <<server-hdr10-plus-stripped,Server copy that keeps Dolby Vision and strips HDR10+>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-hdr10-plus-stripped,Server copy that keeps Dolby Vision and strips HDR10+>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-hdr10-plus-stripped,Server copy that keeps Dolby Vision and strips HDR10+>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-both-stripped,Server copy that strips Dolby Vision and HDR10+>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-hdr10-plus-stripped,Server copy that keeps Dolby Vision and strips HDR10+>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 8 with compatibility 6
+
+HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with compatibility 6, and an RPU at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+
+|Bitstream rewrites
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|None
+|None
+|`dvh1.08.03/db1p`
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+
+|Sample facts
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays the last NAL unit of its own picture's sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-dolby-vision-stripped,Server copy that strips Dolby Vision>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Compatibility that disagrees with the transfer
+
+HEVC Main 10 under hvc1 in MP4, BT.709 transfer, a profile 8 record of level 3 whose compatibility 1 claims a PQ base, and an RPU at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|SDR encode, HEVC Main 10, 10-bit
+|SDR encode, AV1 Main, 10-bit
+|SDR encode, AV1 Main, 10-bit
+|SDR encode, AV1 Main, 10-bit
+|SDR encode, AV1 Main, 10-bit
+|SDR encode, HEVC Main 10, 10-bit
+
+|Bitstream rewrites
+|None
+|None
+|None
+|None
+|None
+|None
+
+|CODECS
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|None
+|None
+|None
+|None
+|None
+|None
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` from the encoder, without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-disagreeing-compatibility-encoded,Server encode of a stream whose compatibility disagrees with its transfer>>, <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-disagreeing-compatibility-encoded,Server encode of a stream whose compatibility disagrees with its transfer>>, <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-disagreeing-compatibility-encoded,Server encode of a stream whose compatibility disagrees with its transfer>>, <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-disagreeing-compatibility-encoded,Server encode of a stream whose compatibility disagrees with its transfer>>, <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-disagreeing-compatibility-encoded,Server encode of a stream whose compatibility disagrees with its transfer>>, <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-disagreeing-compatibility-encoded,Server encode of a stream whose compatibility disagrees with its transfer>>, <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== MPEG-TS with metadata compression
+
+HEVC Main 10 in MPEG-TS, PQ transfer, a profile 8 descriptor of level 3 with compatibility 1, and an RPU at the end of each picture's sample. The server copies no MPEG-TS source yet: FFmpeg corrects an MPEG-TS source's start time, and ADR 0037 copies only a source whose segments start at the keyframes' stored ticks. So every client receives an encode, and this row cannot exercise the descriptor's metadata compression, which only a copy would normalize. The stored probe outcome holds no metadata compression field.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|HDR10 encode, HEVC Main 10, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, HEVC Main 10, 10-bit
+
+|Bitstream rewrites
+|None
+|None
+|None
+|None
+|None
+|None
+
+|CODECS
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` from the encoder, without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== hev1 profile 5 without a record
+
+HEVC Main 10 under hev1 in MP4, no record, no compatible base, and a profile 5 RPU header at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Dolby Vision copy, profile 5 at level 3, PQ
+|Dolby Vision copy, profile 5 at level 3, PQ
+|Dolby Vision copy, profile 5 at level 3, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|Dolby Vision copy, profile 5 at level 3, PQ
+
+|Bitstream rewrites
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|None
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
+|`dvh1.05.03,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`dvh1.05.03,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`dvh1` with a `dvcC` record of profile 5, level 3 and compatibility 0
+
+|Sample facts
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays the last NAL unit of its own picture's sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 8.1 without a record
+
+HEVC Main 10 under hvc1 in MP4, PQ transfer, no record, and a profile 8.1 RPU header without a residual at the end of each picture's sample.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Dolby Vision copy, profile 8.1 at level 3, PQ
+
+|Bitstream rewrites
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|None
+|`NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|None
+|None
+|`dvh1.08.03/db1p`
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+
+|Sample facts
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|Each RPU stays the last NAL unit of its own picture's sample.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Each RPU stays the last NAL unit of its own picture's sample.
+
+|Evidence
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-profile-8-1-without-a-record-stripped,Server copy that strips Dolby Vision from profile 8.1 without a record>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 7 with several type 63 units in a sample
+
+The profile 7 FEL source, whose every picture's sample holds several NAL units of type 63.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Profile 7 copy converted to profile 8.1 at level 3
+|Profile 7 copy converted to profile 8.1 at level 3
+|Profile 7 copy converted to profile 8.1 at level 3
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Profile 7 copy converted to profile 8.1 at level 3
+
+|Bitstream rewrites
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+|`STRIP_DOLBY_VISION`
+|None
+|`CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1`, `NORMALIZE_DOLBY_VISION_RECORD`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|`dvh1.08.03/db1p`
+|None
+|None
+|`dvh1.08.03/db1p`
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` with a `dvvC` record of profile 8, level 3 and compatibility 1
+
+|Sample facts
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
+
+|Evidence
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Dual-track profile 7
+
+The base layer track of a dual-track source: HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 7 record of level 3 with compatibility 6 that names the base layer and no RPU, and no RPU in its samples.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Copy with Dolby Vision stripped, PQ
+
+|Bitstream rewrites
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|None
+|`STRIP_DOLBY_VISION`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63 and no record.
+|No RPU, no NAL unit of type 63 and no record.
+|No RPU, no NAL unit of type 63 and no record.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No RPU, no NAL unit of type 63 and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== Profile 6
+
+The base layer track of a profile 6 source: HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 6 record of level 3 with compatibility 1 that names the base layer and no RPU, and no RPU in its samples.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|Copy with Dolby Vision stripped, PQ
+|HDR10 encode, AV1 Main, 10-bit
+|Copy with Dolby Vision stripped, PQ
+
+|Bitstream rewrites
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|`STRIP_DOLBY_VISION`
+|None
+|`STRIP_DOLBY_VISION`
+
+|CODECS
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`hvc1.2.4.L120.90,mp4a.40.2`
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L120.90,mp4a.40.2`
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63 and no record.
+|No RPU, no NAL unit of type 63 and no record.
+|No RPU, no NAL unit of type 63 and no record.
+|No RPU, no NAL unit of type 63 and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No RPU, no NAL unit of type 63 and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-dual-track-stripped,Server copy of a dual-track source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
+=== HEVC with DOLBY_VISION_RPU_STARTS_SAMPLE
+
+The profile 8.1 source whose every RPU starts its sample instead of ending it.
+
+[cols="2h,6*3",options="header"]
+|===
+| |tvOS |iOS |Safari |Chromium |Firefox |Media3 test app
+
+|Planned output
+|HDR10 encode, HEVC Main 10, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, AV1 Main, 10-bit
+|HDR10 encode, HEVC Main 10, 10-bit
+
+|Bitstream rewrites
+|None
+|None
+|None
+|None
+|None
+|None
+
+|CODECS
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`av01.0.04M.10,mp4a.40.2`, the first of 4 variants
+|`hvc1.2.4.L90.90,mp4a.40.2`, the first of 4 variants
+
+|SUPPLEMENTAL-CODECS
+|None
+|None
+|None
+|None
+|None
+|None
+
+|VIDEO-RANGE
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+|`PQ`
+
+|FRAME-RATE
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+|`24.000`
+
+|Initialization segment
+|`hvc1` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`av01` from the encoder, without a Dolby Vision record
+|`hvc1` from the encoder, without a Dolby Vision record
+
+|Sample facts
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No Dolby Vision or HDR10+ metadata OBU and no record.
+|No RPU, no NAL unit of type 63, no HDR10+ message and no record.
+
+|Evidence
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+
+|===
+
