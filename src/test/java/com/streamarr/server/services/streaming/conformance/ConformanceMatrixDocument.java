@@ -189,7 +189,7 @@ class ConformanceMatrixDocument {
 
   private static String plannedOutput(ConformanceCell cell) {
     if (cell.decision().isEmpty()) {
-      return "Refused: " + cell.refusal();
+      return "Refused: " + cell.refusal().orElseThrow();
     }
 
     var decision = cell.decision().get();

@@ -63,7 +63,9 @@ class DolbyVisionConformanceMatrixTest {
     var cell = ConformanceCell.run(row, client);
 
     assertThat(cell.decision())
-        .as("the decision of the first format attempt, refused with %s", cell.refusal())
+        .as(
+            "the decision of the first format attempt, refused with %s",
+            cell.refusal().orElse("no refusal"))
         .map(DolbyVisionConformanceMatrixTest::plannedOutputOf)
         .contains(row.expected().of(client));
   }

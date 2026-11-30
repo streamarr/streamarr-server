@@ -60,7 +60,7 @@ record ConformanceCell(
     @NonNull ConformanceRow row,
     @NonNull ConformanceClient client,
     @NonNull Optional<StreamSession> session,
-    @NonNull String refusal,
+    @NonNull Optional<String> refusal,
     @NonNull List<String> streamInfs) {
 
   private static final StreamingProperties PROPERTIES =
@@ -89,7 +89,7 @@ record ConformanceCell(
     return switch (playback.start(start(mediaFiles, client))) {
       case Outcome.Rejected<PlaybackSessionSnapshot, StartPlaybackSessionRejection>(
               var rejections) ->
-          refused(row, client).refusal(rejections.toString()).build();
+          refused(row, client).refusal(Optional.of(rejections.toString())).build();
       case Outcome.Accepted<PlaybackSessionSnapshot, StartPlaybackSessionRejection>(var snapshot) ->
           ofSnapshot(row, client, snapshot);
     };
@@ -98,7 +98,9 @@ record ConformanceCell(
   private static ConformanceCell ofSnapshot(
       ConformanceRow row, ConformanceClient client, PlaybackSessionSnapshot snapshot) {
     if (!(snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session))) {
-      return refused(row, client).refusal(snapshot.currentFormatAttempt().toString()).build();
+      return refused(row, client)
+          .refusal(Optional.of(snapshot.currentFormatAttempt().toString()))
+          .build();
     }
 
     var streamInfs =
@@ -111,7 +113,7 @@ record ConformanceCell(
         .row(row)
         .client(client)
         .session(Optional.of(session))
-        .refusal("")
+        .refusal(Optional.empty())
         .streamInfs(streamInfs)
         .build();
   }
