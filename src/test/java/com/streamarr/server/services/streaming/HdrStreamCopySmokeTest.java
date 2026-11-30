@@ -65,6 +65,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntFunction;
 import java.util.regex.Pattern;
@@ -111,6 +112,8 @@ class HdrStreamCopySmokeTest {
   private static final int SPS_TYPE = 33;
   private static final int PPS_TYPE = 34;
   private static final List<Integer> PARAMETER_SET_TYPES = List.of(VPS_TYPE, SPS_TYPE, PPS_TYPE);
+  // ITU-T H.265 table 7-1: the prefix and suffix SEI NAL unit types.
+  private static final Set<Integer> SEI_TYPES = Set.of(39, 40);
   // Dolby Vision's NAL unit type for an RPU in H.264.
   private static final int H264_RPU_TYPE = 28;
   // AV1 6.2.2: the OBU types.
@@ -971,12 +974,18 @@ class HdrStreamCopySmokeTest {
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
-    assertThat(deliveredSeiMessages(session))
-        .as("each delivered picture's SEI messages")
+    var sourceMessages =
+        synthetic.accessUnitsHex(sourceRoot).stream()
+            .map(HdrStreamCopySmokeTest::hdr10PlusMessagesOf)
+            .toList();
+    assertThat(sourceMessages)
+        .as("each source picture's HDR10+ messages")
         .hasSize(SOURCE_FRAMES)
-        .allSatisfy(
-            messages ->
-                assertThat(messages).filteredOn(HdrStreamCopySmokeTest::isHdr10Plus).hasSize(1));
+        .allSatisfy(messages -> assertThat(messages).hasSize(1));
+    assertThat(deliveredSeiMessages(session))
+        .as("each delivered picture's HDR10+ messages, whole, as the source wrote them for it")
+        .map(messages -> messages.stream().filter(HdrStreamCopySmokeTest::isHdr10Plus).toList())
+        .containsExactlyElementsOf(sourceMessages);
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
@@ -1041,6 +1050,14 @@ class HdrStreamCopySmokeTest {
         .compatibleBase(CompatibleBase.PQ)
         .dolbyVisionRecord(Optional.of(profile8Record(1, 0)))
         .hdr10PlusMessages(true);
+  }
+
+  private static List<SeiMessage> hdr10PlusMessagesOf(List<String> accessUnitHex) {
+    return accessUnitHex.stream()
+        .filter(unit -> SEI_TYPES.contains(nalUnitTypeOf(unit)))
+        .flatMap(unit -> Fmp4Fixture.seiMessagesOfUnit(unit).stream())
+        .filter(HdrStreamCopySmokeTest::isHdr10Plus)
+        .toList();
   }
 
   private static boolean isHdr10Plus(SeiMessage message) {

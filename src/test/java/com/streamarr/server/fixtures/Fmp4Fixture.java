@@ -188,6 +188,16 @@ public final class Fmp4Fixture {
         .toList();
   }
 
+  /**
+   * The messages of one prefix or suffix SEI NAL unit, given as hex with its header, as {@link
+   * #sampleSeiMessages} reads each unit of a sample: for an Annex B stream's units.
+   */
+  public static List<SeiMessage> seiMessagesOfUnit(String unitHex) {
+    var unit = HexFormat.of().parseHex(unitHex);
+    assertThat(SEI_TYPES).as("the SEI NAL unit types").contains(nalUnitType(unit));
+    return seiMessagesOf(unit);
+  }
+
   /** Each video sample's NAL units in order, each without its length, as upper-case hex. */
   public static List<List<String>> sampleNalUnitsHex(byte[] initialization, byte[] media) {
     var hex = HexFormat.of().withUpperCase();

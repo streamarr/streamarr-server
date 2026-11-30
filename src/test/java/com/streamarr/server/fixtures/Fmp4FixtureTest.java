@@ -163,6 +163,26 @@ class Fmp4FixtureTest {
         .hasMessageContaining("the messages of an SEI NAL unit");
   }
 
+  @Test
+  @DisplayName(
+      "Should read an SEI unit's messages without emulation prevention bytes when the unit comes"
+          + " from an Annex B stream")
+  void shouldReadAnSeiUnitsMessagesWhenTheUnitComesFromAnAnnexBStream() {
+    assertThat(Fmp4Fixture.seiMessagesOfUnit("4E01" + "0406B5003C000104" + "050300000301" + "80"))
+        .containsExactly(
+            new Fmp4Fixture.SeiMessage(4, "B5003C000104"), new Fmp4Fixture.SeiMessage(5, "000001"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({"a slice, 2601AF", "an SEI unit without a message, 4E0180"})
+  @DisplayName("Should refuse a unit when it is not an SEI unit or holds no SEI message")
+  void shouldRefuseAUnitWhenItIsNotAnSeiUnitOrHoldsNoSeiMessage(
+      String description, String unitHex) {
+    assertThatThrownBy(() -> Fmp4Fixture.seiMessagesOfUnit(unitHex))
+        .as(description)
+        .isInstanceOf(AssertionError.class);
+  }
+
   // A Main 10 initialization segment whose hvcC holds one array with the one SEI unit.
   private static byte[] initializationWithSei(String unitHex) {
     var unit = HexFormat.of().parseHex(unitHex);

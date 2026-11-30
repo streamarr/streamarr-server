@@ -117,7 +117,8 @@ record SampleCheck(
               "shouldDeliverEachHdr10PlusMessageWithoutDolbyVisionWhenTheClientDeclaresPqAndHdr10Plus")
           .description(
               "The same source with NAL units of type 63 on both sides of each slice, for a client that"
-                  + " declares PQ and HDR10+. Each picture keeps its one HDR10+ message, no sample holds a"
+                  + " declares PQ and HDR10+. Each picture keeps its one HDR10+ message, whole as the"
+                  + " source wrote it for that picture, no sample holds a"
                   + " NAL unit of type 62 or 63, each holds the slices of the source's access unit for its"
                   + " picture, and the initialization segment holds no record. None of"
                   + " the six columns declares HDR10+, so no cell cites this check; it shows the rule"
