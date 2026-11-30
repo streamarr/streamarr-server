@@ -1184,15 +1184,14 @@ class HdrStreamCopySmokeTest {
     var frames = decodedFrames(session, delivered);
     assertThat(frames)
         .as("the decoded frames of the delivered segment")
-        .contains("pix_fmt=yuv420p");
-    assertThat(frames)
+        .contains("pix_fmt=yuv420p")
+        .doesNotContainAnyElementsOf(hdrSideDataOf(CompatibleBase.PQ))
         .filteredOn(line -> line.startsWith("color_") || line.startsWith("pix_fmt="))
         .containsOnly(
             "pix_fmt=yuv420p",
             "color_space=bt709",
             "color_transfer=bt709",
             "color_primaries=bt709");
-    assertThat(frames).doesNotContainAnyElementsOf(hdrSideDataOf(CompatibleBase.PQ));
   }
 
   // The side data that FFmpeg's decoder attaches for HDR10 static metadata; a PQ source carries
