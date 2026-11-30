@@ -149,6 +149,22 @@ class Fmp4FixtureTest {
         .hasMessageContaining(field);
   }
 
+  // ITU-T H.265 7.3.2.4: sei_rbsp() holds at least one sei_message(), so a strip that leaves an SEI
+  // NAL unit with only its RBSP stop bit has not removed the unit.
+  @Test
+  @DisplayName("Should refuse an SEI unit when it holds no message before its RBSP stop bit")
+  void shouldRefuseAnSeiUnitWhenItHoldsNoMessageBeforeItsRbspStopBit() {
+    var emptyUnit = HexFormat.of().parseHex("00000003" + "4E01" + "80");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 1, 0, 1, 7 + 7));
+    media.writeBytes(box("mdat", emptyUnit, IDR_UNIT));
+
+    assertThatThrownBy(
+            () -> Fmp4Fixture.sampleSeiMessages(main10Initialization(), media.toByteArray()))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("the messages of an SEI NAL unit");
+  }
+
   // A Main 10 initialization segment whose hvcC holds one array with the one SEI unit.
   private static byte[] initializationWithSei(String unitHex) {
     var unit = HexFormat.of().parseHex(unitHex);

@@ -519,6 +519,8 @@ public final class Fmp4Fixture {
     }
 
     assertThat(Byte.toUnsignedInt(reading.get())).as("the RBSP stop byte").isEqualTo(0x80);
+    // ITU-T H.265 7.3.2.4: an SEI RBSP holds at least one SEI message.
+    assertThat(messages).as("the messages of an SEI NAL unit").isNotEmpty();
     return messages;
   }
 
