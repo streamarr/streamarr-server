@@ -365,7 +365,7 @@ class ConformanceMatrixDocument {
     var checks =
         cell.decision()
             .map(OutputKind::of)
-            .map(kind -> cell.row().sampleChecks().getOrDefault(kind, List.of()))
+            .map(kind -> cell.row().checksFor(kind))
             .orElse(List.of());
     var sentences = new ArrayList<String>();
     sentences.add("Structural only.");

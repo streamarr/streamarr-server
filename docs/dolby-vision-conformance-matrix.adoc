@@ -49,7 +49,7 @@ Real playback and colour evidence comes from a constructed sample played on a re
 * The device round of https://github.com/streamarr/streamarr-server/issues/399[#399] plays the tvOS and Media3 columns. The Safari and iOS columns have their own device gates. No device round is planned for Chromium and Firefox.
 
 [[server-dolby-vision-kept]]Server copy that keeps Dolby Vision::
-`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldAnnounceTheNormalizedRecordAndSampleEntryThatTheCopyDeliversWhenTheClientDeclares`. Profile 8.1 and 8.4 sources from libx265 with a synthetic RPU behind each picture, whose records name compatibility 6 or 4 and compression 3. Each picture keeps one RPU as its sample's last NAL unit, numbered as the source picture that it describes, and the initialization segment holds the normalized record that SUPPLEMENTAL-CODECS names.
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldAnnounceTheNormalizedRecordAndSampleEntryThatTheCopyDeliversWhenTheClientDeclares`. Profile 8.1 and 8.4 sources from libx265 with a synthetic RPU behind each picture, whose records name compatibility 6 or 4 and compression 3, and a profile 8.1 source without a record whose RPUs carry a header that names the profile. Each picture keeps one RPU as its sample's last NAL unit, numbered as the source picture that it describes, and the initialization segment holds the normalized record that SUPPLEMENTAL-CODECS names.
 [[server-dolby-vision-stripped]]Server copy that strips Dolby Vision::
 `streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoRpuEnhancementLayerUnitOrRecordWhenTheClientDeclaresOnlyTheBase`. A profile 8.1 source from libx265 with a synthetic RPU and NAL units of type 63 on both sides of each slice. No sample holds a NAL unit of type 62 or 63, and no initialization segment holds a record, from the start and after a seek.
 [[server-hdr10-plus-stripped]]Server copy that keeps Dolby Vision and strips HDR10+::
@@ -60,12 +60,24 @@ Real playback and colour evidence comes from a constructed sample played on a re
 `streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoHdr10PlusMessageOrDolbyVisionWhenTheClientDeclaresOnlyPq`. The profile 8.1 source with a constructed HDR10+ message for each picture and NAL units of type 63 on both sides of each slice, for a client that declares PQ but neither HDR10+ nor a Dolby Vision profile. No sample holds an HDR10+ message or a NAL unit of type 62 or 63, and the initialization segment holds no record.
 [[server-hdr10-plus-kept]]Server copy that strips Dolby Vision and keeps HDR10+::
 `streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachHdr10PlusMessageWithoutDolbyVisionWhenTheClientDeclaresPqAndHdr10Plus`. The same source with NAL units of type 63 on both sides of each slice, for a client that declares PQ and HDR10+. Each picture keeps its one HDR10+ message, no sample holds a NAL unit of type 62 or 63, and the initialization segment holds no record. None of the six columns declares HDR10+, so no cell cites this check; it shows the rule that keeps HDR10+ for a client that declares it.
+[[server-profile-5-kept]]Server copy of profile 5 under dvh1::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachPicturesOwnRpuUnderDvh1WhenTheClientDeclaresProfile5`. A profile 5 source from libx265 without a colour description, under hvc1 with a profile 5 record, and under hev1 without a record but with RPU headers that name profile 5. The copy delivers a dvh1 entry with the parameter sets in its hvcC, the profile 5 record at the level that CODECS names, and each picture's own numbered RPU.
+[[server-profile-8-1-without-a-record-stripped]]Server copy that strips Dolby Vision from profile 8.1 without a record::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoRpuOrRecordWhenTheClientDeclaresTheBaseOfAProfile81SourceWithoutARecord`. A profile 8.1 source from libx265 without a record, whose RPUs carry a header that names the profile. No sample holds a NAL unit of type 62 or 63, and no initialization segment holds a record.
+[[server-base-layer-stripped]]Server copy of a base layer track::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoRecordOrRpuWhenTheClientDeclaresThePqBaseOfABaseLayerTrack`. The base layer tracks of a dual-track profile 7 source and of a profile 6 source: libx265 PQ without RPUs, with a record that names a base layer and no RPU. The copy delivers no record and no NAL unit of type 62 or 63, under VIDEO-RANGE=PQ.
+[[server-profile-9-kept]]Server copy of profile 9 under avc1::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachPicturesOwnRpuUnderAvc1WhenTheCopiedSourceIsProfile9`. A profile 9 source from libx264 with BT.709 colours, a profile 9 record with compatibility 2 and a synthetic RPU, a NAL unit of type 28, behind each picture. The copy lists no rewrite, delivers avc1, CODECS from it, VIDEO-RANGE=SDR and no SUPPLEMENTAL-CODECS, and each picture keeps the RPU numbered as its own picture.
+[[server-av1-kept]]Server copy that keeps AV1 Dolby Vision::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverEachTemporalUnitsOwnRpuUnderAv01WhenTheClientDeclaresTheProfile10`. SVT-AV1 PQ and HLG sources with a profile 10 record and, in front of each temporal unit's frame, a metadata OBU of Dolby's T.35 registration that numbers the temporal unit. Each delivered temporal unit holds exactly its own numbered OBU, under av01.
+[[server-av1-stripped]]Server copy that strips AV1 Dolby Vision::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoDolbyVisionMetadataObuOrRecordWhenTheClientDeclaresOnlyTheAv1Base`. The same AV1 sources, for a client that declares only the base. No delivered temporal unit holds a T.35 metadata OBU, every one holds its frame, and the initialization segment holds no record.
+[[server-encode]]Server encode of a Dolby Vision source::
+`streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource`. Encodes with libx265 and SVT-AV1 in PQ, HLG and SDR from libx265 profile 8.1, 8.2 and 8.4 sources that carry RPUs, NAL units of type 63, a record and an HDR10+ message in each picture, from a profile 5 source, and from SVT-AV1 profile 10.0, 10.1 and 10.4 sources. The source's decoded frames carry the HDR10+ message, and the delivered segment holds the planned sample entry and colr, no record, and no RPU, type 63 unit, HDR10+ message or T.35 metadata OBU. An encode writes its samples afresh, so this check covers the encode cells of every row by encoder and range. Its RPUs carry no RPU data, so FFmpeg's decoder attaches no Dolby Vision metadata to the frames that the encoder reads.
 [[worker-profile-7-converted]]Worker copy that converts profile 7::
 `streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverEachRpuConvertedToProfile81LastAndTheProfile81RecordWhenTheCopyConvertsProfile7`. A libx265 source with a synthetic FEL RPU, several NAL units of type 63 in each picture's sample and a profile 7 record. Each picture keeps exactly one RPU, which parses as profile 8.1, as its sample's last NAL unit, no sample holds a NAL unit of type 63, and ffprobe counts one Dolby Vision frame for each picture.
 [[worker-profile-7-stripped]]Worker copy that strips Dolby Vision from profile 7::
 `streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverNoNalUnitOf62Or63AndNoRecordWhenTheCopyStripsDolbyVision`. The same profile 7 source. No sample holds a NAL unit of type 62 or 63, and the initialization segment holds no record, from the start and after a seek.
-[[worker-profile-5-entry]]Worker copy under dvh1::
-`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/HdrCopySmokeTest.java`, `shouldDeliverADvh1SampleEntryWithTheProfile5RecordWhenTheCopyPlansADvh1Output`. A libx265 source under hev1 or dvh1 with a constructed profile 5 record. The initialization segment holds a dvh1 sample entry with its parameter sets and the profile 5 record that CODECS names. The check reads no sample.
 [[worker-av1-dolby-vision-kept]]Worker copy that keeps AV1 Dolby Vision::
 `streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/HdrCopySmokeTest.java`, `shouldKeepEachTemporalUnitsRpuInFrontOfItsFrameWhenTheCopyPlansAProfile10Output`. SVT-AV1 PQ and HLG sources whose every temporal unit carries a numbered RPU in an ITU-T T.35 metadata OBU. Each temporal unit keeps its own RPU in front of its frame.
 
@@ -144,12 +156,12 @@ HEVC Main 10 under hvc1 in MP4, a profile 5 record of level 3 with compatibility
 |Each RPU stays the last NAL unit of its own picture's sample.
 
 |Evidence
-|Structural only. Constructed media: <<worker-profile-5-entry,Worker copy under dvh1>>. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Constructed media: <<worker-profile-5-entry,Worker copy under dvh1>>. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Constructed media: <<worker-profile-5-entry,Worker copy under dvh1>>. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Constructed media: <<worker-profile-5-entry,Worker copy under dvh1>>. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -230,7 +242,7 @@ Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with 
 |Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -312,7 +324,7 @@ Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with 
 |Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -394,7 +406,7 @@ HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with 
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<server-dolby-vision-stripped,Server copy that strips Dolby Vision>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -476,7 +488,7 @@ HEVC Main 10 under hvc1 in MP4, BT.709 transfer, a profile 8 record of level 3 w
 |Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Constructed media: <<server-sdr-base-kept,Server copy of profile 8.2>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -558,7 +570,7 @@ HEVC Main 10 under hvc1 in MP4, HLG transfer, a profile 8 record of level 3 with
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<server-dolby-vision-stripped,Server copy that strips Dolby Vision>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -636,12 +648,12 @@ HEVC Main 10 under hvc1 in MP4, HLG transfer, a profile 8 record of level 3 with
 |Each RPU stays with its own picture: the copy rewrites no sample.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-9-kept,Server copy of profile 9 under avc1>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -718,12 +730,12 @@ AV1 Main 10-bit in MP4, a profile 10 record of level 3 with compatibility 0, no 
 |No RPU, no NAL unit of type 63, no HDR10+ message and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -800,12 +812,12 @@ AV1 Main 10-bit in MP4, PQ transfer, a profile 10 record of level 3 with compati
 |No RPU, no NAL unit of type 63, no HDR10+ message and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Constructed media: <<worker-av1-dolby-vision-kept,Worker copy that keeps AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-av1-kept,Server copy that keeps AV1 Dolby Vision>>, <<worker-av1-dolby-vision-kept,Worker copy that keeps AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -882,12 +894,12 @@ AV1 Main 10-bit in MP4, HLG transfer, a profile 10 record of level 3 with compat
 |No RPU, no NAL unit of type 63, no HDR10+ message and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Constructed media: <<worker-av1-dolby-vision-kept,Worker copy that keeps AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-av1-kept,Server copy that keeps AV1 Dolby Vision>>, <<worker-av1-dolby-vision-kept,Worker copy that keeps AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-av1-stripped,Server copy that strips AV1 Dolby Vision>>. Constructed sample: plumbing only, not colours. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Constructed sample: plumbing only, not colours. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -968,7 +980,7 @@ The profile 8.1 source with an HDR10+ message in each picture's sample.
 |Structural only. Constructed media: <<server-hdr10-plus-stripped,Server copy that keeps Dolby Vision and strips HDR10+>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Constructed media: <<server-hdr10-plus-stripped,Server copy that keeps Dolby Vision and strips HDR10+>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<server-both-stripped,Server copy that strips Dolby Vision and HDR10+>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Constructed media: <<server-hdr10-plus-stripped,Server copy that keeps Dolby Vision and strips HDR10+>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -1050,7 +1062,7 @@ HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with 
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<server-dolby-vision-stripped,Server copy that strips Dolby Vision>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -1128,18 +1140,18 @@ HEVC Main 10 under hvc1 in MP4, BT.709 transfer, a profile 8 record of level 3 w
 |No RPU, no NAL unit of type 63, no HDR10+ message and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
 === MPEG-TS with metadata compression
 
-HEVC Main 10 in MPEG-TS, PQ transfer, a profile 8 descriptor of level 3 with compatibility 1, and an RPU at the end of each picture's sample. The stored probe outcome holds no metadata compression field, so the descriptor's compression changes nothing that the server reads.
+HEVC Main 10 in MPEG-TS, PQ transfer, a profile 8 descriptor of level 3 with compatibility 1, and an RPU at the end of each picture's sample. The server copies no MPEG-TS source yet: FFmpeg corrects an MPEG-TS source's start time, and ADR 0037 copies only a source whose segments start at the keyframes' stored ticks. So every client receives an encode, and this row cannot exercise the descriptor's metadata compression, which only a copy would normalize. The stored probe outcome holds no metadata compression field.
 
 [cols="2h,6*3",options="header"]
 |===
@@ -1210,12 +1222,12 @@ HEVC Main 10 in MPEG-TS, PQ transfer, a profile 8 descriptor of level 3 with com
 |No RPU, no NAL unit of type 63, no HDR10+ message and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -1292,12 +1304,12 @@ HEVC Main 10 under hev1 in MP4, no record, no compatible base, and a profile 5 R
 |Each RPU stays the last NAL unit of its own picture's sample.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-profile-5-kept,Server copy of profile 5 under dvh1>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -1374,12 +1386,12 @@ HEVC Main 10 under hvc1 in MP4, PQ transfer, no record, and a profile 8.1 RPU he
 |Each RPU stays the last NAL unit of its own picture's sample.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-profile-8-1-without-a-record-stripped,Server copy that strips Dolby Vision from profile 8.1 without a record>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-dolby-vision-kept,Server copy that keeps Dolby Vision>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -1460,7 +1472,7 @@ The profile 7 FEL source, whose every picture's sample holds several NAL units o
 |Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
 |Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
 |Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
@@ -1538,12 +1550,12 @@ The base layer track of a dual-track source: HEVC Main 10 under hvc1 in MP4, PQ 
 |No RPU, no NAL unit of type 63 and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -1620,12 +1632,12 @@ The base layer track of a profile 6 source: HEVC Main 10 under hvc1 in MP4, PQ t
 |No RPU, no NAL unit of type 63 and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-base-layer-stripped,Server copy of a base layer track>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -1702,12 +1714,12 @@ The profile 8.1 source whose every RPU starts its sample instead of ending it.
 |No RPU, no NAL unit of type 63, no HDR10+ message and no record.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
+|Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 

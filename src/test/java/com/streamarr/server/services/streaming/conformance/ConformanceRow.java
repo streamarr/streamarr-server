@@ -27,6 +27,16 @@ record ConformanceRow(
     return title;
   }
 
+  /**
+   * The checks that read constructed media of this kind of output from this kind of source. An
+   * encode writes its samples afresh, so the encode check covers every row's encode cells.
+   */
+  List<SampleCheck> checksFor(OutputKind kind) {
+    var shared =
+        kind == OutputKind.ENCODE ? List.of(SampleCheck.SERVER_ENCODE) : List.<SampleCheck>of();
+    return sampleChecks.getOrDefault(kind, shared);
+  }
+
   /** The output that the epic's rules name for each of the six clients. */
   @Builder
   record Expectations(

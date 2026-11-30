@@ -34,9 +34,11 @@ record SampleCheck(
               "shouldAnnounceTheNormalizedRecordAndSampleEntryThatTheCopyDeliversWhenTheClientDeclares")
           .description(
               "Profile 8.1 and 8.4 sources from libx265 with a synthetic RPU behind each picture, whose"
-                  + " records name compatibility 6 or 4 and compression 3. Each picture keeps one RPU as"
-                  + " its sample's last NAL unit, numbered as the source picture that it describes, and the"
-                  + " initialization segment holds the normalized record that SUPPLEMENTAL-CODECS names.")
+                  + " records name compatibility 6 or 4 and compression 3, and a profile 8.1 source"
+                  + " without a record whose RPUs carry a header that names the profile. Each picture"
+                  + " keeps one RPU as its sample's last NAL unit, numbered as the source picture that"
+                  + " it describes, and the initialization segment holds the normalized record that"
+                  + " SUPPLEMENTAL-CODECS names.")
           .readsSamples(true)
           .build();
 
@@ -117,6 +119,116 @@ record SampleCheck(
           .readsSamples(true)
           .build();
 
+  static final SampleCheck SERVER_PROFILE_5_KEPT =
+      SampleCheck.builder()
+          .anchor("server-profile-5-kept")
+          .title("Server copy of profile 5 under dvh1")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method("shouldDeliverEachPicturesOwnRpuUnderDvh1WhenTheClientDeclaresProfile5")
+          .description(
+              "A profile 5 source from libx265 without a colour description, under hvc1 with a profile 5"
+                  + " record, and under hev1 without a record but with RPU headers that name profile"
+                  + " 5. The copy delivers a dvh1 entry with the parameter sets in its hvcC, the"
+                  + " profile 5 record at the level that CODECS names, and each picture's own"
+                  + " numbered RPU.")
+          .readsSamples(true)
+          .build();
+
+  static final SampleCheck SERVER_PROFILE_8_1_WITHOUT_A_RECORD_STRIPPED =
+      SampleCheck.builder()
+          .anchor("server-profile-8-1-without-a-record-stripped")
+          .title("Server copy that strips Dolby Vision from profile 8.1 without a record")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method(
+              "shouldDeliverNoRpuOrRecordWhenTheClientDeclaresTheBaseOfAProfile81SourceWithoutARecord")
+          .description(
+              "A profile 8.1 source from libx265 without a record, whose RPUs carry a header that names"
+                  + " the profile. No sample holds a NAL unit of type 62 or 63, and no initialization"
+                  + " segment holds a record.")
+          .readsSamples(true)
+          .build();
+
+  static final SampleCheck SERVER_BASE_LAYER_STRIPPED =
+      SampleCheck.builder()
+          .anchor("server-base-layer-stripped")
+          .title("Server copy of a base layer track")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method("shouldDeliverNoRecordOrRpuWhenTheClientDeclaresThePqBaseOfABaseLayerTrack")
+          .description(
+              "The base layer tracks of a dual-track profile 7 source and of a profile 6 source: libx265"
+                  + " PQ without RPUs, with a record that names a base layer and no RPU. The copy"
+                  + " delivers no record and no NAL unit of type 62 or 63, under VIDEO-RANGE=PQ.")
+          .readsSamples(true)
+          .build();
+
+  static final SampleCheck SERVER_PROFILE_9_KEPT =
+      SampleCheck.builder()
+          .anchor("server-profile-9-kept")
+          .title("Server copy of profile 9 under avc1")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method("shouldDeliverEachPicturesOwnRpuUnderAvc1WhenTheCopiedSourceIsProfile9")
+          .description(
+              "A profile 9 source from libx264 with BT.709 colours, a profile 9 record with"
+                  + " compatibility 2 and a synthetic RPU, a NAL unit of type 28, behind each picture."
+                  + " The copy lists no rewrite, delivers avc1, CODECS from it, VIDEO-RANGE=SDR and no"
+                  + " SUPPLEMENTAL-CODECS, and each picture keeps the RPU numbered as its own picture.")
+          .readsSamples(true)
+          .build();
+
+  static final SampleCheck SERVER_AV1_KEPT =
+      SampleCheck.builder()
+          .anchor("server-av1-kept")
+          .title("Server copy that keeps AV1 Dolby Vision")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method("shouldDeliverEachTemporalUnitsOwnRpuUnderAv01WhenTheClientDeclaresTheProfile10")
+          .description(
+              "SVT-AV1 PQ and HLG sources with a profile 10 record and, in front of each temporal unit's"
+                  + " frame, a metadata OBU of Dolby's T.35 registration that numbers the temporal"
+                  + " unit. Each delivered temporal unit holds exactly its own numbered OBU, under"
+                  + " av01.")
+          .readsSamples(true)
+          .build();
+
+  static final SampleCheck SERVER_AV1_STRIPPED =
+      SampleCheck.builder()
+          .anchor("server-av1-stripped")
+          .title("Server copy that strips AV1 Dolby Vision")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method(
+              "shouldDeliverNoDolbyVisionMetadataObuOrRecordWhenTheClientDeclaresOnlyTheAv1Base")
+          .description(
+              "The same AV1 sources, for a client that declares only the base. No delivered temporal"
+                  + " unit holds a T.35 metadata OBU, every one holds its frame, and the"
+                  + " initialization segment holds no record.")
+          .readsSamples(true)
+          .build();
+
+  static final SampleCheck SERVER_ENCODE =
+      SampleCheck.builder()
+          .anchor("server-encode")
+          .title("Server encode of a Dolby Vision source")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method("shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource")
+          .description(
+              "Encodes with libx265 and SVT-AV1 in PQ, HLG and SDR from libx265 profile 8.1, 8.2 and 8.4"
+                  + " sources that carry RPUs, NAL units of type 63, a record and an HDR10+ message in"
+                  + " each picture, from a profile 5 source, and from SVT-AV1 profile 10.0, 10.1 and"
+                  + " 10.4 sources. The source's decoded frames carry the HDR10+ message, and the"
+                  + " delivered segment holds the planned sample entry and colr, no record, and no"
+                  + " RPU, type 63 unit, HDR10+ message or T.35 metadata OBU. An encode writes its"
+                  + " samples afresh, so this check covers the encode cells of every row by encoder"
+                  + " and range. Its RPUs carry no RPU data, so FFmpeg's decoder attaches no Dolby"
+                  + " Vision metadata to the frames that the encoder reads.")
+          .readsSamples(true)
+          .build();
+
   static final SampleCheck WORKER_PROFILE_7_CONVERTED =
       SampleCheck.builder()
           .anchor("worker-profile-7-converted")
@@ -146,20 +258,6 @@ record SampleCheck(
           .readsSamples(true)
           .build();
 
-  static final SampleCheck WORKER_PROFILE_5_ENTRY =
-      SampleCheck.builder()
-          .anchor("worker-profile-5-entry")
-          .title("Worker copy under dvh1")
-          .repository("streamarr/streamarr-transcode-worker")
-          .path("src/test/java/com/streamarr/transcode/engine/HdrCopySmokeTest.java")
-          .method("shouldDeliverADvh1SampleEntryWithTheProfile5RecordWhenTheCopyPlansADvh1Output")
-          .description(
-              "A libx265 source under hev1 or dvh1 with a constructed profile 5 record. The"
-                  + " initialization segment holds a dvh1 sample entry with its parameter sets and the"
-                  + " profile 5 record that CODECS names. The check reads no sample.")
-          .readsSamples(false)
-          .build();
-
   static final SampleCheck WORKER_AV1_DOLBY_VISION_KEPT =
       SampleCheck.builder()
           .anchor("worker-av1-dolby-vision-kept")
@@ -182,8 +280,14 @@ record SampleCheck(
           SERVER_SDR_BASE_KEPT,
           SERVER_BOTH_STRIPPED,
           SERVER_HDR10_PLUS_KEPT,
+          SERVER_PROFILE_5_KEPT,
+          SERVER_PROFILE_8_1_WITHOUT_A_RECORD_STRIPPED,
+          SERVER_BASE_LAYER_STRIPPED,
+          SERVER_PROFILE_9_KEPT,
+          SERVER_AV1_KEPT,
+          SERVER_AV1_STRIPPED,
+          SERVER_ENCODE,
           WORKER_PROFILE_7_CONVERTED,
           WORKER_PROFILE_7_STRIPPED,
-          WORKER_PROFILE_5_ENTRY,
           WORKER_AV1_DOLBY_VISION_KEPT);
 }

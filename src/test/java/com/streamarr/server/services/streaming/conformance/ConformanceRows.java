@@ -143,12 +143,13 @@ class ConformanceRows {
         .source(hevc(withRecord(record(5, 0), CompatibleBase.NONE)).build().probe())
         .expected(PROFILE_5)
         .sampleChecks(
-            Map.of(OutputKind.DOLBY_VISION_COPY, List.of(SampleCheck.WORKER_PROFILE_5_ENTRY)))
+            Map.of(OutputKind.DOLBY_VISION_COPY, List.of(SampleCheck.SERVER_PROFILE_5_KEPT)))
         .build();
   }
 
-  // The worker's constructed conversion check reads FEL RPUs, so no constructed media converts a
-  // MEL RPU.
+  // The worker's constructed conversion check reads FEL RPUs. A MEL check needs an RPU whose
+  // mapping and NLQ syntax the conversion parses, which the worker's test fixtures build and the
+  // server's synthetic sources do not, so the MEL conversion's sample check stays pending.
   private static ConformanceRow singleTrackProfile7(DolbyVisionEnhancementLayer layer) {
     var checks =
         layer == DolbyVisionEnhancementLayer.FEL
@@ -240,7 +241,7 @@ class ConformanceRows {
                 .build()
                 .probe())
         .expected(everyClient(copyingTheSdrBase()))
-        .sampleChecks(Map.of())
+        .sampleChecks(Map.of(OutputKind.SDR_BASE_COPY, List.of(SampleCheck.SERVER_PROFILE_9_KEPT)))
         .build();
   }
 
@@ -285,7 +286,11 @@ class ConformanceRows {
                 .media3(encoding(range))
                 .build())
         .sampleChecks(
-            Map.of(OutputKind.DOLBY_VISION_COPY, List.of(SampleCheck.WORKER_AV1_DOLBY_VISION_KEPT)))
+            Map.of(
+                OutputKind.DOLBY_VISION_COPY,
+                List.of(SampleCheck.SERVER_AV1_KEPT, SampleCheck.WORKER_AV1_DOLBY_VISION_KEPT),
+                OutputKind.STRIPPED_COPY,
+                List.of(SampleCheck.SERVER_AV1_STRIPPED)))
         .plumbingOnly(true)
         .build();
   }
@@ -352,15 +357,19 @@ class ConformanceRows {
 
   // The profile 8.1 rules would copy this stream, but ADR 0037 copies a source only when its
   // segments start at the keyframes' stored ticks, and FFmpeg corrects an MPEG-TS source's start
-  // time, which no stored probe outcome carries yet. So every client receives the encode.
+  // time, which no stored probe outcome carries yet. So every client receives the encode, and no
+  // copy exercises the descriptor's metadata compression.
   private static ConformanceRow mpegTsWithMetadataCompression() {
     return ConformanceRow.builder()
         .title("MPEG-TS with metadata compression")
         .construction(
             "HEVC Main 10 in MPEG-TS, PQ transfer, a profile 8 descriptor of level 3 with"
-                + " compatibility 1, and an RPU at the end of each picture's sample. The stored"
-                + " probe outcome holds no metadata compression field, so the descriptor's"
-                + " compression changes nothing that the server reads.")
+                + " compatibility 1, and an RPU at the end of each picture's sample. The server"
+                + " copies no MPEG-TS source yet: FFmpeg corrects an MPEG-TS source's start time,"
+                + " and ADR 0037 copies only a source whose segments start at the keyframes' stored"
+                + " ticks. So every client receives an encode, and this row cannot exercise the"
+                + " descriptor's metadata compression, which only a copy would normalize. The"
+                + " stored probe outcome holds no metadata compression field.")
         .source(
             hevc(withRecord(record(8, 1), CompatibleBase.PQ))
                 .codecString(HEVC_UNDER_HEV1)
@@ -374,8 +383,7 @@ class ConformanceRows {
 
   // Without a record, the server takes the profile from the first RPU header and the level from
   // the stored size and maximum frame rate. For an hev1 source, the worker writes a genuine dvh1
-  // output with the parameter sets in the record. The constructed source of every copy check
-  // carries a record, so no check covers the output of these two rows.
+  // output with the parameter sets in the record.
   private static ConformanceRow hev1Profile5WithoutARecord() {
     return ConformanceRow.builder()
         .title("hev1 profile 5 without a record")
@@ -394,7 +402,8 @@ class ConformanceRows {
                 .build()
                 .probe())
         .expected(PROFILE_5)
-        .sampleChecks(Map.of())
+        .sampleChecks(
+            Map.of(OutputKind.DOLBY_VISION_COPY, List.of(SampleCheck.SERVER_PROFILE_5_KEPT)))
         .build();
   }
 
@@ -415,7 +424,12 @@ class ConformanceRows {
                 .build()
                 .probe())
         .expected(PROFILE_8_1)
-        .sampleChecks(Map.of())
+        .sampleChecks(
+            Map.of(
+                OutputKind.DOLBY_VISION_COPY,
+                List.of(SampleCheck.SERVER_DOLBY_VISION_KEPT),
+                OutputKind.STRIPPED_COPY,
+                List.of(SampleCheck.SERVER_PROFILE_8_1_WITHOUT_A_RECORD_STRIPPED)))
         .build();
   }
 
@@ -449,7 +463,8 @@ class ConformanceRows {
                 + " layer and no RPU, and no RPU in its samples.")
         .source(hevc(baseLayerTrack(7, 6)).build().probe())
         .expected(HDR10_BASE)
-        .sampleChecks(Map.of())
+        .sampleChecks(
+            Map.of(OutputKind.STRIPPED_COPY, List.of(SampleCheck.SERVER_BASE_LAYER_STRIPPED)))
         .build();
   }
 
@@ -462,7 +477,8 @@ class ConformanceRows {
                 + " layer and no RPU, and no RPU in its samples.")
         .source(hevc(baseLayerTrack(6, 1)).build().probe())
         .expected(HDR10_BASE)
-        .sampleChecks(Map.of())
+        .sampleChecks(
+            Map.of(OutputKind.STRIPPED_COPY, List.of(SampleCheck.SERVER_BASE_LAYER_STRIPPED)))
         .build();
   }
 
