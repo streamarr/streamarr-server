@@ -266,7 +266,7 @@ The Istio policy restricts only the worker port. HTTP and Kubernetes health prob
 
 === Workers missing an encoder
 
-The server encodes video as H.264 and AV1, and every worker image ships libx264 and libsvtav1.
+The server encodes video as H.264, HEVC and AV1, and every worker image ships libx264, libx265 and libsvtav1.
 A connected worker without a worker-verified encoder for one of those codec families is broken.
 The server's `transcoding` health group reports that a worker is broken, but not which one.
 The group, at `/actuator/health/transcoding` on port `8080`, holds only the transcode executor and shows only its status, like every other health group.
@@ -291,7 +291,7 @@ A worker counts an encoder only when the encoder's test encode at worker startup
 A software encoder then always counts. A hardware encoder counts only when it is keyframe-verified.
 To fix the worker, run the worker image pinned in `worker-image.env`, or rebuild the worker's FFmpeg with the missing encoder.
 The worker's `FFmpeg capabilities:` line lists its encoder backends, as <<_confirm_gpu_encoding>> describes.
-The worker runs its test encodes again only when it restarts, so restart it after the fix.
+The worker runs a test encode that failed at startup again only when it restarts, so restart it after the fix.
 
 == Filename encoding
 
@@ -398,11 +398,10 @@ Without a usable GPU, the worker encodes H.264 with libx264, HEVC with libx265 a
 
 With a usable GPU, the worker encodes H.264 with h264_nvenc and HEVC with hevc_nvenc once each passes its test encode at startup.
 AV1 stays on libsvtav1, even on a GPU whose av1_nvenc passes its test encode, because the worker cannot force AV1's codec profile and level on av1_nvenc.
-hevc_nvenc also encodes 10-bit, PQ and HLG video, and Dolby Vision profile 5 reshaped into PQ, when its test encode of each of those outputs passes.
+hevc_nvenc also encodes 10-bit, PQ and HLG video, and Dolby Vision profiles 5 and 10.0 reshaped into PQ, when its test encode of each of those outputs passes.
 h264_nvenc encodes 8-bit SDR only.
-A Dolby Vision profile 5 source that hevc_nvenc encodes also decodes, scales and reshapes on the GPU.
-Every other job decodes and filters on the CPU.
-The https://github.com/streamarr/streamarr-transcode-worker/blob/main/README.md[worker's README] describes the exceptions.
+A Dolby Vision profile 5 source that hevc_nvenc reshapes into PQ also decodes, scales and reshapes on the GPU, unless the source is interlaced or its picture is rotated, or the GPU fails that path's test encode at startup.
+Every other job decodes and filters on the CPU, including a profile 10.0 source, which is AV1.
 
 === Host prerequisites
 
@@ -505,7 +504,7 @@ docker compose --env-file worker-image.env --env-file .env logs transcode-worker
 ----
 
 On a working GPU, `GPU=true`, `encoders` lists the NVENC encoders that passed their test encode, and the encoder backends name h264_nvenc and hevc_nvenc with `hardware=true`.
-Each backend's `encodeFeatures` lists the outputs beyond 8-bit SDR that it writes, and `gpuDolbyVisionReshape=true` shows that hevc_nvenc's profile 5 jobs reshape on the GPU:
+Each backend's `encodeFeatures` lists the outputs beyond 8-bit SDR that it writes, and `gpuDolbyVisionReshape=true` shows that the GPU passed the test encode of the profile 5 path above:
 
 [source,text]
 ----
@@ -515,7 +514,9 @@ FFmpeg capabilities: GPU=true, encoders=[av1_nvenc, hevc_nvenc, h264_nvenc], acc
 The worker uses a hardware encoder only after its test encode succeeds.
 An encoder that the GPU lacks fails the test encode, and that codec stays on its software encoder.
 In the example, av1_nvenc passed its test encode, but AV1 still uses libsvtav1.
-The worker runs the test encodes again only when it restarts.
+A test encode that fails at startup runs again only when the worker restarts.
+When a hardware encoder fails during a job, the worker withdraws it, tests it again at intervals, and offers it again once its test encodes pass.
+The worker's `Offered encoder backends:` line then lists the backends it offers.
 
 If the line shows `GPU=false`, run `nvidia-smi` in the worker container, for example `docker compose --env-file worker-image.env --env-file .env exec transcode-worker nvidia-smi`.
 If that command fails, the container has no GPU. Check the toolkit setup and the reservation.
