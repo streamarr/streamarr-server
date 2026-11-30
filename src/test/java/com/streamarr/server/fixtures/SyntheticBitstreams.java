@@ -19,6 +19,7 @@ public class SyntheticBitstreams {
 
   private static final int HEVC_VPS = 32;
   private static final int HEVC_PPS = 34;
+  private static final int LEB128_MAX_BYTES = 8;
 
   // ISO/IEC 14496-12 12.1.3: the fields of a visual sample entry before its child boxes.
   private static final int VISUAL_SAMPLE_ENTRY_FIELDS = 78;
@@ -115,18 +116,20 @@ public class SyntheticBitstreams {
   }
 
   // AV1 4.10.5: an unsigned value in little-endian groups of 7 bits, each but the last with its
-  // high bit set.
+  // high bit set, in at most eight bytes. Every caller reads the value as an int, so a larger one
+  // is refused rather than cut to its low bits.
   static int leb128(ByteBuffer reading) {
-    var value = 0;
-    var shift = 0;
-    int octet;
-    do {
-      octet = Byte.toUnsignedInt(reading.get());
-      value |= (octet & 0x7F) << shift;
-      shift += 7;
-    } while ((octet & 0x80) != 0);
+    var value = 0L;
+    for (var index = 0; index < LEB128_MAX_BYTES; index++) {
+      var octet = Byte.toUnsignedInt(reading.get());
+      value |= (long) (octet & 0x7F) << (7 * index);
+      if ((octet & 0x80) == 0) {
+        assertThat(value).as("the leb128 value").isLessThanOrEqualTo(Integer.MAX_VALUE);
+        return (int) value;
+      }
+    }
 
-    return value;
+    throw new AssertionError("A leb128 value takes at most eight bytes (AV1 4.10.5)");
   }
 
   /**

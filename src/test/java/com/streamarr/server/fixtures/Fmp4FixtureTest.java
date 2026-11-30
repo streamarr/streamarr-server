@@ -327,6 +327,24 @@ class Fmp4FixtureTest {
     assertThat(new Fmp4Fixture.Obu(type, payloadHex).t35CountryCode()).as(description).isEmpty();
   }
 
+  // AV1 4.10.5: 81 80 80 80 90 00 encodes 2^32 + 1, whose low 32 bits would read as a size of 1.
+  @Test
+  @DisplayName("Should refuse the OBU when its leb128 size exceeds what an int holds")
+  void shouldRefuseTheObuWhenItsLeb128SizeExceedsWhatAnIntHolds() {
+    var frame = HexFormat.of().parseHex("32" + "818080809000" + "AB");
+
+    assertThatThrownBy(() -> Fmp4Fixture.obusOf(frame)).isInstanceOf(AssertionError.class);
+  }
+
+  // AV1 4.10.5 reads at most eight bytes, so a value whose eighth byte continues is malformed.
+  @Test
+  @DisplayName("Should refuse the metadata type when its leb128 value takes more than eight bytes")
+  void shouldRefuseTheMetadataTypeWhenItsLeb128ValueTakesMoreThanEightBytes() {
+    var metadata = new Fmp4Fixture.Obu(5, "848080808080808000" + "B5003C0001");
+
+    assertThatThrownBy(metadata::t35CountryCode).isInstanceOf(AssertionError.class);
+  }
+
   @Test
   @DisplayName(
       "Should read each sample's OBUs with their types and payloads when the sample entry is av01")

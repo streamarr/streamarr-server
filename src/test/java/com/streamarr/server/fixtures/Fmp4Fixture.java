@@ -89,13 +89,14 @@ public final class Fmp4Fixture {
     var profileAndLevel = Byte.toUnsignedInt(av1C.get(1));
     var flags = Byte.toUnsignedInt(av1C.get(2));
     var bitDepth = (flags & 0x20) == 0 ? bitDepthOf(flags) : 12;
-    return "%s.%d.%02d%s.%02d"
-        .formatted(
-            entry.type(),
-            profileAndLevel >> 5,
-            profileAndLevel & 0x1F,
-            (flags & 0x80) == 0 ? "M" : "H",
-            bitDepth);
+    return String.format(
+        Locale.ROOT,
+        "%s.%d.%02d%s.%02d",
+        entry.type(),
+        profileAndLevel >> 5,
+        profileAndLevel & 0x1F,
+        (flags & 0x80) == 0 ? "M" : "H",
+        bitDepth);
   }
 
   // av1C: seq_tier_0, high_bitdepth, twelve_bit, then the chroma fields.
