@@ -120,16 +120,19 @@ public class SyntheticBitstreams {
   // is refused rather than cut to its low bits.
   static int leb128(ByteBuffer reading) {
     var value = 0L;
-    for (var index = 0; index < LEB128_MAX_BYTES; index++) {
-      var octet = Byte.toUnsignedInt(reading.get());
-      value |= (long) (octet & 0x7F) << (7 * index);
-      if ((octet & 0x80) == 0) {
-        assertThat(value).as("the leb128 value").isLessThanOrEqualTo(Integer.MAX_VALUE);
-        return (int) value;
-      }
-    }
+    var length = 0;
+    int octet;
+    do {
+      assertThat(length)
+          .as("the bytes of the leb128 value before this one")
+          .isLessThan(LEB128_MAX_BYTES);
+      octet = Byte.toUnsignedInt(reading.get());
+      value |= (long) (octet & 0x7F) << (7 * length);
+      length++;
+    } while ((octet & 0x80) != 0);
 
-    throw new AssertionError("A leb128 value takes at most eight bytes (AV1 4.10.5)");
+    assertThat(value).as("the leb128 value").isLessThanOrEqualTo(Integer.MAX_VALUE);
+    return (int) value;
   }
 
   /**
