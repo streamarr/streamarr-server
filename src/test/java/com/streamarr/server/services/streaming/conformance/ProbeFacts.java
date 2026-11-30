@@ -11,6 +11,7 @@ import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import java.util.Optional;
 import java.util.OptionalInt;
+import lombok.Builder;
 
 /**
  * The Dolby Vision facts of a stored probe outcome that a conformance row's hand-built source and
@@ -19,6 +20,7 @@ import java.util.OptionalInt;
  * profile. The level and compression stay out, since the constructed media are 128x72 and some
  * records name compression 3 to exercise its normalization.
  */
+@Builder
 public record ProbeFacts(
     CompatibleBase compatibleBase,
     boolean dolbyVision,
@@ -37,29 +39,32 @@ public record ProbeFacts(
             .map(VideoPlaybackFacts::dynamicRange)
             .orElse(VideoDynamicRange.UNSPECIFIED);
     if (!(range.dolbyVision() instanceof DolbyVision.Present present)) {
-      return new ProbeFacts(
-          range.compatibleBase(),
-          false,
-          false,
-          OptionalInt.empty(),
-          OptionalInt.empty(),
-          Presence.ABSENT,
-          DolbyVisionRpuPlacement.UNSPECIFIED,
-          OptionalInt.empty());
+      return ProbeFacts.builder()
+          .compatibleBase(range.compatibleBase())
+          .dolbyVision(false)
+          .recordPresent(false)
+          .profile(OptionalInt.empty())
+          .compatibilityId(OptionalInt.empty())
+          .observedRpu(Presence.ABSENT)
+          .rpuPlacement(DolbyVisionRpuPlacement.UNSPECIFIED)
+          .firstRpuHeaderProfile(OptionalInt.empty())
+          .build();
     }
 
     var declared = present.declared();
-    return new ProbeFacts(
-        range.compatibleBase(),
-        true,
-        declared.isPresent(),
-        declared.map(DolbyVisionConfiguration::profile).orElse(OptionalInt.empty()),
-        declared
-            .map(DolbyVisionConfiguration::baseLayerCompatibilityId)
-            .orElse(OptionalInt.empty()),
-        present.observedRpu(),
-        present.rpuPlacement(),
-        headerProfileOf(present.firstRpuHeader()));
+    return ProbeFacts.builder()
+        .compatibleBase(range.compatibleBase())
+        .dolbyVision(true)
+        .recordPresent(declared.isPresent())
+        .profile(declared.map(DolbyVisionConfiguration::profile).orElse(OptionalInt.empty()))
+        .compatibilityId(
+            declared
+                .map(DolbyVisionConfiguration::baseLayerCompatibilityId)
+                .orElse(OptionalInt.empty()))
+        .observedRpu(present.observedRpu())
+        .rpuPlacement(present.rpuPlacement())
+        .firstRpuHeaderProfile(headerProfileOf(present.firstRpuHeader()))
+        .build();
   }
 
   /** The facts of the source that the conformance row of the title builds by hand. */
