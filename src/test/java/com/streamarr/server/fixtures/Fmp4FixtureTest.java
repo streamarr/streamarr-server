@@ -158,9 +158,10 @@ class Fmp4FixtureTest {
     var media = new ByteArrayOutputStream();
     media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 1, 0, 1, 7 + 7));
     media.writeBytes(box("mdat", emptyUnit, IDR_UNIT));
+    var initialization = main10Initialization();
+    var segment = media.toByteArray();
 
-    assertThatThrownBy(
-            () -> Fmp4Fixture.sampleSeiMessages(main10Initialization(), media.toByteArray()))
+    assertThatThrownBy(() -> Fmp4Fixture.sampleSeiMessages(initialization, segment))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("the messages of an SEI NAL unit");
   }

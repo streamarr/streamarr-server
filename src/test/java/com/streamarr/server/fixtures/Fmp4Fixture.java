@@ -87,7 +87,7 @@ public final class Fmp4Fixture {
     var av1C = entry.visualChild("av1C").payload();
     var profileAndLevel = Byte.toUnsignedInt(av1C.get(1));
     var flags = Byte.toUnsignedInt(av1C.get(2));
-    var bitDepth = (flags & 0x20) != 0 ? 12 : bitDepthOf(flags);
+    var bitDepth = (flags & 0x20) == 0 ? bitDepthOf(flags) : 12;
     return "%s.%d.%02d%s.%02d"
         .formatted(
             entry.type(),
