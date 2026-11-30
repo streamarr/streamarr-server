@@ -63,6 +63,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.IntFunction;
 import java.util.regex.Pattern;
@@ -112,7 +113,6 @@ class HdrStreamCopySmokeTest {
   // Dolby Vision's NAL unit type for an RPU in H.264.
   private static final int H264_RPU_TYPE = 28;
   // AV1 6.2.2: the OBU types.
-  private static final int OBU_METADATA = 5;
   private static final int OBU_FRAME = 6;
   // A temporal unit that shows a frame already decoded holds only a frame header.
   private static final int OBU_FRAME_HEADER = 3;
@@ -1376,10 +1376,12 @@ class HdrStreamCopySmokeTest {
     return obu.type() == OBU_FRAME || obu.type() == OBU_FRAME_HEADER;
   }
 
-  // A metadata OBU of type ITU-T T.35 with country code 0xB5, which Dolby Vision's RPUs and HDR10+
-  // messages both carry.
+  // A metadata OBU of type ITU-T T.35 with country code 0xB5, the United States, which Dolby
+  // Vision's RPUs and HDR10+ messages both carry.
+  private static final int T35_UNITED_STATES = 0xB5;
+
   private static boolean isT35Metadata(Fmp4Fixture.Obu obu) {
-    return obu.type() == OBU_METADATA && obu.payloadHex().startsWith("04B5");
+    return obu.t35CountryCode().equals(OptionalInt.of(T35_UNITED_STATES));
   }
 
   private List<List<Fmp4Fixture.Obu>> deliveredObus(StreamSession session) {

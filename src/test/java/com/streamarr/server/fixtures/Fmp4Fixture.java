@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 
@@ -274,7 +275,31 @@ public final class Fmp4Fixture {
   }
 
   /** An OBU's type (AV1 6.2.2) and its payload as upper-case hex. */
-  public record Obu(int type, String payloadHex) {}
+  public record Obu(int type, String payloadHex) {
+
+    // AV1 6.2.2 and 6.7.1: the metadata OBU type and the metadata type of ITU-T T.35.
+    private static final int METADATA = 5;
+    private static final int METADATA_TYPE_ITUT_T35 = 4;
+
+    /**
+     * The ITU-T T.35 country code of a metadata OBU whose metadata_type is ITU-T T.35 (AV1 5.8.1),
+     * read as leb128, which AV1 4.10.5 lets an encoder write in more bytes than the value needs;
+     * empty for every other OBU.
+     */
+    public OptionalInt t35CountryCode() {
+      if (type != METADATA) {
+        return OptionalInt.empty();
+      }
+
+      var reading = ByteBuffer.wrap(HexFormat.of().parseHex(payloadHex));
+      if (SyntheticBitstreams.leb128(reading) != METADATA_TYPE_ITUT_T35
+          || !reading.hasRemaining()) {
+        return OptionalInt.empty();
+      }
+
+      return OptionalInt.of(Byte.toUnsignedInt(reading.get()));
+    }
+  }
 
   private static List<Obu> obusOf(ByteBuffer sample) {
     var reading = sample.duplicate();
@@ -293,8 +318,6 @@ public final class Fmp4Fixture {
 
     return obus;
   }
-
-  // An unsigned value, 7 bits a byte, least significant first (AV1 4.10.5).
 
   /** The colour description of the video sample entry's nclx colr box (ISO/IEC 14496-12 12.1.5). */
   public static ColourDescription colourDescription(byte[] initialization) {

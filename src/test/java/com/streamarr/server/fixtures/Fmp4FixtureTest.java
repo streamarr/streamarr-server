@@ -279,6 +279,34 @@ class Fmp4FixtureTest {
         .containsExactly(List.of("1C1900077F"), List.of());
   }
 
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "a one-byte metadata type, 04B5003C0001",
+    "a metadata type in two bytes, 8400B5003C0001",
+    "a metadata type in three bytes, 848000B5003C0001"
+  })
+  @DisplayName(
+      "Should read the T.35 country code when a metadata OBU's leb128 metadata type is ITU-T T.35"
+          + " in however many bytes it takes")
+  void shouldReadTheT35CountryCodeWhenAMetadataObusLeb128MetadataTypeIsItuTT35(
+      String description, String payloadHex) {
+    assertThat(new Fmp4Fixture.Obu(5, payloadHex).t35CountryCode()).as(description).hasValue(0xB5);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "a frame OBU whose payload starts as a T.35 one would, 6, 04B5003C0001",
+    "metadata of another type, 5, 01000003E8",
+    "a T.35 metadata type without a country code, 5, 04"
+  })
+  @DisplayName(
+      "Should read no T.35 country code when the OBU is not metadata, its metadata is of another"
+          + " type, or it ends before the country code")
+  void shouldReadNoT35CountryCodeWhenTheObuIsNotT35MetadataWithACountryCode(
+      String description, int type, String payloadHex) {
+    assertThat(new Fmp4Fixture.Obu(type, payloadHex).t35CountryCode()).as(description).isEmpty();
+  }
+
   @Test
   @DisplayName(
       "Should read each sample's OBUs with their types and payloads when the sample entry is av01")
