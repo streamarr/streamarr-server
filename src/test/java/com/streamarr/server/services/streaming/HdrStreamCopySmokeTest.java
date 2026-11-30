@@ -343,6 +343,11 @@ class HdrStreamCopySmokeTest {
     assertThat(plannedCopy(session).bitstreamRewrites()).isEmpty();
     var initialization = deliveredInitializationSegment(session);
     assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("hvc1");
+    assertThat(Fmp4Fixture.dolbyVisionRecords(initialization))
+        .as(
+            "the delivered records: ADR 0013 accepts that the pinned build drops the record from"
+                + " every 10-bit profile 8.2 copy")
+        .isEmpty();
     var streamInf = streamInf(session);
     assertThat(attribute(streamInf, "CODECS"))
         .contains(Fmp4Fixture.hevcCodecString(initialization));

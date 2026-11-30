@@ -85,7 +85,8 @@ record SampleCheck(
               "A profile 8.2 source from libx265 with BT.709 colours, a profile 8 record with"
                   + " compatibility 2 and a synthetic RPU behind each picture, copied for a client that"
                   + " declares only SDR HEVC. The copy lists no rewrite, the initialization segment holds"
-                  + " an hvc1 sample entry, the playlist names CODECS from it, VIDEO-RANGE=SDR and no"
+                  + " an hvc1 sample entry and, as ADR 0013 accepts for every 10-bit profile 8.2 copy,"
+                  + " no record, the playlist names CODECS from it, VIDEO-RANGE=SDR and no"
                   + " SUPPLEMENTAL-CODECS, and each delivered sample holds exactly the NAL units of the"
                   + " source's access unit, its RPU included.")
           .readsSamples(true)
