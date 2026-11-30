@@ -731,7 +731,9 @@ class HdrStreamCopySmokeTest {
     assertThat(Fmp4Fixture.sampleNalUnitTypes(initialization, delivered.playable()))
         .as("each delivered picture's NAL unit types")
         .isNotEmpty()
-        .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+        .allSatisfy(
+            types ->
+                assertThat(types).isNotEmpty().doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertThat(Fmp4Fixture.sampleSeiMessages(initialization, delivered.playable()))
         .as("each delivered picture's SEI messages")
         .isNotEmpty()
