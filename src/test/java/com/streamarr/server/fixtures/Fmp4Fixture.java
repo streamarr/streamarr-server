@@ -301,6 +301,11 @@ public final class Fmp4Fixture {
     }
   }
 
+  // The OBUs of one temporal unit whose every OBU has a size field, as IVF stores it.
+  static List<Obu> obusOf(byte[] temporalUnit) {
+    return obusOf(ByteBuffer.wrap(temporalUnit));
+  }
+
   private static List<Obu> obusOf(ByteBuffer sample) {
     var reading = sample.duplicate();
     var obus = new ArrayList<Obu>();

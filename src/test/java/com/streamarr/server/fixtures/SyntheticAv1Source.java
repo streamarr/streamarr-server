@@ -2,10 +2,12 @@ package com.streamarr.server.fixtures;
 
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -29,6 +31,7 @@ public record SyntheticAv1Source(
     boolean decodableRpus) {
 
   // AV1 6.2.2 and 6.7.1: the OBU types and the metadata type of ITU-T T.35.
+  private static final int OBU_TEMPORAL_DELIMITER = 2;
   private static final int OBU_METADATA = 5;
   private static final int OBU_FRAME = 6;
   private static final int OBU_FRAME_HEADER = 3;
@@ -95,18 +98,50 @@ public record SyntheticAv1Source(
     };
   }
 
+  /**
+   * The OBUs (AV1 5.3) of each temporal unit of the written source, its RPU metadata OBU included,
+   * less its temporal delimiter, which an ISOBMFF sample never holds (AV1 Codec ISO Media File
+   * Format Binding 2.4): what a copy that rewrites no temporal unit delivers as each sample.
+   */
+  public List<List<Fmp4Fixture.Obu>> temporalUnitObus(Path sourceRoot) throws IOException {
+    return ivfFrames(Files.readAllBytes(sourceRoot.resolve(name + "-rpus.ivf"))).stream()
+        .map(
+            frame ->
+                Fmp4Fixture.obusOf(frame.temporalUnit()).stream()
+                    .filter(obu -> obu.type() != OBU_TEMPORAL_DELIMITER)
+                    .toList())
+        .toList();
+  }
+
+  // One IVF frame: its timestamp and its temporal unit.
+  private record IvfFrame(long timestamp, byte[] temporalUnit) {}
+
   // IVF: a file header whose length sits at byte 6, then each frame's 4-byte little-endian size,
   // 8-byte timestamp and temporal unit.
-  private byte[] withRpuObus(byte[] ivf) {
+  private static List<IvfFrame> ivfFrames(byte[] ivf) {
     var reading = ByteBuffer.wrap(ivf).order(ByteOrder.LITTLE_ENDIAN);
-    var headerLength = Short.toUnsignedInt(reading.getShort(6));
-    var rebuilt = new ByteArrayOutputStream();
-    rebuilt.write(ivf, 0, headerLength);
-    reading.position(headerLength);
-    for (var number = 0; reading.remaining() >= IVF_FRAME_HEADER_BYTES; number++) {
+    reading.position(ivfHeaderLength(ivf));
+    var frames = new ArrayList<IvfFrame>();
+    while (reading.remaining() >= IVF_FRAME_HEADER_BYTES) {
       var temporalUnit = new byte[reading.getInt()];
       var timestamp = reading.getLong();
       reading.get(temporalUnit);
+      frames.add(new IvfFrame(timestamp, temporalUnit));
+    }
+
+    return frames;
+  }
+
+  private static int ivfHeaderLength(byte[] ivf) {
+    return Short.toUnsignedInt(ByteBuffer.wrap(ivf).order(ByteOrder.LITTLE_ENDIAN).getShort(6));
+  }
+
+  private byte[] withRpuObus(byte[] ivf) {
+    var rebuilt = new ByteArrayOutputStream();
+    rebuilt.write(ivf, 0, ivfHeaderLength(ivf));
+    var frames = ivfFrames(ivf);
+    for (var number = 0; number < frames.size(); number++) {
+      var temporalUnit = frames.get(number).temporalUnit();
       var frameStart = firstFrameStart(temporalUnit);
       var withRpu = new ByteArrayOutputStream();
       withRpu.write(temporalUnit, 0, frameStart);
@@ -116,7 +151,7 @@ public record SyntheticAv1Source(
           ByteBuffer.allocate(IVF_FRAME_HEADER_BYTES)
               .order(ByteOrder.LITTLE_ENDIAN)
               .putInt(withRpu.size())
-              .putLong(timestamp)
+              .putLong(frames.get(number).timestamp())
               .array());
       rebuilt.writeBytes(withRpu.toByteArray());
     }

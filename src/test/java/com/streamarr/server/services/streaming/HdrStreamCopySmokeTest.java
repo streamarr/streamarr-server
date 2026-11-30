@@ -671,7 +671,8 @@ class HdrStreamCopySmokeTest {
         base == CompatibleBase.PQ
             ? DolbyVisionProfile.PROFILE_10_1
             : DolbyVisionProfile.PROFILE_10_4;
-    var source = av1Profile10Source(base);
+    var synthetic = av1Profile10SourceBuilder(av1Profile10SourceName(base), base).build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session =
         sessionFor(
             source,
@@ -706,15 +707,17 @@ class HdrStreamCopySmokeTest {
     assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS"))
         .contains(supplementalCodecsOf(records.getFirst()));
     assertThat(attribute(streamInf, "VIDEO-RANGE")).contains(base.name());
-    assertThat(deliveredObus(session))
-        .as(
-            "each delivered temporal unit's RPU in front of its first frame, numbered by the"
-                + " temporal unit that it describes")
-        .map(HdrStreamCopySmokeTest::rpusInFrontOfTheFirstFrame)
+    var sourceUnits = synthetic.temporalUnitObus(sourceRoot);
+    assertThat(sourceUnits)
+        .as("each source temporal unit's own numbered RPU, in front of its first frame")
+        .map(HdrStreamCopySmokeTest::t35PayloadsInFrontOfTheFirstFrame)
         .containsExactlyElementsOf(
             IntStream.range(0, SOURCE_FRAMES)
                 .mapToObj(unit -> List.of(SyntheticAv1Source.rpuPayloadOf(unit)))
                 .toList());
+    assertThat(deliveredObus(session))
+        .as("each delivered temporal unit's OBUs, as the source's temporal unit holds them")
+        .containsExactlyElementsOf(sourceUnits);
   }
 
   // streamarr/streamarr-server#399 and ADR 0013: an AV1 profile 10.1 or 10.4 source copies with
@@ -727,7 +730,8 @@ class HdrStreamCopySmokeTest {
           + " of an AV1 profile 10 source but not its profile")
   void shouldDeliverNoDolbyVisionMetadataObuOrRecordWhenTheClientDeclaresOnlyTheAv1Base(
       CompatibleBase base) throws Exception {
-    var source = av1Profile10Source(base);
+    var synthetic = av1Profile10SourceBuilder(av1Profile10SourceName(base), base).build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, av1EntryBuilder().compatibleBases(hdrBases()).build());
 
     assertStoredProbeMatchesRow(av1RowOf(base));
@@ -738,13 +742,12 @@ class HdrStreamCopySmokeTest {
     assertThat(Fmp4Fixture.dolbyVisionRecords(initialization)).isEmpty();
     assertThat(attribute(streamInf(session), "VIDEO-RANGE")).contains(base.name());
     assertThat(deliveredObus(session))
-        .as("each delivered temporal unit's OBUs")
-        .hasSize(SOURCE_FRAMES)
-        .allSatisfy(
-            obus ->
-                assertThat(obus)
-                    .anyMatch(HdrStreamCopySmokeTest::isFrame)
-                    .noneMatch(HdrStreamCopySmokeTest::isT35Metadata));
+        .as(
+            "each delivered temporal unit's OBUs, as the source's temporal unit holds them less its RPU")
+        .containsExactlyElementsOf(
+            synthetic.temporalUnitObus(sourceRoot).stream()
+                .map(obus -> obus.stream().filter(obu -> !isT35Metadata(obu)).toList())
+                .toList());
   }
 
   // streamarr/streamarr-server#399 and ADR 0013: an encode writes neither Dolby Vision nor
@@ -1281,14 +1284,8 @@ class HdrStreamCopySmokeTest {
         .writtenBy(workerFixture.worker(), sourceRoot);
   }
 
-  private Path av1Profile10Source(CompatibleBase base) throws Exception {
-    return av1Profile10Source("av1-profile-10-" + base.name().toLowerCase(Locale.ROOT), base);
-  }
-
-  private Path av1Profile10Source(String name, CompatibleBase base) throws Exception {
-    return av1Profile10SourceBuilder(name, base)
-        .build()
-        .writtenBy(workerFixture.worker(), sourceRoot);
+  private static String av1Profile10SourceName(CompatibleBase base) {
+    return "av1-profile-10-" + base.name().toLowerCase(Locale.ROOT);
   }
 
   private Path decodableAv1Profile10Source(String name, CompatibleBase base) throws Exception {
@@ -1351,10 +1348,10 @@ class HdrStreamCopySmokeTest {
     return unitHex.substring(0, end);
   }
 
-  // The T.35 payloads in front of the temporal unit's first frame or frame header OBU. A temporal
-  // unit without a frame, or with an RPU behind its first frame, reads as a list that no temporal
-  // unit of the source holds.
-  private static List<String> rpusInFrontOfTheFirstFrame(List<Fmp4Fixture.Obu> obus) {
+  // The T.35 payloads in front of the temporal unit's first frame or frame header OBU, and a
+  // marked entry for each one behind it, so a temporal unit without a frame or with an RPU behind
+  // its frame reads differently from one that leads with its RPU.
+  private static List<String> t35PayloadsInFrontOfTheFirstFrame(List<Fmp4Fixture.Obu> obus) {
     var firstFrame =
         IntStream.range(0, obus.size()).filter(index -> isFrame(obus.get(index))).findFirst();
     if (firstFrame.isEmpty()) {

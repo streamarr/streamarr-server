@@ -207,8 +207,8 @@ record SampleCheck(
                   + " temporal unit. The copy lists the record's normalization and delivers av01"
                   + " with a dvvC record of profile 10, its level and compatibility 1 or 4, CODECS"
                   + " from the av1C, the SUPPLEMENTAL-CODECS that the record names and the base's"
-                  + " VIDEO-RANGE. Each delivered temporal unit holds exactly its own numbered OBU, in"
-                  + " front of its first frame.")
+                  + " VIDEO-RANGE. Each delivered temporal unit holds exactly the OBUs of the"
+                  + " source's temporal unit, its own numbered RPU in front of its own frame.")
           .readsSamples(true)
           .build();
 
@@ -221,8 +221,9 @@ record SampleCheck(
           .method(
               "shouldDeliverNoDolbyVisionMetadataObuOrRecordWhenTheClientDeclaresOnlyTheAv1Base")
           .description(
-              "The same AV1 sources, for a client that declares only the base. No delivered temporal"
-                  + " unit holds a T.35 metadata OBU, every one holds its frame, and the"
+              "The same AV1 sources, for a client that declares only the base. Each delivered"
+                  + " temporal unit holds exactly the OBUs of the source's temporal unit less its RPU,"
+                  + " so none holds a T.35 metadata OBU and each holds its own frame, and the"
                   + " initialization segment holds no record.")
           .readsSamples(true)
           .build();
