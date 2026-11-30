@@ -85,7 +85,7 @@ public class SyntheticBitstreams {
     for (var octet : bytes) {
       crc ^= (octet & 0xFF) << 24;
       for (var bit = 0; bit < Byte.SIZE; bit++) {
-        crc = (crc & 0x80000000) != 0 ? (crc << 1) ^ 0x04C11DB7 : crc << 1;
+        crc = (crc & 0x80000000) == 0 ? crc << 1 : (crc << 1) ^ 0x04C11DB7;
       }
     }
 

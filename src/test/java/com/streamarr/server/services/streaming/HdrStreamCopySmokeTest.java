@@ -734,6 +734,7 @@ class HdrStreamCopySmokeTest {
         .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertThat(Fmp4Fixture.sampleSeiMessages(initialization, delivered.playable()))
         .as("each delivered picture's SEI messages")
+        .isNotEmpty()
         .allSatisfy(
             messages -> assertThat(messages).noneMatch(HdrStreamCopySmokeTest::isHdr10Plus));
   }
@@ -1097,9 +1098,9 @@ class HdrStreamCopySmokeTest {
     public String toString() {
       return sourceRecord
           .map(
-              record ->
+              box ->
                   "%s on a %s base from compatibility %d and compression %d"
-                      .formatted(name, base, record.compatibilityId(), record.compression()))
+                      .formatted(name, base, box.compatibilityId(), box.compression()))
           .orElse("%s on a %s base".formatted(name, base));
     }
   }
@@ -1198,13 +1199,13 @@ class HdrStreamCopySmokeTest {
     };
   }
 
-  private Path hevcEncodeSource(
-      String name, CompatibleBase base, DolbyVisionConfigurationBox record) throws Exception {
+  private Path hevcEncodeSource(String name, CompatibleBase base, DolbyVisionConfigurationBox box)
+      throws Exception {
     return SyntheticHdrSource.hevcSourceBuilder()
         .name(name)
         .compatibleBase(base)
         .staticHdrMetadata(base == CompatibleBase.PQ)
-        .dolbyVisionRecord(Optional.of(record))
+        .dolbyVisionRecord(Optional.of(box))
         .rpuHeader(Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_8_1))
         .decodableRpus(true)
         .enhancementLayerUnits(true)

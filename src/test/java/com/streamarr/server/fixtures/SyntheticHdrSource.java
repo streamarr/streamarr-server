@@ -367,9 +367,7 @@ public record SyntheticHdrSource(
 
   // A base layer track's record names no RPU, and its samples hold none.
   private boolean carriesRpus() {
-    return dolbyVisionRecord
-        .map(record -> record.layers().rpuPresent())
-        .orElse(rpuHeader.isPresent());
+    return dolbyVisionRecord.map(box -> box.layers().rpuPresent()).orElse(rpuHeader.isPresent());
   }
 
   // One user data registered message (ITU-T H.265 D.2.6) of the HDR10+ identifier and SMPTE ST

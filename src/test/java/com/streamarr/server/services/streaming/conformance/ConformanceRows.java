@@ -140,7 +140,7 @@ class ConformanceRows {
         .construction(
             "HEVC Main 10 under hvc1 in MP4, a profile 5 record of level 3 with compatibility 0, no"
                 + " compatible base, and an RPU at the end of each picture's sample.")
-        .source(hevc(withRecord(record(5, 0), CompatibleBase.NONE)).build().probe())
+        .source(hevc(withRecord(configurationOf(5, 0), CompatibleBase.NONE)).build().probe())
         .expected(PROFILE_5)
         .sampleChecks(
             Map.of(OutputKind.DOLBY_VISION_COPY, List.of(SampleCheck.SERVER_PROFILE_5_KEPT)))
@@ -179,7 +179,7 @@ class ConformanceRows {
         .construction(
             "HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with"
                 + " compatibility 1, and an RPU at the end of each picture's sample.")
-        .source(hevc(withRecord(record(8, 1), CompatibleBase.PQ)).build().probe())
+        .source(hevc(withRecord(configurationOf(8, 1), CompatibleBase.PQ)).build().probe())
         .expected(PROFILE_8_1)
         .sampleChecks(profile8Checks())
         .build();
@@ -193,7 +193,7 @@ class ConformanceRows {
         .construction(
             "HEVC Main 10 under hvc1 in MP4, BT.709 transfer, a profile 8 record of level 3 with"
                 + " compatibility 2, and an RPU at the end of each picture's sample.")
-        .source(hevc(withRecord(record(8, 2), CompatibleBase.SDR)).build().probe())
+        .source(hevc(withRecord(configurationOf(8, 2), CompatibleBase.SDR)).build().probe())
         .expected(
             Expectations.builder()
                 .tvos(copyingTheSdrBase())
@@ -213,7 +213,7 @@ class ConformanceRows {
         .construction(
             "HEVC Main 10 under hvc1 in MP4, HLG transfer, a profile 8 record of level 3 with"
                 + " compatibility 4, and an RPU at the end of each picture's sample.")
-        .source(hevc(withRecord(record(8, 4), CompatibleBase.HLG)).build().probe())
+        .source(hevc(withRecord(configurationOf(8, 4), CompatibleBase.HLG)).build().probe())
         .expected(
             Expectations.builder()
                 .tvos(keeping(DolbyVisionProfile.PROFILE_8_4))
@@ -237,7 +237,7 @@ class ConformanceRows {
             SourceProbe.builder()
                 .codec(ProbedCodecFamily.H264)
                 .codecString(H264_HIGH)
-                .dynamicRange(withRecord(record(9, 2), CompatibleBase.SDR))
+                .dynamicRange(withRecord(configurationOf(9, 2), CompatibleBase.SDR))
                 .build()
                 .probe())
         .expected(everyClient(copyingTheSdrBase()))
@@ -253,7 +253,7 @@ class ConformanceRows {
         .construction(
             "AV1 Main 10-bit in MP4, a profile 10 record of level 3 with compatibility 0, no"
                 + " compatible base, and an RPU in front of each frame.")
-        .source(av1(withRecord(record(10, 0), CompatibleBase.NONE)).build().probe())
+        .source(av1(withRecord(configurationOf(10, 0), CompatibleBase.NONE)).build().probe())
         .expected(ENCODED_TO_PQ)
         .sampleChecks(Map.of())
         .plumbingOnly(true)
@@ -275,7 +275,9 @@ class ConformanceRows {
                 + compatibilityId
                 + ", and an RPU in front of each frame.")
         .source(
-            av1(withRecord(record(10, compatibilityId), profile.compatibleBase())).build().probe())
+            av1(withRecord(configurationOf(10, compatibilityId), profile.compatibleBase()))
+                .build()
+                .probe())
         .expected(
             Expectations.builder()
                 .tvos(encoding(range))
@@ -305,7 +307,7 @@ class ConformanceRows {
             hevc(new VideoDynamicRange(
                     CompatibleBase.PQ,
                     Presence.PRESENT,
-                    withRecord(record(8, 1), CompatibleBase.PQ).dolbyVision()))
+                    withRecord(configurationOf(8, 1), CompatibleBase.PQ).dolbyVision()))
                 .build()
                 .probe())
         .expected(
@@ -334,7 +336,7 @@ class ConformanceRows {
         .construction(
             "HEVC Main 10 under hvc1 in MP4, PQ transfer, a profile 8 record of level 3 with"
                 + " compatibility 6, and an RPU at the end of each picture's sample.")
-        .source(hevc(withRecord(record(8, 6), CompatibleBase.PQ)).build().probe())
+        .source(hevc(withRecord(configurationOf(8, 6), CompatibleBase.PQ)).build().probe())
         .expected(PROFILE_8_1)
         .sampleChecks(profile8Checks())
         .build();
@@ -349,7 +351,7 @@ class ConformanceRows {
             "HEVC Main 10 under hvc1 in MP4, BT.709 transfer, a profile 8 record of level 3 whose"
                 + " compatibility 1 claims a PQ base, and an RPU at the end of each picture's"
                 + " sample.")
-        .source(hevc(withRecord(record(8, 1), CompatibleBase.SDR)).build().probe())
+        .source(hevc(withRecord(configurationOf(8, 1), CompatibleBase.SDR)).build().probe())
         .expected(everyClient(encoding(VideoRange.SDR)))
         .sampleChecks(Map.of())
         .build();
@@ -371,7 +373,7 @@ class ConformanceRows {
                 + " descriptor's metadata compression, which only a copy would normalize. The"
                 + " stored probe outcome holds no metadata compression field.")
         .source(
-            hevc(withRecord(record(8, 1), CompatibleBase.PQ))
+            hevc(withRecord(configurationOf(8, 1), CompatibleBase.PQ))
                 .codecString(HEVC_UNDER_HEV1)
                 .containerFormat("mpegts")
                 .build()
@@ -484,7 +486,8 @@ class ConformanceRows {
 
   // A stream with the property issue DOLBY_VISION_RPU_STARTS_SAMPLE is never copied.
   private static ConformanceRow rpusThatStartTheirSamples() {
-    var profile81 = (DolbyVision.Present) withRecord(record(8, 1), CompatibleBase.PQ).dolbyVision();
+    var profile81 =
+        (DolbyVision.Present) withRecord(configurationOf(8, 1), CompatibleBase.PQ).dolbyVision();
     return ConformanceRow.builder()
         .title("HEVC with DOLBY_VISION_RPU_STARTS_SAMPLE")
         .construction(
@@ -522,7 +525,7 @@ class ConformanceRows {
         .build();
   }
 
-  private static DolbyVisionConfiguration.DolbyVisionConfigurationBuilder record(
+  private static DolbyVisionConfiguration.DolbyVisionConfigurationBuilder configurationOf(
       int profile, int compatibilityId) {
     return DolbyVisionConfiguration.builder()
         .profile(OptionalInt.of(profile))
@@ -535,8 +538,8 @@ class ConformanceRows {
   // A probe reads the RPU of each picture at the end of its sample; an AV1 RPU sits in front of its
   // frame, so the probe names no placement for AV1.
   private static VideoDynamicRange withRecord(
-      DolbyVisionConfiguration.DolbyVisionConfigurationBuilder record, CompatibleBase base) {
-    var configuration = record.build();
+      DolbyVisionConfiguration.DolbyVisionConfigurationBuilder declared, CompatibleBase base) {
+    var configuration = declared.build();
     var placement =
         configuration.profile().getAsInt() == 10
             ? DolbyVisionRpuPlacement.UNSPECIFIED
@@ -569,7 +572,7 @@ class ConformanceRows {
         CompatibleBase.PQ,
         Presence.ABSENT,
         DolbyVision.Present.builder()
-            .declared(Optional.of(record(7, 6).enhancementLayer(true).build()))
+            .declared(Optional.of(configurationOf(7, 6).enhancementLayer(true).build()))
             .observedRpu(Presence.PRESENT)
             .firstRpuHeader(
                 Optional.of(
@@ -588,7 +591,7 @@ class ConformanceRows {
         CompatibleBase.PQ,
         Presence.ABSENT,
         DolbyVision.Present.builder()
-            .declared(Optional.of(record(profile, compatibilityId).rpu(false).build()))
+            .declared(Optional.of(configurationOf(profile, compatibilityId).rpu(false).build()))
             .observedRpu(Presence.ABSENT)
             .build());
   }

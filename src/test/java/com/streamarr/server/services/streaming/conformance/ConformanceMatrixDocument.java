@@ -98,10 +98,12 @@ class ConformanceMatrixDocument {
   private static String clients() {
     var text = new StringBuilder("== Clients\n\n");
     text.append(
-        "Each column is the declaration that the client's code on its main branch sends with an"
-            + " HDR display, under the platform answers that the column names. A declaration"
-            + " lives in `ConformanceClient` and changes only by hand, together with its"
-            + " provenance.\n\n");
+        """
+        Each column is the declaration that the client's code on its main branch sends with an \
+        HDR display, under the platform answers that the column names. A declaration lives in \
+        `ConformanceClient` and changes only by hand, together with its provenance.
+
+        """);
     for (var client : ConformanceClient.values()) {
       text.append(client.getTitle()).append("::\n").append(client.getProvenance()).append("\n");
     }
