@@ -524,6 +524,31 @@ If the line shows `GPU=false`, run `nvidia-smi` in the worker container, for exa
 If that command fails, the container has no GPU. Check the toolkit setup and the reservation.
 If it lists the GPU, check that the request includes the `video` capability.
 
+=== CUDA compile cache
+
+The NVIDIA driver compiles the worker's CUDA filters the first time an FFmpeg in the container loads them, and caches the result in `$HOME/.nv/ComputeCache`.
+`HOME` is `/home/cnb` for the image's own user and `/home/ubuntu` for user 1000, which the example manifest runs as. Both are writable by default.
+
+On a read-only root filesystem, such as `docker run --read-only` or `readOnlyRootFilesystem: true`, the driver caches nothing.
+Every FFmpeg that loads the filters then compiles them again: the GPU reshape test encode at each worker start and each retest of it, and every profile 5 job that reshapes on the GPU.
+On a busy host the compile can make the startup test outlast its deadline, so it shows `gpuDolbyVisionReshape=UNFINISHED` and runs again at the next recheck.
+Set `CUDA_CACHE_PATH` to a writable volume, such as an `emptyDir`, which also keeps the cache when the container restarts in its pod:
+
+[source,yaml]
+----
+      containers:
+        - name: worker
+          env:
+            - name: CUDA_CACHE_PATH
+              value: /cuda-cache
+          volumeMounts:
+            - name: cuda-cache
+              mountPath: /cuda-cache
+      volumes:
+        - name: cuda-cache
+          emptyDir: {}
+----
+
 == Validate the mesh
 
 link:../deploy/kubernetes/test/README.md[The isolated mesh test] creates a temporary kind cluster and runs the real worker-session service behind Istio.
