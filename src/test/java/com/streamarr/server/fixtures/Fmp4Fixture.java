@@ -163,17 +163,19 @@ public final class Fmp4Fixture {
   }
 
   /**
-   * Each sample's NAL units of the type, in order, each as upper-case hex with its two-byte header
-   * and any emulation prevention bytes, for media that {@link #sampleNalUnitTypes} reads.
+   * Each sample's NAL units of the type, in order, each as upper-case hex with its header and any
+   * emulation prevention bytes, for media that {@link #sampleNalUnitTypes} reads. An avc1 sample
+   * entry takes H.264's NAL unit types, and an HEVC one HEVC's.
    */
   public static List<List<String>> sampleNalUnitsOfType(
       byte[] initialization, byte[] media, int type) {
     var hex = HexFormat.of().withUpperCase();
+    var avc = isAvc(videoSampleEntry(initialization));
     return sampleNalUnits(initialization, media).stream()
         .map(
             units ->
                 units.stream()
-                    .filter(unit -> nalUnitType(unit) == type)
+                    .filter(unit -> nalUnitType(unit, avc) == type)
                     .map(hex::formatHex)
                     .toList())
         .toList();
@@ -181,9 +183,27 @@ public final class Fmp4Fixture {
 
   // Each sample's NAL units, each without its length.
   private static List<List<byte[]>> sampleNalUnits(byte[] initialization, byte[] media) {
-    var hvcC = videoSampleEntry(initialization).visualChild("hvcC").payload();
-    var lengthSize = (hvcC.get(21) & 0x03) + 1;
-    var samples = new ArrayList<List<byte[]>>();
+    var lengthSize = nalUnitLengthSize(videoSampleEntry(initialization));
+    return sampleBytes(media).stream().map(sample -> nalUnitsOf(sample, lengthSize)).toList();
+  }
+
+  // ISO/IEC 14496-15 5.3.2.1.2 and 8.3.2.1.2: lengthSizeMinusOne sits in the low 2 bits of the
+  // avcC's fifth byte and of the hvcC's 22nd.
+  private static int nalUnitLengthSize(Box sampleEntry) {
+    if (isAvc(sampleEntry)) {
+      return (sampleEntry.visualChild("avcC").payload().get(4) & 0x03) + 1;
+    }
+
+    return (sampleEntry.visualChild("hvcC").payload().get(21) & 0x03) + 1;
+  }
+
+  private static boolean isAvc(Box sampleEntry) {
+    return sampleEntry.type().equals("avc1");
+  }
+
+  // Each sample's bytes, from the run that precedes each mdat.
+  private static List<ByteBuffer> sampleBytes(byte[] media) {
+    var samples = new ArrayList<ByteBuffer>();
     var run = new TrackRun(-1, List.of());
     var boxStart = 0L;
     for (var box : boxes(ByteBuffer.wrap(media))) {
@@ -200,7 +220,7 @@ public final class Fmp4Fixture {
             .as("the sample sizes of the run that precedes the mdat")
             .isEqualTo(data.remaining());
         for (var size : run.sampleSizes()) {
-          samples.add(nalUnitsOf(data.slice(data.position(), size), lengthSize));
+          samples.add(data.slice(data.position(), size));
           data.position(data.position() + size);
         }
       }
@@ -209,6 +229,70 @@ public final class Fmp4Fixture {
     }
 
     return samples;
+  }
+
+  /**
+   * Each av01 sample's OBUs (AV1 5.3), in order, each with its type and its payload after its
+   * header and size field, for media that {@link #sampleNalUnitTypes} reads.
+   */
+  public static List<List<Obu>> sampleObus(byte[] initialization, byte[] media) {
+    assertThat(videoSampleEntryType(initialization)).as("the video sample entry").isEqualTo("av01");
+    return sampleBytes(media).stream().map(Fmp4Fixture::obusOf).toList();
+  }
+
+  /** An OBU's type (AV1 6.2.2) and its payload as upper-case hex. */
+  public record Obu(int type, String payloadHex) {}
+
+  private static List<Obu> obusOf(ByteBuffer sample) {
+    var reading = sample.duplicate();
+    var obus = new ArrayList<Obu>();
+    while (reading.hasRemaining()) {
+      var header = Byte.toUnsignedInt(reading.get());
+      assertThat(header & 0x02).as("the OBU's obu_has_size_field").isNotZero();
+      if ((header & 0x04) != 0) {
+        reading.get();
+      }
+
+      var payload = new byte[leb128(reading)];
+      reading.get(payload);
+      obus.add(new Obu((header >> 3) & 0x0F, HexFormat.of().withUpperCase().formatHex(payload)));
+    }
+
+    return obus;
+  }
+
+  // An unsigned value, 7 bits a byte, least significant first (AV1 4.10.5).
+  private static int leb128(ByteBuffer reading) {
+    var value = 0;
+    var shift = 0;
+    int octet;
+    do {
+      octet = Byte.toUnsignedInt(reading.get());
+      value |= (octet & 0x7F) << shift;
+      shift += 7;
+    } while ((octet & 0x80) != 0);
+
+    return value;
+  }
+
+  /** The colour description of the video sample entry's nclx colr box (ISO/IEC 14496-12 12.1.5). */
+  public static ColourDescription colourDescription(byte[] initialization) {
+    var colr = videoSampleEntry(initialization).visualChild("colr").payload();
+    var type = new byte[4];
+    colr.get(type);
+    assertThat(new String(type, StandardCharsets.US_ASCII)).as("the colr type").isEqualTo("nclx");
+    return new ColourDescription(
+        Short.toUnsignedInt(colr.getShort()),
+        Short.toUnsignedInt(colr.getShort()),
+        Short.toUnsignedInt(colr.getShort()));
+  }
+
+  /** The ITU-T H.273 colour primaries, transfer characteristics and matrix coefficients. */
+  public record ColourDescription(int primaries, int transfer, int matrix) {}
+
+  /** The NAL unit types of the hvcC arrays, which hold the parameter sets, in order. */
+  public static List<Integer> hvccNalUnitTypes(byte[] initialization) {
+    return hvccNalUnits(initialization).stream().map(Fmp4Fixture::nalUnitType).toList();
   }
 
   // Where a track run's first sample starts in the media, and the size of each of its samples.
@@ -323,6 +407,11 @@ public final class Fmp4Fixture {
 
   private static int nalUnitType(byte[] unit) {
     return nalUnitType(Byte.toUnsignedInt(unit[0]));
+  }
+
+  // ITU-T H.264 7.3.1 and H.265 7.3.1.2.
+  private static int nalUnitType(byte[] unit, boolean avc) {
+    return avc ? unit[0] & 0x1F : nalUnitType(unit);
   }
 
   private static int nalUnitType(int firstHeaderByte) {

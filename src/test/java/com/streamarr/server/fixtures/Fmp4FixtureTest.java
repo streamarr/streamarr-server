@@ -244,6 +244,75 @@ class Fmp4FixtureTest {
 
   @Test
   @DisplayName(
+      "Should read each sample's NAL units of an H.264 type when the sample entry is avc1, whose"
+          + " NAL unit header is one byte")
+  void shouldReadEachSamplesNalUnitsOfAnH264TypeWhenTheSampleEntryIsAvc1() {
+    // An HEVC reader would take 0x1C for type 14 and find no unit of type 28.
+    var idrSlice = HexFormat.of().parseHex("00000003658884");
+    var rpu = HexFormat.of().parseHex("000000051C1900077F");
+    var slice = HexFormat.of().parseHex("00000003419A01");
+    var avcC = box("avcC", HexFormat.of().parseHex("01640028FFE000"));
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 2, 0, 1, 16, 1, 7));
+    media.writeBytes(box("mdat", idrSlice, rpu, slice));
+
+    assertThat(
+            Fmp4Fixture.sampleNalUnitsOfType(
+                hevcInitialization("avc1", avcC), media.toByteArray(), 28))
+        .containsExactly(List.of("1C1900077F"), List.of());
+  }
+
+  @Test
+  @DisplayName(
+      "Should read each sample's OBUs with their types and payloads when the sample entry is av01")
+  void shouldReadEachSamplesObusWhenTheSampleEntryIsAv01() {
+    // A temporal delimiter, a metadata OBU and a frame OBU, each with its size field (AV1 5.3).
+    var first = HexFormat.of().parseHex("1200" + "2A0304B580" + "3202ABCD");
+    var second = HexFormat.of().parseHex("1200" + "3201EF");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 2, 0, 1, 11, 1, 5));
+    media.writeBytes(box("mdat", first, second));
+
+    assertThat(
+            Fmp4Fixture.sampleObus(
+                hevcInitialization("av01", box("av1C", HexFormat.of().parseHex("81000C00"))),
+                media.toByteArray()))
+        .containsExactly(
+            List.of(
+                new Fmp4Fixture.Obu(2, ""),
+                new Fmp4Fixture.Obu(5, "04B580"),
+                new Fmp4Fixture.Obu(6, "ABCD")),
+            List.of(new Fmp4Fixture.Obu(2, ""), new Fmp4Fixture.Obu(6, "EF")));
+  }
+
+  @Test
+  @DisplayName(
+      "Should read the primaries, transfer and matrix when the sample entry carries an nclx colr"
+          + " box")
+  void shouldReadThePrimariesTransferAndMatrixWhenTheSampleEntryCarriesAnNclxColrBox() {
+    var colr = box("colr", HexFormat.of().parseHex("6E636C78" + "0009" + "0010" + "0009" + "00"));
+
+    assertThat(
+            Fmp4Fixture.colourDescription(
+                hevcInitialization(
+                    "hvc1", box("hvcC", hvcc(MAIN_10_FIELDS, 30, new byte[0])), colr)))
+        .isEqualTo(new Fmp4Fixture.ColourDescription(9, 16, 9));
+  }
+
+  @Test
+  @DisplayName("Should read the parameter sets' NAL unit types when the hvcC holds an array")
+  void shouldReadTheParameterSetsNalUnitTypesWhenTheHvccHoldsAnArray() {
+    // One array of one VPS, a NAL unit of type 32 behind its 2-byte length.
+    var arrays = HexFormat.of().parseHex("A0" + "0001" + "0002" + "4001");
+
+    assertThat(
+            Fmp4Fixture.hvccNalUnitTypes(
+                hevcInitialization("dvh1", box("hvcC", hvcc(MAIN_10_FIELDS, 30, arrays)))))
+        .containsExactly(32);
+  }
+
+  @Test
+  @DisplayName(
       "Should refuse to read the samples when the track run's data offset points past the mdat")
   void shouldRefuseToReadTheSamplesWhenTheTrackRunsDataOffsetPointsPastTheMdat() {
     var media = new ByteArrayOutputStream();
