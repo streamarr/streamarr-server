@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.ContentLightLevel;
 import com.streamarr.server.domain.streaming.MasteringDisplayColorVolume;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,6 +93,7 @@ public record SyntheticHdrSource(
   private static final byte[] KEYFRAME_NUMBER_UUID =
       HexFormat.of().parseHex("5354524541D4A3525246524D4E554D42");
   private static final int RPU_TYPE = 62;
+  private static final int ACCESS_UNIT_DELIMITER = 35;
   private static final int RPU_NAL_PREFIX = 25;
   private static final int ENHANCEMENT_LAYER_TYPE = 63;
 
@@ -198,11 +200,9 @@ public record SyntheticHdrSource(
   /** Writes the source under the worker's source root, where the worker reads it. */
   public Path writtenBy(WorkerContainerFixture worker, Path sourceRoot) throws Exception {
     var elementary = worker.generateMedia(sourceRoot.resolve(name + ".hevc"), encodeArguments());
-    if (carriesRpus() || hdr10PlusMessages || numberedKeyframeMessages) {
+    if (addsUnits()) {
       elementary =
-          Files.write(
-              sourceRoot.resolve(name + "-with-added-units.hevc"),
-              withAddedUnits(Files.readAllBytes(elementary)));
+          Files.write(elementaryStream(sourceRoot), withAddedUnits(Files.readAllBytes(elementary)));
     }
 
     var muxing =
@@ -226,6 +226,31 @@ public record SyntheticHdrSource(
         sourceRoot.resolve(name + ".mp4"),
         SyntheticBitstreams.withSampleEntryChild(
             Files.readAllBytes(muxed), sampleEntry, dolbyVisionRecord.get().box()));
+  }
+
+  /**
+   * The NAL units of each access unit that the written source muxed, as upper-case hex, in decode
+   * order: what a copy that rewrites no sample delivers as each sample.
+   */
+  public List<List<String>> accessUnitsHex(Path sourceRoot) throws IOException {
+    var annexB =
+        Files.readAllBytes(
+            addsUnits() ? elementaryStream(sourceRoot) : sourceRoot.resolve(name + ".hevc"));
+    return SyntheticBitstreams.accessUnitsOf(
+        annexB, unit -> ((Byte.toUnsignedInt(unit[0]) >> 1) & 0x3F) == ACCESS_UNIT_DELIMITER);
+  }
+
+  /** The RPU NAL unit behind the picture in decode order, as upper-case hex. */
+  public String rpuHexOf(int picture) {
+    return HexFormat.of().withUpperCase().formatHex(rpuOf(picture));
+  }
+
+  private boolean addsUnits() {
+    return carriesRpus() || hdr10PlusMessages || numberedKeyframeMessages;
+  }
+
+  private Path elementaryStream(Path sourceRoot) {
+    return sourceRoot.resolve(name + "-with-added-units.hevc");
   }
 
   private List<String> encodeArguments() {

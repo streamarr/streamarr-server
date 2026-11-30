@@ -63,6 +63,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.IntFunction;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -266,14 +267,14 @@ class HdrStreamCopySmokeTest {
           + " delivers when the client declares the source's profile")
   void shouldAnnounceTheNormalizedRecordAndSampleEntryThatTheCopyDeliversWhenTheClientDeclares(
       DolbyVisionCopy copy) throws Exception {
-    var source =
+    var synthetic =
         SyntheticHdrSource.hevcSourceBuilder()
             .name(copy.name())
             .compatibleBase(copy.base())
             .dolbyVisionRecord(copy.sourceRecord())
             .rpuHeader(copy.rpuHeader())
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+            .build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session =
         sessionFor(
             source,
@@ -308,9 +309,9 @@ class HdrStreamCopySmokeTest {
               assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
               assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
             });
-    assertThat(deliveredRpuNumbers(session, RPU_TYPE))
-        .as("each delivered picture's RPU, numbered by the source picture that it describes")
-        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
+    assertThat(deliveredRpus(session, RPU_TYPE))
+        .as("each delivered picture's RPU, as the source wrote it behind that picture")
+        .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
   }
 
   // streamarr/streamarr-server#399 and #501: a profile 8.2 copy keeps its RPUs under the SDR base's
@@ -320,13 +321,13 @@ class HdrStreamCopySmokeTest {
       "Should deliver each picture's own RPU under hvc1 and announce only the SDR base when the"
           + " copied source is profile 8.2")
   void shouldDeliverEachPicturesOwnRpuUnderHvc1WhenTheCopiedSourceIsProfile82() throws Exception {
-    var source =
+    var synthetic =
         SyntheticHdrSource.hevcSourceBuilder()
             .name("profile-8.2")
             .compatibleBase(CompatibleBase.SDR)
             .dolbyVisionRecord(Optional.of(profile8Record(2, 0)))
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+            .build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().build());
 
     assertThat(plannedCopy(session).bitstreamRewrites()).isEmpty();
@@ -337,9 +338,10 @@ class HdrStreamCopySmokeTest {
         .contains(Fmp4Fixture.hevcCodecString(initialization));
     assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
     assertThat(attribute(streamInf, "VIDEO-RANGE")).contains("SDR");
-    assertThat(deliveredRpuNumbers(session, RPU_TYPE))
-        .as("each delivered picture's RPU, numbered by the source picture that it describes")
-        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
+    assertThat(deliveredSampleUnits(session))
+        .as("each delivered sample's NAL units, as the source's access unit holds them")
+        .hasSize(SOURCE_FRAMES)
+        .containsExactlyElementsOf(synthetic.accessUnitsHex(sourceRoot));
   }
 
   static Stream<DolbyVisionCopy> dolbyVisionCopies() {
@@ -491,7 +493,7 @@ class HdrStreamCopySmokeTest {
           + " record that CODECS names when the client declares profile 5")
   void shouldDeliverEachPicturesOwnRpuUnderDvh1WhenTheClientDeclaresProfile5(Profile5Copy copy)
       throws Exception {
-    var source =
+    var synthetic =
         SyntheticHdrSource.hevcSourceBuilder()
             .name(copy.name())
             .compatibleBase(CompatibleBase.NONE)
@@ -499,8 +501,8 @@ class HdrStreamCopySmokeTest {
             .inBandParameterSets(copy.inBandParameterSets())
             .dolbyVisionRecord(copy.sourceRecord())
             .rpuHeader(copy.rpuHeader())
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+            .build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     assertThat(Fmp4Fixture.hvccArrays(Files.readAllBytes(source)))
         .as("the source's %s parameter set arrays", copy.sampleEntry())
         .filteredOn(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
@@ -554,9 +556,9 @@ class HdrStreamCopySmokeTest {
               assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
               assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
             });
-    assertThat(deliveredRpuNumbers(session, RPU_TYPE))
-        .as("each delivered picture's RPU, numbered by the source picture that it describes")
-        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
+    assertThat(deliveredRpus(session, RPU_TYPE))
+        .as("each delivered picture's RPU, as the source wrote it behind that picture")
+        .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
   }
 
   static Stream<Profile5Copy> profile5Copies() {
@@ -590,7 +592,7 @@ class HdrStreamCopySmokeTest {
       "Should deliver each picture's own RPU under avc1 and announce only the SDR base when the"
           + " copied source is profile 9")
   void shouldDeliverEachPicturesOwnRpuUnderAvc1WhenTheCopiedSourceIsProfile9() throws Exception {
-    var source =
+    var synthetic =
         SyntheticAvcSource.avcSourceBuilder()
             .name("profile-9")
             .dolbyVisionRecord(
@@ -600,8 +602,8 @@ class HdrStreamCopySmokeTest {
                     .compatibilityId(2)
                     .compression(0)
                     .build())
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+            .build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, h264EntryBuilder().build());
 
     assertThat(plannedCopy(session).bitstreamRewrites()).isEmpty();
@@ -611,9 +613,13 @@ class HdrStreamCopySmokeTest {
     assertThat(attribute(streamInf, "CODECS")).contains(Fmp4Fixture.avcCodecString(initialization));
     assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
     assertThat(attribute(streamInf, "VIDEO-RANGE")).contains("SDR");
-    assertThat(deliveredRpuNumbers(session, H264_RPU_TYPE))
-        .as("each delivered picture's RPU, numbered by the source picture that it describes")
-        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
+    assertThat(deliveredSampleUnits(session))
+        .as("each delivered sample's NAL units, as the source's access unit holds them")
+        .hasSize(SOURCE_FRAMES)
+        .containsExactlyElementsOf(synthetic.accessUnitsHex(sourceRoot));
+    assertThat(deliveredRpus(session, H264_RPU_TYPE))
+        .as("each delivered picture's RPU, as the source wrote it behind that picture")
+        .containsExactlyElementsOf(eachPicturesOwnRpu(SyntheticAvcSource::rpuHexOf));
   }
 
   // streamarr/streamarr-server#399 and ADR 0013: an AV1 profile 10.1 or 10.4 copy for a client that
@@ -864,7 +870,8 @@ class HdrStreamCopySmokeTest {
           + " declares the profile 8.1 source's Dolby Vision but not HDR10+")
   void shouldDeliverNoHdr10PlusMessageAndEachRpuWhenTheClientDeclaresTheDolbyVisionButNotHdr10Plus()
       throws Exception {
-    var source = profile81WithHdr10Plus().build().writtenBy(workerFixture.worker(), sourceRoot);
+    var synthetic = profile81WithHdr10Plus().build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session =
         sessionFor(
             source,
@@ -889,9 +896,9 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .allSatisfy(types -> assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE));
-    assertThat(deliveredRpuNumbers(session, RPU_TYPE))
-        .as("each delivered picture's RPU, numbered by the source picture that it describes")
-        .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
+    assertThat(deliveredRpus(session, RPU_TYPE))
+        .as("each delivered picture's RPU, as the source wrote it behind that picture")
+        .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
   }
 
   // streamarr/streamarr-server#399: a copy that strips Dolby Vision keeps HDR10+ for a client that
@@ -1448,10 +1455,9 @@ class HdrStreamCopySmokeTest {
         .toList();
   }
 
-  // The synthetic sources number each RPU in its second-to-last byte with its picture's place in
-  // decode order, modulo 256, so an RPU moved to another picture or repeated shows as a wrong
-  // number.
-  private List<List<Integer>> deliveredRpuNumbers(StreamSession session, int rpuType) {
+  // Each delivered RPU whole, its NAL unit header included, so an RPU that moves to another
+  // picture, repeats or changes differs from the source's RPU for that picture.
+  private List<List<String>> deliveredRpus(StreamSession session, int rpuType) {
     var sessionId = session.getSessionId();
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
@@ -1464,17 +1470,30 @@ class HdrStreamCopySmokeTest {
                         segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)),
                     rpuType)
                     .stream())
-        .map(rpus -> rpus.stream().map(HdrStreamCopySmokeTest::rpuNumberOf).toList())
         .toList();
   }
 
-  private static int rpuNumberOf(String rpuHex) {
-    return Integer.parseInt(rpuHex.substring(rpuHex.length() - 4, rpuHex.length() - 2), 16);
+  private List<List<String>> deliveredSampleUnits(StreamSession session) {
+    var sessionId = session.getSessionId();
+    var initialization = deliveredInitializationSegment(session);
+    return IntStream.range(0, mediaSegmentCount(session))
+        .boxed()
+        .flatMap(
+            segment ->
+                Fmp4Fixture.sampleNalUnitsHex(
+                    initialization,
+                    StoredSegments.bytes(
+                        segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                    .stream())
+        .toList();
   }
 
-  // libx265 writes no B-frames here, so decode order is picture order and the copy keeps it.
-  private static List<List<Integer>> eachPicturesOwnRpuNumber() {
-    return IntStream.range(0, SOURCE_FRAMES).mapToObj(picture -> List.of(picture % 256)).toList();
+  // libx265 and libx264 write no B-frames here, so decode order is picture order and the copy
+  // keeps it.
+  private static List<List<String>> eachPicturesOwnRpu(IntFunction<String> rpuOfPicture) {
+    return IntStream.range(0, SOURCE_FRAMES)
+        .mapToObj(picture -> List.of(rpuOfPicture.apply(picture)))
+        .toList();
   }
 
   private List<List<Integer>> segmentSamples(StreamSession session, int segment) {

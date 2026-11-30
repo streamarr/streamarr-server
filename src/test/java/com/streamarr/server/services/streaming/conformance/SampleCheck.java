@@ -36,9 +36,9 @@ record SampleCheck(
               "Profile 8.1 and 8.4 sources from libx265 with a synthetic RPU behind each picture, whose"
                   + " records name compatibility 6 or 4 and compression 3, and a profile 8.1 source"
                   + " without a record whose RPUs carry a header that names the profile. Each picture"
-                  + " keeps one RPU as its sample's last NAL unit, numbered as the source picture that"
-                  + " it describes, and the initialization segment holds the normalized record that"
-                  + " SUPPLEMENTAL-CODECS names.")
+                  + " keeps one RPU as its sample's last NAL unit, byte for byte the RPU that the source"
+                  + " wrote behind that picture, and the initialization segment holds the normalized"
+                  + " record that SUPPLEMENTAL-CODECS names.")
           .readsSamples(true)
           .build();
 
@@ -67,7 +67,8 @@ record SampleCheck(
           .description(
               "A profile 8.1 source from libx265 with a synthetic RPU and a constructed HDR10+ message for"
                   + " each picture. No sample holds an HDR10+ message, and each picture keeps one RPU as"
-                  + " its sample's last NAL unit, numbered as the source picture that it describes.")
+                  + " its sample's last NAL unit, byte for byte the RPU that the source wrote behind"
+                  + " that picture.")
           .readsSamples(true)
           .build();
 
@@ -83,7 +84,8 @@ record SampleCheck(
                   + " compatibility 2 and a synthetic RPU behind each picture, copied for a client that"
                   + " declares only SDR HEVC. The copy lists no rewrite, the initialization segment holds"
                   + " an hvc1 sample entry, the playlist names CODECS from it, VIDEO-RANGE=SDR and no"
-                  + " SUPPLEMENTAL-CODECS, and each picture keeps the RPU numbered as its own picture.")
+                  + " SUPPLEMENTAL-CODECS, and each delivered sample holds exactly the NAL units of the"
+                  + " source's access unit, its RPU included.")
           .readsSamples(true)
           .build();
 
@@ -133,7 +135,8 @@ record SampleCheck(
                   + " delivers a dvh1 entry whose hvcC holds the VPS, SPS and PPS in complete arrays"
                   + " of NAL units with payloads of their type,"
                   + " the profile 5 record at the level that CODECS names, and in each picture's"
-                  + " sample one picture and its own numbered RPU as the last NAL unit. The check"
+                  + " sample one picture and, as the last NAL unit, byte for byte the RPU that the"
+                  + " source wrote behind it. The check"
                   + " does not read whether the samples also carry parameter sets.")
           .readsSamples(true)
           .build();
@@ -181,7 +184,8 @@ record SampleCheck(
               "A profile 9 source from libx264 with BT.709 colours, a profile 9 record with"
                   + " compatibility 2 and a synthetic RPU, a NAL unit of type 28, behind each picture."
                   + " The copy lists no rewrite, delivers avc1, CODECS from it, VIDEO-RANGE=SDR and no"
-                  + " SUPPLEMENTAL-CODECS, and each picture keeps the RPU numbered as its own picture.")
+                  + " SUPPLEMENTAL-CODECS, and each delivered sample holds exactly the NAL units of the"
+                  + " source's access unit, its RPU included.")
           .readsSamples(true)
           .build();
 

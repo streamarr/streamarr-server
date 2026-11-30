@@ -7,8 +7,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
 
 /** Bitstream and MP4 box writing that the synthetic sources share. */
@@ -90,6 +92,23 @@ public class SyntheticBitstreams {
     }
 
     return crc;
+  }
+
+  // The Annex B stream's access units, each split before an access unit delimiter, as the NAL
+  // units'
+  // upper-case hex.
+  static List<List<String>> accessUnitsOf(byte[] annexB, Predicate<byte[]> isDelimiter) {
+    var hex = HexFormat.of().withUpperCase();
+    var units = new ArrayList<List<String>>();
+    for (var unit : nalUnitsOf(annexB)) {
+      if (isDelimiter.test(unit) || units.isEmpty()) {
+        units.add(new ArrayList<>());
+      }
+
+      units.getLast().add(hex.formatHex(unit));
+    }
+
+    return units.stream().map(List::copyOf).toList();
   }
 
   static List<byte[]> nalUnitsOf(byte[] annexB) {
