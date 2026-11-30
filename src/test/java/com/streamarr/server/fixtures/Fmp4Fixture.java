@@ -144,8 +144,20 @@ public final class Fmp4Fixture {
    * base layer and a temporal identifier, as a decoder requires (7.4.2.2).
    */
   public static List<List<SeiMessage>> hvccSeiMessages(byte[] initialization) {
+    return hvccSeiMessagesOfType(initialization, PREFIX_SEI);
+  }
+
+  /**
+   * The messages of each suffix SEI NAL unit in the video sample entry's hvcC, in order, read as
+   * {@link #hvccSeiMessages} reads a prefix unit's.
+   */
+  public static List<List<SeiMessage>> hvccSuffixSeiMessages(byte[] initialization) {
+    return hvccSeiMessagesOfType(initialization, SUFFIX_SEI);
+  }
+
+  private static List<List<SeiMessage>> hvccSeiMessagesOfType(byte[] initialization, int type) {
     return hvccNalUnits(initialization).stream()
-        .filter(unit -> nalUnitType(unit) == PREFIX_SEI)
+        .filter(unit -> nalUnitType(unit) == type)
         .map(Fmp4Fixture::seiMessagesOf)
         .toList();
   }

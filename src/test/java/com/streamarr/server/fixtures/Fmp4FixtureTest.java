@@ -132,6 +132,17 @@ class Fmp4FixtureTest {
         .isEmpty();
   }
 
+  // ITU-T H.265 D.2.1 lets a suffix SEI unit carry user data registered by ITU-T T.35, such as a
+  // message with the HDR10+ identifier, which a check for leftover HDR10+ must also read.
+  @Test
+  @DisplayName("Should read each suffix SEI unit's messages when the hvcC holds a suffix SEI unit")
+  void shouldReadEachSuffixSeiUnitsMessagesWhenTheHvccHoldsASuffixSeiUnit() {
+    var initialization = initializationWithSei("5001" + "0406B5003C000104" + "80");
+
+    assertThat(Fmp4Fixture.hvccSuffixSeiMessages(initialization))
+        .containsExactly(List.of(new Fmp4Fixture.SeiMessage(4, "B5003C000104")));
+  }
+
   // ITU-T H.265 7.4.2.2: forbidden_zero_bit is 0, the base layer has nuh_layer_id 0, and
   // nuh_temporal_id_plus1 is never 0.
   @ParameterizedTest

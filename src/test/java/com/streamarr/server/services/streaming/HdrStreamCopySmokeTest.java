@@ -831,8 +831,12 @@ class HdrStreamCopySmokeTest {
         .isNotEmpty()
         .allSatisfy(
             messages -> assertThat(messages).noneMatch(HdrStreamCopySmokeTest::isHdr10Plus));
-    assertThat(Fmp4Fixture.hvccSeiMessages(initialization).stream().flatMap(List::stream))
-        .as("the SEI messages of the delivered hvcC")
+    assertThat(
+            Stream.concat(
+                    Fmp4Fixture.hvccSeiMessages(initialization).stream(),
+                    Fmp4Fixture.hvccSuffixSeiMessages(initialization).stream())
+                .flatMap(List::stream))
+        .as("the messages of the delivered hvcC's prefix and suffix SEI units")
         .noneMatch(HdrStreamCopySmokeTest::isHdr10Plus);
   }
 
