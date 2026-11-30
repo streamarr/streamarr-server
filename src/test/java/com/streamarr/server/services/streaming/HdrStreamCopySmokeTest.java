@@ -405,14 +405,14 @@ class HdrStreamCopySmokeTest {
           + " declares the base of a profile 8.1 source without a record")
   void shouldDeliverNoRpuOrRecordWhenTheClientDeclaresTheBaseOfAProfile81SourceWithoutARecord()
       throws Exception {
-    var source =
+    var synthetic =
         SyntheticHdrSource.hevcSourceBuilder()
             .name("profile-8.1-without-a-record-stripped")
             .compatibleBase(CompatibleBase.PQ)
             .rpuHeader(Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_8_1))
             .enhancementLayerUnits(true)
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+            .build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
     assertStoredProbeMatchesRow("Profile 8.1 without a record");
@@ -420,6 +420,7 @@ class HdrStreamCopySmokeTest {
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
     assertThat(deliveredSamples(session)).hasSize(SOURCE_FRAMES);
+    assertEachSampleHoldsItsOwnPicture(session, synthetic);
     assertThat(IntStream.range(0, mediaSegmentCount(session)).boxed())
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
   }
@@ -449,6 +450,8 @@ class HdrStreamCopySmokeTest {
         .isEqualTo(transferCharacteristicsOf(VideoRange.PQ));
     assertThat(attribute(streamInf(session), "VIDEO-RANGE")).contains("PQ");
     assertThat(deliveredSamples(session)).hasSize(SOURCE_FRAMES);
+    assertEachSampleHoldsItsOwnPicture(
+        session, layerTrack(profile, DolbyVisionConfigurationBox.Layers.BASE_LAYER));
     assertThat(IntStream.range(0, mediaSegmentCount(session)).boxed())
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
   }
@@ -456,10 +459,13 @@ class HdrStreamCopySmokeTest {
   // The base layer track first, as a dual-track source stores it, then the enhancement layer
   // track, each with its own record.
   private Path dualTrackSource(int profile) throws Exception {
-    var base = layerTrack(profile, DolbyVisionConfigurationBox.Layers.BASE_LAYER);
-    var enhancement =
-        layerTrack(profile, DolbyVisionConfigurationBox.Layers.RPU_AND_ENHANCEMENT_LAYER);
     var worker = workerFixture.worker();
+    var base =
+        layerTrack(profile, DolbyVisionConfigurationBox.Layers.BASE_LAYER)
+            .writtenBy(worker, sourceRoot);
+    var enhancement =
+        layerTrack(profile, DolbyVisionConfigurationBox.Layers.RPU_AND_ENHANCEMENT_LAYER)
+            .writtenBy(worker, sourceRoot);
     var muxed =
         worker.generateMedia(
             sourceRoot.resolve("profile-%d-dual-track-muxed.mp4".formatted(profile)),
@@ -490,7 +496,8 @@ class HdrStreamCopySmokeTest {
 
   // A base layer track carries the PQ picture and no RPU; an enhancement layer track carries the
   // RPUs and no colour description. The record of each goes into the muxed track.
-  private Path layerTrack(int profile, DolbyVisionConfigurationBox.Layers layers) throws Exception {
+  private static SyntheticHdrSource layerTrack(
+      int profile, DolbyVisionConfigurationBox.Layers layers) {
     var base =
         layers.rpuPresent()
             ? SyntheticHdrSource.hevcSourceBuilder()
@@ -500,8 +507,7 @@ class HdrStreamCopySmokeTest {
     return base.name(
             "profile-%d-%s-track"
                 .formatted(profile, layers.name().toLowerCase(Locale.ROOT).replace('_', '-')))
-        .build()
-        .writtenBy(workerFixture.worker(), sourceRoot);
+        .build();
   }
 
   private static DolbyVisionConfigurationBox dualTrackRecord(
@@ -912,14 +918,14 @@ class HdrStreamCopySmokeTest {
           + " after a seek when the client declares the base but not the Dolby Vision profile")
   void shouldDeliverNoRpuEnhancementLayerUnitOrRecordWhenTheClientDeclaresOnlyTheBase()
       throws Exception {
-    var source =
+    var synthetic =
         SyntheticHdrSource.hevcSourceBuilder()
             .name("profile-8.1-with-enhancement-layer-units")
             .compatibleBase(CompatibleBase.PQ)
             .dolbyVisionRecord(Optional.of(profile8Record(1, 0)))
             .enhancementLayerUnits(true)
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+            .build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
     assertStoredProbeMatchesRow("Profile 8.1");
@@ -932,6 +938,7 @@ class HdrStreamCopySmokeTest {
     assertThat(attribute(streamInf, "VIDEO-RANGE")).contains("PQ");
     assertThat(Fmp4Fixture.dolbyVisionRecords(fromStart)).isEmpty();
     assertThat(deliveredSamples(session)).hasSize(SOURCE_FRAMES);
+    assertEachSampleHoldsItsOwnPicture(session, synthetic);
     assertThat(IntStream.range(0, mediaSegmentCount(session)).boxed())
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
 

@@ -52,9 +52,10 @@ record SampleCheck(
           .method("shouldDeliverNoRpuEnhancementLayerUnitOrRecordWhenTheClientDeclaresOnlyTheBase")
           .description(
               "A profile 8.1 source from libx265 with a synthetic RPU and NAL units of type 63 on both"
-                  + " sides of each slice. Every source frame's sample is delivered, no sample holds a"
-                  + " NAL unit of type 62 or 63, and no initialization segment holds a record, from"
-                  + " the start and after a seek.")
+                  + " sides of each slice. From the start, every source frame's sample is delivered"
+                  + " and holds the slices of the source's access unit for its picture. From the start"
+                  + " and after a seek, no sample holds a NAL unit of type 62 or 63 and no"
+                  + " initialization segment holds a record.")
           .readsSamples(true)
           .build();
 
@@ -161,8 +162,9 @@ record SampleCheck(
           .description(
               "A profile 8.1 source from libx265 without a record, whose RPUs carry a header that names"
                   + " the profile, with NAL units of type 63 on both sides of each slice. Every source"
-                  + " frame's sample is delivered, none holds a NAL unit of type 62 or 63, and no"
-                  + " initialization segment holds a record.")
+                  + " frame's sample is delivered and holds the slices of the source's access unit for"
+                  + " its picture, none holds a NAL unit of type 62 or 63, and no initialization"
+                  + " segment holds a record.")
           .readsSamples(true)
           .build();
 
@@ -181,7 +183,8 @@ record SampleCheck(
                   + " whose samples carry RPUs. The base layer track never carried an RPU or a NAL unit"
                   + " of type 63, so only the record and colr checks apply: the copy delivers every"
                   + " frame of the base layer track with its PQ colr and VIDEO-RANGE=PQ, and no"
-                  + " record.")
+                  + " record, and each sample holds the slices of that track's access unit for its"
+                  + " picture.")
           .readsSamples(true)
           .build();
 
