@@ -53,6 +53,14 @@ class SyntheticBitstreams {
       }
     }
 
+    // ITU-T H.265 9.2: ue(v) as leading zero bits, then the value plus 1.
+    void writeUnsignedExpGolomb(long value) {
+      var coded = value + 1;
+      var width = Long.SIZE - Long.numberOfLeadingZeros(coded);
+      write(0, width - 1);
+      write(coded, width);
+    }
+
     byte[] bytes() {
       if (filled > 0) {
         bytes.write(current << (Byte.SIZE - filled));

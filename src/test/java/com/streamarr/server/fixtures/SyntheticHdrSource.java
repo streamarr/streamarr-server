@@ -20,15 +20,17 @@ import lombok.NonNull;
  * so no media bytes live in the repository: {@value #SOURCE_SECONDS} s of 128x72 at 24 fps with a
  * keyframe every {@value #KEYFRAME_SECONDS} s, BT.2020 primaries and the PQ or HLG transfer, and an
  * access unit delimiter in front of each picture. An SDR base, as profile 8.2 has, takes BT.709
- * primaries, matrix and transfer instead. With static HDR metadata, libx265 writes the mastering
- * display and content light level messages into each keyframe's sample.
+ * primaries, matrix and transfer instead, and no base, as profile 5 has, no colour description.
+ * With static HDR metadata, libx265 writes the mastering display and content light level messages
+ * into each keyframe's sample.
  *
  * <p>A Dolby Vision source gets an RPU, a NAL unit of type 62, behind each picture's slice as the
  * sample's last NAL unit, and the configuration record in its MP4 sample entry. With
  * enhancement-layer units, each sample also holds NAL units of type 63 on both sides of its slice,
  * as a single-track profile 7 stream does. No unit holds real RPU or enhancement-layer data: an RPU
  * here opens with rpu_nal_prefix 25 and rpu_type 0, which no player or probe reads as an RPU
- * header. The units check a copy's plumbing, not a picture.
+ * header, or with an {@link RpuHeader} that the probe reads in place of a record, and its
+ * second-to-last byte numbers its picture. The units check a copy's plumbing, not a picture.
  *
  * <p>With HDR10+ messages, a prefix SEI NAL unit in front of each picture's slice carries one
  * HDR10+ message: an ITU-T T.35 message of country 0xB5, provider 0x003C, provider-oriented code
@@ -46,6 +48,8 @@ public record SyntheticHdrSource(
     @NonNull CompatibleBase compatibleBase,
     boolean staticHdrMetadata,
     @NonNull Optional<DolbyVisionConfigurationBox> dolbyVisionRecord,
+    @NonNull Optional<RpuHeader> rpuHeader,
+    @NonNull String sampleEntry,
     boolean enhancementLayerUnits,
     boolean hdr10PlusMessages,
     boolean numberedKeyframeMessages) {
@@ -81,18 +85,61 @@ public record SyntheticHdrSource(
   private static final byte[] KEYFRAME_NUMBER_UUID =
       HexFormat.of().parseHex("5354524541D4A3525246524D4E554D42");
   private static final int RPU_TYPE = 62;
+  private static final int RPU_NAL_PREFIX = 25;
   private static final int ENHANCEMENT_LAYER_TYPE = 63;
 
   // Lombok builder default — its generated setter assigns it
   @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class SyntheticHdrSourceBuilder {
     private Optional<DolbyVisionConfigurationBox> dolbyVisionRecord = Optional.empty();
+    private Optional<RpuHeader> rpuHeader = Optional.empty();
+    private String sampleEntry = "hvc1";
+  }
+
+  /**
+   * An RPU header that the worker's probe reads without a configuration record (ETSI GS CCM 001
+   * 5.1): rpu_type 2, then vdr_rpu_profile 0 with a full-range base for profile 5, or 1 without a
+   * residual for profile 8. The header's fields name the profile; the bytes behind it describe no
+   * picture.
+   */
+  public enum RpuHeader {
+    PROFILE_5(0, true),
+    PROFILE_8_1(1, false);
+
+    private final int vdrRpuProfile;
+    private final boolean baseLayerFullRange;
+
+    RpuHeader(int vdrRpuProfile, boolean baseLayerFullRange) {
+      this.vdrRpuProfile = vdrRpuProfile;
+      this.baseLayerFullRange = baseLayerFullRange;
+    }
+
+    private byte[] fields() {
+      var header = new SyntheticBitstreams.BitWriter();
+      header.write(2, 6); // rpu_type
+      header.write(18, 11); // rpu_format, which carries the bit depths
+      header.write(vdrRpuProfile, 4);
+      header.write(0, 4); // vdr_rpu_level
+      header.write(1, 1); // vdr_seq_info_present_flag
+      header.write(0, 1); // chroma_resampling_explicit_filter_flag
+      header.write(0, 2); // coefficient_data_type: fixed point
+      header.writeUnsignedExpGolomb(23); // coefficient_log2_denom
+      header.write(1, 2); // vdr_rpu_normalized_idc
+      header.write(baseLayerFullRange ? 1 : 0, 1);
+      header.writeUnsignedExpGolomb(2); // bl_bit_depth_minus8
+      header.writeUnsignedExpGolomb(2); // el_bit_depth_minus8
+      header.writeUnsignedExpGolomb(4); // vdr_bit_depth_minus8
+      header.write(0, 4); // spatial_resampling_filter_flag and reserved_zero_3bits
+      header.write(0, 1); // el_spatial_resampling_filter_flag
+      header.write(1, 1); // disable_residual_flag
+      return header.bytes();
+    }
   }
 
   /** Writes the source under the worker's source root, where the worker reads it. */
   public Path writtenBy(WorkerContainerFixture worker, Path sourceRoot) throws Exception {
     var elementary = worker.generateMedia(sourceRoot.resolve(name + ".hevc"), encodeArguments());
-    if (dolbyVisionRecord.isPresent() || hdr10PlusMessages || numberedKeyframeMessages) {
+    if (carriesRpus() || hdr10PlusMessages || numberedKeyframeMessages) {
       elementary =
           Files.write(
               sourceRoot.resolve(name + "-with-added-units.hevc"),
@@ -110,7 +157,7 @@ public record SyntheticHdrSource(
                 worker.containerPath(elementary),
                 "-c",
                 "copy"));
-    muxing.addAll(List.of("-tag:v", "hvc1", "-f", "mp4"));
+    muxing.addAll(List.of("-tag:v", sampleEntry, "-f", "mp4"));
     var muxed = worker.generateMedia(sourceRoot.resolve(name + "-muxed.mp4"), muxing);
     if (dolbyVisionRecord.isEmpty()) {
       return muxed;
@@ -119,7 +166,7 @@ public record SyntheticHdrSource(
     return Files.write(
         sourceRoot.resolve(name + ".mp4"),
         SyntheticBitstreams.withSampleEntryChild(
-            Files.readAllBytes(muxed), "hvc1", dolbyVisionRecord.get().box()));
+            Files.readAllBytes(muxed), sampleEntry, dolbyVisionRecord.get().box()));
   }
 
   private List<String> encodeArguments() {
@@ -165,8 +212,10 @@ public record SyntheticHdrSource(
       case PQ -> ":colorprim=bt2020:colormatrix=bt2020nc:transfer=smpte2084";
       case HLG -> ":colorprim=bt2020:colormatrix=bt2020nc:transfer=arib-std-b67";
       case SDR -> ":colorprim=bt709:colormatrix=bt709:transfer=bt709";
-      case NONE, UNSPECIFIED ->
-          throw new IllegalArgumentException("A synthetic source has a PQ, HLG or SDR base");
+      // A profile 5 stream has no compatible base, so its colour description names none.
+      case NONE -> "";
+      case UNSPECIFIED ->
+          throw new IllegalArgumentException("A synthetic source has a PQ, HLG, SDR or no base");
     };
   }
 
@@ -235,7 +284,7 @@ public record SyntheticHdrSource(
       SyntheticBitstreams.writeAnnexB(written, hdr10PlusMessage());
     }
 
-    if (dolbyVisionRecord.isEmpty()) {
+    if (!carriesRpus()) {
       SyntheticBitstreams.writeAnnexB(written, slice);
       return;
     }
@@ -251,6 +300,13 @@ public record SyntheticHdrSource(
     }
 
     SyntheticBitstreams.writeAnnexB(written, rpuOf(picture));
+  }
+
+  // A base layer track's record names no RPU, and its samples hold none.
+  private boolean carriesRpus() {
+    var isBaseLayerTrack =
+        dolbyVisionRecord.filter(DolbyVisionConfigurationBox::baseLayerTrack).isPresent();
+    return !isBaseLayerTrack && (dolbyVisionRecord.isPresent() || rpuHeader.isPresent());
   }
 
   // One user data registered message (ITU-T H.265 D.2.6) of the HDR10+ identifier and SMPTE ST
@@ -292,7 +348,18 @@ public record SyntheticHdrSource(
     return new byte[] {(byte) (type << 1), 0x01, 0x02, (byte) picture, 0x7F};
   }
 
-  private static byte[] rpuOf(int picture) {
-    return new byte[] {(byte) (RPU_TYPE << 1), 0x01, 0x19, 0x00, (byte) picture, 0x7F};
+  // An RPU whose second-to-last byte numbers its picture. Without a header to parse, 0x00 follows
+  // the rpu_nal_prefix and names rpu_type 0.
+  private byte[] rpuOf(int picture) {
+    var payload = new ByteArrayOutputStream();
+    payload.write(RPU_NAL_PREFIX);
+    payload.writeBytes(rpuHeader.map(RpuHeader::fields).orElse(new byte[] {0x00}));
+    payload.write(picture);
+    var unit = new ByteArrayOutputStream();
+    unit.write(RPU_TYPE << 1);
+    unit.write(0x01);
+    unit.writeBytes(SyntheticBitstreams.withEmulationPrevention(payload.toByteArray()));
+    unit.write(0x7F);
+    return unit.toByteArray();
   }
 }
