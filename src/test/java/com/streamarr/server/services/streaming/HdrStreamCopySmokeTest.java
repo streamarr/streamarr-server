@@ -661,18 +661,66 @@ class HdrStreamCopySmokeTest {
   // AV1 sources carry an RPU metadata OBU in each temporal unit and a record.
   static Stream<DolbyVisionEncode> dolbyVisionEncodes() {
     return Stream.of(
-        encodeOf(EncodeSource.HEVC_PROFILE_8_1, hevcEntryOf(CompatibleBase.PQ), VideoRange.PQ),
-        encodeOf(EncodeSource.HEVC_PROFILE_8_1, av1EntryOf(CompatibleBase.PQ), VideoRange.PQ),
-        encodeOf(EncodeSource.HEVC_PROFILE_8_4, hevcEntryOf(CompatibleBase.HLG), VideoRange.HLG),
-        encodeOf(EncodeSource.HEVC_PROFILE_8_4, av1EntryOf(CompatibleBase.HLG), VideoRange.HLG),
-        encodeOf(EncodeSource.HEVC_PROFILE_8_2, hevcEntryOf(CompatibleBase.SDR), VideoRange.SDR),
-        encodeOf(EncodeSource.HEVC_PROFILE_8_2, av1EntryOf(CompatibleBase.SDR), VideoRange.SDR),
-        encodeOf(EncodeSource.HEVC_PROFILE_5, hevcEntryOf(CompatibleBase.PQ), VideoRange.PQ),
-        encodeOf(EncodeSource.HEVC_PROFILE_5, av1EntryOf(CompatibleBase.PQ), VideoRange.PQ),
-        encodeOf(EncodeSource.AV1_PROFILE_10_1, hevcEntryOf(CompatibleBase.PQ), VideoRange.PQ),
-        encodeOf(EncodeSource.AV1_PROFILE_10_4, hevcEntryOf(CompatibleBase.HLG), VideoRange.HLG),
-        encodeOf(EncodeSource.AV1_PROFILE_10_0, hevcEntryOf(CompatibleBase.PQ), VideoRange.PQ),
-        encodeOf(EncodeSource.AV1_PROFILE_10_0, av1EntryOf(CompatibleBase.PQ), VideoRange.PQ));
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_8_1)
+            .client(hevcEntryOf(CompatibleBase.PQ))
+            .range(VideoRange.PQ)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_8_1)
+            .client(av1EntryOf(CompatibleBase.PQ))
+            .range(VideoRange.PQ)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_8_4)
+            .client(hevcEntryOf(CompatibleBase.HLG))
+            .range(VideoRange.HLG)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_8_4)
+            .client(av1EntryOf(CompatibleBase.HLG))
+            .range(VideoRange.HLG)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_8_2)
+            .client(hevcEntryOf(CompatibleBase.SDR))
+            .range(VideoRange.SDR)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_8_2)
+            .client(av1EntryOf(CompatibleBase.SDR))
+            .range(VideoRange.SDR)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_5)
+            .client(hevcEntryOf(CompatibleBase.PQ))
+            .range(VideoRange.PQ)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.HEVC_PROFILE_5)
+            .client(av1EntryOf(CompatibleBase.PQ))
+            .range(VideoRange.PQ)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.AV1_PROFILE_10_1)
+            .client(hevcEntryOf(CompatibleBase.PQ))
+            .range(VideoRange.PQ)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.AV1_PROFILE_10_4)
+            .client(hevcEntryOf(CompatibleBase.HLG))
+            .range(VideoRange.HLG)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.AV1_PROFILE_10_0)
+            .client(hevcEntryOf(CompatibleBase.PQ))
+            .range(VideoRange.PQ)
+            .build(),
+        DolbyVisionEncode.builder()
+            .source(EncodeSource.AV1_PROFILE_10_0)
+            .client(av1EntryOf(CompatibleBase.PQ))
+            .range(VideoRange.PQ)
+            .build());
   }
 
   @Test
@@ -1011,6 +1059,7 @@ class HdrStreamCopySmokeTest {
   }
 
   /** An encode case: its source, the client's one video entry, and the planned range. */
+  @Builder
   record DolbyVisionEncode(EncodeSource source, VideoCapabilityEntry client, VideoRange range) {
 
     String sampleEntry() {
@@ -1021,11 +1070,6 @@ class HdrStreamCopySmokeTest {
     public String toString() {
       return "%s to %s in %s".formatted(source, client.codecFamily(), range);
     }
-  }
-
-  private static DolbyVisionEncode encodeOf(
-      EncodeSource source, VideoCapabilityEntry client, VideoRange range) {
-    return new DolbyVisionEncode(source, client, range);
   }
 
   // A client that declares the base codec in the range, and no Dolby Vision profile.
