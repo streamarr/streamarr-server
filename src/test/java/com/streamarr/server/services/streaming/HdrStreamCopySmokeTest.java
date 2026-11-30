@@ -1437,14 +1437,15 @@ class HdrStreamCopySmokeTest {
     };
   }
 
-  // ITU-T H.265 7.4.2: a NAL unit's last byte is never 0x00. The delivered hvcC can keep the zero
-  // byte of the 4-byte start code that follows a parameter set in the source's stream, so the
-  // comparison drops trailing zero bytes. It therefore accepts zero bytes appended to a set, but
-  // not a set that loses or changes any of its own bytes.
   private static int nalUnitTypeOf(String unitHex) {
     return (HexFormat.fromHexDigits(unitHex, 0, 2) >> 1) & 0x3F;
   }
 
+  // ITU-T H.265 7.4.2: a NAL unit's last byte is never 0x00. The source is muxed from libx265's
+  // raw stream, whose parameter sets each precede a 4-byte start code, and FFmpeg's raw HEVC
+  // demuxer keeps that start code's first zero byte, so the source's own hvcC already ends its PPS
+  // with one and the copy passes it through. The comparison drops trailing zero bytes: it accepts
+  // zero bytes appended to a set, but not a set that loses or changes any of its own bytes.
   private static String withoutTrailingZeroBytes(String unitHex) {
     var end = unitHex.length();
     while (end >= 2 && unitHex.startsWith("00", end - 2)) {
