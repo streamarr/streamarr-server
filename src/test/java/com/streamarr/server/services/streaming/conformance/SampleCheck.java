@@ -313,9 +313,9 @@ record SampleCheck(
               "shouldDeliverEachPicturesOwnRpuConvertedToProfile81WhenTheCopyConvertsAProfile7MelSource")
           .description(
               "The same encode, record and NAL units of type 63, with a synthetic MEL RPU in each"
-                  + " picture instead: libdovi's minimal enhancement layer, identity NLQ on every"
-                  + " component, numbered by its L1 block as the FEL's is. From the start and after a"
-                  + " seek, the copy that converts to profile 8.1 delivers every planned segment, an"
+                  + " picture instead: libdovi's minimal enhancement layer, with no offset, a clamp of"
+                  + " exactly 1.0 and no dead zone, numbered by its L1 block as the FEL's is. From the"
+                  + " start and after a seek, the copy that converts to profile 8.1 delivers every planned segment, an"
                   + " hvc1 sample entry whose only record is the planned profile 8.1 dvvC, and no NAL"
                   + " unit of type 63. Each picture's sample holds exactly one RPU, byte for byte that"
                   + " picture's own RPU in the profile 8.1 form that libdovi's mode 2 writes, which"
@@ -336,8 +336,9 @@ record SampleCheck(
           .path("src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java")
           .method("shouldDeliverNoNalUnitOf62Or63AndNoRecordWhenTheCopyStripsDolbyVision")
           .description(
-              "The profile 7 FEL source of the FEL conversion check. No sample holds a NAL unit of type 62 or 63, and the"
-                  + " initialization segment holds no record, from the start and after a seek.")
+              "The profile 7 FEL source of the FEL conversion check. No sample holds a NAL unit of"
+                  + " type 62 or 63, and the initialization segment holds no record, from the start and"
+                  + " after a seek.")
           .readsSamples(true)
           .build();
 
