@@ -15,9 +15,10 @@ import lombok.NonNull;
  * repository: {@value SyntheticHdrSource#SOURCE_SECONDS} s of 128x72 at 24 fps with BT.709 colours,
  * a keyframe every {@value SyntheticHdrSource#KEYFRAME_SECONDS} s and an access unit delimiter in
  * front of each picture. Behind each picture's slice, as its sample's last NAL unit, sits an RPU: a
- * NAL unit of type 28 that opens with rpu_nal_prefix 25 and rpu_type 0, so no player or probe reads
- * it as an RPU header, and whose second-to-last byte numbers its picture, modulo 256. The record
- * goes into the avc1 sample entry.
+ * NAL unit of type 28 that holds rpu_nal_prefix 25, its picture's number in two bytes and 0x7F, so
+ * each of the source's pictures has an RPU of its own. The number's first six bits are zero for
+ * every picture of the source, so the RPU opens with rpu_type 0, which no player or probe reads as
+ * an RPU header. The record goes into the avc1 sample entry.
  */
 @Builder(builderMethodName = "avcSourceBuilder")
 public record SyntheticAvcSource(
@@ -50,9 +51,11 @@ public record SyntheticAvcSource(
                 "-pix_fmt",
                 "yuv420p",
                 "-x264-params",
+                // The ultrafast preset turns off the 8x8 transform, a High profile tool, and
+                // libx264 then writes Constrained Baseline; profile 9 takes a High base.
                 "keyint=%d:min-keyint=%d:scenecut=0:bframes=0:aud=1:colorprim=bt709:transfer=bt709"
                         .formatted(keyframeInterval, keyframeInterval)
-                    + ":colormatrix=bt709",
+                    + ":colormatrix=bt709:8x8dct=1",
                 "-f",
                 "h264"));
     var withRpus =
@@ -114,6 +117,6 @@ public record SyntheticAvcSource(
   }
 
   private static byte[] rpuOf(int picture) {
-    return new byte[] {RPU_TYPE, RPU_NAL_PREFIX, 0x00, (byte) picture, 0x7F};
+    return new byte[] {RPU_TYPE, RPU_NAL_PREFIX, (byte) (picture >> 8), (byte) picture, 0x7F};
   }
 }

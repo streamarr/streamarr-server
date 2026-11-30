@@ -118,8 +118,9 @@ record SampleCheck(
               "shouldDeliverEachHdr10PlusMessageWithoutDolbyVisionWhenTheClientDeclaresPqAndHdr10Plus")
           .description(
               "The same source with NAL units of type 63 on both sides of each slice, for a client that"
-                  + " declares PQ and HDR10+. Each picture keeps its one HDR10+ message, whole as the"
-                  + " source wrote it for that picture, no sample holds a"
+                  + " declares PQ and HDR10+. Each picture keeps its one HDR10+ message, which differs"
+                  + " from every other picture's, whole as the source wrote it for that picture, no"
+                  + " sample holds a"
                   + " NAL unit of type 62 or 63, each holds the slices of the source's access unit for its"
                   + " picture, and the initialization segment holds no record. None of"
                   + " the six columns declares HDR10+, so no cell cites this check; it shows the rule"
@@ -191,9 +192,10 @@ record SampleCheck(
           .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverEachPicturesOwnRpuUnderAvc1WhenTheCopiedSourceIsProfile9")
           .description(
-              "A profile 9 source from libx264 with BT.709 colours, a profile 9 record with"
-                  + " compatibility 2 and a synthetic RPU, a NAL unit of type 28, behind each picture."
-                  + " The copy lists no rewrite, delivers avc1, CODECS from it, VIDEO-RANGE=SDR and no"
+              "A profile 9 source from libx264's High profile with BT.709 colours, a profile 9 record"
+                  + " with compatibility 2 and a synthetic RPU, a NAL unit of type 28, behind each"
+                  + " picture. The copy lists no rewrite, delivers avc1 whose avcC names the High"
+                  + " profile, CODECS from it, VIDEO-RANGE=SDR and no"
                   + " SUPPLEMENTAL-CODECS, and each delivered sample holds exactly the NAL units of the"
                   + " source's access unit, its RPU included.")
           .readsSamples(true)

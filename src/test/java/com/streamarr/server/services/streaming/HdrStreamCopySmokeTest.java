@@ -118,6 +118,8 @@ class HdrStreamCopySmokeTest {
   private static final Set<Integer> SEI_TYPES = Set.of(39, 40);
   // Dolby Vision's NAL unit type for an RPU in H.264.
   private static final int H264_RPU_TYPE = 28;
+  // RFC 6381 3.3: an avc1 codec parameter that opens with profile_idc 100, the High profile.
+  private static final String H264_HIGH_CODEC_PREFIX = "avc1.64";
   // AV1 6.2.2: the OBU types.
   private static final int OBU_FRAME = 6;
   // A temporal unit that shows a frame already decoded holds only a frame header.
@@ -650,12 +652,18 @@ class HdrStreamCopySmokeTest {
                     .build())
             .build();
     var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
+    assertThat(Fmp4Fixture.avcCodecString(Files.readAllBytes(source)))
+        .as("the source's avcC, whose profile_idc 100 names the High base that profile 9 takes")
+        .startsWith(H264_HIGH_CODEC_PREFIX);
     var session = sessionFor(source, h264EntryBuilder().build());
 
     assertStoredProbeMatchesRow("Profile 9");
     assertThat(plannedCopy(session).bitstreamRewrites()).isEmpty();
     var initialization = deliveredInitializationSegment(session);
     assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("avc1");
+    assertThat(Fmp4Fixture.avcCodecString(initialization))
+        .as("the delivered avcC's profile")
+        .startsWith(H264_HIGH_CODEC_PREFIX);
     var streamInf = streamInf(session);
     assertThat(attribute(streamInf, "CODECS")).contains(Fmp4Fixture.avcCodecString(initialization));
     assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
@@ -1024,8 +1032,9 @@ class HdrStreamCopySmokeTest {
             .map(HdrStreamCopySmokeTest::hdr10PlusMessagesOf)
             .toList();
     assertThat(sourceMessages)
-        .as("each source picture's HDR10+ messages")
+        .as("each source picture's HDR10+ messages, which differ from picture to picture")
         .hasSize(SOURCE_FRAMES)
+        .doesNotHaveDuplicates()
         .allSatisfy(messages -> assertThat(messages).hasSize(1));
     assertThat(deliveredSeiMessages(session))
         .as("each delivered picture's HDR10+ messages, whole, as the source wrote them for it")
@@ -1700,9 +1709,14 @@ class HdrStreamCopySmokeTest {
   // libx265 and libx264 write no B-frames here, so decode order is picture order and the copy
   // keeps it.
   private static List<List<String>> eachPicturesOwnRpu(IntFunction<String> rpuOfPicture) {
-    return IntStream.range(0, SOURCE_FRAMES)
-        .mapToObj(picture -> List.of(rpuOfPicture.apply(picture)))
-        .toList();
+    var rpus =
+        IntStream.range(0, SOURCE_FRAMES)
+            .mapToObj(picture -> List.of(rpuOfPicture.apply(picture)))
+            .toList();
+    assertThat(rpus)
+        .as("the source's RPUs, which differ from picture to picture")
+        .doesNotHaveDuplicates();
+    return rpus;
   }
 
   private List<List<Integer>> segmentSamples(StreamSession session, int segment) {

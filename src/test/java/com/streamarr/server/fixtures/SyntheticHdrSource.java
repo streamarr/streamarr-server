@@ -30,10 +30,11 @@ import lombok.NonNull;
  * enhancement-layer units, each sample also holds NAL units of type 63 on both sides of its slice,
  * as a single-track profile 7 stream does. No unit holds real RPU or enhancement-layer data: an RPU
  * here opens with rpu_nal_prefix 25 and rpu_type 0, which no player or probe reads as an RPU
- * header, or with an {@link RpuHeader} that the probe reads in place of a record, and its
- * second-to-last byte numbers its picture. The units check a copy's plumbing, not a picture. With
- * decodable RPUs, every picture instead carries the same {@link RpuHeader#decodableRpu()}, which
- * FFmpeg's decoder reads into Dolby Vision metadata on each frame.
+ * header, or with an {@link RpuHeader} that the probe reads in place of a record, and then numbers
+ * its picture in two bytes, so each of the source's pictures has an RPU of its own. The units check
+ * a copy's plumbing, not a picture. With decodable RPUs, every picture instead carries the same
+ * {@link RpuHeader#decodableRpu()}, which FFmpeg's decoder reads into Dolby Vision metadata on each
+ * frame.
  *
  * <p>With in-band parameter sets, libx265 writes the VPS, SPS and PPS in front of each keyframe as
  * well, and an hev1 sample entry keeps them in its samples.
@@ -41,7 +42,8 @@ import lombok.NonNull;
  * <p>With HDR10+ messages, a prefix SEI NAL unit in front of each picture's slice carries one
  * HDR10+ message: an ITU-T T.35 message of country 0xB5, provider 0x003C, provider-oriented code
  * 0x0001 and application 4, whose SMPTE ST 2094-40 fields describe one window. The values are
- * invented and describe no picture.
+ * invented and describe no picture, but average_maxrgb numbers the picture, so each picture's
+ * message differs from every other's.
  *
  * <p>With numbered keyframe messages, a prefix SEI message of the user data unregistered type sits
  * in front of each keyframe's slice and carries the keyframe's number, so a record that a muxer
@@ -380,7 +382,7 @@ public record SyntheticHdrSource(
 
   private void writePicture(ByteArrayOutputStream written, byte[] slice, int picture) {
     if (hdr10PlusMessages) {
-      SyntheticBitstreams.writeAnnexB(written, hdr10PlusMessage());
+      SyntheticBitstreams.writeAnnexB(written, hdr10PlusMessage(picture));
     }
 
     if (!carriesRpus()) {
@@ -407,8 +409,9 @@ public record SyntheticHdrSource(
   }
 
   // One user data registered message (ITU-T H.265 D.2.6) of the HDR10+ identifier and SMPTE ST
-  // 2094-40 application version 1 with one window, then the RBSP stop bit.
-  private static byte[] hdr10PlusMessage() {
+  // 2094-40 application version 1 with one window, then the RBSP stop bit. average_maxrgb counts
+  // 0.00001 units from 0 to 100,000, and the picture's number added to 10,000 stays inside them.
+  private static byte[] hdr10PlusMessage(int picture) {
     var fields = new SyntheticBitstreams.BitWriter();
     fields.write(1, 8); // application_version
     fields.write(1, 2); // num_windows
@@ -418,7 +421,7 @@ public record SyntheticHdrSource(
       fields.write(50_000, 17); // maxscl
     }
 
-    fields.write(10_000, 17); // average_maxrgb
+    fields.write(10_000L + picture, 17); // average_maxrgb
     fields.write(1, 4); // num_distribution_maxrgb_percentiles
     fields.write(50, 7); // distribution_maxrgb_percentage
     fields.write(20_000, 17); // distribution_maxrgb_percentile
@@ -445,8 +448,8 @@ public record SyntheticHdrSource(
     return new byte[] {(byte) (type << 1), 0x01, 0x02, (byte) picture, 0x7F};
   }
 
-  // An RPU whose second-to-last byte numbers its picture. Without a header to parse, 0x00 follows
-  // the rpu_nal_prefix and names rpu_type 0.
+  // An RPU whose payload ends with its picture's number in two bytes, before emulation prevention,
+  // and then 0x7F. Without a header to parse, 0x00 follows the rpu_nal_prefix and names rpu_type 0.
   private byte[] rpuOf(int picture) {
     if (decodableRpus) {
       return decodableRpuUnit();
@@ -455,6 +458,7 @@ public record SyntheticHdrSource(
     var payload = new ByteArrayOutputStream();
     payload.write(RPU_NAL_PREFIX);
     payload.writeBytes(rpuHeader.map(RpuHeader::fields).orElse(new byte[] {0x00}));
+    payload.write(picture >> 8);
     payload.write(picture);
     var unit = new ByteArrayOutputStream();
     unit.write(RPU_TYPE << 1);
