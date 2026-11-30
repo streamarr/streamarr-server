@@ -339,19 +339,7 @@ public final class Fmp4Fixture {
   }
 
   /** One hvcC array: whether it is complete, its NAL unit type and its NAL units as hex. */
-  public record HvccArray(boolean complete, int nalUnitType, List<String> unitsHex) {
-
-    /**
-     * Whether the array holds at least one NAL unit and each one has a payload behind a NAL unit
-     * header of the array's type (ITU-T H.265 7.3.1.2), as a decoder needs a parameter set.
-     */
-    public boolean holdsOnlyUnitsOfItsType() {
-      return !unitsHex.isEmpty()
-          && unitsHex.stream()
-              .map(HexFormat.of()::parseHex)
-              .allMatch(unit -> unit.length > 2 && Fmp4Fixture.nalUnitType(unit) == nalUnitType);
-    }
-  }
+  public record HvccArray(boolean complete, int nalUnitType, List<String> unitsHex) {}
 
   // Where a track run's first sample starts in the media, and the size of each of its samples.
   private record TrackRun(long dataStart, List<Integer> sampleSizes) {}

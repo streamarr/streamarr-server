@@ -548,16 +548,24 @@ class HdrStreamCopySmokeTest {
     // ISO/IEC 14496-15 8.4.1.1.1: a dvh1 entry, as an hvc1 entry, holds every parameter set in
     // complete arrays. The mp4 muxer writes an hev1 entry's arrays incomplete, so complete arrays
     // show the worker's own dvh1 entry rather than a renamed hev1 one. This check does not read
-    // whether the samples also carry parameter sets.
-    assertThat(Fmp4Fixture.hvccArrays(initialization))
+    // whether the samples also carry parameter sets. Each set must be the one that libx265 wrote,
+    // which the hev1 source carries in its samples alone.
+    var parameterSetArrays =
+        Fmp4Fixture.hvccArrays(initialization).stream()
+            .filter(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
+            .toList();
+    assertThat(parameterSetArrays)
         .as("the parameter set arrays of the dvh1 entry's hvcC")
-        .filteredOn(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
-        .extracting(
-            Fmp4Fixture.HvccArray::nalUnitType,
-            Fmp4Fixture.HvccArray::complete,
-            Fmp4Fixture.HvccArray::holdsOnlyUnitsOfItsType)
+        .extracting(Fmp4Fixture.HvccArray::nalUnitType, Fmp4Fixture.HvccArray::complete)
         .containsExactlyInAnyOrder(
-            tuple(VPS_TYPE, true, true), tuple(SPS_TYPE, true, true), tuple(PPS_TYPE, true, true));
+            tuple(VPS_TYPE, true), tuple(SPS_TYPE, true), tuple(PPS_TYPE, true));
+    assertThat(
+            parameterSetArrays.stream()
+                .flatMap(array -> array.unitsHex().stream())
+                .map(HdrStreamCopySmokeTest::withoutTrailingZeroBytes)
+                .toList())
+        .as("the VPS, SPS and PPS of the dvh1 entry's hvcC")
+        .containsExactlyInAnyOrderElementsOf(synthetic.parameterSetsHex(sourceRoot));
     assertThat(Fmp4Fixture.dolbyVisionRecords(initialization))
         .containsExactly(
             DolbyVisionConfigurationBox.builder()
@@ -1322,6 +1330,18 @@ class HdrStreamCopySmokeTest {
       case PQ -> 16;
       case HLG -> 18;
     };
+  }
+
+  // ITU-T H.265 7.4.2: a NAL unit's last byte is never 0x00. The delivered hvcC can keep the zero
+  // byte of the 4-byte start code that follows a parameter set in the source's stream, so the
+  // comparison drops trailing zero bytes.
+  private static String withoutTrailingZeroBytes(String unitHex) {
+    var end = unitHex.length();
+    while (end >= 2 && unitHex.startsWith("00", end - 2)) {
+      end -= 2;
+    }
+
+    return unitHex.substring(0, end);
   }
 
   // A metadata OBU of type ITU-T T.35 with country code 0xB5, which Dolby Vision's RPUs and HDR10+

@@ -8,14 +8,11 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Fragmented MP4 Fixture Tests")
@@ -351,36 +348,6 @@ class Fmp4FixtureTest {
         .containsExactly(
             new Fmp4Fixture.HvccArray(true, 32, List.of("4001", "4001")),
             new Fmp4Fixture.HvccArray(false, 33, List.of("4201")));
-  }
-
-  @Test
-  @DisplayName(
-      "Should hold only units of its type when each of the array's NAL units has a payload behind"
-          + " a header of the array's type")
-  void shouldHoldOnlyUnitsOfItsTypeWhenEachNalUnitHasAPayloadBehindAHeaderOfTheArraysType() {
-    var array = new Fmp4Fixture.HvccArray(true, 32, List.of("40010C", "40010D"));
-
-    assertThat(array.holdsOnlyUnitsOfItsType()).isTrue();
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("arraysThatHoldNoUsableParameterSet")
-  @DisplayName(
-      "Should not hold only units of its type when the array is empty, holds a NAL unit without a"
-          + " payload, or holds a NAL unit of another type")
-  void shouldNotHoldOnlyUnitsOfItsTypeWhenAUnitIsEmptyOrOfAnotherType(
-      String description, Fmp4Fixture.HvccArray array) {
-    assertThat(array.holdsOnlyUnitsOfItsType()).as(description).isFalse();
-  }
-
-  static Stream<Arguments> arraysThatHoldNoUsableParameterSet() {
-    return Stream.of(
-        Arguments.of("no NAL unit", new Fmp4Fixture.HvccArray(true, 32, List.of())),
-        Arguments.of("a zero-length NAL unit", new Fmp4Fixture.HvccArray(true, 32, List.of(""))),
-        Arguments.of(
-            "a header without a payload", new Fmp4Fixture.HvccArray(true, 32, List.of("4001"))),
-        Arguments.of(
-            "an SPS in the VPS array", new Fmp4Fixture.HvccArray(true, 32, List.of("42010C"))));
   }
 
   @Test

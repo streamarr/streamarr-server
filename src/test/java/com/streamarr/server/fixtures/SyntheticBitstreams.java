@@ -17,6 +17,9 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public class SyntheticBitstreams {
 
+  private static final int HEVC_VPS = 32;
+  private static final int HEVC_PPS = 34;
+
   // ISO/IEC 14496-12 12.1.3: the fields of a visual sample entry before its child boxes.
   private static final int VISUAL_SAMPLE_ENTRY_FIELDS = 78;
 
@@ -124,6 +127,23 @@ public class SyntheticBitstreams {
     } while ((octet & 0x80) != 0);
 
     return value;
+  }
+
+  /**
+   * The HEVC parameter sets of the Annex B stream, the VPS, SPS and PPS (ITU-T H.265 table 7-1), as
+   * upper-case hex in stream order, each distinct set once however often the stream repeats it.
+   */
+  public static List<String> hevcParameterSetsOf(byte[] annexB) {
+    var hex = HexFormat.of().withUpperCase();
+    return nalUnitsOf(annexB).stream()
+        .filter(unit -> isHevcParameterSet((Byte.toUnsignedInt(unit[0]) >> 1) & 0x3F))
+        .map(hex::formatHex)
+        .distinct()
+        .toList();
+  }
+
+  private static boolean isHevcParameterSet(int type) {
+    return type >= HEVC_VPS && type <= HEVC_PPS;
   }
 
   static List<byte[]> nalUnitsOf(byte[] annexB) {

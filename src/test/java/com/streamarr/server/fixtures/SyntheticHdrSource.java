@@ -233,11 +233,22 @@ public record SyntheticHdrSource(
    * order: what a copy that rewrites no sample delivers as each sample.
    */
   public List<List<String>> accessUnitsHex(Path sourceRoot) throws IOException {
-    var annexB =
-        Files.readAllBytes(
-            addsUnits() ? elementaryStream(sourceRoot) : sourceRoot.resolve(name + ".hevc"));
     return SyntheticBitstreams.accessUnitsOf(
-        annexB, unit -> ((Byte.toUnsignedInt(unit[0]) >> 1) & 0x3F) == ACCESS_UNIT_DELIMITER);
+        writtenAnnexB(sourceRoot),
+        unit -> ((Byte.toUnsignedInt(unit[0]) >> 1) & 0x3F) == ACCESS_UNIT_DELIMITER);
+  }
+
+  /**
+   * The VPS, SPS and PPS that libx265 wrote into the written source's stream, as upper-case hex:
+   * the parameter sets that a sample entry built from this source must hold byte for byte.
+   */
+  public List<String> parameterSetsHex(Path sourceRoot) throws IOException {
+    return SyntheticBitstreams.hevcParameterSetsOf(writtenAnnexB(sourceRoot));
+  }
+
+  private byte[] writtenAnnexB(Path sourceRoot) throws IOException {
+    return Files.readAllBytes(
+        addsUnits() ? elementaryStream(sourceRoot) : sourceRoot.resolve(name + ".hevc"));
   }
 
   /** The RPU NAL unit behind the picture in decode order, as upper-case hex. */
