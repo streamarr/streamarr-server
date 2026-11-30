@@ -279,19 +279,52 @@ record SampleCheck(
           .readsSamples(true)
           .build();
 
-  static final SampleCheck WORKER_PROFILE_7_CONVERTED =
+  static final SampleCheck WORKER_PROFILE_7_FEL_CONVERTED =
       SampleCheck.builder()
-          .anchor("worker-profile-7-converted")
-          .title("Worker copy that converts profile 7")
+          .anchor("worker-profile-7-fel-converted")
+          .title("Worker copy that converts profile 7 FEL")
           .repository("streamarr/streamarr-transcode-worker")
           .path("src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java")
           .method(
-              "shouldDeliverEachRpuConvertedToProfile81LastAndTheProfile81RecordWhenTheCopyConvertsProfile7")
+              "shouldDeliverEachPicturesOwnRpuConvertedToProfile81WhenTheCopyConvertsAProfile7FelSource")
           .description(
-              "A libx265 source with a synthetic FEL RPU, several NAL units of type 63 in each picture's"
-                  + " sample and a profile 7 record. Each picture keeps exactly one RPU, which parses as"
-                  + " profile 8.1, as its sample's last NAL unit, no sample holds a NAL unit of type 63,"
-                  + " and ffprobe counts one Dolby Vision frame for each picture.")
+              "A libx265 PQ source with a profile 7 record of compatibility 6, several NAL units of type"
+                  + " 63 on both sides of each picture's slice and, in each picture, a synthetic FEL RPU"
+                  + " with four luma pieces whose L1 block numbers the picture, so that no two"
+                  + " pictures carry the same RPU. From the start and after a seek, the copy that"
+                  + " converts to profile 8.1 delivers every planned segment, an hvc1 sample entry"
+                  + " whose only record is the planned profile 8.1 dvvC, and no NAL unit of type 63."
+                  + " Each picture's sample holds exactly one RPU, byte for byte that picture's own RPU"
+                  + " in the profile 8.1 form that libdovi's mode 2 writes, which replaces every FEL"
+                  + " curve with one identity piece, and equals the encode's access unit for that"
+                  + " picture followed by that RPU. The check requires picture 0's expected RPU to"
+                  + " equal the bytes that dovi_tool 2.3.4's mode 2 writes. The decoder of the pinned"
+                  + " build reads one Dolby Vision frame for each picture.")
+          .readsSamples(true)
+          .build();
+
+  static final SampleCheck WORKER_PROFILE_7_MEL_CONVERTED =
+      SampleCheck.builder()
+          .anchor("worker-profile-7-mel-converted")
+          .title("Worker copy that converts profile 7 MEL")
+          .repository("streamarr/streamarr-transcode-worker")
+          .path("src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java")
+          .method(
+              "shouldDeliverEachPicturesOwnRpuConvertedToProfile81WhenTheCopyConvertsAProfile7MelSource")
+          .description(
+              "The same encode, record and NAL units of type 63, with a synthetic MEL RPU in each"
+                  + " picture instead: libdovi's minimal enhancement layer, identity NLQ on every"
+                  + " component, numbered by its L1 block as the FEL's is. From the start and after a"
+                  + " seek, the copy that converts to profile 8.1 delivers every planned segment, an"
+                  + " hvc1 sample entry whose only record is the planned profile 8.1 dvvC, and no NAL"
+                  + " unit of type 63. Each picture's sample holds exactly one RPU, byte for byte that"
+                  + " picture's own RPU in the profile 8.1 form that libdovi's mode 2 writes, which"
+                  + " keeps a MEL's curves, and equals the encode's access unit for that picture"
+                  + " followed by that RPU. The check requires picture 0's expected RPU to equal the"
+                  + " bytes that dovi_tool 2.3.4's mode 2 writes, and `DolbyVisionRpuTest`,"
+                  + " `shouldWriteTheBytesThatDoviToolsMode2WritesWhenItConvertsAMelRpu`, pins the"
+                  + " worker's conversion of that RPU to the same bytes. The decoder of the pinned"
+                  + " build reads one Dolby Vision frame for each picture.")
           .readsSamples(true)
           .build();
 
@@ -303,7 +336,7 @@ record SampleCheck(
           .path("src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java")
           .method("shouldDeliverNoNalUnitOf62Or63AndNoRecordWhenTheCopyStripsDolbyVision")
           .description(
-              "The same profile 7 source. No sample holds a NAL unit of type 62 or 63, and the"
+              "The profile 7 FEL source of the FEL conversion check. No sample holds a NAL unit of type 62 or 63, and the"
                   + " initialization segment holds no record, from the start and after a seek.")
           .readsSamples(true)
           .build();
@@ -338,7 +371,8 @@ record SampleCheck(
           SERVER_AV1_STRIPPED,
           SERVER_DISAGREEING_COMPATIBILITY_ENCODED,
           SERVER_ENCODE,
-          WORKER_PROFILE_7_CONVERTED,
+          WORKER_PROFILE_7_FEL_CONVERTED,
+          WORKER_PROFILE_7_MEL_CONVERTED,
           WORKER_PROFILE_7_STRIPPED,
           WORKER_AV1_DOLBY_VISION_KEPT);
 }

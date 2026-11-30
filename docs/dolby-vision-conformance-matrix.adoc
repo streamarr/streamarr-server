@@ -44,7 +44,7 @@ Real playback and colour evidence comes from a constructed sample played on a re
 
 * This document's test checks the decision and the playlist of every cell.
 * The initialization segment and the samples are checked by the smoke tests below. Each reads the output of real FFmpeg in the pinned worker image from a source that the test generates when it runs: FFmpeg test patterns, with RPUs, HDR10+ messages, records and enhancement-layer units constructed in code. A cell names the checks that cover its kind of output from this row's kind of source.
-* A cell whose samples no constructed media checks says that its sample check is pending. The epic records that the maintainer accepted, on 2026-11-13, each row for which no public or constructed sample exists, but it does not list those rows, so no row here claims that acceptance.
+* 120 of 120 cells name a check that reads their samples. A cell whose samples no constructed media checks says that its sample check is pending.
 * A cell of a constructed profile 10 sample says that its RPUs check the plumbing only, not the colours.
 * The device round of https://github.com/streamarr/streamarr-server/issues/399[#399] plays the tvOS and Media3 columns. The Safari and iOS columns have their own device gates. No device round is planned for Chromium and Firefox.
 
@@ -76,10 +76,12 @@ Real playback and colour evidence comes from a constructed sample played on a re
 `streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverAnSdrEncodeWhenTheRecordsCompatibilityClaimsPqButTheStreamSignalsBt709`. A profile 8 source from libx265 with a BT.709 colour description and a record of compatibility 1, which claims a PQ base, and an RPU behind each picture. The stored probe of the source holds the row's Dolby Vision facts. For each of the six clients' declarations in Auto, the server plans an SDR encode and no copy: no variant names a VIDEO-RANGE or SUPPLEMENTAL-CODECS, and the delivered encode holds a BT.709 colr and no record.
 [[server-encode]]Server encode of a Dolby Vision source::
 `streamarr/streamarr-server` `src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java`, `shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource`. Encodes with libx265 and SVT-AV1 in PQ, HLG and SDR from libx265 profile 8.1, 8.2 and 8.4 sources that carry an RPU, NAL units of type 63 and an HDR10+ message in each picture and a record, from a profile 5 source, and from SVT-AV1 profile 10.0, 10.1 and 10.4 sources. Each RPU is a whole one that FFmpeg's decoder parses: the source's decoded frames carry its Dolby Vision metadata, and its HDR10+ message. The delivered segment holds the planned sample entry and colr, no record, no HDR10+ message in an HEVC encode's hvcC, and no RPU, type 63 unit, HDR10+ message or T.35 metadata OBU in a sample. Each sample holds a slice or a frame OBU and decodes to one frame. An encode writes its samples afresh, so this check covers the encode cells of every row by encoder and range.
-[[worker-profile-7-converted]]Worker copy that converts profile 7::
-`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverEachRpuConvertedToProfile81LastAndTheProfile81RecordWhenTheCopyConvertsProfile7`. A libx265 source with a synthetic FEL RPU, several NAL units of type 63 in each picture's sample and a profile 7 record. Each picture keeps exactly one RPU, which parses as profile 8.1, as its sample's last NAL unit, no sample holds a NAL unit of type 63, and ffprobe counts one Dolby Vision frame for each picture.
+[[worker-profile-7-fel-converted]]Worker copy that converts profile 7 FEL::
+`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverEachPicturesOwnRpuConvertedToProfile81WhenTheCopyConvertsAProfile7FelSource`. A libx265 PQ source with a profile 7 record of compatibility 6, several NAL units of type 63 on both sides of each picture's slice and, in each picture, a synthetic FEL RPU with four luma pieces whose L1 block numbers the picture, so that no two pictures carry the same RPU. From the start and after a seek, the copy that converts to profile 8.1 delivers every planned segment, an hvc1 sample entry whose only record is the planned profile 8.1 dvvC, and no NAL unit of type 63. Each picture's sample holds exactly one RPU, byte for byte that picture's own RPU in the profile 8.1 form that libdovi's mode 2 writes, which replaces every FEL curve with one identity piece, and equals the encode's access unit for that picture followed by that RPU. The check requires picture 0's expected RPU to equal the bytes that dovi_tool 2.3.4's mode 2 writes. The decoder of the pinned build reads one Dolby Vision frame for each picture.
+[[worker-profile-7-mel-converted]]Worker copy that converts profile 7 MEL::
+`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverEachPicturesOwnRpuConvertedToProfile81WhenTheCopyConvertsAProfile7MelSource`. The same encode, record and NAL units of type 63, with a synthetic MEL RPU in each picture instead: libdovi's minimal enhancement layer, identity NLQ on every component, numbered by its L1 block as the FEL's is. From the start and after a seek, the copy that converts to profile 8.1 delivers every planned segment, an hvc1 sample entry whose only record is the planned profile 8.1 dvvC, and no NAL unit of type 63. Each picture's sample holds exactly one RPU, byte for byte that picture's own RPU in the profile 8.1 form that libdovi's mode 2 writes, which keeps a MEL's curves, and equals the encode's access unit for that picture followed by that RPU. The check requires picture 0's expected RPU to equal the bytes that dovi_tool 2.3.4's mode 2 writes, and `DolbyVisionRpuTest`, `shouldWriteTheBytesThatDoviToolsMode2WritesWhenItConvertsAMelRpu`, pins the worker's conversion of that RPU to the same bytes. The decoder of the pinned build reads one Dolby Vision frame for each picture.
 [[worker-profile-7-stripped]]Worker copy that strips Dolby Vision from profile 7::
-`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverNoNalUnitOf62Or63AndNoRecordWhenTheCopyStripsDolbyVision`. The same profile 7 source. No sample holds a NAL unit of type 62 or 63, and the initialization segment holds no record, from the start and after a seek.
+`streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/BitstreamRewriteSmokeTest.java`, `shouldDeliverNoNalUnitOf62Or63AndNoRecordWhenTheCopyStripsDolbyVision`. The profile 7 FEL source of the FEL conversion check. No sample holds a NAL unit of type 62 or 63, and the initialization segment holds no record, from the start and after a seek.
 [[worker-av1-dolby-vision-kept]]Worker copy that keeps AV1 Dolby Vision::
 `streamarr/streamarr-transcode-worker` `src/test/java/com/streamarr/transcode/engine/HdrCopySmokeTest.java`, `shouldKeepEachTemporalUnitsRpuInFrontOfItsFrameWhenTheCopyPlansAProfile10Output`. SVT-AV1 PQ and HLG sources whose every temporal unit carries a numbered RPU in an ITU-T T.35 metadata OBU. Each temporal unit keeps its own RPU in front of its frame.
 
@@ -240,12 +242,12 @@ Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with 
 |Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
 
 |Evidence
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<worker-profile-7-mel-converted,Worker copy that converts profile 7 MEL>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-mel-converted,Worker copy that converts profile 7 MEL>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<worker-profile-7-mel-converted,Worker copy that converts profile 7 MEL>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
 |Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
-|Structural only. Sample check pending: no constructed media checks this cell's samples yet. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-mel-converted,Worker copy that converts profile 7 MEL>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -322,12 +324,12 @@ Single-track HEVC Main 10 under hvc1 in MP4, a profile 7 record of level 3 with 
 |Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
 
 |Evidence
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
 |Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
@@ -1470,12 +1472,12 @@ The profile 7 FEL source, whose every picture's sample holds several NAL units o
 |Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the pictures. No NAL unit of type 63.
 
 |Evidence
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the Apple TV 4K check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the iOS device evidence of https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the Safari merge gate of https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].
 |Structural only. Constructed media: <<worker-profile-7-stripped,Worker copy that strips Dolby Vision from profile 7>>. No device round is planned.
 |Structural only. Constructed media: <<server-encode,Server encode of a Dolby Vision source>>. No device round is planned.
-|Structural only. Constructed media: <<worker-profile-7-converted,Worker copy that converts profile 7>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
+|Structural only. Constructed media: <<worker-profile-7-fel-converted,Worker copy that converts profile 7 FEL>>. Device round pending: the SHIELD TV Pro check of https://github.com/streamarr/streamarr-server/issues/399[#399].
 
 |===
 
