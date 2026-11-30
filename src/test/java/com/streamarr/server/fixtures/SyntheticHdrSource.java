@@ -1,18 +1,14 @@
 package com.streamarr.server.fixtures;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 import com.streamarr.server.domain.streaming.ChromaticityCoordinates;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.ContentLightLevel;
 import com.streamarr.server.domain.streaming.MasteringDisplayColorVolume;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -86,8 +82,6 @@ public record SyntheticHdrSource(
       HexFormat.of().parseHex("5354524541D4A3525246524D4E554D42");
   private static final int RPU_TYPE = 62;
   private static final int ENHANCEMENT_LAYER_TYPE = 63;
-  private static final List<String> SAMPLE_ENTRY_PATH =
-      List.of("trak", "mdia", "minf", "stbl", "stsd", "hvc1");
 
   // Lombok builder default — its generated setter assigns it
   @SuppressWarnings({"java:S1068", "java:S9438"})
@@ -124,7 +118,8 @@ public record SyntheticHdrSource(
 
     return Files.write(
         sourceRoot.resolve(name + ".mp4"),
-        withRecord(Files.readAllBytes(muxed), dolbyVisionRecord.get().box()));
+        SyntheticBitstreams.withSampleEntryChild(
+            Files.readAllBytes(muxed), "hvc1", dolbyVisionRecord.get().box()));
   }
 
   private List<String> encodeArguments() {
@@ -196,15 +191,15 @@ public record SyntheticHdrSource(
     var written = new ByteArrayOutputStream();
     var picture = 0;
     var keyframe = 0;
-    for (var unit : nalUnitsOf(annexB)) {
+    for (var unit : SyntheticBitstreams.nalUnitsOf(annexB)) {
       var type = (Byte.toUnsignedInt(unit[0]) >> 1) & 0x3F;
       if (type >= FIRST_NON_PICTURE_TYPE) {
-        writeAnnexB(written, unit);
+        SyntheticBitstreams.writeAnnexB(written, unit);
         continue;
       }
 
       if (numberedKeyframeMessages && isKeyframe(type)) {
-        writeAnnexB(written, keyframeNumberMessage(keyframe));
+        SyntheticBitstreams.writeAnnexB(written, keyframeNumberMessage(keyframe));
       }
 
       writePicture(written, unit, picture);
@@ -237,31 +232,31 @@ public record SyntheticHdrSource(
 
   private void writePicture(ByteArrayOutputStream written, byte[] slice, int picture) {
     if (hdr10PlusMessages) {
-      writeAnnexB(written, hdr10PlusMessage());
+      SyntheticBitstreams.writeAnnexB(written, hdr10PlusMessage());
     }
 
     if (dolbyVisionRecord.isEmpty()) {
-      writeAnnexB(written, slice);
+      SyntheticBitstreams.writeAnnexB(written, slice);
       return;
     }
 
     if (enhancementLayerUnits) {
-      writeAnnexB(written, unitOf(ENHANCEMENT_LAYER_TYPE, picture));
+      SyntheticBitstreams.writeAnnexB(written, unitOf(ENHANCEMENT_LAYER_TYPE, picture));
     }
 
-    writeAnnexB(written, slice);
+    SyntheticBitstreams.writeAnnexB(written, slice);
     if (enhancementLayerUnits) {
-      writeAnnexB(written, unitOf(ENHANCEMENT_LAYER_TYPE, picture));
-      writeAnnexB(written, unitOf(ENHANCEMENT_LAYER_TYPE, picture));
+      SyntheticBitstreams.writeAnnexB(written, unitOf(ENHANCEMENT_LAYER_TYPE, picture));
+      SyntheticBitstreams.writeAnnexB(written, unitOf(ENHANCEMENT_LAYER_TYPE, picture));
     }
 
-    writeAnnexB(written, rpuOf(picture));
+    SyntheticBitstreams.writeAnnexB(written, rpuOf(picture));
   }
 
   // One user data registered message (ITU-T H.265 D.2.6) of the HDR10+ identifier and SMPTE ST
   // 2094-40 application version 1 with one window, then the RBSP stop bit.
   private static byte[] hdr10PlusMessage() {
-    var fields = new BitWriter();
+    var fields = new SyntheticBitstreams.BitWriter();
     fields.write(1, 8); // application_version
     fields.write(1, 2); // num_windows
     fields.write(400, 27); // targeted_system_display_maximum_luminance
@@ -289,77 +284,8 @@ public record SyntheticHdrSource(
     var unit = new ByteArrayOutputStream();
     unit.write(PREFIX_SEI_TYPE << 1);
     unit.write(0x01);
-    unit.writeBytes(withEmulationPrevention(rbsp.toByteArray()));
+    unit.writeBytes(SyntheticBitstreams.withEmulationPrevention(rbsp.toByteArray()));
     return unit.toByteArray();
-  }
-
-  // ITU-T H.265 7.4.2: a byte 3 follows every two zero bytes that precede a byte of 3 or less.
-  private static byte[] withEmulationPrevention(byte[] rbsp) {
-    var escaped = new ByteArrayOutputStream();
-    var zeros = 0;
-    for (var octet : rbsp) {
-      if (zeros == 2 && Byte.toUnsignedInt(octet) <= 3) {
-        escaped.write(3);
-        zeros = 0;
-      }
-
-      escaped.write(octet);
-      zeros = octet == 0 ? zeros + 1 : 0;
-    }
-
-    return escaped.toByteArray();
-  }
-
-  /** Writes values most significant bit first and pads the last byte with zero bits. */
-  private static final class BitWriter {
-
-    private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-    private int current;
-    private int filled;
-
-    void write(long value, int width) {
-      for (var bit = width - 1; bit >= 0; bit--) {
-        current = (current << 1) | (int) ((value >> bit) & 1);
-        filled++;
-        if (filled == Byte.SIZE) {
-          bytes.write(current);
-          current = 0;
-          filled = 0;
-        }
-      }
-    }
-
-    byte[] bytes() {
-      if (filled > 0) {
-        bytes.write(current << (Byte.SIZE - filled));
-        current = 0;
-        filled = 0;
-      }
-
-      return bytes.toByteArray();
-    }
-  }
-
-  private static List<byte[]> nalUnitsOf(byte[] annexB) {
-    var starts = new ArrayList<Integer>();
-    for (var index = 0; index + 2 < annexB.length; index++) {
-      if (annexB[index] == 0 && annexB[index + 1] == 0 && annexB[index + 2] == 1) {
-        starts.add(index + 3);
-      }
-    }
-
-    var units = new ArrayList<byte[]>();
-    for (var index = 0; index < starts.size(); index++) {
-      var end = index + 1 < starts.size() ? starts.get(index + 1) - 3 : annexB.length;
-      while (end > starts.get(index) && annexB[end - 1] == 0) {
-        end--;
-      }
-
-      units.add(Arrays.copyOfRange(annexB, starts.get(index), end));
-    }
-
-    assertThat(units).as("the NAL units of the encode").isNotEmpty();
-    return units;
   }
 
   private static byte[] unitOf(int type, int picture) {
@@ -368,71 +294,5 @@ public record SyntheticHdrSource(
 
   private static byte[] rpuOf(int picture) {
     return new byte[] {(byte) (RPU_TYPE << 1), 0x01, 0x19, 0x00, (byte) picture, 0x7F};
-  }
-
-  private static void writeAnnexB(ByteArrayOutputStream target, byte[] unit) {
-    target.writeBytes(new byte[] {0, 0, 0, 1});
-    target.writeBytes(unit);
-  }
-
-  // The MP4 with the record appended to its hvc1 sample entry. FFmpeg writes the moov behind the
-  // mdat, so no chunk offset moves.
-  private static byte[] withRecord(byte[] mp4, byte[] recordBox) {
-    var rebuilt = new ByteArrayOutputStream();
-    var position = 0;
-    var passedMdat = false;
-    while (position < mp4.length) {
-      var size = ByteBuffer.wrap(mp4, position, 4).getInt();
-      var bytes = Arrays.copyOfRange(mp4, position, position + size);
-      var type = typeOf(bytes);
-      passedMdat |= type.equals("mdat");
-      if (type.equals("moov")) {
-        assertThat(passedMdat).as("the moov follows the mdat").isTrue();
-        bytes = appended(bytes, SAMPLE_ENTRY_PATH, recordBox);
-      }
-
-      rebuilt.writeBytes(bytes);
-      position += size;
-    }
-
-    return rebuilt.toByteArray();
-  }
-
-  // The box with the child appended to the last box of the path below it.
-  private static byte[] appended(byte[] box, List<String> path, byte[] child) {
-    var type = typeOf(box);
-    var fields =
-        switch (type) {
-          case "stsd" -> 8;
-          case "hvc1" -> 78;
-          default -> 0;
-        };
-    var body = new ByteArrayOutputStream();
-    body.write(box, 8, fields);
-    var position = 8 + fields;
-    while (position < box.length) {
-      var size = ByteBuffer.wrap(box, position, 4).getInt();
-      var nested = Arrays.copyOfRange(box, position, position + size);
-      if (!path.isEmpty() && typeOf(nested).equals(path.getFirst())) {
-        nested = appended(nested, path.subList(1, path.size()), child);
-      }
-
-      body.writeBytes(nested);
-      position += size;
-    }
-
-    if (path.isEmpty()) {
-      body.writeBytes(child);
-    }
-
-    return ByteBuffer.allocate(8 + body.size())
-        .putInt(8 + body.size())
-        .put(type.getBytes(StandardCharsets.US_ASCII))
-        .put(body.toByteArray())
-        .array();
-  }
-
-  private static String typeOf(byte[] box) {
-    return new String(box, 4, 4, StandardCharsets.US_ASCII);
   }
 }
