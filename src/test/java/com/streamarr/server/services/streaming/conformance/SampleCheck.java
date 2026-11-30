@@ -51,8 +51,9 @@ record SampleCheck(
           .method("shouldDeliverNoRpuEnhancementLayerUnitOrRecordWhenTheClientDeclaresOnlyTheBase")
           .description(
               "A profile 8.1 source from libx265 with a synthetic RPU and NAL units of type 63 on both"
-                  + " sides of each slice. No sample holds a NAL unit of type 62 or 63, and no"
-                  + " initialization segment holds a record, from the start and after a seek.")
+                  + " sides of each slice. Every source frame's sample is delivered, no sample holds a"
+                  + " NAL unit of type 62 or 63, and no initialization segment holds a record, from"
+                  + " the start and after a seek.")
           .readsSamples(true)
           .build();
 
@@ -151,8 +152,9 @@ record SampleCheck(
               "shouldDeliverNoRpuOrRecordWhenTheClientDeclaresTheBaseOfAProfile81SourceWithoutARecord")
           .description(
               "A profile 8.1 source from libx265 without a record, whose RPUs carry a header that names"
-                  + " the profile. No sample holds a NAL unit of type 62 or 63, and no initialization"
-                  + " segment holds a record.")
+                  + " the profile, with NAL units of type 63 on both sides of each slice. Every source"
+                  + " frame's sample is delivered, none holds a NAL unit of type 62 or 63, and no"
+                  + " initialization segment holds a record.")
           .readsSamples(true)
           .build();
 
@@ -168,8 +170,10 @@ record SampleCheck(
               "Dual-track profile 6 and profile 7 sources from libx265: a PQ base layer track whose"
                   + " record names the base layer and no RPU, then an enhancement layer track without"
                   + " a colour description whose record names an RPU and an enhancement layer and"
-                  + " whose samples carry RPUs. The copy delivers the base layer track: the PQ colr,"
-                  + " VIDEO-RANGE=PQ, no record and no NAL unit of type 62 or 63.")
+                  + " whose samples carry RPUs. The base layer track never carried an RPU or a NAL unit"
+                  + " of type 63, so only the record and colr checks apply: the copy delivers every"
+                  + " frame of the base layer track with its PQ colr and VIDEO-RANGE=PQ, and no"
+                  + " record.")
           .readsSamples(true)
           .build();
 

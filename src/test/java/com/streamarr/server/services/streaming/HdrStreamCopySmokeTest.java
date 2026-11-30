@@ -389,6 +389,7 @@ class HdrStreamCopySmokeTest {
             .name("profile-8.1-without-a-record-stripped")
             .compatibleBase(CompatibleBase.PQ)
             .rpuHeader(Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_8_1))
+            .enhancementLayerUnits(true)
             .build()
             .writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
@@ -396,6 +397,7 @@ class HdrStreamCopySmokeTest {
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
+    assertThat(deliveredSamples(session)).hasSize(SOURCE_FRAMES);
     assertThat(IntStream.range(0, mediaSegmentCount(session)).boxed())
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
   }
@@ -423,6 +425,7 @@ class HdrStreamCopySmokeTest {
         .as("the colr box's transfer characteristics, which only the base layer track names")
         .isEqualTo(transferCharacteristicsOf(VideoRange.PQ));
     assertThat(attribute(streamInf(session), "VIDEO-RANGE")).contains("PQ");
+    assertThat(deliveredSamples(session)).hasSize(SOURCE_FRAMES);
     assertThat(IntStream.range(0, mediaSegmentCount(session)).boxed())
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
   }
@@ -853,6 +856,7 @@ class HdrStreamCopySmokeTest {
     assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
     assertThat(attribute(streamInf, "VIDEO-RANGE")).contains("PQ");
     assertThat(Fmp4Fixture.dolbyVisionRecords(fromStart)).isEmpty();
+    assertThat(deliveredSamples(session)).hasSize(SOURCE_FRAMES);
     assertThat(IntStream.range(0, mediaSegmentCount(session)).boxed())
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
 
