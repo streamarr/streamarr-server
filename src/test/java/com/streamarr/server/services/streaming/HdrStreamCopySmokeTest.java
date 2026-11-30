@@ -702,13 +702,10 @@ class HdrStreamCopySmokeTest {
         .contains(supplementalCodecsOf(records.getFirst()));
     assertThat(attribute(streamInf, "VIDEO-RANGE")).contains(base.name());
     assertThat(deliveredObus(session))
-        .as("each delivered temporal unit's RPU, numbered by the temporal unit that it describes")
-        .map(
-            obus ->
-                obus.stream()
-                    .filter(HdrStreamCopySmokeTest::isT35Metadata)
-                    .map(Fmp4Fixture.Obu::payloadHex)
-                    .toList())
+        .as(
+            "each delivered temporal unit's RPU in front of its first frame, numbered by the"
+                + " temporal unit that it describes")
+        .map(HdrStreamCopySmokeTest::rpusInFrontOfTheFirstFrame)
         .containsExactlyElementsOf(
             IntStream.range(0, SOURCE_FRAMES)
                 .mapToObj(unit -> List.of(SyntheticAv1Source.rpuPayloadOf(unit)))
@@ -741,7 +738,7 @@ class HdrStreamCopySmokeTest {
         .allSatisfy(
             obus ->
                 assertThat(obus)
-                    .anyMatch(obu -> obu.type() == OBU_FRAME || obu.type() == OBU_FRAME_HEADER)
+                    .anyMatch(HdrStreamCopySmokeTest::isFrame)
                     .noneMatch(HdrStreamCopySmokeTest::isT35Metadata));
   }
 
@@ -1342,6 +1339,31 @@ class HdrStreamCopySmokeTest {
     }
 
     return unitHex.substring(0, end);
+  }
+
+  // The T.35 payloads in front of the temporal unit's first frame or frame header OBU. A temporal
+  // unit without a frame, or with an RPU behind its first frame, reads as a list that no temporal
+  // unit of the source holds.
+  private static List<String> rpusInFrontOfTheFirstFrame(List<Fmp4Fixture.Obu> obus) {
+    var firstFrame =
+        IntStream.range(0, obus.size()).filter(index -> isFrame(obus.get(index))).findFirst();
+    if (firstFrame.isEmpty()) {
+      return List.of("a temporal unit without a frame");
+    }
+
+    var inFront =
+        obus.subList(0, firstFrame.getAsInt()).stream()
+            .filter(HdrStreamCopySmokeTest::isT35Metadata)
+            .map(Fmp4Fixture.Obu::payloadHex);
+    var behind =
+        obus.subList(firstFrame.getAsInt(), obus.size()).stream()
+            .filter(HdrStreamCopySmokeTest::isT35Metadata)
+            .map(obu -> "behind the first frame: " + obu.payloadHex());
+    return Stream.concat(inFront, behind).toList();
+  }
+
+  private static boolean isFrame(Fmp4Fixture.Obu obu) {
+    return obu.type() == OBU_FRAME || obu.type() == OBU_FRAME_HEADER;
   }
 
   // A metadata OBU of type ITU-T T.35 with country code 0xB5, which Dolby Vision's RPUs and HDR10+

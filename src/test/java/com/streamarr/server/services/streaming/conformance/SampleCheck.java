@@ -206,7 +206,8 @@ record SampleCheck(
                   + " temporal unit. The copy lists the record's normalization and delivers av01"
                   + " with a dvvC record of profile 10, its level and compatibility 1 or 4, CODECS"
                   + " from the av1C, the SUPPLEMENTAL-CODECS that the record names and the base's"
-                  + " VIDEO-RANGE. Each delivered temporal unit holds exactly its own numbered OBU.")
+                  + " VIDEO-RANGE. Each delivered temporal unit holds exactly its own numbered OBU, in"
+                  + " front of its first frame.")
           .readsSamples(true)
           .build();
 
