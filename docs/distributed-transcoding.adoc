@@ -515,13 +515,14 @@ FFmpeg capabilities: GPU=true, encoders=[av1_nvenc, hevc_nvenc, h264_nvenc], acc
 The worker uses a hardware encoder only after its test encode succeeds.
 An encoder that the GPU lacks fails the test encode, and that codec stays on its software encoder.
 In the example, av1_nvenc passed its test encode, but AV1 still uses libsvtav1.
-A test encode that fails at startup runs again only when the worker restarts.
-A GPU reshape test encode that is still running at its 10-second startup deadline shows `gpuDolbyVisionReshape=UNFINISHED` instead.
+An encoder whose test encode fails at startup is tested again only when the worker restarts.
+A test encode of an output beyond 8-bit SDR that fails at startup runs again only then, or when the worker rechecks its withdrawn encoder.
+A GPU reshape test encode that is still running at its 10-second startup deadline has not failed: it shows `gpuDolbyVisionReshape=UNFINISHED`.
 The worker runs it again, allowing it 60 seconds, until it passes or fails, and profile 5 sources reshape on the CPU until it passes.
 A retest skips hevc_nvenc while the worker has withdrawn it. The encoder's recheck runs its test encodes again, and the GPU reshape test among them only when the CPU reshape test passes.
 The first retest starts no sooner than a minute after the session opens, and each later one no sooner than a minute after the previous one ends. The recheck of a withdrawn encoder runs on the same thread and can delay it.
 Each retest logs its outcome in a `GPU reshape test encodes run again:` line.
-When a hardware encoder fails during a job, the worker withdraws it, tests it again at intervals, and offers it again once its test encodes pass.
+When a hardware encoder fails during a job, the worker withdraws it and tests it again at intervals. It offers the encoder again once its 8-bit test encode passes, with only the outputs whose own test encodes pass again.
 The worker's `Offered encoder backends:` line then lists the backends it offers.
 
 If the line shows `GPU=false`, run `nvidia-smi` in the worker container, for example `docker compose --env-file worker-image.env --env-file .env exec transcode-worker nvidia-smi`.
