@@ -347,6 +347,17 @@ class Fmp4FixtureTest {
     assertThatThrownBy(() -> Fmp4Fixture.obusOf(frame)).isInstanceOf(AssertionError.class);
   }
 
+  // FF FF FF FF 07 declares a payload of 2^31 - 1 bytes that the OBU does not hold.
+  @Test
+  @DisplayName("Should refuse the OBU when its leb128 size exceeds the bytes that remain")
+  void shouldRefuseTheObuWhenItsLeb128SizeExceedsTheBytesThatRemain() {
+    var frame = HexFormat.of().parseHex("32" + "FFFFFFFF07");
+
+    assertThatThrownBy(() -> Fmp4Fixture.obusOf(frame))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("the bytes that remain");
+  }
+
   // AV1 4.10.5 reads at most eight bytes, so a value whose eighth byte continues is malformed.
   @Test
   @DisplayName("Should refuse the metadata type when its leb128 value takes more than eight bytes")

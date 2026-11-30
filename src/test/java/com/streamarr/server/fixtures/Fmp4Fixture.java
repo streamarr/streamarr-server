@@ -339,7 +339,11 @@ public final class Fmp4Fixture {
         reading.get();
       }
 
-      var payload = new byte[SyntheticBitstreams.leb128(reading)];
+      var size = SyntheticBitstreams.leb128(reading);
+      assertThat(size)
+          .as("the OBU's size against the bytes that remain")
+          .isLessThanOrEqualTo(reading.remaining());
+      var payload = new byte[size];
       reading.get(payload);
       obus.add(new Obu((header >> 3) & 0x0F, HexFormat.of().withUpperCase().formatHex(payload)));
     }
