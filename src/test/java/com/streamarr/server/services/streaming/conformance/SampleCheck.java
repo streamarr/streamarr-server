@@ -128,10 +128,12 @@ record SampleCheck(
           .method("shouldDeliverEachPicturesOwnRpuUnderDvh1WhenTheClientDeclaresProfile5")
           .description(
               "A profile 5 source from libx265 without a colour description, under hvc1 with a profile 5"
-                  + " record, and under hev1 without a record but with RPU headers that name profile"
-                  + " 5. The copy delivers a dvh1 entry with the parameter sets in its hvcC, the"
-                  + " profile 5 record at the level that CODECS names, and each picture's own"
-                  + " numbered RPU.")
+                  + " record, and under hev1 without a record, with RPU headers that name profile 5"
+                  + " and the parameter sets in its samples and in incomplete hvcC arrays. The copy"
+                  + " delivers a dvh1 entry whose hvcC holds the VPS, SPS and PPS in complete arrays,"
+                  + " the profile 5 record at the level that CODECS names, and in each picture's"
+                  + " sample one picture and its own numbered RPU as the last NAL unit. The check"
+                  + " does not read whether the samples also carry parameter sets.")
           .readsSamples(true)
           .build();
 
@@ -150,17 +152,20 @@ record SampleCheck(
           .readsSamples(true)
           .build();
 
-  static final SampleCheck SERVER_BASE_LAYER_STRIPPED =
+  static final SampleCheck SERVER_DUAL_TRACK_STRIPPED =
       SampleCheck.builder()
-          .anchor("server-base-layer-stripped")
-          .title("Server copy of a base layer track")
+          .anchor("server-dual-track-stripped")
+          .title("Server copy of a dual-track source")
           .repository("streamarr/streamarr-server")
           .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
-          .method("shouldDeliverNoRecordOrRpuWhenTheClientDeclaresThePqBaseOfABaseLayerTrack")
+          .method(
+              "shouldDeliverTheBaseLayerTrackWithoutARecordOrRpuWhenTheClientDeclaresThePqBaseOfADualTrackSource")
           .description(
-              "The base layer tracks of a dual-track profile 7 source and of a profile 6 source: libx265"
-                  + " PQ without RPUs, with a record that names a base layer and no RPU. The copy"
-                  + " delivers no record and no NAL unit of type 62 or 63, under VIDEO-RANGE=PQ.")
+              "Dual-track profile 6 and profile 7 sources from libx265: a PQ base layer track whose"
+                  + " record names the base layer and no RPU, then an enhancement layer track without"
+                  + " a colour description whose record names an RPU and an enhancement layer and"
+                  + " whose samples carry RPUs. The copy delivers the base layer track: the PQ colr,"
+                  + " VIDEO-RANGE=PQ, no record and no NAL unit of type 62 or 63.")
           .readsSamples(true)
           .build();
 
@@ -218,14 +223,14 @@ record SampleCheck(
           .method("shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource")
           .description(
               "Encodes with libx265 and SVT-AV1 in PQ, HLG and SDR from libx265 profile 8.1, 8.2 and 8.4"
-                  + " sources that carry RPUs, NAL units of type 63, a record and an HDR10+ message in"
-                  + " each picture, from a profile 5 source, and from SVT-AV1 profile 10.0, 10.1 and"
-                  + " 10.4 sources. The source's decoded frames carry the HDR10+ message, and the"
-                  + " delivered segment holds the planned sample entry and colr, no record, and no"
-                  + " RPU, type 63 unit, HDR10+ message or T.35 metadata OBU. An encode writes its"
-                  + " samples afresh, so this check covers the encode cells of every row by encoder"
-                  + " and range. Its RPUs carry no RPU data, so FFmpeg's decoder attaches no Dolby"
-                  + " Vision metadata to the frames that the encoder reads.")
+                  + " sources that carry an RPU, NAL units of type 63 and an HDR10+ message in each"
+                  + " picture and a record, from a profile 5 source, and from SVT-AV1 profile 10.0,"
+                  + " 10.1 and 10.4 sources. Each RPU is a whole one that FFmpeg's decoder parses:"
+                  + " the source's decoded frames carry its Dolby Vision metadata, and its HDR10+"
+                  + " message. The delivered segment holds the planned sample entry and colr, no"
+                  + " record, and no RPU, type 63 unit, HDR10+ message or T.35 metadata OBU. An"
+                  + " encode writes its samples afresh, so this check covers the encode cells of"
+                  + " every row by encoder and range.")
           .readsSamples(true)
           .build();
 
@@ -282,7 +287,7 @@ record SampleCheck(
           SERVER_HDR10_PLUS_KEPT,
           SERVER_PROFILE_5_KEPT,
           SERVER_PROFILE_8_1_WITHOUT_A_RECORD_STRIPPED,
-          SERVER_BASE_LAYER_STRIPPED,
+          SERVER_DUAL_TRACK_STRIPPED,
           SERVER_PROFILE_9_KEPT,
           SERVER_AV1_KEPT,
           SERVER_AV1_STRIPPED,

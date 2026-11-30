@@ -18,14 +18,15 @@ import lombok.NonNull;
  * at 24 fps with BT.2020 primaries and the PQ or HLG transfer, or no colour description for profile
  * 10.0, which has no compatible base, and a keyframe every second. In front of each temporal unit's
  * first frame sits an RPU: a metadata OBU of type ITU-T T.35 with Dolby's registration, whose
- * payload numbers its temporal unit instead of holding RPU data. The record goes into the av01
- * sample entry.
+ * payload numbers its temporal unit instead of holding RPU data, or with decodable RPUs, the same
+ * {@link #decodableRpuPayload()} in each temporal unit. The record goes into the av01 sample entry.
  */
 @Builder(builderMethodName = "av1SourceBuilder")
 public record SyntheticAv1Source(
     @NonNull String name,
     @NonNull CompatibleBase compatibleBase,
-    @NonNull DolbyVisionConfigurationBox dolbyVisionRecord) {
+    @NonNull DolbyVisionConfigurationBox dolbyVisionRecord,
+    boolean decodableRpus) {
 
   // AV1 6.2.2 and 6.7.1: the OBU types and the metadata type of ITU-T T.35.
   private static final int OBU_METADATA = 5;
@@ -36,6 +37,13 @@ public record SyntheticAv1Source(
   // 0x00000800.
   public static final String DOLBY_VISION_T35 = "B5003B00000800";
   private static final int IVF_FRAME_HEADER_BYTES = 12;
+  // The EMDF container that carries an RPU in AV1 (ETSI GS CCM 001 annex), as FFmpeg reads it:
+  // emdf_version 0, key_id 6, emdf_payload_id 31 and its extension 225, then five flags of which
+  // only discard_unknown_payload is set; and the protection fields that close it.
+  private static final long EMDF_HEADER = 0x01BE6841L;
+  private static final int EMDF_HEADER_BITS = 27;
+  private static final int EMDF_PROTECTION = 0x400;
+  private static final int EMDF_PROTECTION_BITS = 17;
 
   /** Writes the source under the worker's source root, where the worker reads it. */
   public Path writtenBy(WorkerContainerFixture worker, Path sourceRoot) throws Exception {
@@ -89,7 +97,7 @@ public record SyntheticAv1Source(
 
   // IVF: a file header whose length sits at byte 6, then each frame's 4-byte little-endian size,
   // 8-byte timestamp and temporal unit.
-  private static byte[] withRpuObus(byte[] ivf) {
+  private byte[] withRpuObus(byte[] ivf) {
     var reading = ByteBuffer.wrap(ivf).order(ByteOrder.LITTLE_ENDIAN);
     var headerLength = Short.toUnsignedInt(reading.getShort(6));
     var rebuilt = new ByteArrayOutputStream();
@@ -102,7 +110,7 @@ public record SyntheticAv1Source(
       var frameStart = firstFrameStart(temporalUnit);
       var withRpu = new ByteArrayOutputStream();
       withRpu.write(temporalUnit, 0, frameStart);
-      withRpu.writeBytes(rpuObu(number));
+      withRpu.writeBytes(rpuObu(decodableRpus ? decodableRpuPayload() : rpuPayloadOf(number)));
       withRpu.writeBytes(Arrays.copyOfRange(temporalUnit, frameStart, temporalUnit.length));
       rebuilt.writeBytes(
           ByteBuffer.allocate(IVF_FRAME_HEADER_BYTES)
@@ -116,8 +124,31 @@ public record SyntheticAv1Source(
     return rebuilt.toByteArray();
   }
 
-  private static byte[] rpuObu(int number) {
-    var payload = HexFormat.of().parseHex(rpuPayloadOf(number));
+  /**
+   * The payload of the metadata OBU that carries {@link
+   * SyntheticHdrSource.RpuHeader#decodableRpu()} in its EMDF container, which FFmpeg's decoder
+   * reads into Dolby Vision metadata on the frame, as upper-case hex.
+   */
+  public static String decodableRpuPayload() {
+    var rpu = SyntheticHdrSource.RpuHeader.PROFILE_8_1.decodableRpu();
+    var emdf = new SyntheticBitstreams.BitWriter();
+    emdf.write(EMDF_HEADER, EMDF_HEADER_BITS);
+    emdf.write(rpu.length, 8); // emdf_payload_size as variable_bits(8), which this size fits
+    emdf.write(0, 1);
+    for (var octet : rpu) {
+      emdf.write(octet & 0xFF, 8);
+    }
+
+    emdf.write(EMDF_PROTECTION, EMDF_PROTECTION_BITS);
+    return "%02X%s%s80"
+        .formatted(
+            METADATA_TYPE_ITUT_T35,
+            DOLBY_VISION_T35,
+            HexFormat.of().withUpperCase().formatHex(emdf.bytes()));
+  }
+
+  private static byte[] rpuObu(String payloadHex) {
+    var payload = HexFormat.of().parseHex(payloadHex);
     var obu = new ByteArrayOutputStream();
     obu.write(OBU_METADATA << 3 | 0x02);
     obu.write(payload.length);

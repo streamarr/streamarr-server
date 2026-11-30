@@ -464,7 +464,7 @@ class ConformanceRows {
         .source(hevc(baseLayerTrack(7, 6)).build().probe())
         .expected(HDR10_BASE)
         .sampleChecks(
-            Map.of(OutputKind.STRIPPED_COPY, List.of(SampleCheck.SERVER_BASE_LAYER_STRIPPED)))
+            Map.of(OutputKind.STRIPPED_COPY, List.of(SampleCheck.SERVER_DUAL_TRACK_STRIPPED)))
         .build();
   }
 
@@ -478,7 +478,7 @@ class ConformanceRows {
         .source(hevc(baseLayerTrack(6, 1)).build().probe())
         .expected(HDR10_BASE)
         .sampleChecks(
-            Map.of(OutputKind.STRIPPED_COPY, List.of(SampleCheck.SERVER_BASE_LAYER_STRIPPED)))
+            Map.of(OutputKind.STRIPPED_COPY, List.of(SampleCheck.SERVER_DUAL_TRACK_STRIPPED)))
         .build();
   }
 

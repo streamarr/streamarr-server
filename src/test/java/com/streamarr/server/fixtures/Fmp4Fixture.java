@@ -290,10 +290,31 @@ public final class Fmp4Fixture {
   /** The ITU-T H.273 colour primaries, transfer characteristics and matrix coefficients. */
   public record ColourDescription(int primaries, int transfer, int matrix) {}
 
-  /** The NAL unit types of the hvcC arrays, which hold the parameter sets, in order. */
-  public static List<Integer> hvccNalUnitTypes(byte[] initialization) {
-    return hvccNalUnits(initialization).stream().map(Fmp4Fixture::nalUnitType).toList();
+  /**
+   * The hvcC's arrays (ISO/IEC 14496-15 8.3.3.1.2): each array's completeness, NAL unit type and
+   * count of NAL units. A complete array holds every NAL unit of its type, and the samples none.
+   */
+  public static List<HvccArray> hvccArrays(byte[] initialization) {
+    var hvcC = videoSampleEntry(initialization).visualChild("hvcC").payload();
+    hvcC.position(HVCC_ARRAY_COUNT_OFFSET);
+    var arrays = Byte.toUnsignedInt(hvcC.get());
+    var read = new ArrayList<HvccArray>();
+    for (var array = 0; array < arrays; array++) {
+      var completenessAndType = Byte.toUnsignedInt(hvcC.get());
+      var count = Short.toUnsignedInt(hvcC.getShort());
+      for (var unit = 0; unit < count; unit++) {
+        var length = Short.toUnsignedInt(hvcC.getShort());
+        hvcC.position(hvcC.position() + length);
+      }
+
+      read.add(new HvccArray((completenessAndType & 0x80) != 0, completenessAndType & 0x3F, count));
+    }
+
+    return read;
   }
+
+  /** One hvcC array: whether it is complete, its NAL unit type and its count of NAL units. */
+  public record HvccArray(boolean complete, int nalUnitType, int count) {}
 
   // Where a track run's first sample starts in the media, and the size of each of its samples.
   private record TrackRun(long dataStart, List<Integer> sampleSizes) {}

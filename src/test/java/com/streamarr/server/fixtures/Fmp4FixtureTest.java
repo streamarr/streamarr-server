@@ -300,15 +300,23 @@ class Fmp4FixtureTest {
   }
 
   @Test
-  @DisplayName("Should read the parameter sets' NAL unit types when the hvcC holds an array")
-  void shouldReadTheParameterSetsNalUnitTypesWhenTheHvccHoldsAnArray() {
-    // One array of one VPS, a NAL unit of type 32 behind its 2-byte length.
-    var arrays = HexFormat.of().parseHex("A0" + "0001" + "0002" + "4001");
+  @DisplayName(
+      "Should read each array's completeness, type and count when the hvcC holds a complete and an"
+          + " incomplete array")
+  void shouldReadEachArraysCompletenessTypeAndCountWhenTheHvccHoldsTwoArrays() {
+    // A complete array of two VPSs, then an incomplete array of one SPS, each NAL unit behind its
+    // 2-byte length.
+    var arrays =
+        HexFormat.of()
+            .parseHex(
+                "A0" + "0002" + "0002" + "4001" + "0002" + "4001" + "21" + "0001" + "0002"
+                    + "4201");
 
     assertThat(
-            Fmp4Fixture.hvccNalUnitTypes(
+            Fmp4Fixture.hvccArrays(
                 hevcInitialization("dvh1", box("hvcC", hvcc(MAIN_10_FIELDS, 30, arrays)))))
-        .containsExactly(32);
+        .containsExactly(
+            new Fmp4Fixture.HvccArray(true, 32, 2), new Fmp4Fixture.HvccArray(false, 33, 1));
   }
 
   @Test
@@ -348,8 +356,27 @@ class Fmp4FixtureTest {
     var hvcC = ByteBuffer.allocate(23 + arrays.length).put((byte) 1);
     hvcC.put(profileCompatibilityAndConstraints).put((byte) level);
     hvcC.position(21);
-    hvcC.put((byte) 0x03).put((byte) (arrays.length == 0 ? 0 : 1)).put(arrays);
+    hvcC.put((byte) 0x03).put((byte) arrayCountOf(arrays)).put(arrays);
     return hvcC.array();
+  }
+
+  // Each array: its completeness and type, its 2-byte count, then each NAL unit behind its 2-byte
+  // length.
+  private static int arrayCountOf(byte[] arrays) {
+    var reading = ByteBuffer.wrap(arrays);
+    var count = 0;
+    while (reading.hasRemaining()) {
+      reading.get();
+      var units = Short.toUnsignedInt(reading.getShort());
+      for (var unit = 0; unit < units; unit++) {
+        var length = Short.toUnsignedInt(reading.getShort());
+        reading.position(reading.position() + length);
+      }
+
+      count++;
+    }
+
+    return count;
   }
 
   // A video track whose stsd holds the one sample entry with its 78 fixed bytes and the children.

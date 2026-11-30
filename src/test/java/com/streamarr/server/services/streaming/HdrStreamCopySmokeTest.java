@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.SyntheticHdrSource.CONTENT_LIGHT_LEVEL;
 import static com.streamarr.server.fixtures.SyntheticHdrSource.MASTERING_DISPLAY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.MediaFile;
@@ -42,6 +43,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.SyntheticAv1Source;
 import com.streamarr.server.fixtures.SyntheticAvcSource;
+import com.streamarr.server.fixtures.SyntheticBitstreams;
 import com.streamarr.server.fixtures.SyntheticHdrSource;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -99,10 +101,12 @@ class HdrStreamCopySmokeTest {
   private static final int USER_DATA_REGISTERED_ITU_T_T35 = 4;
   private static final String HDR10_PLUS_IDENTIFIER = "B5003C000104";
   private static final String HDR10_PLUS_SIDE_DATA = "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)";
+  private static final String DOLBY_VISION_SIDE_DATA = "Dolby Vision Metadata";
   // ITU-T H.265 table 7-1: the parameter sets that a dvh1 entry's hvcC must hold.
   private static final int VPS_TYPE = 32;
   private static final int SPS_TYPE = 33;
   private static final int PPS_TYPE = 34;
+  private static final List<Integer> PARAMETER_SET_TYPES = List.of(VPS_TYPE, SPS_TYPE, PPS_TYPE);
   // Dolby Vision's NAL unit type for an RPU in H.264.
   private static final int H264_RPU_TYPE = 28;
   // AV1 6.2.2: the OBU types.
@@ -394,43 +398,92 @@ class HdrStreamCopySmokeTest {
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
   }
 
-  // streamarr/streamarr-server#399 and ADR 0036: the base layer track of a dual-track profile 7
-  // source and of a profile 6 source plays its PQ base, so its copy drops the record.
+  // streamarr/streamarr-server#399 and ADR 0036: a dual-track profile 6 or profile 7 source plays
+  // the PQ picture of its base layer track, so its copy delivers that track without a record. The
+  // enhancement layer track carries the RPUs and no colour description, so a copy of the wrong
+  // track would show in the range, the colr box or the samples.
   @ParameterizedTest(name = "profile {0}")
   @ValueSource(ints = {6, 7})
   @DisplayName(
-      "Should deliver no Dolby Vision record or RPU when the client declares the PQ base of a base"
-          + " layer track")
-  void shouldDeliverNoRecordOrRpuWhenTheClientDeclaresThePqBaseOfABaseLayerTrack(int profile)
-      throws Exception {
-    var source =
-        SyntheticHdrSource.hevcSourceBuilder()
-            .name("profile-" + profile + "-base-layer-track")
-            .compatibleBase(CompatibleBase.PQ)
-            .dolbyVisionRecord(
-                Optional.of(
-                    DolbyVisionConfigurationBox.builder()
-                        .profile(profile)
-                        .level(DOLBY_VISION_LEVEL)
-                        .compatibilityId(profile == 7 ? 6 : 1)
-                        .compression(0)
-                        .baseLayerTrack(true)
-                        .build()))
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+      "Should deliver the base layer track without a Dolby Vision record or RPU when the client"
+          + " declares the PQ base of a dual-track source")
+  void
+      shouldDeliverTheBaseLayerTrackWithoutARecordOrRpuWhenTheClientDeclaresThePqBaseOfADualTrackSource(
+          int profile) throws Exception {
+    var source = dualTrackSource(profile);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
-    assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
+    var initialization = deliveredInitializationSegment(session);
+    assertThat(Fmp4Fixture.dolbyVisionRecords(initialization)).isEmpty();
+    assertThat(Fmp4Fixture.colourDescription(initialization).transfer())
+        .as("the colr box's transfer characteristics, which only the base layer track names")
+        .isEqualTo(transferCharacteristicsOf(VideoRange.PQ));
     assertThat(attribute(streamInf(session), "VIDEO-RANGE")).contains("PQ");
     assertThat(IntStream.range(0, mediaSegmentCount(session)).boxed())
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
   }
 
+  // The base layer track first, as a dual-track source stores it, then the enhancement layer
+  // track, each with its own record.
+  private Path dualTrackSource(int profile) throws Exception {
+    var base = layerTrack(profile, CompatibleBase.PQ, false);
+    var enhancement = layerTrack(profile, CompatibleBase.NONE, true);
+    var worker = workerFixture.worker();
+    var muxed =
+        worker.generateMedia(
+            sourceRoot.resolve("profile-%d-dual-track-muxed.mp4".formatted(profile)),
+            List.of(
+                "-i",
+                worker.containerPath(base),
+                "-i",
+                worker.containerPath(enhancement),
+                "-map",
+                "0:v",
+                "-map",
+                "1:v",
+                "-c",
+                "copy",
+                "-f",
+                "mp4"));
+    return Files.write(
+        sourceRoot.resolve("profile-%d-dual-track.mp4".formatted(profile)),
+        SyntheticBitstreams.withSampleEntryChildren(
+            Files.readAllBytes(muxed),
+            "hvc1",
+            List.of(
+                dualTrackRecord(profile, DolbyVisionConfigurationBox.Layers.BASE_LAYER).box(),
+                dualTrackRecord(
+                        profile, DolbyVisionConfigurationBox.Layers.RPU_AND_ENHANCEMENT_LAYER)
+                    .box())));
+  }
+
+  // An enhancement layer track's samples carry the RPUs, which the record of the muxed track names.
+  private Path layerTrack(int profile, CompatibleBase base, boolean rpus) throws Exception {
+    return SyntheticHdrSource.hevcSourceBuilder()
+        .name("profile-%d-%s-layer-track".formatted(profile, rpus ? "enhancement" : "base"))
+        .compatibleBase(base)
+        .rpuHeader(rpus ? Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_8_1) : Optional.empty())
+        .build()
+        .writtenBy(workerFixture.worker(), sourceRoot);
+  }
+
+  private static DolbyVisionConfigurationBox dualTrackRecord(
+      int profile, DolbyVisionConfigurationBox.Layers layers) {
+    return DolbyVisionConfigurationBox.builder()
+        .profile(profile)
+        .level(DOLBY_VISION_LEVEL)
+        .compatibilityId(profile == 7 ? 6 : 1)
+        .compression(0)
+        .layers(layers)
+        .build();
+  }
+
   // streamarr/streamarr-server#399 and ADR 0013: profile 5 has no compatible base, so its copy
   // carries a dvh1 sample entry with the parameter sets and a profile 5 record, which an hev1
-  // source or a source without a record does not hold, and keeps each RPU with its own picture.
+  // source with its parameter sets in its samples, or a source without a record, does not hold,
+  // and keeps each RPU with its own picture.
   @ParameterizedTest(name = "{0}")
   @MethodSource("profile5Copies")
   @DisplayName(
@@ -443,10 +496,16 @@ class HdrStreamCopySmokeTest {
             .name(copy.name())
             .compatibleBase(CompatibleBase.NONE)
             .sampleEntry(copy.sampleEntry())
+            .inBandParameterSets(copy.inBandParameterSets())
             .dolbyVisionRecord(copy.sourceRecord())
             .rpuHeader(copy.rpuHeader())
             .build()
             .writtenBy(workerFixture.worker(), sourceRoot);
+    assertThat(Fmp4Fixture.hvccArrays(Files.readAllBytes(source)))
+        .as("the source's %s parameter set arrays", copy.sampleEntry())
+        .filteredOn(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
+        .extracting(Fmp4Fixture.HvccArray::complete)
+        .containsOnly(!copy.inBandParameterSets());
     var session =
         sessionFor(
             source,
@@ -464,9 +523,16 @@ class HdrStreamCopySmokeTest {
         .contains(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_5, DOLBY_VISION_LEVEL));
     var initialization = deliveredInitializationSegment(session);
     assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("dvh1");
-    assertThat(Fmp4Fixture.hvccNalUnitTypes(initialization))
-        .as("the parameter sets in the dvh1 entry's hvcC")
-        .contains(VPS_TYPE, SPS_TYPE, PPS_TYPE);
+    // ISO/IEC 14496-15 8.4.1.1.1: a dvh1 entry, as an hvc1 entry, holds every parameter set in
+    // complete arrays. The mp4 muxer writes an hev1 entry's arrays incomplete, so complete arrays
+    // show the worker's own dvh1 entry rather than a renamed hev1 one. This check does not read
+    // whether the samples also carry parameter sets.
+    assertThat(Fmp4Fixture.hvccArrays(initialization))
+        .as("the parameter set arrays of the dvh1 entry's hvcC")
+        .filteredOn(array -> PARAMETER_SET_TYPES.contains(array.nalUnitType()))
+        .extracting(Fmp4Fixture.HvccArray::nalUnitType, Fmp4Fixture.HvccArray::complete)
+        .containsExactlyInAnyOrder(
+            tuple(VPS_TYPE, true), tuple(SPS_TYPE, true), tuple(PPS_TYPE, true));
     assertThat(Fmp4Fixture.dolbyVisionRecords(initialization))
         .containsExactly(
             DolbyVisionConfigurationBox.builder()
@@ -477,6 +543,14 @@ class HdrStreamCopySmokeTest {
                 .build());
     assertThat(attribute(streamInf(session), "CODECS"))
         .contains("dvh1.05.%02d".formatted(DOLBY_VISION_LEVEL));
+    assertThat(deliveredSamples(session))
+        .as("each source frame's sample: its picture, then its RPU as the last NAL unit")
+        .hasSize(SOURCE_FRAMES)
+        .allSatisfy(
+            types -> {
+              assertThat(types).filteredOn(type -> type < FIRST_NON_PICTURE_TYPE).hasSize(1);
+              assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE);
+            });
     assertThat(deliveredRpuNumbers(session, RPU_TYPE))
         .as("each delivered picture's RPU, numbered by the source picture that it describes")
         .containsExactlyElementsOf(eachPicturesOwnRpuNumber());
@@ -500,6 +574,7 @@ class HdrStreamCopySmokeTest {
         Profile5Copy.builder()
             .name("hev1-profile-5-without-a-record")
             .sampleEntry("hev1")
+            .inBandParameterSets(true)
             .sourceRecord(Optional.empty())
             .rpuHeader(Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_5))
             .build());
@@ -622,6 +697,9 @@ class HdrStreamCopySmokeTest {
   void shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource(
       DolbyVisionEncode encode) throws Exception {
     var source = writtenEncodeSource(encode);
+    assertThat(workerFixture.worker().decodedVideoFrames(source))
+        .as("the source's decoded frames, whose Dolby Vision metadata the encode must not keep")
+        .contains("side_data_type=" + DOLBY_VISION_SIDE_DATA);
     if (encode.source().hdr10Plus()) {
       assertThat(workerFixture.worker().decodedVideoFrames(source))
           .as("the source's decoded frames, whose HDR10+ the encode must not keep")
@@ -1028,6 +1106,7 @@ class HdrStreamCopySmokeTest {
   record Profile5Copy(
       String name,
       String sampleEntry,
+      boolean inBandParameterSets,
       Optional<DolbyVisionConfigurationBox> sourceRecord,
       Optional<SyntheticHdrSource.RpuHeader> rpuHeader) {
 
@@ -1107,11 +1186,12 @@ class HdrStreamCopySmokeTest {
                           .compression(0)
                           .build()))
               .rpuHeader(Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_5))
+              .decodableRpus(true)
               .build()
               .writtenBy(workerFixture.worker(), sourceRoot);
-      case AV1_PROFILE_10_0 -> av1Profile10Source(name, CompatibleBase.NONE);
-      case AV1_PROFILE_10_1 -> av1Profile10Source(name, CompatibleBase.PQ);
-      case AV1_PROFILE_10_4 -> av1Profile10Source(name, CompatibleBase.HLG);
+      case AV1_PROFILE_10_0 -> decodableAv1Profile10Source(name, CompatibleBase.NONE);
+      case AV1_PROFILE_10_1 -> decodableAv1Profile10Source(name, CompatibleBase.PQ);
+      case AV1_PROFILE_10_4 -> decodableAv1Profile10Source(name, CompatibleBase.HLG);
     };
   }
 
@@ -1122,6 +1202,8 @@ class HdrStreamCopySmokeTest {
         .compatibleBase(base)
         .staticHdrMetadata(base == CompatibleBase.PQ)
         .dolbyVisionRecord(Optional.of(record))
+        .rpuHeader(Optional.of(SyntheticHdrSource.RpuHeader.PROFILE_8_1))
+        .decodableRpus(true)
         .enhancementLayerUnits(true)
         .hdr10PlusMessages(true)
         .build()
@@ -1133,6 +1215,20 @@ class HdrStreamCopySmokeTest {
   }
 
   private Path av1Profile10Source(String name, CompatibleBase base) throws Exception {
+    return av1Profile10SourceBuilder(name, base)
+        .build()
+        .writtenBy(workerFixture.worker(), sourceRoot);
+  }
+
+  private Path decodableAv1Profile10Source(String name, CompatibleBase base) throws Exception {
+    return av1Profile10SourceBuilder(name, base)
+        .decodableRpus(true)
+        .build()
+        .writtenBy(workerFixture.worker(), sourceRoot);
+  }
+
+  private static SyntheticAv1Source.SyntheticAv1SourceBuilder av1Profile10SourceBuilder(
+      String name, CompatibleBase base) {
     return SyntheticAv1Source.av1SourceBuilder()
         .name(name)
         .compatibleBase(base)
@@ -1142,9 +1238,7 @@ class HdrStreamCopySmokeTest {
                 .level(DOLBY_VISION_LEVEL)
                 .compatibilityId(compatibilityIdOf(base))
                 .compression(0)
-                .build())
-        .build()
-        .writtenBy(workerFixture.worker(), sourceRoot);
+                .build());
   }
 
   // Dolby's compatibility identifiers: 0 for no base, 1 for PQ and 4 for HLG.

@@ -30,7 +30,12 @@ import lombok.NonNull;
  * as a single-track profile 7 stream does. No unit holds real RPU or enhancement-layer data: an RPU
  * here opens with rpu_nal_prefix 25 and rpu_type 0, which no player or probe reads as an RPU
  * header, or with an {@link RpuHeader} that the probe reads in place of a record, and its
- * second-to-last byte numbers its picture. The units check a copy's plumbing, not a picture.
+ * second-to-last byte numbers its picture. The units check a copy's plumbing, not a picture. With
+ * decodable RPUs, every picture instead carries the same {@link RpuHeader#decodableRpu()}, which
+ * FFmpeg's decoder reads into Dolby Vision metadata on each frame.
+ *
+ * <p>With in-band parameter sets, libx265 writes the VPS, SPS and PPS in front of each keyframe as
+ * well, and an hev1 sample entry keeps them in its samples.
  *
  * <p>With HDR10+ messages, a prefix SEI NAL unit in front of each picture's slice carries one
  * HDR10+ message: an ITU-T T.35 message of country 0xB5, provider 0x003C, provider-oriented code
@@ -50,6 +55,8 @@ public record SyntheticHdrSource(
     @NonNull Optional<DolbyVisionConfigurationBox> dolbyVisionRecord,
     @NonNull Optional<RpuHeader> rpuHeader,
     @NonNull String sampleEntry,
+    boolean decodableRpus,
+    boolean inBandParameterSets,
     boolean enhancementLayerUnits,
     boolean hdr10PlusMessages,
     boolean numberedKeyframeMessages) {
@@ -106,6 +113,9 @@ public record SyntheticHdrSource(
     PROFILE_5(0, true),
     PROFILE_8_1(1, false);
 
+    private static final int COEFFICIENT_LOG2_DENOM = 23;
+    private static final int BASE_LAYER_BIT_DEPTH = 10;
+
     private final int vdrRpuProfile;
     private final boolean baseLayerFullRange;
 
@@ -116,6 +126,56 @@ public record SyntheticHdrSource(
 
     private byte[] fields() {
       var header = new SyntheticBitstreams.BitWriter();
+      writeTo(header);
+      return header.bytes();
+    }
+
+    /**
+     * A whole RPU behind its rpu_nal_prefix that FFmpeg's decoder parses into Dolby Vision metadata
+     * on the frame (ETSI GS CCM 001 5.1 and 5.2): this header, one mapping of each component that
+     * keeps the base layer's values, no display management data, the CRC and the terminator 0x80.
+     * It describes no picture.
+     */
+    public byte[] decodableRpu() {
+      var rpu = new SyntheticBitstreams.BitWriter();
+      writeTo(rpu);
+      rpu.write(0, 1); // vdr_dm_metadata_present_flag
+      rpu.write(0, 1); // use_prev_vdr_rpu_flag
+      rpu.writeUnsignedExpGolomb(0); // vdr_rpu_id
+      rpu.writeUnsignedExpGolomb(0); // mapping_color_space
+      rpu.writeUnsignedExpGolomb(0); // mapping_chroma_format_idc
+      for (var component = 0; component < 3; component++) {
+        rpu.writeUnsignedExpGolomb(0); // num_pivots_minus2: two pivots, one piece
+        rpu.write(0, BASE_LAYER_BIT_DEPTH);
+        rpu.write((1 << BASE_LAYER_BIT_DEPTH) - 1, BASE_LAYER_BIT_DEPTH);
+      }
+
+      rpu.writeUnsignedExpGolomb(0); // num_x_partitions_minus1
+      rpu.writeUnsignedExpGolomb(0); // num_y_partitions_minus1
+      for (var component = 0; component < 3; component++) {
+        rpu.writeUnsignedExpGolomb(0); // mapping_idc: polynomial
+        rpu.writeUnsignedExpGolomb(0); // poly_order_minus1: first order
+        rpu.write(0, 1); // linear_interp_flag
+        writeCoefficient(rpu, 0);
+        writeCoefficient(rpu, 1);
+      }
+
+      var payload = rpu.bytes();
+      return ByteBuffer.allocate(payload.length + 5)
+          .put(payload)
+          .putInt(SyntheticBitstreams.crc32Mpeg2(payload))
+          .put((byte) 0x80)
+          .array();
+    }
+
+    // A fixed-point coefficient: its integer part as se(v), then its fraction in the denominator's
+    // bits.
+    private static void writeCoefficient(SyntheticBitstreams.BitWriter rpu, int integer) {
+      rpu.writeSignedExpGolomb(integer);
+      rpu.write(0, COEFFICIENT_LOG2_DENOM);
+    }
+
+    private void writeTo(SyntheticBitstreams.BitWriter header) {
       header.write(2, 6); // rpu_type
       header.write(18, 11); // rpu_format, which carries the bit depths
       header.write(vdrRpuProfile, 4);
@@ -123,16 +183,15 @@ public record SyntheticHdrSource(
       header.write(1, 1); // vdr_seq_info_present_flag
       header.write(0, 1); // chroma_resampling_explicit_filter_flag
       header.write(0, 2); // coefficient_data_type: fixed point
-      header.writeUnsignedExpGolomb(23); // coefficient_log2_denom
+      header.writeUnsignedExpGolomb(COEFFICIENT_LOG2_DENOM);
       header.write(1, 2); // vdr_rpu_normalized_idc
       header.write(baseLayerFullRange ? 1 : 0, 1);
-      header.writeUnsignedExpGolomb(2); // bl_bit_depth_minus8
+      header.writeUnsignedExpGolomb(BASE_LAYER_BIT_DEPTH - 8); // bl_bit_depth_minus8
       header.writeUnsignedExpGolomb(2); // el_bit_depth_minus8
       header.writeUnsignedExpGolomb(4); // vdr_bit_depth_minus8
       header.write(0, 4); // spatial_resampling_filter_flag and reserved_zero_3bits
       header.write(0, 1); // el_spatial_resampling_filter_flag
       header.write(1, 1); // disable_residual_flag
-      return header.bytes();
     }
   }
 
@@ -175,6 +234,10 @@ public record SyntheticHdrSource(
                 "keyint=%d:min-keyint=%d".formatted(keyframeInterval(), keyframeInterval()))
             .append(":scenecut=0:bframes=0:aud=1:log-level=error")
             .append(colorimetry());
+    if (inBandParameterSets) {
+      parameters.append(":repeat-headers=1");
+    }
+
     if (staticHdrMetadata) {
       parameters
           .append(":master-display=")
@@ -304,9 +367,9 @@ public record SyntheticHdrSource(
 
   // A base layer track's record names no RPU, and its samples hold none.
   private boolean carriesRpus() {
-    var isBaseLayerTrack =
-        dolbyVisionRecord.filter(DolbyVisionConfigurationBox::baseLayerTrack).isPresent();
-    return !isBaseLayerTrack && (dolbyVisionRecord.isPresent() || rpuHeader.isPresent());
+    return dolbyVisionRecord
+        .map(record -> record.layers().rpuPresent())
+        .orElse(rpuHeader.isPresent());
   }
 
   // One user data registered message (ITU-T H.265 D.2.6) of the HDR10+ identifier and SMPTE ST
@@ -351,6 +414,10 @@ public record SyntheticHdrSource(
   // An RPU whose second-to-last byte numbers its picture. Without a header to parse, 0x00 follows
   // the rpu_nal_prefix and names rpu_type 0.
   private byte[] rpuOf(int picture) {
+    if (decodableRpus) {
+      return decodableRpuUnit();
+    }
+
     var payload = new ByteArrayOutputStream();
     payload.write(RPU_NAL_PREFIX);
     payload.writeBytes(rpuHeader.map(RpuHeader::fields).orElse(new byte[] {0x00}));
@@ -360,6 +427,20 @@ public record SyntheticHdrSource(
     unit.write(0x01);
     unit.writeBytes(SyntheticBitstreams.withEmulationPrevention(payload.toByteArray()));
     unit.write(0x7F);
+    return unit.toByteArray();
+  }
+
+  private byte[] decodableRpuUnit() {
+    var header =
+        rpuHeader.orElseThrow(
+            () -> new IllegalStateException("A decodable RPU needs the header that it opens with"));
+    var payload = new ByteArrayOutputStream();
+    payload.write(RPU_NAL_PREFIX);
+    payload.writeBytes(header.decodableRpu());
+    var unit = new ByteArrayOutputStream();
+    unit.write(RPU_TYPE << 1);
+    unit.write(0x01);
+    unit.writeBytes(SyntheticBitstreams.withEmulationPrevention(payload.toByteArray()));
     return unit.toByteArray();
   }
 }

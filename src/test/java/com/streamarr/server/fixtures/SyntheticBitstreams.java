@@ -7,12 +7,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
 /** Bitstream and MP4 box writing that the synthetic sources share. */
 @UtilityClass
-class SyntheticBitstreams {
+public class SyntheticBitstreams {
 
   // ISO/IEC 14496-12 12.1.3: the fields of a visual sample entry before its child boxes.
   private static final int VISUAL_SAMPLE_ENTRY_FIELDS = 78;
@@ -61,6 +62,11 @@ class SyntheticBitstreams {
       write(coded, width);
     }
 
+    // ITU-T H.265 9.2.2: se(v) maps a positive k to 2k - 1 and any other k to -2k.
+    void writeSignedExpGolomb(long value) {
+      writeUnsignedExpGolomb(value > 0 ? 2 * value - 1 : -2 * value);
+    }
+
     byte[] bytes() {
       if (filled > 0) {
         bytes.write(current << (Byte.SIZE - filled));
@@ -70,6 +76,20 @@ class SyntheticBitstreams {
 
       return bytes.toByteArray();
     }
+  }
+
+  // CRC-32/MPEG-2: polynomial 0x04C11DB7, most significant bit first, initial value 0xFFFFFFFF and
+  // no final exclusive or, so the CRC of the bytes followed by their CRC is zero.
+  static int crc32Mpeg2(byte[] bytes) {
+    var crc = 0xFFFFFFFF;
+    for (var octet : bytes) {
+      crc ^= (octet & 0xFF) << 24;
+      for (var bit = 0; bit < Byte.SIZE; bit++) {
+        crc = (crc & 0x80000000) != 0 ? (crc << 1) ^ 0x04C11DB7 : crc << 1;
+      }
+    }
+
+    return crc;
   }
 
   static List<byte[]> nalUnitsOf(byte[] annexB) {
@@ -102,6 +122,16 @@ class SyntheticBitstreams {
   // The MP4 with the box appended to its sample entry of the type. FFmpeg writes the moov behind
   // the mdat, so no chunk offset moves.
   static byte[] withSampleEntryChild(byte[] mp4, String sampleEntry, byte[] child) {
+    return withSampleEntryChildren(mp4, sampleEntry, List.of(child));
+  }
+
+  /**
+   * The MP4 with the next of the children appended to each sample entry of the type, in the order
+   * of their tracks, as a dual-track source carries one record in each track.
+   */
+  public static byte[] withSampleEntryChildren(
+      byte[] mp4, String sampleEntry, List<byte[]> children) {
+    var remaining = children.iterator();
     var rebuilt = new ByteArrayOutputStream();
     var position = 0;
     var passedMdat = false;
@@ -113,18 +143,20 @@ class SyntheticBitstreams {
       if (type.equals("moov")) {
         assertThat(passedMdat).as("the moov follows the mdat").isTrue();
         bytes =
-            appended(bytes, List.of("trak", "mdia", "minf", "stbl", "stsd", sampleEntry), child);
+            appended(
+                bytes, List.of("trak", "mdia", "minf", "stbl", "stsd", sampleEntry), remaining);
       }
 
       rebuilt.writeBytes(bytes);
       position += size;
     }
 
+    assertThat(remaining.hasNext()).as("a %s sample entry for each child", sampleEntry).isFalse();
     return rebuilt.toByteArray();
   }
 
   // The box with the child appended to the last box of the path below it.
-  private static byte[] appended(byte[] box, List<String> path, byte[] child) {
+  private static byte[] appended(byte[] box, List<String> path, Iterator<byte[]> children) {
     var type = typeOf(box);
     var fields =
         switch (type) {
@@ -139,7 +171,7 @@ class SyntheticBitstreams {
       var size = ByteBuffer.wrap(box, position, 4).getInt();
       var nested = Arrays.copyOfRange(box, position, position + size);
       if (!path.isEmpty() && typeOf(nested).equals(path.getFirst())) {
-        nested = appended(nested, path.subList(1, path.size()), child);
+        nested = appended(nested, path.subList(1, path.size()), children);
       }
 
       body.writeBytes(nested);
@@ -147,7 +179,8 @@ class SyntheticBitstreams {
     }
 
     if (path.isEmpty()) {
-      body.writeBytes(child);
+      assertThat(children.hasNext()).as("a child for each %s sample entry", type).isTrue();
+      body.writeBytes(children.next());
     }
 
     return ByteBuffer.allocate(8 + body.size())
