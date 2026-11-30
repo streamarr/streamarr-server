@@ -45,6 +45,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.Builder;
 import lombok.NonNull;
 
 /**
@@ -54,6 +55,7 @@ import lombok.NonNull;
  * the pinned worker image advertises. Every cell starts from fresh fakes, so no cell sees another's
  * stream session.
  */
+@Builder
 record ConformanceCell(
     @NonNull ConformanceRow row,
     @NonNull ConformanceClient client,
@@ -87,7 +89,7 @@ record ConformanceCell(
     return switch (playback.start(start(mediaFiles, client))) {
       case Outcome.Rejected<PlaybackSessionSnapshot, StartPlaybackSessionRejection>(
               var rejections) ->
-          new ConformanceCell(row, client, Optional.empty(), rejections.toString(), List.of());
+          refused(row, client).refusal(rejections.toString()).build();
       case Outcome.Accepted<PlaybackSessionSnapshot, StartPlaybackSessionRejection>(var snapshot) ->
           ofSnapshot(row, client, snapshot);
     };
@@ -96,8 +98,7 @@ record ConformanceCell(
   private static ConformanceCell ofSnapshot(
       ConformanceRow row, ConformanceClient client, PlaybackSessionSnapshot snapshot) {
     if (!(snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session))) {
-      return new ConformanceCell(
-          row, client, Optional.empty(), snapshot.currentFormatAttempt().toString(), List.of());
+      return refused(row, client).refusal(snapshot.currentFormatAttempt().toString()).build();
     }
 
     var streamInfs =
@@ -106,7 +107,21 @@ record ConformanceCell(
             .lines()
             .filter(line -> line.startsWith("#EXT-X-STREAM-INF:"))
             .toList();
-    return new ConformanceCell(row, client, Optional.of(session), "", streamInfs);
+    return ConformanceCell.builder()
+        .row(row)
+        .client(client)
+        .session(Optional.of(session))
+        .refusal("")
+        .streamInfs(streamInfs)
+        .build();
+  }
+
+  private static ConformanceCellBuilder refused(ConformanceRow row, ConformanceClient client) {
+    return ConformanceCell.builder()
+        .row(row)
+        .client(client)
+        .session(Optional.empty())
+        .streamInfs(List.of());
   }
 
   /** The decision of the first format attempt; empty when the server refused the session. */

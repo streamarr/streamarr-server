@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.VideoRange;
 import java.util.Optional;
 import java.util.Set;
+import lombok.Builder;
 import lombok.NonNull;
 
 /**
@@ -12,6 +13,7 @@ import lombok.NonNull;
  * its kind, the Dolby Vision profile that the playlist announces, the bitstream rewrites and the
  * range.
  */
+@Builder
 record ExpectedOutput(
     @NonNull OutputKind kind,
     @NonNull Optional<DolbyVisionProfile> profile,
@@ -20,58 +22,76 @@ record ExpectedOutput(
 
   /** A copy that keeps Dolby Vision and writes the record that its playlist entry describes. */
   static ExpectedOutput keeping(DolbyVisionProfile profile) {
-    return new ExpectedOutput(
-        OutputKind.DOLBY_VISION_COPY,
-        Optional.of(profile),
-        Set.of(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD),
-        VideoRange.ofCompatibleBase(profile.compatibleBase()));
+    return ExpectedOutput.builder()
+        .kind(OutputKind.DOLBY_VISION_COPY)
+        .profile(Optional.of(profile))
+        .rewrites(Set.of(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
+        .range(VideoRange.ofCompatibleBase(profile.compatibleBase()))
+        .build();
   }
 
   /** A copy that keeps Dolby Vision and strips HDR10+, the epic's default. */
   static ExpectedOutput keepingWithoutHdr10Plus(DolbyVisionProfile profile) {
-    return new ExpectedOutput(
-        OutputKind.DOLBY_VISION_COPY,
-        Optional.of(profile),
-        Set.of(BitstreamRewrite.STRIP_HDR10_PLUS, BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD),
-        VideoRange.ofCompatibleBase(profile.compatibleBase()));
+    return ExpectedOutput.builder()
+        .kind(OutputKind.DOLBY_VISION_COPY)
+        .profile(Optional.of(profile))
+        .rewrites(
+            Set.of(
+                BitstreamRewrite.STRIP_HDR10_PLUS, BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
+        .range(VideoRange.ofCompatibleBase(profile.compatibleBase()))
+        .build();
   }
 
   /** A single-track profile 7 copy converted to profile 8.1 on its PQ base. */
   static ExpectedOutput converting() {
-    return new ExpectedOutput(
-        OutputKind.CONVERTED_COPY,
-        Optional.of(DolbyVisionProfile.PROFILE_8_1),
-        Set.of(
-            BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
-            BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD),
-        VideoRange.PQ);
+    return ExpectedOutput.builder()
+        .kind(OutputKind.CONVERTED_COPY)
+        .profile(Optional.of(DolbyVisionProfile.PROFILE_8_1))
+        .rewrites(
+            Set.of(
+                BitstreamRewrite.CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
+                BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
+        .range(VideoRange.PQ)
+        .build();
   }
 
   /** The copy with Dolby Vision stripped, which plays the compatible base. */
   static ExpectedOutput stripping(VideoRange range) {
-    return new ExpectedOutput(
-        OutputKind.STRIPPED_COPY,
-        Optional.empty(),
-        Set.of(BitstreamRewrite.STRIP_DOLBY_VISION),
-        range);
+    return ExpectedOutput.builder()
+        .kind(OutputKind.STRIPPED_COPY)
+        .profile(Optional.empty())
+        .rewrites(Set.of(BitstreamRewrite.STRIP_DOLBY_VISION))
+        .range(range)
+        .build();
   }
 
   /** The copy with Dolby Vision and HDR10+ stripped, for a client that declares neither. */
   static ExpectedOutput strippingWithHdr10Plus(VideoRange range) {
-    return new ExpectedOutput(
-        OutputKind.STRIPPED_COPY,
-        Optional.empty(),
-        Set.of(BitstreamRewrite.STRIP_DOLBY_VISION, BitstreamRewrite.STRIP_HDR10_PLUS),
-        range);
+    return ExpectedOutput.builder()
+        .kind(OutputKind.STRIPPED_COPY)
+        .profile(Optional.empty())
+        .rewrites(Set.of(BitstreamRewrite.STRIP_DOLBY_VISION, BitstreamRewrite.STRIP_HDR10_PLUS))
+        .range(range)
+        .build();
   }
 
   /** A copy under the SDR base's sample entry that keeps its RPUs and announces no Dolby Vision. */
   static ExpectedOutput copyingTheSdrBase() {
-    return new ExpectedOutput(OutputKind.SDR_BASE_COPY, Optional.empty(), Set.of(), VideoRange.SDR);
+    return ExpectedOutput.builder()
+        .kind(OutputKind.SDR_BASE_COPY)
+        .profile(Optional.empty())
+        .rewrites(Set.of())
+        .range(VideoRange.SDR)
+        .build();
   }
 
   /** An encode in the range. */
   static ExpectedOutput encoding(VideoRange range) {
-    return new ExpectedOutput(OutputKind.ENCODE, Optional.empty(), Set.of(), range);
+    return ExpectedOutput.builder()
+        .kind(OutputKind.ENCODE)
+        .profile(Optional.empty())
+        .rewrites(Set.of())
+        .range(range)
+        .build();
   }
 }

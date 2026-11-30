@@ -118,11 +118,12 @@ class DolbyVisionConformanceMatrixTest {
   }
 
   private static ExpectedOutput plannedOutputOf(TranscodeDecision decision) {
-    return new ExpectedOutput(
-        OutputKind.of(decision),
-        decision.videoDolbyVisionOutput().map(DolbyVisionOutput::profile),
-        Set.copyOf(decision.videoBitstreamRewrites()),
-        decision.videoRange());
+    return ExpectedOutput.builder()
+        .kind(OutputKind.of(decision))
+        .profile(decision.videoDolbyVisionOutput().map(DolbyVisionOutput::profile))
+        .rewrites(Set.copyOf(decision.videoBitstreamRewrites()))
+        .range(decision.videoRange())
+        .build();
   }
 
   // ADR 0013: CODECS names the sample entry that the output carries. A profile 5 copy carries

@@ -131,20 +131,20 @@ class ConformanceMatrixDocument {
 
         """
             .formatted(EPIC));
-    for (var check : SampleCheck.values()) {
+    for (var check : SampleCheck.ALL) {
       text.append("[[")
-          .append(check.getAnchor())
+          .append(check.anchor())
           .append("]]")
-          .append(check.getTitle())
+          .append(check.title())
           .append("::\n")
           .append("`")
-          .append(check.getRepository())
+          .append(check.repository())
           .append("` `")
-          .append(check.getPath())
+          .append(check.path())
           .append("`, `")
-          .append(check.getMethod())
+          .append(check.method())
           .append("`. ")
-          .append(check.getDescription())
+          .append(check.description())
           .append("\n");
     }
 
@@ -368,11 +368,11 @@ class ConformanceMatrixDocument {
     if (!checks.isEmpty()) {
       sentences.add(
           checks.stream()
-              .map(check -> "<<" + check.getAnchor() + "," + check.getTitle() + ">>")
+              .map(check -> "<<" + check.anchor() + "," + check.title() + ">>")
               .collect(Collectors.joining(", ", "Constructed media: ", ".")));
     }
 
-    if (checks.stream().noneMatch(SampleCheck::isReadsSamples)) {
+    if (checks.stream().noneMatch(SampleCheck::readsSamples)) {
       sentences.add(SAMPLES_PENDING);
     }
 
