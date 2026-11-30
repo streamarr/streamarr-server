@@ -124,8 +124,8 @@ These metrics report the same facts:
 * `streamarr.streaming.production_speed` reports the media seconds that a worker produced per second of production time, for each media segment it uploads. It carries the `worker` tag.
 * `streamarr.streaming.capacity_refusals` counts the stream sessions refused for lack of capacity. Its `cause` tag is `no_connected_worker`, `no_free_worker_slot`, `no_free_configured_transcode_slot`, or `no_encoder_with_free_slot`.
 * `streamarr.streaming.unserved_segments` counts the media segments that the server stored for a stream session and removed without answering a viewer's request with them: worker output that no viewer used. Its `cause` tag is `session_ended`, `disk_pressure_eviction`, `session_start_failed`, or `server_shutdown`: why the server removed the segments.
-* `streamarr.streaming.missing_encoder` is `1` while a connected worker has no worker-verified encoder for a codec family that the server encodes, and `0` otherwise. It carries the `worker` tag and a `codec_family` tag of `h264` or `av1`. A worker's series leave when it disconnects. See <<_workers_missing_an_encoder>>.
-* `streamarr.streaming.missing_encoder_sessions` counts the stream sessions that need an encode in a codec family for which no connected worker has a worker-verified encoder. Its `codec_family` tag is `h264` or `av1`: the codec family that the server would encode the session in. `createStreamSession` returns `NoEligibleVideoFormatError` for such a session. See <<_workers_missing_an_encoder>>.
+* `streamarr.streaming.missing_encoder` is `1` while a connected worker has no worker-verified encoder for a codec family that the server encodes, and `0` otherwise. It carries the `worker` tag and a `codec_family` tag of `h264`, `hevc` or `av1`. A worker's series leave when it disconnects. See <<_workers_missing_an_encoder>>.
+* `streamarr.streaming.missing_encoder_sessions` counts the stream sessions that need an encode in a codec family for which no connected worker has a worker-verified encoder. Its `codec_family` tag is `h264`, `hevc` or `av1`: the codec family that the server would encode the session in. `createStreamSession` returns `NoEligibleVideoFormatError` for such a session. See <<_workers_missing_an_encoder>>.
 
 The `observability` profile exports these metrics to the OpenTelemetry collector, as the observability section of `docs/dev-setup.adoc` describes.
 Under Docker Compose, Prometheus stores them, as <<_docker_compose>> describes.
@@ -266,7 +266,7 @@ The Istio policy restricts only the worker port. HTTP and Kubernetes health prob
 
 === Workers missing an encoder
 
-The server encodes video as H.264 and AV1, and every worker image ships libx264 and libsvtav1.
+The server encodes video as H.264, HEVC and AV1, and every worker image ships libx264, libx265 and libsvtav1.
 A connected worker without a worker-verified encoder for one of those codec families is broken.
 The server's `transcoding` health group reports that a worker is broken, but not which one.
 The group, at `/actuator/health/transcoding` on port `8080`, holds only the transcode executor and shows only its status, like every other health group.
@@ -291,7 +291,7 @@ A worker counts an encoder only when the encoder's test encode at worker startup
 A software encoder then always counts. A hardware encoder counts only when it is keyframe-verified.
 To fix the worker, run the worker image pinned in `worker-image.env`, or rebuild the worker's FFmpeg with the missing encoder.
 The worker's `FFmpeg capabilities:` line lists its encoder backends, as <<_confirm_gpu_encoding>> describes.
-The worker runs its test encodes again only when it restarts, so restart it after the fix.
+The worker runs a test encode that failed at startup again only when it restarts, so restart it after the fix.
 
 == Filename encoding
 
@@ -396,9 +396,12 @@ The worker image's FFmpeg has VAAPI, Quick Sync and AMF encoders, but the image 
 Passing `/dev/dri` to the worker therefore leaves Intel and AMD encoding unavailable.
 Without a usable GPU, the worker encodes H.264 with libx264, HEVC with libx265 and AV1 with libsvtav1.
 
-IMPORTANT: The worker image pinned in `worker-image.env` detects NVENC but still encodes on the CPU.
-https://github.com/streamarr/streamarr-transcode-worker/issues/56[streamarr-transcode-worker#56] tracks encoding with NVENC.
-Until a worker release with that change is pinned, the setup below prepares the host and lets you confirm that the worker sees the GPU.
+With a usable GPU, the worker encodes H.264 with h264_nvenc and HEVC with hevc_nvenc once each passes its test encode at startup.
+AV1 stays on libsvtav1, even on a GPU whose av1_nvenc passes its test encode, because the worker cannot force AV1's codec profile and level on av1_nvenc.
+hevc_nvenc also encodes 10-bit, PQ and HLG video, and Dolby Vision profiles 5 and 10.0 reshaped into PQ, when its test encode of each of those outputs passes.
+h264_nvenc encodes 8-bit SDR only.
+A Dolby Vision profile 5 source that hevc_nvenc reshapes into PQ also decodes, scales and reshapes on the GPU, unless the source is interlaced or its picture is rotated, or the GPU fails that path's test encode at startup.
+Every other job decodes and filters on the CPU, including a profile 10.0 source, which is AV1.
 
 === Host prerequisites
 
@@ -500,19 +503,20 @@ At startup, the worker encodes one test frame with each hardware encoder and log
 docker compose --env-file worker-image.env --env-file .env logs transcode-worker | grep 'FFmpeg capabilities:'
 ----
 
-On a working GPU, `GPU=true` and `encoders` lists the NVENC encoders.
-The current worker image still shows every encoder backend with `hardware=false`.
-Once the worker encodes with NVENC, the encoder backends name NVENC encoders with `hardware=true`:
+On a working GPU, `GPU=true`, `encoders` lists the NVENC encoders that passed their test encode, and the encoder backends name h264_nvenc and hevc_nvenc with `hardware=true`.
+Each backend's `encodeFeatures` lists the outputs beyond 8-bit SDR that it writes, and `gpuDolbyVisionReshape=true` shows that the GPU passed the test encode of the profile 5 path above:
 
 [source,text]
 ----
-FFmpeg capabilities: GPU=true, encoders=[h264_nvenc, hevc_nvenc], accelerator=cuda,vaapi,qsv,drm,opencl,vulkan,amf, encoder backends=[EncoderBackend[codecFamily=H264, encoder=h264_nvenc, hardware=true], EncoderBackend[codecFamily=HEVC, encoder=hevc_nvenc, hardware=true], EncoderBackend[codecFamily=AV1, encoder=libsvtav1, hardware=false]]
+FFmpeg capabilities: GPU=true, encoders=[av1_nvenc, hevc_nvenc, h264_nvenc], accelerator=cuda,vaapi,qsv,drm,opencl,vulkan,amf, encoder backends=[WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=H264, encoder=h264_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=HEVC, encoder=hevc_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=AV1, encoder=libsvtav1, hardware=false], keyframeVerified=true, encodeFeatures=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG]]], encode features={libx265=TestedEncodes[features=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG], gpuDolbyVisionReshape=false], hevc_nvenc=TestedEncodes[features=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG], gpuDolbyVisionReshape=true], libsvtav1=TestedEncodes[features=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG], gpuDolbyVisionReshape=false]}
 ----
 
 The worker uses a hardware encoder only after its test encode succeeds.
 An encoder that the GPU lacks fails the test encode, and that codec stays on its software encoder.
-In the example, the GPU has no AV1 encoder, so AV1 stays on libsvtav1.
-The worker runs the test encodes again only when it restarts.
+In the example, av1_nvenc passed its test encode, but AV1 still uses libsvtav1.
+A test encode that fails at startup runs again only when the worker restarts.
+When a hardware encoder fails during a job, the worker withdraws it, tests it again at intervals, and offers it again once its test encodes pass.
+The worker's `Offered encoder backends:` line then lists the backends it offers.
 
 If the line shows `GPU=false`, run `nvidia-smi` in the worker container, for example `docker compose --env-file worker-image.env --env-file .env exec transcode-worker nvidia-smi`.
 If that command fails, the container has no GPU. Check the toolkit setup and the reservation.
