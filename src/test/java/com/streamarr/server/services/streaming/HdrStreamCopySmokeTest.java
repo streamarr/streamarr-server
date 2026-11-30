@@ -643,10 +643,26 @@ class HdrStreamCopySmokeTest {
                             .build()))
                 .build());
 
+    assertThat(plannedCopy(session).bitstreamRewrites())
+        .containsExactly(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
     assertThat(plannedCopy(session).dolbyVisionOutput())
         .contains(new DolbyVisionOutput(profile, DOLBY_VISION_LEVEL));
-    assertThat(Fmp4Fixture.videoSampleEntryType(deliveredInitializationSegment(session)))
-        .isEqualTo("av01");
+    var initialization = deliveredInitializationSegment(session);
+    assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("av01");
+    var records = Fmp4Fixture.dolbyVisionRecords(initialization);
+    assertThat(records)
+        .containsExactly(
+            DolbyVisionConfigurationBox.builder()
+                .profile(10)
+                .level(DOLBY_VISION_LEVEL)
+                .compatibilityId(compatibilityIdOf(base))
+                .compression(0)
+                .build());
+    var streamInf = streamInf(session);
+    assertThat(attribute(streamInf, "CODECS")).contains(Fmp4Fixture.av1CodecString(initialization));
+    assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS"))
+        .contains(supplementalCodecsOf(records.getFirst()));
+    assertThat(attribute(streamInf, "VIDEO-RANGE")).contains(base.name());
     assertThat(deliveredObus(session))
         .as("each delivered temporal unit's RPU, numbered by the temporal unit that it describes")
         .map(
@@ -1509,7 +1525,8 @@ class HdrStreamCopySmokeTest {
           case 4 -> "db4h";
           default -> throw new AssertionError("No brand names compatibility " + delivered);
         };
-    return "dvh1.%02d.%02d/%s".formatted(delivered.profile(), delivered.level(), brand);
+    var sampleEntry = delivered.profile() == 10 ? "dav1" : "dvh1";
+    return "%s.%02d.%02d/%s".formatted(sampleEntry, delivered.profile(), delivered.level(), brand);
   }
 
   // ITU-T H.265 D.2.28: the green, blue and red primaries, the white point, then the maximum and

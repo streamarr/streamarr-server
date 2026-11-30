@@ -193,10 +193,12 @@ record SampleCheck(
           .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverEachTemporalUnitsOwnRpuUnderAv01WhenTheClientDeclaresTheProfile10")
           .description(
-              "SVT-AV1 PQ and HLG sources with a profile 10 record and, in front of each temporal unit's"
-                  + " frame, a metadata OBU of Dolby's T.35 registration that numbers the temporal"
-                  + " unit. Each delivered temporal unit holds exactly its own numbered OBU, under"
-                  + " av01.")
+              "SVT-AV1 PQ and HLG sources with a profile 10 record and, in front of each temporal"
+                  + " unit's frame, a metadata OBU of Dolby's T.35 registration that numbers the"
+                  + " temporal unit. The copy lists the record's normalization and delivers av01"
+                  + " with a dvvC record of profile 10, its level and compatibility 1 or 4, CODECS"
+                  + " from the av1C, the SUPPLEMENTAL-CODECS that the record names and the base's"
+                  + " VIDEO-RANGE. Each delivered temporal unit holds exactly its own numbered OBU.")
           .readsSamples(true)
           .build();
 

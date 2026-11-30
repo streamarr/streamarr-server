@@ -288,6 +288,19 @@ class Fmp4FixtureTest {
             List.of(new Fmp4Fixture.Obu(2, ""), new Fmp4Fixture.Obu(6, "EF")));
   }
 
+  // AV1 ISOBMFF binding: seq_profile 0 and seq_level_idx_0 8 in the second byte; seq_tier_0 0 and
+  // high_bitdepth 1 in the third.
+  @Test
+  @DisplayName(
+      "Should build the AV1 codec parameter when the av1C names the profile, level, tier and bit"
+          + " depth")
+  void shouldBuildTheAv1CodecParameterWhenTheAv1cNamesTheProfileLevelTierAndBitDepth() {
+    var initialization =
+        hevcInitialization("av01", box("av1C", HexFormat.of().parseHex("81084C00")));
+
+    assertThat(Fmp4Fixture.av1CodecString(initialization)).isEqualTo("av01.0.08M.10");
+  }
+
   @Test
   @DisplayName(
       "Should read the primaries, transfer and matrix when the sample entry carries an nclx colr"

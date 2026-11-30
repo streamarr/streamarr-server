@@ -78,6 +78,31 @@ public final class Fmp4Fixture {
   }
 
   /**
+   * The AV1 codec parameter of the video track's sample entry in its short form, built from its
+   * av1C as the AV1 ISOBMFF binding's codecs parameter string specifies: the profile, the level
+   * with its tier, and the bit depth.
+   */
+  public static String av1CodecString(byte[] initialization) {
+    var entry = videoSampleEntry(initialization);
+    var av1C = entry.visualChild("av1C").payload();
+    var profileAndLevel = Byte.toUnsignedInt(av1C.get(1));
+    var flags = Byte.toUnsignedInt(av1C.get(2));
+    var bitDepth = (flags & 0x20) != 0 ? 12 : bitDepthOf(flags);
+    return "%s.%d.%02d%s.%02d"
+        .formatted(
+            entry.type(),
+            profileAndLevel >> 5,
+            profileAndLevel & 0x1F,
+            (flags & 0x80) == 0 ? "M" : "H",
+            bitDepth);
+  }
+
+  // av1C: seq_tier_0, high_bitdepth, twelve_bit, then the chroma fields.
+  private static int bitDepthOf(int flags) {
+    return (flags & 0x40) == 0 ? 8 : 10;
+  }
+
+  /**
    * The HEVC codec parameter of the video track's sample entry, built from its type and its hvcC as
    * ISO/IEC 14496-15 annex E specifies: the profile, the compatibility flags in reverse bit order,
    * the tier and level, and the constraint bytes without trailing zero bytes.
