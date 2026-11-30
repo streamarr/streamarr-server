@@ -90,6 +90,20 @@ class DolbyVisionConformanceMatrixTest {
                         value ->
                             assertThat(value)
                                 .matches(videoCodecsPattern(row, expected) + AUDIO_CODECS)));
+    if (expected.kind() == OutputKind.ENCODE) {
+      var decision = cell.decision().orElseThrow();
+      assertThat(cell.attribute("CODECS"))
+          .as(
+              "each variant's CODECS, under the codec profile and bit depth that the decision plans")
+          .allSatisfy(
+              codecs ->
+                  assertThat(codecs)
+                      .hasValueSatisfying(
+                          value ->
+                              assertThat(value)
+                                  .matches(encodedCodecsPattern(decision) + AUDIO_CODECS)));
+    }
+
     assertThat(cell.attribute("SUPPLEMENTAL-CODECS")).containsOnly(supplementalCodecsOf(expected));
     assertThat(cell.attribute("VIDEO-RANGE")).containsOnly(videoRangeOf(expected));
     assertThat(cell.attribute("FRAME-RATE")).containsOnly(Optional.of("24.000"));
@@ -147,6 +161,19 @@ class DolbyVisionConformanceMatrixTest {
         .flatMap(VideoPlaybackFacts::codecString)
         .map(Pattern::quote)
         .orElseThrow();
+  }
+
+  // ADR 0013: every variant of an encode carries the one codec profile that the decision plans, at
+  // the decision's bit depth, which an AV1 codec string names and an H.264 High or H.265 profile
+  // implies.
+  private static String encodedCodecsPattern(TranscodeDecision decision) {
+    return switch (decision.encodeCodecProfile().orElseThrow()) {
+      case H264_HIGH -> "avc1\\.64[0-9A-F]{4}";
+      case HEVC_MAIN -> "hvc1\\.1\\.6\\.L\\d+(\\.[0-9A-F]{2})*";
+      case HEVC_MAIN_10 -> "hvc1\\.2\\.4\\.L\\d+(\\.[0-9A-F]{2})*";
+      case AV1_MAIN ->
+          "av01\\.0\\.\\d\\dM\\.%02d".formatted(decision.videoEncodeFormat().bitDepth());
+    };
   }
 
   // ADR 0013: a copy that keeps Dolby Vision on a PQ or HLG base announces it in
