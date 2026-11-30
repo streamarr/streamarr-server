@@ -90,6 +90,10 @@ class HdrStreamCopySmokeTest {
   private static final int RPU_TYPE = 62;
   private static final int ENHANCEMENT_LAYER_TYPE = 63;
   private static final int DOLBY_VISION_LEVEL = 1;
+  // ITU-T H.265 D.2.6, and the HDR10+ message's ITU-T T.35 country code 0xB5, provider code
+  // 0x003C, provider-oriented code 0x0001 and application identifier 4.
+  private static final int USER_DATA_REGISTERED_ITU_T_T35 = 4;
+  private static final String HDR10_PLUS_IDENTIFIER = "B5003C000104";
   // libx265 writes one slice for each 128x72 picture.
   private static final int SOURCE_FRAMES =
       SyntheticHdrSource.SOURCE_SECONDS * SyntheticHdrSource.FRAME_RATE;
@@ -336,6 +340,118 @@ class HdrStreamCopySmokeTest {
 
     assertThat(Fmp4Fixture.dolbyVisionRecords(replacement)).isEmpty();
     assertWithoutDolbyVisionUnits(session, REPLACED_SEGMENT);
+  }
+
+  // streamarr/streamarr-server#399: a copy that keeps Dolby Vision strips HDR10+ by default, and
+  // keeps each RPU with its own picture.
+  @Test
+  @DisplayName(
+      "Should deliver no HDR10+ message and each picture's RPU last in its sample when the client"
+          + " declares the profile 8.1 source's Dolby Vision but not HDR10+")
+  void shouldDeliverNoHdr10PlusMessageAndEachRpuWhenTheClientDeclaresTheDolbyVisionButNotHdr10Plus()
+      throws Exception {
+    var source = profile81WithHdr10Plus().build().writtenBy(workerFixture.worker(), sourceRoot);
+    var session =
+        sessionFor(
+            source,
+            hevcEntryBuilder()
+                .compatibleBases(hdrBases())
+                .dolbyVisionProfiles(
+                    List.of(
+                        DolbyVisionProfileCapability.builder()
+                            .profile(DolbyVisionProfile.PROFILE_8_1)
+                            .maxLevel(DOLBY_VISION_LEVEL)
+                            .build()))
+                .build());
+
+    assertThat(plannedCopy(session).bitstreamRewrites())
+        .containsExactlyInAnyOrder(
+            BitstreamRewrite.STRIP_HDR10_PLUS, BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
+    assertThat(deliveredSeiMessages(session))
+        .as("each delivered picture's SEI messages")
+        .hasSize(SOURCE_FRAMES)
+        .allSatisfy(
+            messages -> assertThat(messages).noneMatch(HdrStreamCopySmokeTest::isHdr10Plus));
+    assertThat(deliveredSamples(session))
+        .as("each delivered picture's NAL unit types")
+        .allSatisfy(types -> assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE));
+  }
+
+  // streamarr/streamarr-server#399: a copy that strips Dolby Vision keeps HDR10+ for a client that
+  // declares HDR10+, and carries no RPU, no NAL unit of type 63 and no record.
+  @Test
+  @DisplayName(
+      "Should deliver each picture's HDR10+ message without an RPU, a type 63 unit or a Dolby"
+          + " Vision record when the client declares PQ and HDR10+ but no Dolby Vision profile")
+  void shouldDeliverEachHdr10PlusMessageWithoutDolbyVisionWhenTheClientDeclaresPqAndHdr10Plus()
+      throws Exception {
+    var source =
+        profile81WithHdr10PlusAndEnhancementLayerUnits()
+            .build()
+            .writtenBy(workerFixture.worker(), sourceRoot);
+    var session =
+        sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).hdr10Plus(true).build());
+
+    assertThat(plannedCopy(session).bitstreamRewrites())
+        .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
+    assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
+    assertThat(deliveredSeiMessages(session))
+        .as("each delivered picture's SEI messages")
+        .hasSize(SOURCE_FRAMES)
+        .allSatisfy(
+            messages ->
+                assertThat(messages).filteredOn(HdrStreamCopySmokeTest::isHdr10Plus).hasSize(1));
+    assertThat(deliveredSamples(session))
+        .as("each delivered picture's NAL unit types")
+        .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+  }
+
+  // streamarr/streamarr-server#399: a client that declares only the base and no HDR10+ receives the
+  // copy with both stripped.
+  @Test
+  @DisplayName(
+      "Should deliver no HDR10+ message, RPU, type 63 unit or Dolby Vision record when the client"
+          + " declares PQ but neither HDR10+ nor a Dolby Vision profile")
+  void shouldDeliverNoHdr10PlusMessageOrDolbyVisionWhenTheClientDeclaresOnlyPq() throws Exception {
+    var source =
+        profile81WithHdr10PlusAndEnhancementLayerUnits()
+            .build()
+            .writtenBy(workerFixture.worker(), sourceRoot);
+    var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
+
+    assertThat(plannedCopy(session).bitstreamRewrites())
+        .containsExactlyInAnyOrder(
+            BitstreamRewrite.STRIP_DOLBY_VISION, BitstreamRewrite.STRIP_HDR10_PLUS);
+    assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
+    assertThat(deliveredSeiMessages(session))
+        .as("each delivered picture's SEI messages")
+        .hasSize(SOURCE_FRAMES)
+        .allSatisfy(
+            messages -> assertThat(messages).noneMatch(HdrStreamCopySmokeTest::isHdr10Plus));
+    assertThat(deliveredSamples(session))
+        .as("each delivered picture's NAL unit types")
+        .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+  }
+
+  private static SyntheticHdrSource.SyntheticHdrSourceBuilder
+      profile81WithHdr10PlusAndEnhancementLayerUnits() {
+    return profile81WithHdr10Plus()
+        .name("profile-8.1-with-hdr10-plus-and-enhancement-layer-units")
+        .enhancementLayerUnits(true);
+  }
+
+  // A profile 8.1 source with a synthetic RPU and an HDR10+ message for each picture.
+  private static SyntheticHdrSource.SyntheticHdrSourceBuilder profile81WithHdr10Plus() {
+    return SyntheticHdrSource.hevcSourceBuilder()
+        .name("profile-8.1-with-hdr10-plus")
+        .compatibleBase(CompatibleBase.PQ)
+        .dolbyVisionRecord(Optional.of(profile8Record(1, 0)))
+        .hdr10PlusMessages(true);
+  }
+
+  private static boolean isHdr10Plus(SeiMessage message) {
+    return message.payloadType() == USER_DATA_REGISTERED_ITU_T_T35
+        && message.payloadHex().startsWith(HDR10_PLUS_IDENTIFIER);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -612,6 +728,22 @@ class HdrStreamCopySmokeTest {
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
         .flatMap(segment -> segmentSamples(session, segment).stream())
+        .toList();
+  }
+
+  // Each delivered picture's SEI messages, once the copy has delivered every media segment.
+  private List<List<SeiMessage>> deliveredSeiMessages(StreamSession session) {
+    var sessionId = session.getSessionId();
+    var initialization = deliveredInitializationSegment(session);
+    return IntStream.range(0, mediaSegmentCount(session))
+        .boxed()
+        .flatMap(
+            segment ->
+                Fmp4Fixture.sampleSeiMessages(
+                    initialization,
+                    StoredSegments.bytes(
+                        segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                    .stream())
         .toList();
   }
 

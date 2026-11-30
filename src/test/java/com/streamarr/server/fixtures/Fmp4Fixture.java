@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 public final class Fmp4Fixture {
@@ -22,6 +23,8 @@ public final class Fmp4Fixture {
   private static final int VISUAL_SAMPLE_ENTRY_FIELDS = 78;
   private static final int HVCC_ARRAY_COUNT_OFFSET = 22;
   private static final int PREFIX_SEI = 39;
+  private static final int SUFFIX_SEI = 40;
+  private static final Set<Integer> SEI_TYPES = Set.of(PREFIX_SEI, SUFFIX_SEI);
   private static final int AUDIO_HANDLER_TYPE = 0x736F756E; // soun
 
   private Fmp4Fixture() {}
@@ -138,9 +141,32 @@ public final class Fmp4Fixture {
    * delimit the samples (ISO/IEC 14496-12 8.8.7 and 8.8.8).
    */
   public static List<List<Integer>> sampleNalUnitTypes(byte[] initialization, byte[] media) {
+    return sampleNalUnits(initialization, media).stream()
+        .map(units -> units.stream().map(Fmp4Fixture::nalUnitType).toList())
+        .toList();
+  }
+
+  /**
+   * The messages of each sample's prefix and suffix SEI NAL units, in order, each with its payload
+   * as an SEI message carries it (ITU-T H.265 7.3.5), for media that {@link #sampleNalUnitTypes}
+   * reads. A sample without an SEI NAL unit holds no message.
+   */
+  public static List<List<SeiMessage>> sampleSeiMessages(byte[] initialization, byte[] media) {
+    return sampleNalUnits(initialization, media).stream()
+        .map(
+            units ->
+                units.stream()
+                    .filter(unit -> SEI_TYPES.contains(nalUnitType(unit)))
+                    .flatMap(unit -> seiMessagesOf(unit).stream())
+                    .toList())
+        .toList();
+  }
+
+  // Each sample's NAL units, each without its length.
+  private static List<List<byte[]>> sampleNalUnits(byte[] initialization, byte[] media) {
     var hvcC = videoSampleEntry(initialization).visualChild("hvcC").payload();
     var lengthSize = (hvcC.get(21) & 0x03) + 1;
-    var samples = new ArrayList<List<Integer>>();
+    var samples = new ArrayList<List<byte[]>>();
     var run = new TrackRun(-1, List.of());
     var boxStart = 0L;
     for (var box : boxes(ByteBuffer.wrap(media))) {
@@ -157,7 +183,7 @@ public final class Fmp4Fixture {
             .as("the sample sizes of the run that precedes the mdat")
             .isEqualTo(data.remaining());
         for (var size : run.sampleSizes()) {
-          samples.add(nalUnitTypesOf(data.slice(data.position(), size), lengthSize));
+          samples.add(nalUnitsOf(data.slice(data.position(), size), lengthSize));
           data.position(data.position() + size);
         }
       }
@@ -205,8 +231,8 @@ public final class Fmp4Fixture {
     return new TrackRun(dataStart, sizes);
   }
 
-  private static List<Integer> nalUnitTypesOf(ByteBuffer sample, int lengthSize) {
-    var types = new ArrayList<Integer>();
+  private static List<byte[]> nalUnitsOf(ByteBuffer sample, int lengthSize) {
+    var units = new ArrayList<byte[]>();
     while (sample.hasRemaining()) {
       var length = 0;
       for (var index = 0; index < lengthSize; index++) {
@@ -214,11 +240,12 @@ public final class Fmp4Fixture {
       }
 
       assertThat(length).as("NAL unit length").isBetween(1, sample.remaining());
-      types.add(nalUnitType(Byte.toUnsignedInt(sample.get(sample.position()))));
-      sample.position(sample.position() + length);
+      var unit = new byte[length];
+      sample.get(unit);
+      units.add(unit);
     }
 
-    return types;
+    return units;
   }
 
   /** One SEI message: its payload type and its payload in hexadecimal, without emulation bytes. */

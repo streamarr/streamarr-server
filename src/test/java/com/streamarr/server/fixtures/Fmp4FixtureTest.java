@@ -203,6 +203,28 @@ class Fmp4FixtureTest {
         .containsExactly(List.of(19), List.of(62, 1), List.of(19));
   }
 
+  // An HDR10+ message (ITU-T T.35: country 0xB5, provider 0x003C, provider-oriented code 0x0001,
+  // application 4) in a prefix SEI unit ahead of the first sample's slice, and a user data
+  // unregistered message whose payload needs an emulation prevention byte in a suffix SEI unit
+  // behind the second sample's slice. The third sample holds no SEI unit.
+  @Test
+  @DisplayName(
+      "Should read each sample's SEI messages without emulation prevention bytes when prefix and"
+          + " suffix SEI units sit beside the slices")
+  void shouldReadEachSamplesSeiMessagesWhenPrefixAndSuffixSeiUnitsSitBesideTheSlices() {
+    var hdr10PlusUnit = HexFormat.of().parseHex("0000000B" + "4E01" + "0406B5003C000104" + "80");
+    var suffixUnit = HexFormat.of().parseHex("00000009" + "5001" + "050300000301" + "80");
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(moofAheadOfItsMdat(words(0, 1), 0x301, 3, 0, 1, 22, 1, 20, 1, 7));
+    media.writeBytes(box("mdat", hdr10PlusUnit, IDR_UNIT, IDR_UNIT, suffixUnit, TRAILING_UNIT));
+
+    assertThat(Fmp4Fixture.sampleSeiMessages(main10Initialization(), media.toByteArray()))
+        .containsExactly(
+            List.of(new Fmp4Fixture.SeiMessage(4, "B5003C000104")),
+            List.of(new Fmp4Fixture.SeiMessage(5, "000001")),
+            List.of());
+  }
+
   @Test
   @DisplayName(
       "Should refuse to read the samples when the track run's data offset points past the mdat")

@@ -1,0 +1,423 @@
+package com.streamarr.server.services.streaming.conformance;
+
+import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.DolbyVision;
+import com.streamarr.server.domain.streaming.DolbyVisionOutput;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
+import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.fixtures.ConformanceClient;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.experimental.UtilityClass;
+
+/**
+ * Renders the Dolby Vision conformance matrix as AsciiDoc from the cells that production code
+ * planned. The text that describes the matrix lives here too, so the document has one source.
+ */
+@UtilityClass
+class ConformanceMatrixDocument {
+
+  static final String REGENERATE_COMMAND =
+      "./mvnw test -Dtest=DolbyVisionConformanceMatrixTest -Djacoco.skip=true"
+          + " -Dconformance.matrix.write=true";
+
+  private static final String EPIC =
+      "https://github.com/streamarr/streamarr-server/issues/399[#399]";
+  private static final String ACCEPTED =
+      "No constructed media of this row checks these samples; the maintainer accepted the row on"
+          + " 2026-11-13.";
+
+  /** The document, one section for each row in the order of the cells. */
+  static String render(List<ConformanceCell> cells) {
+    var document = new StringBuilder();
+    document.append(introduction());
+    document.append(clients());
+    document.append(evidence());
+    document.append("== Sources\n\n");
+    cells.stream()
+        .collect(
+            Collectors.groupingBy(ConformanceCell::row, LinkedHashMap::new, Collectors.toList()))
+        .forEach((row, rowCells) -> document.append(section(row, rowCells)));
+    return document.toString();
+  }
+
+  private static String introduction() {
+    return """
+        = Dolby Vision Conformance Matrix
+        :toc: macro
+
+        // DolbyVisionConformanceMatrixTest renders this file from production code. Do not edit it by hand.
+
+        This is the Dolby Vision conformance matrix of %s. Each section below is a source. Each \
+        column is a client. Each cell names the planned output, the bitstream rewrites, the \
+        playlist attributes, the initialization segment, the facts that the cell's samples must \
+        show, and the evidence behind the cell.
+
+        `DolbyVisionConformanceMatrixTest` renders every cell from the real playback session \
+        service, transcode decision and playlist writer, and fails when this file differs. A pull \
+        request that changes a cell therefore changes this file in its diff. Regenerate the file \
+        with:
+
+        [source,shell]
+        ----
+        %s
+        ----
+
+        toc::[]
+
+        == How the cells are planned
+
+        * Each cell is the first format attempt of a playback session in Auto. When a copy \
+        fails, the next attempt is an encode, and Original changes to Auto (ADR 0052). The matrix \
+        shows only the first attempt, and no direct play.
+        * One software worker is connected. It advertises what the pinned worker image \
+        advertises: libx264 for SDR, libx265 and SVT-AV1 with 10-bit, PQ, HLG and the reshape of \
+        Dolby Vision into PQ, every bitstream rewrite, and the `dvh1` sample entry but not `dav1`.
+        * Every source is a stored probe outcome that the test builds in code. No row reads a media \
+        file. Each source is 1920x1080 at 24 fps with a keyframe every 2 s, at codec level 4.0, \
+        beside stereo AAC, and its Dolby Vision level is 3, the level of Dolby's table for that \
+        size and rate.
+        * A cell's planned output and rewrites must equal what the epic's "Dolby Vision delivery" \
+        rules name for the client's declaration. A cell's playlist attributes must follow the \
+        planned output as ADR 0013 describes it. Both checks run in the same test class.
+
+        """
+        .formatted(EPIC, REGENERATE_COMMAND);
+  }
+
+  private static String clients() {
+    var text = new StringBuilder("== Clients\n\n");
+    text.append(
+        "Each column is the declaration that the client's code on its main branch sends with an"
+            + " HDR display, under the platform answers that the column names. A declaration"
+            + " lives in `ConformanceClient` and changes only by hand, together with its"
+            + " provenance.\n\n");
+    for (var client : ConformanceClient.values()) {
+      text.append(client.getTitle()).append("::\n").append(client.getProvenance()).append("\n");
+    }
+
+    return text.append("\n").toString();
+  }
+
+  private static String evidence() {
+    var text = new StringBuilder("== Evidence\n\n");
+    text.append(
+        """
+        Real playback and colour evidence comes from a constructed sample played on a real \
+        device. No cell has such evidence yet, so every cell says "Structural only". \
+        Structural evidence comes from headless checks of the decision, the playlist, the \
+        initialization segment and the samples:
+
+        * This document's test checks the decision and the playlist of every cell.
+        * The initialization segment and the samples are checked by the smoke tests below. Each \
+        reads the output of real FFmpeg in the pinned worker image from a source that the test \
+        generates when it runs: FFmpeg test patterns, with RPUs, HDR10+ messages, records and \
+        enhancement-layer units constructed in code. A cell names the checks that cover its kind \
+        of output from this row's kind of source.
+        * A cell that no constructed media checks says so, and names the maintainer's acceptance \
+        of the row on 2026-11-13.
+        * A cell of a constructed profile 10 sample says that its RPUs check the plumbing only, \
+        not the colours.
+        * The device round of %s plays the tvOS and Media3 columns. The Safari and iOS columns \
+        have their own device gates. No device round is planned for Chromium and Firefox.
+
+        """
+            .formatted(EPIC));
+    for (var check : SampleCheck.values()) {
+      text.append("[[")
+          .append(check.getAnchor())
+          .append("]]")
+          .append(check.getTitle())
+          .append("::\n")
+          .append("`")
+          .append(check.getRepository())
+          .append("` `")
+          .append(check.getPath())
+          .append("`, `")
+          .append(check.getMethod())
+          .append("`. ")
+          .append(check.getDescription())
+          .append("\n");
+    }
+
+    return text.append("\n").toString();
+  }
+
+  private static String section(ConformanceRow row, List<ConformanceCell> cells) {
+    var text = new StringBuilder();
+    text.append("=== ").append(row.title()).append("\n\n");
+    text.append(row.construction()).append("\n\n");
+    text.append("[cols=\"2h,6*3\",options=\"header\"]\n|===\n");
+    text.append("|");
+    cells.forEach(cell -> text.append(" |").append(cell.client().getTitle()));
+    text.append("\n\n");
+    line(text, "Planned output", cells, ConformanceMatrixDocument::plannedOutput);
+    line(text, "Bitstream rewrites", cells, ConformanceMatrixDocument::rewrites);
+    line(text, "CODECS", cells, ConformanceMatrixDocument::codecs);
+    line(text, "SUPPLEMENTAL-CODECS", cells, cell -> values(cell, "SUPPLEMENTAL-CODECS"));
+    line(text, "VIDEO-RANGE", cells, cell -> values(cell, "VIDEO-RANGE"));
+    line(text, "FRAME-RATE", cells, cell -> values(cell, "FRAME-RATE"));
+    line(text, "Initialization segment", cells, ConformanceMatrixDocument::initializationSegment);
+    line(text, "Sample facts", cells, ConformanceMatrixDocument::sampleFacts);
+    line(text, "Evidence", cells, ConformanceMatrixDocument::evidenceOf);
+    return text.append("|===\n\n").toString();
+  }
+
+  private static void line(
+      StringBuilder text,
+      String heading,
+      List<ConformanceCell> cells,
+      Function<ConformanceCell, String> value) {
+    text.append("|").append(heading);
+    cells.forEach(cell -> text.append("\n|").append(value.apply(cell)));
+    text.append("\n\n");
+  }
+
+  private static String plannedOutput(ConformanceCell cell) {
+    if (cell.decision().isEmpty()) {
+      return "Refused: " + cell.refusal();
+    }
+
+    var decision = cell.decision().get();
+    var range = decision.videoRange();
+    return switch (OutputKind.of(decision)) {
+      case DOLBY_VISION_COPY ->
+          "Dolby Vision copy, profile " + dolbyVisionOutput(decision) + ", " + range.name();
+      case CONVERTED_COPY -> "Profile 7 copy converted to profile " + dolbyVisionOutput(decision);
+      case STRIPPED_COPY -> "Copy with Dolby Vision stripped, " + range.name();
+      case SDR_BASE_COPY -> "Copy that keeps Dolby Vision under its SDR base";
+      case PLAIN_COPY -> "Copy, " + range.name();
+      case ENCODE -> encodeRange(range) + " encode, " + encodeProfile(decision);
+    };
+  }
+
+  private static String dolbyVisionOutput(TranscodeDecision decision) {
+    var output = decision.videoDolbyVisionOutput().orElseThrow();
+    return profileName(output.profile()) + " at level " + output.level();
+  }
+
+  static String profileName(DolbyVisionProfile profile) {
+    return profile.name().substring("PROFILE_".length()).replace('_', '.');
+  }
+
+  private static String encodeRange(VideoRange range) {
+    return switch (range) {
+      case PQ -> "HDR10";
+      case HLG -> "HLG";
+      case SDR -> "SDR";
+    };
+  }
+
+  private static String encodeProfile(TranscodeDecision decision) {
+    return decision
+        .encodeCodecProfile()
+        .map(
+            profile ->
+                switch (profile) {
+                  case H264_HIGH -> "H.264 High";
+                  case HEVC_MAIN -> "HEVC Main";
+                  case HEVC_MAIN_10 -> "HEVC Main 10";
+                  case AV1_MAIN -> "AV1 Main";
+                })
+        .map(name -> name + ", " + decision.videoEncodeFormat().bitDepth() + "-bit")
+        .orElse(decision.videoCodecFamily());
+  }
+
+  private static String rewrites(ConformanceCell cell) {
+    var rewrites = cell.decision().map(TranscodeDecision::videoBitstreamRewrites).orElse(List.of());
+    if (rewrites.isEmpty()) {
+      return "None";
+    }
+
+    return rewrites.stream()
+        .map(rewrite -> "`" + rewrite.name() + "`")
+        .collect(Collectors.joining(", "));
+  }
+
+  private static String codecs(ConformanceCell cell) {
+    var codecs = cell.attribute("CODECS");
+    if (codecs.isEmpty()) {
+      return "None";
+    }
+
+    var first = "`" + codecs.getFirst().orElse("") + "`";
+    if (codecs.size() == 1) {
+      return first;
+    }
+
+    return first + ", the first of " + codecs.size() + " variants";
+  }
+
+  // The distinct values across the variants, or None when no variant carries the attribute.
+  private static String values(ConformanceCell cell, String attribute) {
+    var values = cell.attribute(attribute).stream().flatMap(Optional::stream).distinct().toList();
+    if (values.isEmpty()) {
+      return "None";
+    }
+
+    return values.stream().map(value -> "`" + value + "`").collect(Collectors.joining(", "));
+  }
+
+  private static String initializationSegment(ConformanceCell cell) {
+    if (cell.decision().isEmpty()) {
+      return "None";
+    }
+
+    var decision = cell.decision().get();
+    var kind = OutputKind.of(decision);
+    if (kind == OutputKind.ENCODE) {
+      return "`"
+          + sampleEntryOf(cell.attribute("CODECS").getFirst().orElse(""))
+          + "` from the encoder, without a Dolby Vision record";
+    }
+
+    var entry = "`" + sampleEntryOf(decision.copyCodecString().orElseThrow()) + "`";
+    return switch (kind) {
+      case DOLBY_VISION_COPY, CONVERTED_COPY ->
+          entry + " with " + plannedRecord(decision.videoDolbyVisionOutput().orElseThrow());
+      case SDR_BASE_COPY -> entry + " with the source's record unchanged: " + sourceRecord(cell);
+      case STRIPPED_COPY, PLAIN_COPY, ENCODE -> entry + " without a Dolby Vision record";
+    };
+  }
+
+  private static String sampleEntryOf(String codecs) {
+    var end = codecs.indexOf('.');
+    return end < 0 ? codecs : codecs.substring(0, end);
+  }
+
+  // Dolby's ISO base media file format specification: dvcC holds profiles up to 7 and dvvC
+  // profiles 8 to 10, and the compatibility identifier names the base: 0 none, 1 PQ, 4 HLG.
+  private static String plannedRecord(DolbyVisionOutput output) {
+    var number = output.profile().profileNumber();
+    var compatibility =
+        switch (output.profile().compatibleBase()) {
+          case PQ -> 1;
+          case HLG -> 4;
+          case NONE, SDR, UNSPECIFIED -> 0;
+        };
+    return "a `%s` record of profile %d, level %d and compatibility %d"
+        .formatted(number <= 7 ? "dvcC" : "dvvC", number, output.level(), compatibility);
+  }
+
+  private static String sourceRecord(ConformanceCell cell) {
+    return dolbyVision(cell)
+        .flatMap(DolbyVision.Present::declared)
+        .map(
+            record ->
+                "profile %d and compatibility %d"
+                    .formatted(
+                        record.profile().orElse(0), record.baseLayerCompatibilityId().orElse(0)))
+        .orElse("none");
+  }
+
+  private static String sampleFacts(ConformanceCell cell) {
+    if (cell.decision().isEmpty()) {
+      return "None";
+    }
+
+    var decision = cell.decision().get();
+    var av1 = isAv1(cell);
+    var rewrites = decision.videoBitstreamRewrites();
+    var facts =
+        switch (OutputKind.of(decision)) {
+          case DOLBY_VISION_COPY ->
+              av1
+                  ? "Each RPU stays in front of its own frame."
+                  : "Each RPU stays the last NAL unit of its own picture's sample.";
+          case CONVERTED_COPY ->
+              "Exactly one RPU, of profile 8.1, in each picture's sample, so the RPUs equal the"
+                  + " pictures. No NAL unit of type 63.";
+          case STRIPPED_COPY ->
+              av1
+                  ? "No Dolby Vision metadata OBU and no record."
+                  : "No RPU, no NAL unit of type 63 and no record.";
+          case SDR_BASE_COPY, PLAIN_COPY ->
+              "Each RPU stays with its own picture: the copy rewrites no sample.";
+          case ENCODE ->
+              "av1".equals(decision.videoCodecFamily())
+                  ? "No Dolby Vision or HDR10+ metadata OBU and no record."
+                  : "No RPU, no NAL unit of type 63, no HDR10+ message and no record.";
+        };
+    if (rewrites.contains(BitstreamRewrite.STRIP_HDR10_PLUS)) {
+      return facts + " No HDR10+ message.";
+    }
+
+    if (decision.transcodeMode().copiesVideo() && carriesHdr10Plus(cell)) {
+      return facts + " Each picture keeps its HDR10+ message.";
+    }
+
+    return facts;
+  }
+
+  private static String evidenceOf(ConformanceCell cell) {
+    var text = new StringBuilder("Structural only. ");
+    var checks =
+        cell.decision()
+            .map(OutputKind::of)
+            .map(kind -> cell.row().sampleChecks().getOrDefault(kind, List.of()))
+            .orElse(List.of());
+    if (checks.isEmpty()) {
+      text.append(ACCEPTED);
+    } else {
+      text.append("Constructed media: ")
+          .append(
+              checks.stream()
+                  .map(check -> "<<" + check.getAnchor() + "," + check.getTitle() + ">>")
+                  .collect(Collectors.joining(", ")))
+          .append(".");
+    }
+
+    if (cell.row().plumbingOnly()) {
+      text.append(" Constructed sample: plumbing only, not colours.");
+    }
+
+    return text.append(" ").append(deviceRound(cell.client())).toString();
+  }
+
+  private static String deviceRound(ConformanceClient client) {
+    return switch (client) {
+      case TVOS -> "Device round pending: the Apple TV 4K check of " + EPIC + ".";
+      case MEDIA3 -> "Device round pending: the SHIELD TV Pro check of " + EPIC + ".";
+      case SAFARI ->
+          "Device round pending: the Safari merge gate of"
+              + " https://github.com/streamarr/streamarr-web/issues/29[streamarr/streamarr-web#29].";
+      case IOS ->
+          "Device round pending: the iOS device evidence of"
+              + " https://github.com/streamarr/streamarr-apple/issues/60[streamarr/streamarr-apple#60].";
+      case CHROMIUM, FIREFOX -> "No device round is planned.";
+    };
+  }
+
+  private static Optional<DolbyVision.Present> dolbyVision(ConformanceCell cell) {
+    return cell.row()
+        .source()
+        .videoPlaybackFacts()
+        .map(facts -> facts.dynamicRange().dolbyVision())
+        .filter(DolbyVision.Present.class::isInstance)
+        .map(DolbyVision.Present.class::cast);
+  }
+
+  private static boolean isAv1(ConformanceCell cell) {
+    return cell.row()
+        .source()
+        .videoPlaybackFacts()
+        .flatMap(VideoPlaybackFacts::codecFamily)
+        .filter(ProbedCodecFamily.AV1::equals)
+        .isPresent();
+  }
+
+  private static boolean carriesHdr10Plus(ConformanceCell cell) {
+    return cell.row()
+        .source()
+        .videoPlaybackFacts()
+        .map(facts -> facts.dynamicRange().hdr10Plus() == Presence.PRESENT)
+        .orElse(false);
+  }
+}

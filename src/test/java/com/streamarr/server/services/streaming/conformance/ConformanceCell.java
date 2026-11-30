@@ -1,0 +1,215 @@
+package com.streamarr.server.services.streaming.conformance;
+
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoSampleEntry;
+import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.ConformanceClient;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.ExecutionTargetId;
+import com.streamarr.server.services.streaming.HlsPlaylistService;
+import com.streamarr.server.services.streaming.HlsStreamingService;
+import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.QualityLadderService;
+import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
+import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
+import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import lombok.NonNull;
+
+/**
+ * One cell of the Dolby Vision conformance matrix: the first format attempt of a playback session
+ * in Auto that the real playback session service, transcode decision and playlist writer plan for
+ * the row's source and the client's declaration, beside one software worker that advertises what
+ * the pinned worker image advertises. Every cell starts from fresh fakes, so no cell sees another's
+ * stream session.
+ */
+record ConformanceCell(
+    @NonNull ConformanceRow row,
+    @NonNull ConformanceClient client,
+    @NonNull Optional<StreamSession> session,
+    @NonNull String refusal,
+    @NonNull List<String> streamInfs) {
+
+  private static final StreamingProperties PROPERTIES =
+      StreamingProperties.builder()
+          .maxConcurrentTranscodes(3)
+          .targetSegmentDuration(Duration.ofSeconds(6))
+          .sessionTimeout(Duration.ofSeconds(60))
+          .build();
+  private static final Set<String> ENCODED_CODEC_FAMILIES = Set.of("h264", "hevc", "av1");
+  private static final Set<VideoEncodeFeature> EVERY_ENCODE_FEATURE =
+      Set.of(VideoEncodeFeature.values());
+
+  /** Starts the cell's playback session and reads its first format attempt and playlist. */
+  static ConformanceCell run(@NonNull ConformanceRow row, @NonNull ConformanceClient client) {
+    var mediaFiles = new FakeMediaFileRepository();
+    var probes = new FakeMediaFileContainerInfoRepository();
+    probes.setDefaultProbe(row.source());
+    var playback =
+        PlaybackSessionService.builder()
+            .eventPublisher(_ -> {})
+            .streamingService(streaming(mediaFiles, probes))
+            .authorityGate(new FakePlaybackAuthorityGate())
+            .executor(Runnable::run)
+            .maximumFormatAttempts(4)
+            .build();
+    return switch (playback.start(start(mediaFiles, client))) {
+      case Outcome.Rejected<PlaybackSessionSnapshot, StartPlaybackSessionRejection>(
+              var rejections) ->
+          new ConformanceCell(row, client, Optional.empty(), rejections.toString(), List.of());
+      case Outcome.Accepted<PlaybackSessionSnapshot, StartPlaybackSessionRejection>(var snapshot) ->
+          ofSnapshot(row, client, snapshot);
+    };
+  }
+
+  private static ConformanceCell ofSnapshot(
+      ConformanceRow row, ConformanceClient client, PlaybackSessionSnapshot snapshot) {
+    if (!(snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session))) {
+      return new ConformanceCell(
+          row, client, Optional.empty(), snapshot.currentFormatAttempt().toString(), List.of());
+    }
+
+    var streamInfs =
+        new HlsPlaylistService(PROPERTIES)
+            .generateMultivariantPlaylist(session, "conformance")
+            .lines()
+            .filter(line -> line.startsWith("#EXT-X-STREAM-INF:"))
+            .toList();
+    return new ConformanceCell(row, client, Optional.of(session), "", streamInfs);
+  }
+
+  /** The decision of the first format attempt; empty when the server refused the session. */
+  Optional<TranscodeDecision> decision() {
+    return session.map(StreamSession::getTranscodeDecision);
+  }
+
+  /** The attribute's value on each variant's EXT-X-STREAM-INF line, without its quotes. */
+  List<Optional<String>> attribute(String name) {
+    var pattern = Pattern.compile("[:,]" + name + "=(\"[^\"]*\"|[^,]*)");
+    return streamInfs.stream()
+        .map(pattern::matcher)
+        .map(
+            matcher ->
+                matcher.find()
+                    ? Optional.of(matcher.group(1).replace("\"", ""))
+                    : Optional.<String>empty())
+        .toList();
+  }
+
+  private static StartPlaybackSessionCommand start(
+      FakeMediaFileRepository mediaFiles, ConformanceClient client) {
+    var file =
+        mediaFiles.save(
+            MediaFile.builder()
+                .filepathUri("file:///media/movies/dolby-vision.mp4")
+                .filename("dolby-vision.mp4")
+                .status(MediaFileStatus.MATCHED)
+                .size(1_000_000L)
+                .build());
+    return StartPlaybackSessionCommand.builder()
+        .mediaFileId(file.getId())
+        .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+        .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
+        .capabilityDeclaration(client.declaration())
+        .build();
+  }
+
+  // The pinned worker image: libx264 for SDR, libx265 and SVT-AV1 with every encode feature, every
+  // bitstream rewrite and the dvh1 sample entry, but not dav1.
+  private static HlsStreamingService streaming(
+      FakeMediaFileRepository mediaFiles, FakeMediaFileContainerInfoRepository probes) {
+    var workers = new FakeTranscodeExecutor();
+    workers.setEncodableVideoCodecFamilies(ENCODED_CODEC_FAMILIES);
+    workers.setVerifiedVideoCodecFamiliesByWorker(
+        List.of(
+            WorkerVerifiedCodecFamilies.builder()
+                .workerId(UUID.randomUUID())
+                .codecFamilies(ENCODED_CODEC_FAMILIES)
+                .build()));
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL,
+        List.of(
+            encoder("h264", "libx264", Set.of()),
+            encoder("hevc", "libx265", EVERY_ENCODE_FEATURE),
+            encoder("av1", "libsvtav1", EVERY_ENCODE_FEATURE)));
+    workers.setVideoCopySupportByWorker(
+        List.of(
+            WorkerVideoCopySupport.builder()
+                .plannedOutput(true)
+                .bitstreamRewrites(Set.of(BitstreamRewrite.values()))
+                .dolbyVisionSampleEntries(Set.of(VideoSampleEntry.DVH1))
+                .build()));
+    var segments = new FakeSegmentStore();
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    var meters = new SimpleMeterRegistry();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(workers)
+            .segmentStore(segments)
+            .properties(PROPERTIES)
+            .runtimeRegistry(registry)
+            .heldRequests(workers.heldSegmentRequests())
+            .build();
+    return HlsStreamingService.builder()
+        .languagePreferences(noLanguagePreferences())
+        .mediaFileRepository(mediaFiles)
+        .transcodeExecutor(workers)
+        .segmentStore(segments)
+        .playbackProbeService(playbackProbeServiceBuilder(probes).build())
+        .transcodeDecisionService(new TranscodeDecisionService(PROPERTIES, meters))
+        .qualityLadderService(new QualityLadderService())
+        .properties(PROPERTIES)
+        .authorityGate(new FakePlaybackAuthorityGate())
+        .runtimeRegistry(registry)
+        .producerLifecycle(rig.lifecycle())
+        .deliveryCoordinator(rig.coordinator())
+        .unservedSegments(rig.unservedSegments())
+        .meterRegistry(meters)
+        .build();
+  }
+
+  private static WorkerVerifiedEncoder encoder(
+      String codecFamily, String encoder, Set<VideoEncodeFeature> features) {
+    return WorkerVerifiedEncoder.builder()
+        .backend(
+            EncoderBackend.builder()
+                .codecFamily(codecFamily)
+                .encoder(encoder)
+                .kind(EncoderBackend.Kind.SOFTWARE)
+                .build())
+        .keyframeVerified(true)
+        .encodeFeatures(features)
+        .build();
+  }
+}

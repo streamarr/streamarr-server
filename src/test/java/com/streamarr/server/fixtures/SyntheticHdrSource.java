@@ -33,6 +33,11 @@ import lombok.NonNull;
  * here opens with rpu_nal_prefix 25 and rpu_type 0, which no player or probe reads as an RPU
  * header. The units check a copy's plumbing, not a picture.
  *
+ * <p>With HDR10+ messages, a prefix SEI NAL unit in front of each picture's slice carries one
+ * HDR10+ message: an ITU-T T.35 message of country 0xB5, provider 0x003C, provider-oriented code
+ * 0x0001 and application 4, whose SMPTE ST 2094-40 fields describe one window. The values are
+ * invented and describe no picture.
+ *
  * <p>With numbered keyframe messages, a prefix SEI message of the user data unregistered type sits
  * in front of each keyframe's slice and carries the keyframe's number, so a record that a muxer
  * built from the first sample of a job attempt would differ between attempts that start at
@@ -45,6 +50,7 @@ public record SyntheticHdrSource(
     boolean staticHdrMetadata,
     @NonNull Optional<DolbyVisionConfigurationBox> dolbyVisionRecord,
     boolean enhancementLayerUnits,
+    boolean hdr10PlusMessages,
     boolean numberedKeyframeMessages) {
 
   public static final int SOURCE_SECONDS = 12;
@@ -70,6 +76,10 @@ public record SyntheticHdrSource(
   private static final int LAST_KEYFRAME_TYPE = 21;
   private static final int PREFIX_SEI_TYPE = 39;
   private static final int USER_DATA_UNREGISTERED = 5;
+  private static final int USER_DATA_REGISTERED_ITU_T_T35 = 4;
+  // ITU-T T.35 country code 0xB5, provider code 0x003C, provider-oriented code 0x0001 and
+  // application identifier 4.
+  private static final byte[] HDR10_PLUS_IDENTIFIER = HexFormat.of().parseHex("B5003C000104");
   // An arbitrary UUID without zero bytes, so no emulation prevention byte is needed.
   private static final byte[] KEYFRAME_NUMBER_UUID =
       HexFormat.of().parseHex("5354524541D4A3525246524D4E554D42");
@@ -87,7 +97,7 @@ public record SyntheticHdrSource(
   /** Writes the source under the worker's source root, where the worker reads it. */
   public Path writtenBy(WorkerContainerFixture worker, Path sourceRoot) throws Exception {
     var elementary = worker.generateMedia(sourceRoot.resolve(name + ".hevc"), encodeArguments());
-    if (dolbyVisionRecord.isPresent() || numberedKeyframeMessages) {
+    if (dolbyVisionRecord.isPresent() || hdr10PlusMessages || numberedKeyframeMessages) {
       elementary =
           Files.write(
               sourceRoot.resolve(name + "-with-added-units.hevc"),
@@ -225,6 +235,10 @@ public record SyntheticHdrSource(
   }
 
   private void writePicture(ByteArrayOutputStream written, byte[] slice, int picture) {
+    if (hdr10PlusMessages) {
+      writeAnnexB(written, hdr10PlusMessage());
+    }
+
     if (dolbyVisionRecord.isEmpty()) {
       writeAnnexB(written, slice);
       return;
@@ -241,6 +255,88 @@ public record SyntheticHdrSource(
     }
 
     writeAnnexB(written, rpuOf(picture));
+  }
+
+  // One user data registered message (ITU-T H.265 D.2.6) of the HDR10+ identifier and SMPTE ST
+  // 2094-40 application version 1 with one window, then the RBSP stop bit.
+  private static byte[] hdr10PlusMessage() {
+    var fields = new BitWriter();
+    fields.write(1, 8); // application_version
+    fields.write(1, 2); // num_windows
+    fields.write(400, 27); // targeted_system_display_maximum_luminance
+    fields.write(0, 1); // targeted_system_display_actual_peak_luminance_flag
+    for (var component = 0; component < 3; component++) {
+      fields.write(50_000, 17); // maxscl
+    }
+
+    fields.write(10_000, 17); // average_maxrgb
+    fields.write(1, 4); // num_distribution_maxrgb_percentiles
+    fields.write(50, 7); // distribution_maxrgb_percentage
+    fields.write(20_000, 17); // distribution_maxrgb_percentile
+    fields.write(1, 10); // fraction_bright_pixels
+    fields.write(0, 1); // mastering_display_actual_peak_luminance_flag
+    fields.write(0, 1); // tone_mapping_flag
+    fields.write(0, 1); // color_saturation_mapping_flag
+    var payload = new ByteArrayOutputStream();
+    payload.writeBytes(HDR10_PLUS_IDENTIFIER);
+    payload.writeBytes(fields.bytes());
+    var rbsp = new ByteArrayOutputStream();
+    rbsp.write(USER_DATA_REGISTERED_ITU_T_T35);
+    rbsp.write(payload.size());
+    rbsp.writeBytes(payload.toByteArray());
+    rbsp.write(0x80);
+    var unit = new ByteArrayOutputStream();
+    unit.write(PREFIX_SEI_TYPE << 1);
+    unit.write(0x01);
+    unit.writeBytes(withEmulationPrevention(rbsp.toByteArray()));
+    return unit.toByteArray();
+  }
+
+  // ITU-T H.265 7.4.2: a byte 3 follows every two zero bytes that precede a byte of 3 or less.
+  private static byte[] withEmulationPrevention(byte[] rbsp) {
+    var escaped = new ByteArrayOutputStream();
+    var zeros = 0;
+    for (var octet : rbsp) {
+      if (zeros == 2 && Byte.toUnsignedInt(octet) <= 3) {
+        escaped.write(3);
+        zeros = 0;
+      }
+
+      escaped.write(octet);
+      zeros = octet == 0 ? zeros + 1 : 0;
+    }
+
+    return escaped.toByteArray();
+  }
+
+  /** Writes values most significant bit first and pads the last byte with zero bits. */
+  private static final class BitWriter {
+
+    private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    private int current;
+    private int filled;
+
+    void write(long value, int width) {
+      for (var bit = width - 1; bit >= 0; bit--) {
+        current = (current << 1) | (int) ((value >> bit) & 1);
+        filled++;
+        if (filled == Byte.SIZE) {
+          bytes.write(current);
+          current = 0;
+          filled = 0;
+        }
+      }
+    }
+
+    byte[] bytes() {
+      if (filled > 0) {
+        bytes.write(current << (Byte.SIZE - filled));
+        current = 0;
+        filled = 0;
+      }
+
+      return bytes.toByteArray();
+    }
   }
 
   private static List<byte[]> nalUnitsOf(byte[] annexB) {
