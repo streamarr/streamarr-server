@@ -47,6 +47,7 @@ import com.streamarr.server.fixtures.SyntheticBitstreams;
 import com.streamarr.server.fixtures.SyntheticHdrSource;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.conformance.ProbeFacts;
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
@@ -122,6 +123,7 @@ class HdrStreamCopySmokeTest {
 
   private FakeMediaFileRepository mediaFileRepository;
   private FakeMediaFileContainerInfoRepository probeRepository;
+  private ProbeOutcome.Success storedProbe;
   private LocalSegmentStore segmentStore;
   private HlsStreamingService streamingService;
   private HlsPlaylistService playlistService;
@@ -288,6 +290,7 @@ class HdrStreamCopySmokeTest {
                             .build()))
                 .build());
 
+    assertStoredProbeMatchesRow(copy.row());
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
     assertThat(plannedCopy(session).dolbyVisionOutput())
@@ -330,6 +333,7 @@ class HdrStreamCopySmokeTest {
     var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().build());
 
+    assertStoredProbeMatchesRow("Profile 8.2");
     assertThat(plannedCopy(session).bitstreamRewrites()).isEmpty();
     var initialization = deliveredInitializationSegment(session);
     assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("hvc1");
@@ -348,6 +352,7 @@ class HdrStreamCopySmokeTest {
     return Stream.of(
         DolbyVisionCopy.builder()
             .name("profile-8.1")
+            .row("Profile 8 with compatibility 6")
             .base(CompatibleBase.PQ)
             .profile(DolbyVisionProfile.PROFILE_8_1)
             // An Ultra HD Blu-ray profile 8 record names compatibility 6; an MPEG-TS muxer's
@@ -358,6 +363,7 @@ class HdrStreamCopySmokeTest {
             .build(),
         DolbyVisionCopy.builder()
             .name("profile-8.4")
+            .row("Profile 8.4")
             .base(CompatibleBase.HLG)
             .profile(DolbyVisionProfile.PROFILE_8_4)
             .sourceRecord(Optional.of(profile8Record(4, 3)))
@@ -368,6 +374,7 @@ class HdrStreamCopySmokeTest {
         // takes the level from Dolby's table, so the copy writes the whole record.
         DolbyVisionCopy.builder()
             .name("profile-8.1-without-a-record")
+            .row("Profile 8.1 without a record")
             .base(CompatibleBase.PQ)
             .profile(DolbyVisionProfile.PROFILE_8_1)
             .sourceRecord(Optional.empty())
@@ -394,6 +401,7 @@ class HdrStreamCopySmokeTest {
             .writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
+    assertStoredProbeMatchesRow("Profile 8.1 without a record");
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
@@ -417,6 +425,7 @@ class HdrStreamCopySmokeTest {
     var source = dualTrackSource(profile);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
+    assertStoredProbeMatchesRow(profile == 7 ? "Dual-track profile 7" : "Profile 6");
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     var initialization = deliveredInitializationSegment(session);
@@ -524,6 +533,7 @@ class HdrStreamCopySmokeTest {
                             .build()))
                 .build());
 
+    assertStoredProbeMatchesRow(copy.row());
     assertThat(plannedCopy(session).dolbyVisionOutput())
         .contains(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_5, DOLBY_VISION_LEVEL));
     var initialization = deliveredInitializationSegment(session);
@@ -568,6 +578,7 @@ class HdrStreamCopySmokeTest {
     return Stream.of(
         Profile5Copy.builder()
             .name("profile-5")
+            .row("Profile 5")
             .sampleEntry("hvc1")
             .sourceRecord(
                 Optional.of(
@@ -581,6 +592,7 @@ class HdrStreamCopySmokeTest {
             .build(),
         Profile5Copy.builder()
             .name("hev1-profile-5-without-a-record")
+            .row("hev1 profile 5 without a record")
             .sampleEntry("hev1")
             .inBandParameterSets(true)
             .sourceRecord(Optional.empty())
@@ -609,6 +621,7 @@ class HdrStreamCopySmokeTest {
     var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, h264EntryBuilder().build());
 
+    assertStoredProbeMatchesRow("Profile 9");
     assertThat(plannedCopy(session).bitstreamRewrites()).isEmpty();
     var initialization = deliveredInitializationSegment(session);
     assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("avc1");
@@ -652,6 +665,7 @@ class HdrStreamCopySmokeTest {
                             .build()))
                 .build());
 
+    assertStoredProbeMatchesRow(av1RowOf(base));
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
     assertThat(plannedCopy(session).dolbyVisionOutput())
@@ -699,6 +713,7 @@ class HdrStreamCopySmokeTest {
     var source = av1Profile10Source(base);
     var session = sessionFor(source, av1EntryBuilder().compatibleBases(hdrBases()).build());
 
+    assertStoredProbeMatchesRow(av1RowOf(base));
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     var initialization = deliveredInitializationSegment(session);
@@ -848,6 +863,7 @@ class HdrStreamCopySmokeTest {
             .writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
+    assertStoredProbeMatchesRow("Profile 8.1");
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     var fromStart = deliveredInitializationSegment(session);
@@ -889,6 +905,7 @@ class HdrStreamCopySmokeTest {
                             .build()))
                 .build());
 
+    assertStoredProbeMatchesRow("Profile 8.1 with HDR10+");
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactlyInAnyOrder(
             BitstreamRewrite.STRIP_HDR10_PLUS, BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
@@ -920,6 +937,7 @@ class HdrStreamCopySmokeTest {
     var session =
         sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).hdr10Plus(true).build());
 
+    assertStoredProbeMatchesRow("Profile 8.1 with HDR10+");
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactly(BitstreamRewrite.STRIP_DOLBY_VISION);
     assertThat(Fmp4Fixture.dolbyVisionRecords(deliveredInitializationSegment(session))).isEmpty();
@@ -947,6 +965,7 @@ class HdrStreamCopySmokeTest {
             .writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
+    assertStoredProbeMatchesRow("Profile 8.1 with HDR10+");
     assertThat(plannedCopy(session).bitstreamRewrites())
         .containsExactlyInAnyOrder(
             BitstreamRewrite.STRIP_DOLBY_VISION, BitstreamRewrite.STRIP_HDR10_PLUS);
@@ -1117,6 +1136,7 @@ class HdrStreamCopySmokeTest {
   @Builder
   record DolbyVisionCopy(
       String name,
+      String row,
       CompatibleBase base,
       DolbyVisionProfile profile,
       Optional<DolbyVisionConfigurationBox> sourceRecord,
@@ -1138,6 +1158,7 @@ class HdrStreamCopySmokeTest {
   @Builder
   record Profile5Copy(
       String name,
+      String row,
       String sampleEntry,
       boolean inBandParameterSets,
       Optional<DolbyVisionConfigurationBox> sourceRecord,
@@ -1274,6 +1295,10 @@ class HdrStreamCopySmokeTest {
                 .build());
   }
 
+  private static String av1RowOf(CompatibleBase base) {
+    return base == CompatibleBase.PQ ? "Profile 10.1" : "Profile 10.4";
+  }
+
   // Dolby's compatibility identifiers: 0 for no base, 1 for PQ and 4 for HLG.
   private static int compatibilityIdOf(CompatibleBase base) {
     return switch (base) {
@@ -1367,6 +1392,14 @@ class HdrStreamCopySmokeTest {
 
   // An MPEG-TS source has no index, so the probe asks for a packet scan of its keyframes. The scan
   // is a new attempt, so it carries a new attempt ID, as the worker contract requires.
+  // The conformance row's hand-built source must hold the Dolby Vision facts that a probe stores
+  // for the constructed media behind the row's sample checks.
+  private void assertStoredProbeMatchesRow(String row) {
+    assertThat(ProbeFacts.of(storedProbe.mediaProbe()))
+        .as("the stored probe facts of the constructed source behind the row %s", row)
+        .isEqualTo(ProbeFacts.ofRow(row));
+  }
+
   private void storeProbe(Path source) {
     var requestBuilder =
         ProbeExecutionRequest.builder()
@@ -1380,7 +1413,8 @@ class HdrStreamCopySmokeTest {
     }
 
     assertThat(outcome).isInstanceOf(ProbeOutcome.Success.class);
-    probeRepository.setDefaultOutcome((ProbeOutcome.Success) outcome);
+    storedProbe = (ProbeOutcome.Success) outcome;
+    probeRepository.setDefaultOutcome(storedProbe);
   }
 
   private static PlannedVideoOutput.StreamCopy plannedCopy(StreamSession session) {
