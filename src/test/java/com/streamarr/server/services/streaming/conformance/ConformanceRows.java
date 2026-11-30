@@ -353,7 +353,12 @@ class ConformanceRows {
                 + " sample.")
         .source(hevc(withRecord(configurationOf(8, 1), CompatibleBase.SDR)).build().probe())
         .expected(everyClient(encoding(VideoRange.SDR)))
-        .sampleChecks(Map.of())
+        .sampleChecks(
+            Map.of(
+                OutputKind.ENCODE,
+                List.of(
+                    SampleCheck.SERVER_DISAGREEING_COMPATIBILITY_ENCODED,
+                    SampleCheck.SERVER_ENCODE)))
         .build();
   }
 

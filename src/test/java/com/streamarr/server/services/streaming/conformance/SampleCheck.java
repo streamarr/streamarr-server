@@ -232,6 +232,24 @@ record SampleCheck(
           .readsSamples(true)
           .build();
 
+  static final SampleCheck SERVER_DISAGREEING_COMPATIBILITY_ENCODED =
+      SampleCheck.builder()
+          .anchor("server-disagreeing-compatibility-encoded")
+          .title("Server encode of a stream whose compatibility disagrees with its transfer")
+          .repository("streamarr/streamarr-server")
+          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .method(
+              "shouldDeliverAnSdrEncodeWhenTheRecordsCompatibilityClaimsPqButTheStreamSignalsBt709")
+          .description(
+              "A profile 8 source from libx265 with a BT.709 colour description and a record of"
+                  + " compatibility 1, which claims a PQ base, and an RPU behind each picture. The"
+                  + " stored probe of the source holds the row's Dolby Vision facts. For each of the"
+                  + " six clients' declarations in Auto, the server plans an SDR encode and no copy:"
+                  + " no variant names a VIDEO-RANGE or SUPPLEMENTAL-CODECS, and the delivered encode"
+                  + " holds a BT.709 colr and no record.")
+          .readsSamples(true)
+          .build();
+
   static final SampleCheck SERVER_ENCODE =
       SampleCheck.builder()
           .anchor("server-encode")
@@ -310,6 +328,7 @@ record SampleCheck(
           SERVER_PROFILE_9_KEPT,
           SERVER_AV1_KEPT,
           SERVER_AV1_STRIPPED,
+          SERVER_DISAGREEING_COMPATIBILITY_ENCODED,
           SERVER_ENCODE,
           WORKER_PROFILE_7_CONVERTED,
           WORKER_PROFILE_7_STRIPPED,

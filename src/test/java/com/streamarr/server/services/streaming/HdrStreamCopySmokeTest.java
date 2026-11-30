@@ -36,6 +36,7 @@ import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fixtures.ConformanceClient;
 import com.streamarr.server.fixtures.DolbyVisionConfigurationBox;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.Fmp4Fixture.SeiMessage;
@@ -79,6 +80,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -916,6 +918,44 @@ class HdrStreamCopySmokeTest {
     assertWithoutDolbyVisionUnits(session, REPLACED_SEGMENT);
   }
 
+  // streamarr/streamarr-server#501: a record whose compatibility identifier claims a PQ base on a
+  // stream that signals BT.709 disagrees with the transfer, so no client receives a copy or Dolby
+  // Vision: each receives the SDR encode that interprets the signaled transfer.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(ConformanceClient.class)
+  @DisplayName(
+      "Should deliver an SDR encode without a copy or Dolby Vision when the record's compatibility"
+          + " claims a PQ base but the stream signals BT.709")
+  void shouldDeliverAnSdrEncodeWhenTheRecordsCompatibilityClaimsPqButTheStreamSignalsBt709(
+      ConformanceClient client) throws Exception {
+    var source =
+        SyntheticHdrSource.hevcSourceBuilder()
+            .name("profile-8-compatibility-1-on-bt709")
+            .compatibleBase(CompatibleBase.SDR)
+            .dolbyVisionRecord(Optional.of(profile8Record(1, 0)))
+            .build()
+            .writtenBy(workerFixture.worker(), sourceRoot);
+    var session = sessionFor(source, client.declaration(), VideoFormatConstraint.COPY_OR_ENCODE);
+
+    assertStoredProbeMatchesRow("Compatibility that disagrees with the transfer");
+    var decision = session.getTranscodeDecision();
+    assertThat(decision.transcodeMode().copiesVideo()).as("whether the server copies").isFalse();
+    assertThat(decision.videoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(streamInfs(session))
+        .as("the variants of the multivariant playlist")
+        .isNotEmpty()
+        .allSatisfy(
+            streamInf -> {
+              assertThat(attribute(streamInf, "VIDEO-RANGE")).isEmpty();
+              assertThat(attribute(streamInf, "SUPPLEMENTAL-CODECS")).isEmpty();
+            });
+    var initialization = firstEncodedSegment(session).initialization();
+    assertThat(Fmp4Fixture.colourDescription(initialization).transfer())
+        .as("the colr box's transfer characteristics")
+        .isEqualTo(transferCharacteristicsOf(VideoRange.SDR));
+    assertThat(Fmp4Fixture.dolbyVisionRecords(initialization)).isEmpty();
+  }
+
   // streamarr/streamarr-server#399: a copy that keeps Dolby Vision strips HDR10+ by default, and
   // keeps each RPU with its own picture.
   @Test
@@ -1486,6 +1526,12 @@ class HdrStreamCopySmokeTest {
   private StreamSession sessionFor(
       Path source, VideoCapabilityEntry hevcEntry, VideoFormatConstraint constraint)
       throws Exception {
+    return sessionFor(source, declaring(hevcEntry), constraint);
+  }
+
+  private StreamSession sessionFor(
+      Path source, ClientCapabilityDeclaration declaration, VideoFormatConstraint constraint)
+      throws Exception {
     storeProbe(source);
     var file =
         mediaFileRepository.save(
@@ -1498,7 +1544,7 @@ class HdrStreamCopySmokeTest {
     return OutcomeTestSupport.accepted(
         streamingService.createSession(
             createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-                .capabilityDeclaration(declaring(hevcEntry))
+                .capabilityDeclaration(declaration)
                 .videoFormatConstraint(constraint)
                 .build()));
   }
