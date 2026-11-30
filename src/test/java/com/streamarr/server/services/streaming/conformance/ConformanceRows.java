@@ -147,18 +147,17 @@ class ConformanceRows {
         .build();
   }
 
-  // The worker's constructed conversion check reads FEL RPUs. A MEL check needs an RPU whose
-  // mapping and NLQ syntax the conversion parses, which the worker's test fixtures build and the
-  // server's synthetic sources do not, so the MEL conversion's sample check stays pending.
   private static ConformanceRow singleTrackProfile7(DolbyVisionEnhancementLayer layer) {
-    var checks =
+    var converted =
         layer == DolbyVisionEnhancementLayer.FEL
-            ? Map.of(
-                OutputKind.CONVERTED_COPY,
-                List.of(SampleCheck.WORKER_PROFILE_7_CONVERTED),
-                OutputKind.STRIPPED_COPY,
-                List.of(SampleCheck.WORKER_PROFILE_7_STRIPPED))
-            : Map.of(OutputKind.STRIPPED_COPY, List.of(SampleCheck.WORKER_PROFILE_7_STRIPPED));
+            ? SampleCheck.WORKER_PROFILE_7_FEL_CONVERTED
+            : SampleCheck.WORKER_PROFILE_7_MEL_CONVERTED;
+    var checks =
+        Map.of(
+            OutputKind.CONVERTED_COPY,
+            List.of(converted),
+            OutputKind.STRIPPED_COPY,
+            List.of(SampleCheck.WORKER_PROFILE_7_STRIPPED));
     return ConformanceRow.builder()
         .title("Profile 7 " + layer.name())
         .construction(
@@ -453,7 +452,7 @@ class ConformanceRows {
         .sampleChecks(
             Map.of(
                 OutputKind.CONVERTED_COPY,
-                List.of(SampleCheck.WORKER_PROFILE_7_CONVERTED),
+                List.of(SampleCheck.WORKER_PROFILE_7_FEL_CONVERTED),
                 OutputKind.STRIPPED_COPY,
                 List.of(SampleCheck.WORKER_PROFILE_7_STRIPPED)))
         .build();

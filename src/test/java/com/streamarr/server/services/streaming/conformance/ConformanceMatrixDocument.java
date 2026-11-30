@@ -38,7 +38,7 @@ class ConformanceMatrixDocument {
     var document = new StringBuilder();
     document.append(introduction());
     document.append(clients());
-    document.append(evidence());
+    document.append(evidence(cells));
     document.append("== Sources\n\n");
     cells.stream()
         .collect(
@@ -111,7 +111,7 @@ class ConformanceMatrixDocument {
     return text.append("\n").toString();
   }
 
-  private static String evidence() {
+  private static String evidence(List<ConformanceCell> cells) {
     var text = new StringBuilder("== Evidence\n\n");
     text.append(
         """
@@ -126,17 +126,18 @@ class ConformanceMatrixDocument {
         generates when it runs: FFmpeg test patterns, with RPUs, HDR10+ messages, records and \
         enhancement-layer units constructed in code. A cell names the checks that cover its kind \
         of output from this row's kind of source.
-        * A cell whose samples no constructed media checks says that its sample check is \
-        pending. The epic records that the maintainer accepted, on 2026-11-13, each row for \
-        which no public or constructed sample exists, but it does not list those rows, so no \
-        row here claims that acceptance.
+        * %d of %d cells name a check that reads their samples. A cell whose samples no \
+        constructed media checks says that its sample check is pending.
         * A cell of a constructed profile 10 sample says that its RPUs check the plumbing only, \
         not the colours.
         * The device round of %s plays the tvOS and Media3 columns. The Safari and iOS columns \
         have their own device gates. No device round is planned for Chromium and Firefox.
 
         """
-            .formatted(EPIC));
+            .formatted(
+                cells.stream().filter(ConformanceMatrixDocument::samplesChecked).count(),
+                cells.size(),
+                EPIC));
     for (var check : SampleCheck.ALL) {
       text.append("[[")
           .append(check.anchor())
@@ -363,12 +364,19 @@ class ConformanceMatrixDocument {
     return facts;
   }
 
+  private static List<SampleCheck> checksOf(ConformanceCell cell) {
+    return cell.decision()
+        .map(OutputKind::of)
+        .map(kind -> cell.row().checksFor(kind))
+        .orElse(List.of());
+  }
+
+  private static boolean samplesChecked(ConformanceCell cell) {
+    return checksOf(cell).stream().anyMatch(SampleCheck::readsSamples);
+  }
+
   private static String evidenceOf(ConformanceCell cell) {
-    var checks =
-        cell.decision()
-            .map(OutputKind::of)
-            .map(kind -> cell.row().checksFor(kind))
-            .orElse(List.of());
+    var checks = checksOf(cell);
     var sentences = new ArrayList<String>();
     sentences.add("Structural only.");
     if (!checks.isEmpty()) {
@@ -378,7 +386,7 @@ class ConformanceMatrixDocument {
               .collect(Collectors.joining(", ", "Constructed media: ", ".")));
     }
 
-    if (checks.stream().noneMatch(SampleCheck::readsSamples)) {
+    if (!samplesChecked(cell)) {
       sentences.add(SAMPLES_PENDING);
     }
 
