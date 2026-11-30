@@ -171,23 +171,10 @@ public record SyntheticAv1Source(
         reading.get();
       }
 
-      var size = leb128(reading);
+      var size = SyntheticBitstreams.leb128(reading);
       reading.position(reading.position() + size);
     }
 
     throw new IllegalStateException("The temporal unit holds no frame");
-  }
-
-  private static int leb128(ByteBuffer reading) {
-    var value = 0;
-    var shift = 0;
-    int octet;
-    do {
-      octet = Byte.toUnsignedInt(reading.get());
-      value |= (octet & 0x7F) << shift;
-      shift += 7;
-    } while ((octet & 0x80) != 0);
-
-    return value;
   }
 }

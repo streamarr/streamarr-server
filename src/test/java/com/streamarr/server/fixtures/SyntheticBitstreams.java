@@ -111,6 +111,21 @@ public class SyntheticBitstreams {
     return units.stream().map(List::copyOf).toList();
   }
 
+  // AV1 4.10.5: an unsigned value in little-endian groups of 7 bits, each but the last with its
+  // high bit set.
+  static int leb128(ByteBuffer reading) {
+    var value = 0;
+    var shift = 0;
+    int octet;
+    do {
+      octet = Byte.toUnsignedInt(reading.get());
+      value |= (octet & 0x7F) << shift;
+      shift += 7;
+    } while ((octet & 0x80) != 0);
+
+    return value;
+  }
+
   static List<byte[]> nalUnitsOf(byte[] annexB) {
     var starts = new ArrayList<Integer>();
     for (var index = 0; index + 2 < annexB.length; index++) {

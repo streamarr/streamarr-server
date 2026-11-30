@@ -286,7 +286,7 @@ public final class Fmp4Fixture {
         reading.get();
       }
 
-      var payload = new byte[leb128(reading)];
+      var payload = new byte[SyntheticBitstreams.leb128(reading)];
       reading.get(payload);
       obus.add(new Obu((header >> 3) & 0x0F, HexFormat.of().withUpperCase().formatHex(payload)));
     }
@@ -295,18 +295,6 @@ public final class Fmp4Fixture {
   }
 
   // An unsigned value, 7 bits a byte, least significant first (AV1 4.10.5).
-  private static int leb128(ByteBuffer reading) {
-    var value = 0;
-    var shift = 0;
-    int octet;
-    do {
-      octet = Byte.toUnsignedInt(reading.get());
-      value |= (octet & 0x7F) << shift;
-      shift += 7;
-    } while ((octet & 0x80) != 0);
-
-    return value;
-  }
 
   /** The colour description of the video sample entry's nclx colr box (ISO/IEC 14496-12 12.1.5). */
   public static ColourDescription colourDescription(byte[] initialization) {
@@ -456,23 +444,12 @@ public final class Fmp4Fixture {
     return boxes(descriptions.slice(8, descriptions.remaining() - 8)).getFirst();
   }
 
-  // The NAL units of the hvcC arrays (ISO/IEC 14496-15 8.3.3.1.2), each without its length.
+  // The NAL units of the hvcC arrays, each without its length.
   private static List<byte[]> hvccNalUnits(byte[] initialization) {
-    var hvcC = videoSampleEntry(initialization).visualChild("hvcC").payload();
-    hvcC.position(HVCC_ARRAY_COUNT_OFFSET);
-    var arrays = Byte.toUnsignedInt(hvcC.get());
-    var units = new ArrayList<byte[]>();
-    for (var array = 0; array < arrays; array++) {
-      hvcC.get();
-      var count = Short.toUnsignedInt(hvcC.getShort());
-      for (var unit = 0; unit < count; unit++) {
-        var bytes = new byte[Short.toUnsignedInt(hvcC.getShort())];
-        hvcC.get(bytes);
-        units.add(bytes);
-      }
-    }
-
-    return units;
+    return hvccArrays(initialization).stream()
+        .flatMap(array -> array.unitsHex().stream())
+        .map(HexFormat.of()::parseHex)
+        .toList();
   }
 
   private static int nalUnitType(byte[] unit) {
