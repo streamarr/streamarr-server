@@ -55,6 +55,7 @@ import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
 import com.streamarr.server.support.OutcomeTestSupport;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -781,19 +782,29 @@ class HdrStreamCopySmokeTest {
         .isEqualTo(transferCharacteristicsOf(encode.range()));
     assertThat(Fmp4Fixture.dolbyVisionRecords(initialization)).isEmpty();
     if (encode.sampleEntry().equals("av01")) {
-      assertThat(Fmp4Fixture.sampleObus(initialization, delivered.playable()))
+      var temporalUnits = Fmp4Fixture.sampleObus(initialization, delivered.playable());
+      assertThat(temporalUnits)
           .as("each delivered temporal unit's OBUs")
           .isNotEmpty()
-          .allSatisfy(obus -> assertThat(obus).noneMatch(HdrStreamCopySmokeTest::isT35Metadata));
+          .allSatisfy(
+              obus ->
+                  assertThat(obus)
+                      .anyMatch(HdrStreamCopySmokeTest::isFrame)
+                      .noneMatch(HdrStreamCopySmokeTest::isT35Metadata));
+      assertEachSampleDecodesToAFrame(session, delivered, temporalUnits.size());
       return;
     }
 
-    assertThat(Fmp4Fixture.sampleNalUnitTypes(initialization, delivered.playable()))
+    var samples = Fmp4Fixture.sampleNalUnitTypes(initialization, delivered.playable());
+    assertThat(samples)
         .as("each delivered picture's NAL unit types")
         .isNotEmpty()
         .allSatisfy(
             types ->
-                assertThat(types).isNotEmpty().doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+                assertThat(types)
+                    .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
+                    .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+    assertEachSampleDecodesToAFrame(session, delivered, samples.size());
     assertThat(Fmp4Fixture.sampleSeiMessages(initialization, delivered.playable()))
         .as("each delivered picture's SEI messages")
         .isNotEmpty()
@@ -940,6 +951,7 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredRpus(session, RPU_TYPE))
         .as("each delivered picture's RPU, as the source wrote it behind that picture")
         .containsExactlyElementsOf(eachPicturesOwnRpu(synthetic::rpuHexOf));
+    assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
   // streamarr/streamarr-server#399: a copy that strips Dolby Vision keeps HDR10+ for a client that
@@ -950,10 +962,8 @@ class HdrStreamCopySmokeTest {
           + " Vision record when the client declares PQ and HDR10+ but no Dolby Vision profile")
   void shouldDeliverEachHdr10PlusMessageWithoutDolbyVisionWhenTheClientDeclaresPqAndHdr10Plus()
       throws Exception {
-    var source =
-        profile81WithHdr10PlusAndEnhancementLayerUnits()
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+    var synthetic = profile81WithHdr10PlusAndEnhancementLayerUnits().build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session =
         sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).hdr10Plus(true).build());
 
@@ -970,6 +980,7 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+    assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
   // streamarr/streamarr-server#399: a client that declares only the base and no HDR10+ receives the
@@ -979,10 +990,8 @@ class HdrStreamCopySmokeTest {
       "Should deliver no HDR10+ message, RPU, type 63 unit or Dolby Vision record when the client"
           + " declares PQ but neither HDR10+ nor a Dolby Vision profile")
   void shouldDeliverNoHdr10PlusMessageOrDolbyVisionWhenTheClientDeclaresOnlyPq() throws Exception {
-    var source =
-        profile81WithHdr10PlusAndEnhancementLayerUnits()
-            .build()
-            .writtenBy(workerFixture.worker(), sourceRoot);
+    var synthetic = profile81WithHdr10PlusAndEnhancementLayerUnits().build();
+    var source = synthetic.writtenBy(workerFixture.worker(), sourceRoot);
     var session = sessionFor(source, hevcEntryBuilder().compatibleBases(hdrBases()).build());
 
     assertStoredProbeMatchesRow("Profile 8.1 with HDR10+");
@@ -998,6 +1007,24 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+    assertEachSampleHoldsItsOwnPicture(session, synthetic);
+  }
+
+  // A copy rewrites no slice, so each delivered sample holds the VCL NAL units (ITU-T H.265 table
+  // 7-1, types 0 to 31) of the source's access unit for that picture.
+  private void assertEachSampleHoldsItsOwnPicture(
+      StreamSession session, SyntheticHdrSource synthetic) throws IOException {
+    assertThat(deliveredSampleUnits(session))
+        .as("each delivered sample's slices, as the source's access unit holds them")
+        .map(HdrStreamCopySmokeTest::slicesOf)
+        .containsExactlyElementsOf(
+            synthetic.accessUnitsHex(sourceRoot).stream()
+                .map(HdrStreamCopySmokeTest::slicesOf)
+                .toList());
+  }
+
+  private static List<String> slicesOf(List<String> unitsHex) {
+    return unitsHex.stream().filter(unit -> nalUnitTypeOf(unit) < FIRST_NON_PICTURE_TYPE).toList();
   }
 
   private static SyntheticHdrSource.SyntheticHdrSourceBuilder
@@ -1066,9 +1093,7 @@ class HdrStreamCopySmokeTest {
     assertThat(attribute(streamInfs.getFirst(), "CODECS"))
         .hasValueSatisfying(
             codecs -> assertThat(codecs).startsWith(codecStringOf(delivered.initialization())));
-    var media = sourceRoot.resolve("delivered-" + session.getSessionId() + ".mp4");
-    Files.write(media, delivered.playable());
-    var frames = workerFixture.worker().decodedVideoFrames(media);
+    var frames = decodedFrames(session, delivered);
     assertThat(frames)
         .as("the decoded frames of the delivered segment")
         .contains("pix_fmt=yuv420p");
@@ -1142,6 +1167,25 @@ class HdrStreamCopySmokeTest {
         StoredSegments.bytes(
             segmentStore, sessionId, SegmentNames.storedSegmentName(label, first)));
     return new EncodedSegment(initialization, playable.toByteArray());
+  }
+
+  // ffprobe's description of each frame that the delivered segment decodes to, one pix_fmt line
+  // for each frame.
+  private List<String> decodedFrames(StreamSession session, EncodedSegment delivered)
+      throws Exception {
+    var media = sourceRoot.resolve("delivered-" + session.getSessionId() + ".mp4");
+    Files.write(media, delivered.playable());
+    return workerFixture.worker().decodedVideoFrames(media);
+  }
+
+  // A sample's types or OBUs can name a picture that holds nothing, so each sample must also
+  // decode to a frame.
+  private void assertEachSampleDecodesToAFrame(
+      StreamSession session, EncodedSegment delivered, int samples) throws Exception {
+    assertThat(decodedFrames(session, delivered))
+        .as("the decoded frames of the delivered segment, one for each sample")
+        .filteredOn(line -> line.startsWith("pix_fmt="))
+        .hasSize(samples);
   }
 
   private static String codecStringOf(byte[] initialization) {

@@ -69,7 +69,8 @@ record SampleCheck(
               "A profile 8.1 source from libx265 with a synthetic RPU and a constructed HDR10+ message for"
                   + " each picture. No sample holds an HDR10+ message, and each picture keeps one RPU as"
                   + " its sample's last NAL unit, byte for byte the RPU that the source wrote behind"
-                  + " that picture.")
+                  + " that picture. Each sample holds the slices of the source's access unit for its"
+                  + " picture.")
           .readsSamples(true)
           .build();
 
@@ -101,7 +102,8 @@ record SampleCheck(
               "The profile 8.1 source with a constructed HDR10+ message for each picture and NAL units of"
                   + " type 63 on both sides of each slice, for a client that declares PQ but neither HDR10+"
                   + " nor a Dolby Vision profile. No sample holds an HDR10+ message or a NAL unit of type 62"
-                  + " or 63, and the initialization segment holds no record.")
+                  + " or 63, each holds the slices of the source's access unit for its picture, and the"
+                  + " initialization segment holds no record.")
           .readsSamples(true)
           .build();
 
@@ -116,7 +118,8 @@ record SampleCheck(
           .description(
               "The same source with NAL units of type 63 on both sides of each slice, for a client that"
                   + " declares PQ and HDR10+. Each picture keeps its one HDR10+ message, no sample holds a"
-                  + " NAL unit of type 62 or 63, and the initialization segment holds no record. None of"
+                  + " NAL unit of type 62 or 63, each holds the slices of the source's access unit for its"
+                  + " picture, and the initialization segment holds no record. None of"
                   + " the six columns declares HDR10+, so no cell cites this check; it shows the rule"
                   + " that keeps HDR10+ for a client that declares it.")
           .readsSamples(true)
@@ -242,7 +245,8 @@ record SampleCheck(
                   + " 10.1 and 10.4 sources. Each RPU is a whole one that FFmpeg's decoder parses:"
                   + " the source's decoded frames carry its Dolby Vision metadata, and its HDR10+"
                   + " message. The delivered segment holds the planned sample entry and colr, no"
-                  + " record, and no RPU, type 63 unit, HDR10+ message or T.35 metadata OBU. An"
+                  + " record, and no RPU, type 63 unit, HDR10+ message or T.35 metadata OBU. Each"
+                  + " sample holds a slice or a frame OBU and decodes to one frame. An"
                   + " encode writes its samples afresh, so this check covers the encode cells of"
                   + " every row by encoder and range.")
           .readsSamples(true)
