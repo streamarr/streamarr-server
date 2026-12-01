@@ -387,6 +387,7 @@ kubectl apply -f /tmp/streamarr-deployment.yaml
 ----
 
 To encode on NVIDIA GPUs in worker pods, see <<_kubernetes_gpus>>.
+To run the worker with a read-only root filesystem, see <<_read_only_root_filesystems>>.
 
 == GPU encoding
 
@@ -400,7 +401,7 @@ With a usable GPU, the worker encodes H.264 with h264_nvenc and HEVC with hevc_n
 AV1 stays on libsvtav1, even on a GPU whose av1_nvenc passes its test encode, because the worker cannot force AV1's codec profile and level on av1_nvenc.
 hevc_nvenc also encodes 10-bit, PQ and HLG video, and Dolby Vision profiles 5 and 10.0 reshaped into PQ, when its test encode of each of those outputs passes.
 h264_nvenc encodes 8-bit SDR only.
-A Dolby Vision profile 5 source that hevc_nvenc reshapes into PQ also decodes, scales and reshapes on the GPU, unless the source is interlaced or its picture is rotated, or the GPU fails that path's test encode at startup.
+A Dolby Vision profile 5 source that hevc_nvenc reshapes into PQ also decodes, scales and reshapes on the GPU once the GPU passes that path's test encode, unless the source is interlaced or its picture is rotated.
 Every other job decodes and filters on the CPU, including a profile 10.0 source, which is AV1.
 
 === Host prerequisites
@@ -504,23 +505,60 @@ docker compose --env-file worker-image.env --env-file .env logs transcode-worker
 ----
 
 On a working GPU, `GPU=true`, `encoders` lists the NVENC encoders that passed their test encode, and the encoder backends name h264_nvenc and hevc_nvenc with `hardware=true`.
-Each backend's `encodeFeatures` lists the outputs beyond 8-bit SDR that it writes, and `gpuDolbyVisionReshape=true` shows that the GPU passed the test encode of the profile 5 path above:
+Each backend's `encodeFeatures` lists the outputs beyond 8-bit SDR that it writes, and `gpuDolbyVisionReshape=PASSED` shows that the GPU passed the test encode of the profile 5 path above:
 
 [source,text]
 ----
-FFmpeg capabilities: GPU=true, encoders=[av1_nvenc, hevc_nvenc, h264_nvenc], accelerator=cuda,vaapi,qsv,drm,opencl,vulkan,amf, encoder backends=[WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=H264, encoder=h264_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=HEVC, encoder=hevc_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=AV1, encoder=libsvtav1, hardware=false], keyframeVerified=true, encodeFeatures=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG]]], encode features={libx265=TestedEncodes[features=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG], gpuDolbyVisionReshape=false], hevc_nvenc=TestedEncodes[features=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG], gpuDolbyVisionReshape=true], libsvtav1=TestedEncodes[features=[TEN_BIT, PQ, DOLBY_VISION_TO_PQ, HLG], gpuDolbyVisionReshape=false]}
+FFmpeg capabilities: GPU=true, encoders=[av1_nvenc, hevc_nvenc, h264_nvenc], accelerator=cuda,vaapi,qsv,drm,opencl,vulkan,amf, encoder backends=[WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=H264, encoder=h264_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=HEVC, encoder=hevc_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=AV1, encoder=libsvtav1, hardware=false], keyframeVerified=true, encodeFeatures=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ]]], encode features={libx265=TestedEncodes[features=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ], gpuDolbyVisionReshape=UNTESTED], hevc_nvenc=TestedEncodes[features=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ], gpuDolbyVisionReshape=PASSED], libsvtav1=TestedEncodes[features=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ], gpuDolbyVisionReshape=UNTESTED]}
 ----
 
 The worker uses a hardware encoder only after its test encode succeeds.
 An encoder that the GPU lacks fails the test encode, and that codec stays on its software encoder.
 In the example, av1_nvenc passed its test encode, but AV1 still uses libsvtav1.
-A test encode that fails at startup runs again only when the worker restarts.
-When a hardware encoder fails during a job, the worker withdraws it, tests it again at intervals, and offers it again once its test encodes pass.
+An encoder whose test encode fails at startup is tested again only when the worker restarts.
+A test encode of an output beyond 8-bit SDR that fails at startup runs again only then, or when the worker rechecks its withdrawn encoder.
+A GPU reshape test encode that is still running at its 10-second startup deadline has not failed: it shows `gpuDolbyVisionReshape=UNFINISHED`.
+The worker runs it again, allowing it 60 seconds, until it passes or fails, and profile 5 sources reshape on the CPU until it passes.
+A retest skips hevc_nvenc while the worker has withdrawn it. The encoder's recheck runs its test encodes again, and the GPU reshape test among them only when the CPU reshape test passes.
+The first retest starts no sooner than a minute after the session opens, and each later one no sooner than a minute after the previous one ends. The recheck of a withdrawn encoder runs on the same thread and can delay it.
+Each retest logs its outcome in a `GPU reshape test encodes run again:` line.
+When a hardware encoder fails during a job, the worker withdraws it and tests it again at intervals. It offers the encoder again once its 8-bit test encode passes, with only the outputs whose own test encodes pass again.
 The worker's `Offered encoder backends:` line then lists the backends it offers.
 
 If the line shows `GPU=false`, run `nvidia-smi` in the worker container, for example `docker compose --env-file worker-image.env --env-file .env exec transcode-worker nvidia-smi`.
 If that command fails, the container has no GPU. Check the toolkit setup and the reservation.
 If it lists the GPU, check that the request includes the `video` capability.
+
+=== Read-only root filesystems
+
+The worker writes to `/tmp`: the image's start-up script copies the JVM's trust store there, the Actuator server keeps its temporary directory there, and the startup feature tests and stream copies write temporary files there.
+On a read-only root filesystem, such as `docker run --read-only` or `readOnlyRootFilesystem: true`, mount a writable volume at `/tmp`, such as an `emptyDir`. Without one the worker exits at startup.
+
+The NVIDIA driver compiles the worker's CUDA filters the first time an FFmpeg in the container loads them, and caches the result in `$HOME/.nv/ComputeCache`.
+`HOME` is `/home/cnb` for the image's own user and `/home/ubuntu` for user 1000, which the example manifest runs as. Both are writable by default, but not on a read-only root filesystem.
+Without a cache, every FFmpeg that loads the filters compiles them again: the GPU reshape test encode at each worker start and each retest of it, and every profile 5 job that reshapes on the GPU.
+On a busy host the compile can make the startup test outlast its deadline, so it shows `gpuDolbyVisionReshape=UNFINISHED` and runs again at a later recheck.
+
+Point `CUDA_CACHE_PATH` into the `/tmp` volume.
+A separate `emptyDir` for the cache would have the same lifetime: both keep their contents when the container restarts in its pod, and a new pod starts empty and compiles once.
+The cache takes about 12 MiB.
+
+[source,yaml]
+----
+      containers:
+        - name: worker
+          securityContext:
+            readOnlyRootFilesystem: true
+          env:
+            - name: CUDA_CACHE_PATH
+              value: /tmp/cuda-cache
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+----
 
 == Validate the mesh
 

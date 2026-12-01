@@ -568,8 +568,11 @@ class HdrStreamCopySmokeTest {
     // ISO/IEC 14496-15 8.4.1.1.1: a dvh1 entry, as an hvc1 entry, holds every parameter set in
     // complete arrays. The mp4 muxer writes an hev1 entry's arrays incomplete, so complete arrays
     // show the worker's own dvh1 entry rather than a renamed hev1 one. This check does not read
-    // whether the samples also carry parameter sets. Each array must hold the sets of its own type
-    // that libx265 wrote, which the hev1 source carries in its samples alone.
+    // whether the samples also carry parameter sets. Each array must hold, byte for byte, the sets
+    // of its own type that libx265 wrote, which the hev1 source carries in its samples alone. The
+    // source's own hvcC ends its PPS with a zero byte that FFmpeg's raw HEVC demuxer kept from the
+    // next start code. A NAL unit never ends with one (ITU-T H.265 7.4.2), and the worker drops it
+    // from the record that it delivers (streamarr/streamarr-transcode-worker#235).
     var sourceSets = synthetic.parameterSetsHex(sourceRoot);
     assertThat(Fmp4Fixture.hvccArrays(initialization))
         .as(
@@ -578,10 +581,7 @@ class HdrStreamCopySmokeTest {
         .extracting(
             Fmp4Fixture.HvccArray::nalUnitType,
             Fmp4Fixture.HvccArray::complete,
-            array ->
-                array.unitsHex().stream()
-                    .map(HdrStreamCopySmokeTest::withoutTrailingZeroBytes)
-                    .toList())
+            Fmp4Fixture.HvccArray::unitsHex)
         .containsExactlyInAnyOrderElementsOf(
             PARAMETER_SET_TYPES.stream()
                 .map(
@@ -1464,20 +1464,6 @@ class HdrStreamCopySmokeTest {
 
   private static int nalUnitTypeOf(String unitHex) {
     return (HexFormat.fromHexDigits(unitHex, 0, 2) >> 1) & 0x3F;
-  }
-
-  // ITU-T H.265 7.4.2: a NAL unit's last byte is never 0x00. The source is muxed from libx265's
-  // raw stream, whose parameter sets each precede a 4-byte start code, and FFmpeg's raw HEVC
-  // demuxer keeps that start code's first zero byte, so the source's own hvcC already ends its PPS
-  // with one and the copy passes it through. The comparison drops trailing zero bytes: it accepts
-  // zero bytes appended to a set, but not a set that loses or changes any of its own bytes.
-  private static String withoutTrailingZeroBytes(String unitHex) {
-    var end = unitHex.length();
-    while (end >= 2 && unitHex.startsWith("00", end - 2)) {
-      end -= 2;
-    }
-
-    return unitHex.substring(0, end);
   }
 
   // The T.35 payloads in front of the temporal unit's first frame or frame header OBU, and a
