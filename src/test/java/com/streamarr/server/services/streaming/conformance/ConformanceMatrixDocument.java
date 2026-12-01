@@ -115,13 +115,16 @@ class ConformanceMatrixDocument {
         model a source whose every keyframe is an IDR picture. Firefox on macOS accepts only an \
         IDR picture as an HEVC random access point. An HEVC copy of an open-GOP source, which \
         x265 writes by default with an IDR picture first and CRA pictures after it, therefore \
-        fails there in two ways. As a variant with its audio muxed in, it freezes at the end of \
-        segment 0, and a merge gate of %s requires that it plays past it. After a seek into a part \
-        that is not yet buffered, it never resumes, and %s accepts that until it ships. So the \
-        Firefox on macOS cells that copy HEVC play as planned only for a closed-GOP source today. \
-        The smoke tests' libx265 sources are open-GOP in this sense: they have no B-frames, an \
-        IDR picture first and a CRA picture at every later keyframe. Their checks read a copy's \
-        bytes, not its playback.
+        fails there in two ways in hls.js, which plays through Media Source Extensions. As a \
+        variant with its audio muxed in, it freezes at the end of segment 0: the variant keeps the \
+        AAC priming frame before media time zero, Firefox shortens that frame to a duration of 0, \
+        and the next audio frame then resets the video track as well, which waits for an IDR \
+        picture that does not come. A merge gate of %s requires that such a copy plays past \
+        segment 0. After a seek into a part that is not yet buffered, it never resumes, and %s \
+        accepts that until it ships. So the Firefox on macOS cells that copy HEVC play as planned \
+        only for a closed-GOP source today. The smoke tests' libx265 sources are open-GOP in this \
+        sense: they have no B-frames, an IDR picture first and a CRA picture at every later \
+        keyframe. Their checks read a copy's bytes, not its playback.
 
         """
             .formatted(AUDIO_RENDITIONS, IDR_KEYFRAMES));

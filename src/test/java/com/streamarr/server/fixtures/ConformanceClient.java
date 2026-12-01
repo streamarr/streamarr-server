@@ -61,13 +61,15 @@ public enum ConformanceClient {
       "Firefox on macOS",
       "streamarr/streamarr-web `src/streaming/playbackCapabilities.ts` at 4e022c1d. Measured"
           + " answers, from that code run in Firefox 157 on macOS 26.6 on 2026-11-30:"
-          + " `(video-dynamic-range: high)` matches and `(dynamic-range: high)` does"
-          + " not, `decodingInfo` answers HEVC Main and Main 10 supported, smooth and"
-          + " power-efficient up to 3840x2160 at 60 fps in SDR, PQ and HLG under `hvc1` and"
-          + " `hev1`, AV1 8-bit and 10-bit supported and smooth in SDR, PQ and HLG from MP4 and"
-          + " Matroska files, H.264 High smooth up to 3840x2160 at 60 fps under `avc1` and"
-          + " `avc3`, no `dvh1` and no `dav1`, AAC, Opus and FLAC but not AC-3, E-AC-3 or ALAC,"
-          + " and a stereo output. Firefox on other operating systems is not measured."),
+          + " `(video-dynamic-range: high)` matches and `(dynamic-range: high)` does not."
+          + " `decodingInfo` answers supported, smooth and power-efficient for H.264 High under"
+          + " `avc1` and `avc3`, HEVC Main and Main 10 in SDR, and HEVC Main 10 in PQ and HLG, the"
+          + " HEVC questions under `hvc1` and `hev1`, each up to 3840x2160 at 60 fps. It answers"
+          + " supported and smooth for AV1 8-bit and 10-bit in SDR and AV1 10-bit in PQ and HLG, up"
+          + " to 3840x2160 at 60 fps, from MP4 and Matroska files. It refuses every `dvh1` and"
+          + " `dav1` question, answers AAC, Opus and FLAC supported and refuses AC-3, E-AC-3 and"
+          + " ALAC. The audio output has 2 channels. Firefox on other operating systems is not"
+          + " measured."),
   MEDIA3(
       "Media3 test app",
       "Assumed declaration; no client yet. No Android client exists, so this column assumes what a"
