@@ -30,6 +30,10 @@ class ConformanceMatrixDocument {
 
   private static final String EPIC =
       "https://github.com/streamarr/streamarr-server/issues/399[#399]";
+  private static final String AUDIO_RENDITIONS =
+      "https://github.com/streamarr/streamarr-server/issues/503[#503]";
+  private static final String IDR_KEYFRAMES =
+      "https://github.com/streamarr/streamarr-server/issues/1014[#1014]";
   private static final String SAMPLES_PENDING =
       "Sample check pending: no constructed media checks this cell's samples yet.";
 
@@ -100,10 +104,27 @@ class ConformanceMatrixDocument {
     text.append(
         """
         Each column is the declaration that the client's code on its main branch sends with an \
-        HDR display, under the platform answers that the column names. A declaration lives in \
-        `ConformanceClient` and changes only by hand, together with its provenance.
+        HDR display, under the platform answers that the column names. The Firefox on macOS \
+        column's answers were measured in Firefox 157 on macOS 26.6. The other columns' answers \
+        are assumed, and the Media3 test app column assumes the declaration itself, because no \
+        Android client exists. A declaration lives in `ConformanceClient` and changes only by \
+        hand, together with its provenance.
 
-        """);
+        No cell depends on the kind of picture at a keyframe: a stored probe outcome holds the \
+        keyframes' times, and the decision reads nothing else about them. For playback, the cells \
+        model a source whose every keyframe is an IDR picture. Firefox on macOS accepts only an \
+        IDR picture as an HEVC random access point. An HEVC copy of an open-GOP source, which \
+        x265 writes by default with an IDR picture first and CRA pictures after it, therefore \
+        fails there in two ways. As a variant with its audio muxed in, it freezes at the end of \
+        segment 0, and a merge gate of %s requires that it plays past it. After a seek into a part \
+        that is not yet buffered, it never resumes, and %s accepts that until it ships. So the \
+        Firefox on macOS cells that copy HEVC play as planned only for a closed-GOP source today. \
+        The smoke tests' libx265 sources are open-GOP in this sense: they have no B-frames, an \
+        IDR picture first and a CRA picture at every later keyframe. Their checks read a copy's \
+        bytes, not its playback.
+
+        """
+            .formatted(AUDIO_RENDITIONS, IDR_KEYFRAMES));
     for (var client : ConformanceClient.values()) {
       text.append(client.getTitle()).append("::\n").append(client.getProvenance()).append("\n");
     }

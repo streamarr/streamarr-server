@@ -58,11 +58,16 @@ public enum ConformanceClient {
           + " matches, HEVC Main 10 and AV1 10-bit smooth in SDR, PQ and HLG, no `dvh1` and no"
           + " `dav1`, Opus and FLAC, and a stereo output."),
   FIREFOX(
-      "Firefox",
-      "streamarr/streamarr-web `src/streaming/playbackCapabilities.ts`. Assumed answers in"
-          + " Firefox with an HDR display: `(dynamic-range: high)` matches, no HEVC, AV1 10-bit"
-          + " smooth in SDR, PQ and HLG, no `dav1`, Opus and FLAC, and a stereo output. Whether"
-          + " Firefox answers the PQ and HLG questions is uncertain."),
+      "Firefox on macOS",
+      "streamarr/streamarr-web `src/streaming/playbackCapabilities.ts` at 4e022c1d. Measured"
+          + " answers, from that code run in Firefox 157 on macOS 26.6 on 2026-11-30:"
+          + " `(video-dynamic-range: high)` matches and `(dynamic-range: high)` does"
+          + " not, `decodingInfo` answers HEVC Main and Main 10 supported, smooth and"
+          + " power-efficient up to 3840x2160 at 60 fps in SDR, PQ and HLG under `hvc1` and"
+          + " `hev1`, AV1 8-bit and 10-bit supported and smooth in SDR, PQ and HLG from MP4 and"
+          + " Matroska files, H.264 High smooth up to 3840x2160 at 60 fps under `avc1` and"
+          + " `avc3`, no `dvh1` and no `dav1`, AAC, Opus and FLAC but not AC-3, E-AC-3 or ALAC,"
+          + " and a stereo output. Firefox on other operating systems is not measured."),
   MEDIA3(
       "Media3 test app",
       "Assumed declaration; no client yet. No Android client exists, so this column assumes what a"
@@ -77,6 +82,8 @@ public enum ConformanceClient {
   private static final List<SourceContainer> MP4 = List.of(SourceContainer.MP4);
   private static final List<SourceContainer> MP4_AND_MOV =
       List.of(SourceContainer.MP4, SourceContainer.MOV);
+  private static final List<SourceContainer> MP4_AND_MATROSKA =
+      List.of(SourceContainer.MP4, SourceContainer.MATROSKA);
 
   /** The column's heading. */
   private final String title;
@@ -229,12 +236,17 @@ public enum ConformanceClient {
         .build();
   }
 
+  // Chromium's entries, except that AV1 and Opus direct-play from Matroska files as well.
   private static ClientCapabilityDeclaration firefox() {
     return ClientCapabilityDeclaration.builder()
         .video(
-            List.of(
-                webH264(List.of(VideoSampleEntry.AVC1)), webAv1(SDR, MP4), webAv1(PQ_AND_HLG, MP4)))
-        .audio(webAudio(MP4))
+            Stream.of(
+                    List.of(webH264(List.of(VideoSampleEntry.AVC1, VideoSampleEntry.AVC3))),
+                    webHevc(),
+                    List.of(webAv1(SDR, MP4_AND_MATROSKA), webAv1(PQ_AND_HLG, MP4_AND_MATROSKA)))
+                .flatMap(List::stream)
+                .toList())
+        .audio(webAudio(MP4_AND_MATROSKA))
         .build();
   }
 
