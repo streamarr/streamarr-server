@@ -60,8 +60,10 @@ public enum ConformanceClient {
   FIREFOX(
       "Firefox on macOS",
       "streamarr/streamarr-web `src/streaming/playbackCapabilities.ts` at 4e022c1d. Measured"
-          + " answers, from that code run in Firefox 157 on macOS 26.6 on 2026-11-30:"
-          + " `(video-dynamic-range: high)` matches and `(dynamic-range: high)` does not."
+          + " answers, from that code run in Playwright's build of Firefox 157 on macOS 26.6 on"
+          + " 2026-11-30: `(video-dynamic-range: high)` matches in a headed window on a screen"
+          + " that reports HDR, and not in a headless one, and `(dynamic-range: high)` never"
+          + " matches."
           + " `decodingInfo` answers supported, smooth and power-efficient for H.264 High under"
           + " `avc1` and `avc3`, HEVC Main and Main 10 in SDR, and HEVC Main 10 in PQ and HLG, the"
           + " HEVC questions under `hvc1` and `hev1`, each up to 3840x2160 at 60 fps. It answers"

@@ -111,23 +111,27 @@ class ConformanceMatrixDocument {
         hand, together with its provenance.
 
         No cell depends on the kind of picture at a keyframe: a stored probe outcome holds the \
-        keyframes' times, and the decision reads nothing else about them. For playback, the cells \
-        model a source whose every keyframe is an IDR picture. Firefox on macOS accepts only an \
-        IDR picture as an HEVC random access point. An HEVC copy of an open-GOP source, which \
-        x265 writes by default with an IDR picture first and CRA pictures after it, therefore \
-        fails there in two ways in hls.js, which plays through Media Source Extensions. As a \
-        variant with its audio muxed in, it freezes at the end of segment 0: the variant keeps the \
-        AAC priming frame before media time zero, Firefox shortens that frame to a duration of 0, \
-        and the next audio frame then resets the video track as well, which waits for an IDR \
-        picture that does not come. A merge gate of %s requires that such a copy plays past \
-        segment 0. After a seek into a part that is not yet buffered, it never resumes, and %s \
-        accepts that until it ships. So the Firefox on macOS cells that copy HEVC play as planned \
-        only for a closed-GOP source today. The smoke tests' libx265 sources are open-GOP in this \
-        sense: they have no B-frames, an IDR picture first and a CRA picture at every later \
-        keyframe. Their checks read a copy's bytes, not its playback.
+        keyframes' times, and the decision reads nothing else about them. Firefox on macOS \
+        accepts only an IDR picture as an HEVC random access point. An HEVC copy without an IDR \
+        picture at every keyframe, such as x265 writes by default with an IDR picture first and \
+        CRA pictures after it, therefore fails there in hls.js, which plays through Media Source \
+        Extensions. As a variant with its audio muxed in, such a copy freezes at the end of segment 0: the \
+        variant keeps the AAC priming frame before media time zero, Firefox shortens that frame \
+        to a duration of 0, and the next audio frame then resets the video track as well, which \
+        waits for an IDR picture that does not come. A merge gate of %s requires that such a copy \
+        plays past segment 0. After a seek into a part that is not yet buffered, it never resumes, \
+        and %s accepts that until it ships. The copies played in Firefox 157 on macOS 26.6 were \
+        8-bit SDR HEVC at 640x360. No Main 10, PQ or HLG copy was played, so this document claims \
+        no playback for the Firefox on macOS cells that copy. An H.264 copy with an IDR picture \
+        first and I pictures with a recovery point after it also failed to seek there, in 1 of 3 \
+        tries, and in 0 of 3 with the AAC priming frame dropped. The cause is not known, and the \
+        first step of %s investigates it. The profile 9 row copies H.264. The smoke tests' \
+        libx265 sources have no IDR picture at every keyframe either: they have no B-frames, an \
+        IDR picture first and a CRA picture at every later keyframe. Their checks read a copy's \
+        bytes, not its playback.
 
         """
-            .formatted(AUDIO_RENDITIONS, IDR_KEYFRAMES));
+            .formatted(AUDIO_RENDITIONS, IDR_KEYFRAMES, IDR_KEYFRAMES));
     for (var client : ConformanceClient.values()) {
       text.append(client.getTitle()).append("::\n").append(client.getProvenance()).append("\n");
     }
@@ -155,7 +159,8 @@ class ConformanceMatrixDocument {
         * A cell of a constructed profile 10 sample says that its RPUs check the plumbing only, \
         not the colours.
         * The device round of %s plays the tvOS and Media3 columns. The Safari and iOS columns \
-        have their own device gates. No device round is planned for Chromium and Firefox.
+        have their own device gates. No device round is planned for Chromium and Firefox on \
+        macOS.
 
         """
             .formatted(
