@@ -58,11 +58,20 @@ public enum ConformanceClient {
           + " matches, HEVC Main 10 and AV1 10-bit smooth in SDR, PQ and HLG, no `dvh1` and no"
           + " `dav1`, Opus and FLAC, and a stereo output."),
   FIREFOX(
-      "Firefox",
-      "streamarr/streamarr-web `src/streaming/playbackCapabilities.ts`. Assumed answers in"
-          + " Firefox with an HDR display: `(dynamic-range: high)` matches, no HEVC, AV1 10-bit"
-          + " smooth in SDR, PQ and HLG, no `dav1`, Opus and FLAC, and a stereo output. Whether"
-          + " Firefox answers the PQ and HLG questions is uncertain."),
+      "Firefox on macOS",
+      "streamarr/streamarr-web `src/streaming/playbackCapabilities.ts` at 4e022c1d. Measured"
+          + " answers, from that code run in Playwright's build of Firefox 157 on macOS 26.6 on"
+          + " 2026-11-30: `(video-dynamic-range: high)` matches in a headed window on a screen"
+          + " that reports HDR, and not in a headless one, and `(dynamic-range: high)` never"
+          + " matches."
+          + " `decodingInfo` answers supported, smooth and power-efficient for H.264 High under"
+          + " `avc1` and `avc3`, HEVC Main and Main 10 in SDR, and HEVC Main 10 in PQ and HLG, the"
+          + " HEVC questions under `hvc1` and `hev1`, each up to 3840x2160 at 60 fps. It answers"
+          + " supported and smooth for AV1 8-bit and 10-bit in SDR and AV1 10-bit in PQ and HLG, up"
+          + " to 3840x2160 at 60 fps, from MP4 and Matroska files. It refuses every `dvh1` and"
+          + " `dav1` question, answers AAC, Opus and FLAC supported and refuses AC-3, E-AC-3 and"
+          + " ALAC. The audio output has 2 channels. Firefox on other operating systems is not"
+          + " measured."),
   MEDIA3(
       "Media3 test app",
       "Assumed declaration; no client yet. No Android client exists, so this column assumes what a"
@@ -77,6 +86,8 @@ public enum ConformanceClient {
   private static final List<SourceContainer> MP4 = List.of(SourceContainer.MP4);
   private static final List<SourceContainer> MP4_AND_MOV =
       List.of(SourceContainer.MP4, SourceContainer.MOV);
+  private static final List<SourceContainer> MP4_AND_MATROSKA =
+      List.of(SourceContainer.MP4, SourceContainer.MATROSKA);
 
   /** The column's heading. */
   private final String title;
@@ -205,8 +216,8 @@ public enum ConformanceClient {
                     .hls(false)
                     .directPlaySampleEntries(List.of(VideoSampleEntry.HVC1))
                     .build(),
-                webAv1(SDR),
-                webAv1(PQ_AND_HLG)))
+                webAv1(SDR, MP4),
+                webAv1(PQ_AND_HLG, MP4)))
         .audio(
             List.of(
                 audio(AudioCodec.AAC, 2, MP4),
@@ -217,35 +228,29 @@ public enum ConformanceClient {
   }
 
   private static ClientCapabilityDeclaration chromium() {
-    var hevcSampleEntries = List.of(VideoSampleEntry.HVC1, VideoSampleEntry.HEV1);
     return ClientCapabilityDeclaration.builder()
         .video(
-            List.of(
-                webH264(List.of(VideoSampleEntry.AVC1, VideoSampleEntry.AVC3)),
-                webEntry(ProbedCodecFamily.HEVC)
-                    .codecProfiles(
-                        List.of(
-                            upToLevel(VideoCodecProfile.HEVC_MAIN, 51),
-                            upToLevel(VideoCodecProfile.HEVC_MAIN_10, 51)))
-                    .maxBitDepth(10)
-                    .directPlaySampleEntries(hevcSampleEntries)
-                    .build(),
-                webEntry(ProbedCodecFamily.HEVC)
-                    .codecProfiles(List.of(upToLevel(VideoCodecProfile.HEVC_MAIN_10, 51)))
-                    .maxBitDepth(10)
-                    .compatibleBases(PQ_AND_HLG)
-                    .directPlaySampleEntries(hevcSampleEntries)
-                    .build(),
-                webAv1(SDR),
-                webAv1(PQ_AND_HLG)))
-        .audio(webAudio())
+            Stream.of(
+                    List.of(webH264(List.of(VideoSampleEntry.AVC1, VideoSampleEntry.AVC3))),
+                    webHevc(),
+                    List.of(webAv1(SDR, MP4), webAv1(PQ_AND_HLG, MP4)))
+                .flatMap(List::stream)
+                .toList())
+        .audio(webAudio(MP4))
         .build();
   }
 
+  // Chromium's entries, except that AV1 and Opus direct-play from Matroska files as well.
   private static ClientCapabilityDeclaration firefox() {
     return ClientCapabilityDeclaration.builder()
-        .video(List.of(webH264(List.of(VideoSampleEntry.AVC1)), webAv1(SDR), webAv1(PQ_AND_HLG)))
-        .audio(webAudio())
+        .video(
+            Stream.of(
+                    List.of(webH264(List.of(VideoSampleEntry.AVC1, VideoSampleEntry.AVC3))),
+                    webHevc(),
+                    List.of(webAv1(SDR, MP4_AND_MATROSKA), webAv1(PQ_AND_HLG, MP4_AND_MATROSKA)))
+                .flatMap(List::stream)
+                .toList())
+        .audio(webAudio(MP4_AND_MATROSKA))
         .build();
   }
 
@@ -313,11 +318,34 @@ public enum ConformanceClient {
         .build();
   }
 
-  private static VideoCapabilityEntry webAv1(List<CompatibleBase> bases) {
+  // An HEVC SDR entry of Main and Main 10, then an HDR entry of Main 10 in PQ and HLG without Dolby
+  // Vision, both up to level 5.1 and direct-playing hvc1 and hev1.
+  private static List<VideoCapabilityEntry> webHevc() {
+    var sampleEntries = List.of(VideoSampleEntry.HVC1, VideoSampleEntry.HEV1);
+    return List.of(
+        webEntry(ProbedCodecFamily.HEVC)
+            .codecProfiles(
+                List.of(
+                    upToLevel(VideoCodecProfile.HEVC_MAIN, 51),
+                    upToLevel(VideoCodecProfile.HEVC_MAIN_10, 51)))
+            .maxBitDepth(10)
+            .directPlaySampleEntries(sampleEntries)
+            .build(),
+        webEntry(ProbedCodecFamily.HEVC)
+            .codecProfiles(List.of(upToLevel(VideoCodecProfile.HEVC_MAIN_10, 51)))
+            .maxBitDepth(10)
+            .compatibleBases(PQ_AND_HLG)
+            .directPlaySampleEntries(sampleEntries)
+            .build());
+  }
+
+  private static VideoCapabilityEntry webAv1(
+      List<CompatibleBase> bases, List<SourceContainer> containers) {
     return webEntry(ProbedCodecFamily.AV1)
         .codecProfiles(List.of(upToLevel(VideoCodecProfile.AV1_MAIN, 51)))
         .maxBitDepth(10)
         .compatibleBases(bases)
+        .directPlayContainers(containers)
         .directPlaySampleEntries(List.of(VideoSampleEntry.AV01))
         .build();
   }
@@ -364,10 +392,11 @@ public enum ConformanceClient {
         .toList();
   }
 
-  private static List<AudioCapabilityEntry> webAudio() {
+  // AAC and FLAC direct-play MP4, and Opus the containers given.
+  private static List<AudioCapabilityEntry> webAudio(List<SourceContainer> opusContainers) {
     return List.of(
         audio(AudioCodec.AAC, 2, MP4),
-        audio(AudioCodec.OPUS, 2, MP4),
+        audio(AudioCodec.OPUS, 2, opusContainers),
         audio(AudioCodec.FLAC, 2, MP4));
   }
 

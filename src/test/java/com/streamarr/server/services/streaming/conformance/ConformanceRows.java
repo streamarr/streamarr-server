@@ -60,15 +60,14 @@ class ConformanceRows {
   private static final Fraction TWENTY_FOUR = new Fraction(24, 1);
 
   // Profiles 8.1 and 8.4 copy with SUPPLEMENTAL-CODECS to a client that declares the profile, and a
-  // client that declares only the base receives the copy with Dolby Vision stripped. Firefox
-  // declares no HEVC, so it receives the encode in the range that it declares.
+  // client that declares only the base receives the copy with Dolby Vision stripped.
   private static final Expectations PROFILE_8_1 =
       Expectations.builder()
           .tvos(keeping(DolbyVisionProfile.PROFILE_8_1))
           .ios(keeping(DolbyVisionProfile.PROFILE_8_1))
           .safari(keeping(DolbyVisionProfile.PROFILE_8_1))
           .chromium(stripping(VideoRange.PQ))
-          .firefox(encoding(VideoRange.PQ))
+          .firefox(stripping(VideoRange.PQ))
           .media3(keeping(DolbyVisionProfile.PROFILE_8_1))
           .build();
 
@@ -92,7 +91,7 @@ class ConformanceRows {
           .ios(converting())
           .safari(converting())
           .chromium(stripping(VideoRange.PQ))
-          .firefox(encoding(VideoRange.PQ))
+          .firefox(stripping(VideoRange.PQ))
           .media3(converting())
           .build();
 
@@ -103,7 +102,7 @@ class ConformanceRows {
           .ios(stripping(VideoRange.PQ))
           .safari(stripping(VideoRange.PQ))
           .chromium(stripping(VideoRange.PQ))
-          .firefox(encoding(VideoRange.PQ))
+          .firefox(stripping(VideoRange.PQ))
           .media3(stripping(VideoRange.PQ))
           .build();
 
@@ -185,7 +184,7 @@ class ConformanceRows {
   }
 
   // Profiles 8.2 and 9 keep the rule of streamarr/streamarr-server#501: the copy keeps its RPUs
-  // under the SDR base sample entry, whatever the client declares. Firefox declares no HEVC.
+  // under the SDR base sample entry, whatever the client declares.
   private static ConformanceRow profile82() {
     return ConformanceRow.builder()
         .title("Profile 8.2")
@@ -199,7 +198,7 @@ class ConformanceRows {
                 .ios(copyingTheSdrBase())
                 .safari(copyingTheSdrBase())
                 .chromium(copyingTheSdrBase())
-                .firefox(encoding(VideoRange.SDR))
+                .firefox(copyingTheSdrBase())
                 .media3(copyingTheSdrBase())
                 .build())
         .sampleChecks(Map.of(OutputKind.SDR_BASE_COPY, List.of(SampleCheck.SERVER_SDR_BASE_KEPT)))
@@ -219,7 +218,7 @@ class ConformanceRows {
                 .ios(keeping(DolbyVisionProfile.PROFILE_8_4))
                 .safari(keeping(DolbyVisionProfile.PROFILE_8_4))
                 .chromium(stripping(VideoRange.HLG))
-                .firefox(encoding(VideoRange.HLG))
+                .firefox(stripping(VideoRange.HLG))
                 .media3(keeping(DolbyVisionProfile.PROFILE_8_4))
                 .build())
         .sampleChecks(profile8Checks())
@@ -315,7 +314,7 @@ class ConformanceRows {
                 .ios(keepingWithoutHdr10Plus(DolbyVisionProfile.PROFILE_8_1))
                 .safari(keepingWithoutHdr10Plus(DolbyVisionProfile.PROFILE_8_1))
                 .chromium(strippingWithHdr10Plus(VideoRange.PQ))
-                .firefox(encoding(VideoRange.PQ))
+                .firefox(strippingWithHdr10Plus(VideoRange.PQ))
                 .media3(keepingWithoutHdr10Plus(DolbyVisionProfile.PROFILE_8_1))
                 .build())
         .sampleChecks(

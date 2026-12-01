@@ -30,6 +30,10 @@ class ConformanceMatrixDocument {
 
   private static final String EPIC =
       "https://github.com/streamarr/streamarr-server/issues/399[#399]";
+  private static final String AUDIO_RENDITIONS =
+      "https://github.com/streamarr/streamarr-server/issues/503[#503]";
+  private static final String IDR_KEYFRAMES =
+      "https://github.com/streamarr/streamarr-server/issues/1014[#1014]";
   private static final String SAMPLES_PENDING =
       "Sample check pending: no constructed media checks this cell's samples yet.";
 
@@ -100,10 +104,35 @@ class ConformanceMatrixDocument {
     text.append(
         """
         Each column is the declaration that the client's code on its main branch sends with an \
-        HDR display, under the platform answers that the column names. A declaration lives in \
-        `ConformanceClient` and changes only by hand, together with its provenance.
+        HDR display, under the platform answers that the column names. The Firefox on macOS \
+        column's answers were measured in Firefox 157 on macOS 26.6. The other columns' answers \
+        are assumed, and the Media3 test app column assumes the declaration itself, because no \
+        Android client exists. A declaration lives in `ConformanceClient` and changes only by \
+        hand, together with its provenance.
 
-        """);
+        No cell depends on the kind of picture at a keyframe: a stored probe outcome holds the \
+        keyframes' times, and the decision reads nothing else about them. Firefox on macOS \
+        accepts only an IDR picture as an HEVC random access point, so after a reset or a seek it \
+        drops every picture until the next IDR picture. An HEVC copy whose only IDR picture is \
+        its first, with a CRA picture at every later keyframe, as x265 writes by default, \
+        therefore fails there in hls.js, which plays through Media Source Extensions. As a \
+        variant with its audio muxed in, such a copy freezes at the end of segment 0: the \
+        variant keeps the AAC priming frame before media time zero, Firefox shortens that frame \
+        to a duration of 0, and the next audio frame then resets the video track as well, which \
+        waits for an IDR picture that does not come. A merge gate of %s requires that such a copy \
+        plays past segment 0. After a seek into a part that is not yet buffered, it never resumes, \
+        and %s accepts that until it ships. The copies played in Firefox 157 on macOS 26.6 were \
+        8-bit SDR HEVC at 640x360. No Main 10, PQ or HLG copy was played, so this document claims \
+        no playback for the Firefox on macOS cells that copy. An H.264 copy with an IDR picture \
+        first and I pictures with a recovery point after it also failed to seek there: it resumed \
+        after 1 of 3 seeks, and after none of 3 with the AAC priming frame dropped. The cause is \
+        not known, and the first step of %s investigates it. The profile 9 row copies H.264. The \
+        smoke tests' libx265 sources have the HEVC layout above: they have no B-frames, an IDR \
+        picture first and a CRA picture at every later keyframe. Their checks read a copy's \
+        bytes, not its playback.
+
+        """
+            .formatted(AUDIO_RENDITIONS, IDR_KEYFRAMES, IDR_KEYFRAMES));
     for (var client : ConformanceClient.values()) {
       text.append(client.getTitle()).append("::\n").append(client.getProvenance()).append("\n");
     }
@@ -131,7 +160,8 @@ class ConformanceMatrixDocument {
         * A cell of a constructed profile 10 sample says that its RPUs check the plumbing only, \
         not the colours.
         * The device round of %s plays the tvOS and Media3 columns. The Safari and iOS columns \
-        have their own device gates. No device round is planned for Chromium and Firefox.
+        have their own device gates. No device round is planned for Chromium and Firefox on \
+        macOS.
 
         """
             .formatted(
