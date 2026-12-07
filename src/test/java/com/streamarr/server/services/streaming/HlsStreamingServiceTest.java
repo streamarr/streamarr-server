@@ -3443,6 +3443,41 @@ class HlsStreamingServiceTest {
       assertThat(session.getTranscodeDecision().audioStreamIndex()).hasValue(3);
     }
 
+    // A blank title is no title, so the handler name marks the track.
+    @Test
+    @DisplayName(
+        "Should pass over a track whose handler name marks an audio description when its title is"
+            + " blank")
+    void shouldPassOverATrackWhoseHandlerNameMarksAnAudioDescriptionWhenItsTitleIsBlank() {
+      useAudioTracks(
+          audioTrack(1, "jpn").build(),
+          audioTrack(2, "eng")
+              .title(Optional.of(""))
+              .handlerName(Optional.of("Descriptive audio"))
+              .build(),
+          audioTrack(3, "eng").build());
+
+      var session = createEpisodeSession(StreamingOptions.builder().quality(VideoQuality.AUTO));
+
+      assertThat(session.getTranscodeDecision().audioStreamIndex()).hasValue(3);
+    }
+
+    // ADR 0043: a generic handler name marks nothing, even when it holds a commentary word.
+    @Test
+    @DisplayName(
+        "Should play a track whose generic handler name holds a commentary word when it has no"
+            + " title")
+    void shouldPlayATrackWhoseGenericHandlerNameHoldsACommentaryWordWhenItHasNoTitle() {
+      useAudioTracks(
+          audioTrack(1, "jpn").build(),
+          audioTrack(2, "eng").handlerName(Optional.of("Gestionnaire de commentaire")).build(),
+          audioTrack(3, "eng").build());
+
+      var session = createEpisodeSession(StreamingOptions.builder().quality(VideoQuality.AUTO));
+
+      assertThat(session.getTranscodeDecision().audioStreamIndex()).hasValue(2);
+    }
+
     // ADR 0043: a dependent track played alone carries only what a receiver mixes in.
     @Test
     @DisplayName(
