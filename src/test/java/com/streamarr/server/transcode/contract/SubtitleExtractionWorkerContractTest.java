@@ -33,6 +33,7 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
+import java.util.Collections;
 import java.util.List;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +47,13 @@ class SubtitleExtractionWorkerContractTest {
   private static final String UUID_TYPE = Uuid.getDescriptor().getFullName();
   private static final String WORKER_IDENTITY_TYPE = WorkerIdentity.getDescriptor().getFullName();
   private static final String MEDIA_SOURCE_REF_TYPE = MediaSourceRef.getDescriptor().getFullName();
+
+  // worker_session.proto states both: the most tracks in one request, and the largest request that
+  // the server accepts on the report call.
+  private static final int TRACK_LIMIT = 256;
+  private static final int REQUEST_LIMIT_BYTES = 131_072;
+  private static final int LARGEST_UINT32 = -1;
+  private static final long LARGEST_UINT64 = -1L;
 
   @Test
   @DisplayName(
@@ -297,6 +305,41 @@ class SubtitleExtractionWorkerContractTest {
             tuple("SUBTITLE_DOCUMENT_FORMAT_WEBVTT", 1),
             tuple("SUBTITLE_DOCUMENT_FORMAT_SUBRIP", 2),
             tuple("SUBTITLE_DOCUMENT_FORMAT_ASS", 3));
+  }
+
+  @Test
+  @DisplayName(
+      "Should fit the result in one request when every track of the largest request reports its"
+          + " longest result")
+  void shouldFitTheResultInOneRequestWhenEveryTrackOfTheLargestRequestReportsItsLongestResult() {
+    var longestTrackResult =
+        SubtitleTrackResult.newBuilder()
+            .setTrackNumber(LARGEST_UINT32)
+            .setExtracted(
+                ExtractedSubtitleTrack.newBuilder()
+                    .setCueCount(LARGEST_UINT64)
+                    .addAllLostLines(everyReasonAtItsLargestCount()))
+            .build();
+    var result =
+        SubtitleExtractionAttemptResult.newBuilder()
+            .setTracks(
+                SubtitleTrackResults.newBuilder()
+                    .addAllTracks(Collections.nCopies(TRACK_LIMIT, longestTrackResult)));
+
+    var request = ReportSubtitleExtractionAttemptRequest.newBuilder().setResult(result).build();
+
+    assertThat(request.getSerializedSize()).isLessThanOrEqualTo(REQUEST_LIMIT_BYTES);
+  }
+
+  private static List<LostSubtitleLines> everyReasonAtItsLargestCount() {
+    return SubtitleLineLossReason.getDescriptor().getValues().stream()
+        .map(
+            reason ->
+                LostSubtitleLines.newBuilder()
+                    .setReasonValue(reason.getNumber())
+                    .setLineCount(LARGEST_UINT64)
+                    .build())
+        .toList();
   }
 
   private static List<Tuple> wireShapes(Descriptor message) {

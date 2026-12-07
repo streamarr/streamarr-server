@@ -61,7 +61,8 @@ message WorkerCapabilities {
   repeated WorkerVerifiedVideoEncoder software_video_encoders = 7;
   // This field lists the nonzero subtitle extraction versions that the worker
   // runs (ADR 0097). A worker without subtitle extraction lists none. Version 1
-  // extracts SubRip, ASS, SSA, WebVTT and mov_text tracks.
+  // extracts SubRip, ASS, SSA, WebVTT and mov_text tracks by the rules that
+  // SubtitleDocumentFormat states.
   repeated uint32 subtitle_extraction_versions = 8;
 }
 
@@ -983,8 +984,10 @@ message StartSubtitleExtractionCommand {
 }
 
 // This message asks for one subtitle extraction attempt, which extracts the
-// listed text subtitle tracks of one media file (ADR 0097). The worker answers
-// with one ReportSubtitleExtractionAttempt call.
+// listed text subtitle tracks of one media file (ADR 0097). The worker extracts
+// all of the media file's listed streams in one pass over the file, and reads
+// each subtitle file by itself. The worker answers with one
+// ReportSubtitleExtractionAttempt call.
 message SubtitleExtractionRequest {
   // The server sends a new, non-nil value for every attempt.
   Uuid subtitle_extraction_attempt_id = 1;
@@ -993,7 +996,8 @@ message SubtitleExtractionRequest {
   uint32 subtitle_extraction_version = 2;
   // This field names the media file. The server always sets it.
   MediaSourceRef source = 3;
-  // This field lists each track to extract once. It holds at least one track.
+  // This field lists each track to extract once. It holds from 1 to 256
+  // tracks, so that the report's result fits one request.
   repeated SubtitleExtractionTrack tracks = 4;
 }
 
@@ -1014,14 +1018,15 @@ message SubtitleExtractionTrack {
     MediaSourceRef subtitle_file = 3;
   }
   // This field holds the track's language as a BCP 47 language tag, such as de
-  // or pt-BR. The worker chooses the code page of a SubRip cue that is not
-  // valid UTF-8 by this language. Absent means that the server knows no
-  // language. The worker then uses windows-1252, as it does for a language
-  // without a code page of its own.
+  // or pt-BR. Before FFmpeg reads a SubRip cue that is not valid UTF-8, the
+  // worker converts the cue from this language's code page. A byte that the
+  // code page leaves undefined becomes U+FFFD, so the repair drops no cue.
+  // Absent means that the server knows no language. The worker then uses
+  // windows-1252, as it does for a language without a code page of its own.
   optional string language = 4;
   // When this field is true, the track's text runs from right to left. The
   // worker then wraps each line of the track's WebVTT cues in U+202B and
-  // U+202C.
+  // U+202C, whatever the track's codec.
   bool right_to_left = 5;
 }
 
@@ -1048,16 +1053,23 @@ message SubtitleExtractionAttemptReportMetadata {
 }
 
 // These values name the format of a subtitle document. Every document is UTF-8
-// text, and its cue times are in media time (ADR 0097).
+// text. Its cue times are in media time: presentation time measured from the
+// media file's container start time, the zero that every job attempt shares.
+// The worker never counts from a track's first cue (ADR 0097).
 enum SubtitleDocumentFormat {
+  // The worker never sends this value.
   SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED = 0;
   // The track's WebVTT document. It holds the whole track and carries no
-  // X-TIMESTAMP-MAP header.
+  // X-TIMESTAMP-MAP header. The worker copies the cues of a WebVTT track and
+  // never re-encodes them. In every other track's cue text, the worker escapes
+  // & and <, turns ASS \h into a no-break space and drops ASS drawings
+  // (streamarr/streamarr-server#60).
   SUBTITLE_DOCUMENT_FORMAT_WEBVTT = 1;
-  // The original document of a SubRip track.
+  // The original document of a SubRip track, after the character set repair
+  // that SubtitleExtractionTrack.language describes.
   SUBTITLE_DOCUMENT_FORMAT_SUBRIP = 2;
-  // The original document of an ASS or SSA track. The document's ScriptType
-  // line tells the two apart.
+  // The original document of an ASS or SSA track, with its styles. The
+  // document's ScriptType line tells the two apart.
   SUBTITLE_DOCUMENT_FORMAT_ASS = 3;
 }
 
@@ -1079,11 +1091,13 @@ message SubtitleDocumentMetadata {
 // This value states why a subtitle extraction attempt failed as a whole. The
 // report then holds no track result and no document.
 enum SubtitleExtractionFailure {
+  // A current worker never sends this value. The server reads it as
+  // EXECUTION_FAILED.
   SUBTITLE_EXTRACTION_FAILURE_UNSPECIFIED = 0;
   // The worker does not run the requested subtitle extraction version.
   SUBTITLE_EXTRACTION_FAILURE_UNSUPPORTED_VERSION = 1;
-  // The request names no media file, lists no track, repeats a track number or
-  // names no source for a track.
+  // The request names no media file, lists no track or more than 256 tracks,
+  // repeats a track number or names no source for a track.
   SUBTITLE_EXTRACTION_FAILURE_INVALID_REQUEST = 2;
   // Every unit of the capacity was busy, so the extraction never started. The
   // server keeps the extraction queued.
@@ -1095,6 +1109,8 @@ enum SubtitleExtractionFailure {
 // This value states why a track has no document in the report. One track's
 // failure never fails another track (ADR 0097).
 enum SubtitleTrackFailure {
+  // A current worker never sends this value. The server reads it as
+  // EXTRACTION_FAILED.
   SUBTITLE_TRACK_FAILURE_UNSPECIFIED = 0;
   // The worker cannot read the file that holds the track: the media file or
   // the track's subtitle file.
@@ -1152,6 +1168,7 @@ message ExtractedSubtitleTrack {
 message SubtitleTrackResult {
   // This field holds the track's SubtitleExtractionTrack.track_number.
   uint32 track_number = 1;
+  // The worker always sets one of these fields.
   oneof outcome {
     ExtractedSubtitleTrack extracted = 2;
     // The report holds no document of this track.
@@ -1165,6 +1182,7 @@ message SubtitleTrackResults {
 }
 
 message SubtitleExtractionAttemptResult {
+  // The worker always sets one of these fields.
   oneof outcome {
     SubtitleTrackResults tracks = 1;
     SubtitleExtractionFailure failure = 2;
@@ -1172,12 +1190,14 @@ message SubtitleExtractionAttemptResult {
 }
 
 // The first request carries the metadata. Each document then follows as one
-// document request and non-empty chunks of the document's data, in order, up
-// to its content_length_bytes. The last request carries the result.
+// document request and the chunks of its data, in order, up to its
+// content_length_bytes. The last request carries the result. The server
+// accepts at most 131,072 encoded bytes (128 KiB) in one request.
 message ReportSubtitleExtractionAttemptRequest {
   oneof frame {
     SubtitleExtractionAttemptReportMetadata metadata = 1;
     SubtitleDocumentMetadata document = 2;
+    // Each chunk holds from 1 to 65,536 bytes (64 KiB).
     bytes data = 3;
     SubtitleExtractionAttemptResult result = 4;
   }
@@ -1196,6 +1216,7 @@ service TranscodeWorkerService {
   rpc ReportProbeAttempt(stream ReportProbeAttemptRequest) returns (ReportProbeAttemptResponse) {}
   // The worker sends the documents and the result of one subtitle extraction
   // attempt on each call. The server keeps a call's documents only after the
-  // call's result arrives.
+  // call's result arrives. The server refuses a call that breaks a rule of its
+  // messages with INVALID_ARGUMENT, and keeps nothing of that call.
   rpc ReportSubtitleExtractionAttempt(stream ReportSubtitleExtractionAttemptRequest) returns (ReportSubtitleExtractionAttemptResponse) {}
 }
