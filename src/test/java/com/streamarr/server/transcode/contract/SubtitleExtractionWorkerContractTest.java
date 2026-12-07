@@ -49,9 +49,9 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should take the report's frames and answer with the report response when a worker makes"
+      "Should keep the request and response types that workers build against when a worker makes"
           + " the subtitle extraction report call")
-  void shouldTakeTheReportsFramesAndAnswerWithTheReportResponseWhenWorkerMakesTheReportCall() {
+  void shouldKeepTheRequestAndResponseTypesThatWorkersBuildAgainstWhenWorkerMakesReportCall() {
     var declared =
         ReportSubtitleExtractionAttemptRequest.getDescriptor()
             .getFile()
@@ -124,9 +124,9 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should name a track by a stream of the media file or by a subtitle file of its own when"
-          + " the server lists the tracks to extract")
-  void shouldNameATrackByAStreamOfTheMediaFileOrByASubtitleFileOfItsOwnWhenServerListsTracks() {
+      "Should keep the field numbers and types that workers build against when the server lists"
+          + " the tracks to extract")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerListsTracksToExtract() {
     assertThat(wireShapes(SubtitleExtractionTrack.getDescriptor()))
         .containsExactly(
             tuple("track_number", 1, "UINT32", "singular"),
@@ -210,9 +210,9 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should give each track an outcome of its own beside a failure of the whole extraction when"
-          + " the worker reports the result")
-  void shouldGiveEachTrackAnOutcomeOfItsOwnBesideAFailureOfWholeExtractionWhenWorkerReports() {
+      "Should keep the field numbers and types that workers build against when a worker reports"
+          + " each track's outcome")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenWorkerReportsTrackOutcomes() {
     assertThat(wireShapes(SubtitleExtractionAttemptResult.getDescriptor()))
         .containsExactly(
             tuple("tracks", 1, SubtitleTrackResults.getDescriptor().getFullName(), "oneof outcome"),
@@ -238,9 +238,9 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should count an extracted track's cues and its lost lines by reason when the worker judges"
-          + " the track on its own output")
-  void shouldCountAnExtractedTracksCuesAndItsLostLinesByReasonWhenWorkerJudgesTheTrack() {
+      "Should keep the field numbers, types and reasons that workers build against when a worker"
+          + " reports an extracted track's cues and lost lines")
+  void shouldKeepTheFieldNumbersTypesAndReasonsThatWorkersBuildAgainstWhenWorkerReportsLostLines() {
     assertThat(wireShapes(ExtractedSubtitleTrack.getDescriptor()))
         .containsExactly(
             tuple("cue_count", 1, "UINT64", "singular"),
@@ -259,9 +259,8 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should tell an image subtitle codec apart from every other failure when a track has no"
-          + " WebVTT document")
-  void shouldTellAnImageSubtitleCodecApartFromEveryOtherFailureWhenTrackHasNoWebVttDocument() {
+      "Should keep the failure values that workers build against when a track has no document")
+  void shouldKeepTheFailureValuesThatWorkersBuildAgainstWhenATrackHasNoDocument() {
     assertThat(values(SubtitleTrackFailure.getDescriptor()))
         .containsExactly(
             tuple("SUBTITLE_TRACK_FAILURE_UNSPECIFIED", 0),
@@ -289,9 +288,9 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should name WebVTT and each original document format when a document starts in the report"
-          + " call")
-  void shouldNameWebVttAndEachOriginalDocumentFormatWhenADocumentStartsInTheReportCall() {
+      "Should keep the format values that workers build against when a document starts in the"
+          + " report call")
+  void shouldKeepTheFormatValuesThatWorkersBuildAgainstWhenADocumentStartsInTheReportCall() {
     assertThat(values(SubtitleDocumentFormat.getDescriptor()))
         .containsExactly(
             tuple("SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED", 0),
