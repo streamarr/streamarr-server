@@ -1,7 +1,5 @@
 package com.streamarr.server.domain.streaming;
 
-import java.util.Optional;
-import java.util.regex.Pattern;
 import lombok.NonNull;
 
 /**
@@ -12,21 +10,11 @@ import lombok.NonNull;
  */
 public final class AudioTrackMarks {
 
-  private static final Pattern COMMENTARY_OR_AUDIO_DESCRIPTION =
-      Pattern.compile(
-          "\\b(commentary|commentaire|kommentar|comentario|commento"
-              + "|audio description|descriptive|described|dvs|visually impaired)\\b",
-          Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
-
   private AudioTrackMarks() {}
 
   public static boolean isNamedCommentaryOrAudioDescription(@NonNull StreamInfo stream) {
-    return name(stream)
-        .filter(name -> COMMENTARY_OR_AUDIO_DESCRIPTION.matcher(name).find())
+    return WrittenNames.writtenName(stream)
+        .filter(name -> WrittenNames.isCommentary(name) || WrittenNames.isAudioDescription(name))
         .isPresent();
-  }
-
-  private static Optional<String> name(StreamInfo stream) {
-    return stream.title().or(stream::handlerName);
   }
 }
