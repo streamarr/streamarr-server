@@ -211,7 +211,11 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
     return switch (contentType) {
       case SEGMENT_CONTENT_TYPE_VIDEO_MP4 -> SegmentNames.hasFmp4Extension(segmentName);
       // HLS delivery is fMP4 only (ADR 0037); the additive contract keeps the MPEG-TS value.
-      case SEGMENT_CONTENT_TYPE_VIDEO_MP2T, SEGMENT_CONTENT_TYPE_UNSPECIFIED, UNRECOGNIZED -> false;
+      case SEGMENT_CONTENT_TYPE_VIDEO_MP2T,
+          SEGMENT_CONTENT_TYPE_AUDIO_MP4,
+          SEGMENT_CONTENT_TYPE_UNSPECIFIED,
+          UNRECOGNIZED ->
+          false;
     };
   }
 

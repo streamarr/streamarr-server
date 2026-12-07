@@ -1587,6 +1587,10 @@ class WorkerSessionServerIT {
                     .setSegmentName("segment0.ts")
                     .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP2T)
                     .build(),
+                metadata.toBuilder()
+                    .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_AUDIO_MP4)
+                    .setAudioRenditionLabel("audio-1")
+                    .build(),
                 metadata.toBuilder().setContentTypeValue(999).build());
 
         invalidMetadata.forEach(
