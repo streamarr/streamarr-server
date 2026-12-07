@@ -21,6 +21,8 @@ final class WrittenNames {
       Pattern.compile(
           "\\b(audio description|descriptive|described|dvs|visually impaired)\\b", MARK_FLAGS);
 
+  private static final Pattern SDH = Pattern.compile("\\b(SDH|CC|HoH)\\b", MARK_FLAGS);
+
   private WrittenNames() {}
 
   static Optional<String> writtenName(@NonNull StreamInfo stream) {
@@ -41,5 +43,9 @@ final class WrittenNames {
 
   static boolean isAudioDescription(@NonNull String name) {
     return AUDIO_DESCRIPTION.matcher(name).find();
+  }
+
+  static boolean isSdh(@NonNull String name) {
+    return SDH.matcher(name).find();
   }
 }
