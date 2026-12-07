@@ -24,6 +24,8 @@ import com.streamarr.transcode.v1.SubtitleExtractionAttemptResult;
 import com.streamarr.transcode.v1.SubtitleExtractionFailure;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import com.streamarr.transcode.v1.SubtitleExtractionTrack;
+import com.streamarr.transcode.v1.SubtitleFont;
+import com.streamarr.transcode.v1.SubtitleFontFailure;
 import com.streamarr.transcode.v1.SubtitleLineLossReason;
 import com.streamarr.transcode.v1.SubtitleTrackFailure;
 import com.streamarr.transcode.v1.SubtitleTrackResult;
@@ -91,15 +93,20 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should keep the field number and type that workers build against when the server states"
-          + " the subtitle document length limit")
-  void shouldKeepTheFieldNumberAndTypeThatWorkersBuildAgainstWhenServerStatesDocumentLimit() {
-    var limit =
+      "Should keep the field numbers and types that workers build against when the server states"
+          + " the subtitle document and font length limits")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerStatesLengthLimits() {
+    var documentLimit =
         WorkerSessionAccepted.getDescriptor()
             .findFieldByName("subtitle_document_length_limit_bytes");
+    var fontLimit =
+        WorkerSessionAccepted.getDescriptor().findFieldByName("subtitle_font_length_limit_bytes");
 
-    assertThat(wireShape(limit))
-        .isEqualTo(tuple("subtitle_document_length_limit_bytes", 8, "UINT64", "singular"));
+    assertThat(List.of(documentLimit, fontLimit))
+        .extracting(SubtitleExtractionWorkerContractTest::wireShape)
+        .containsExactly(
+            tuple("subtitle_document_length_limit_bytes", 8, "UINT64", "singular"),
+            tuple("subtitle_font_length_limit_bytes", 9, "UINT64", "singular"));
   }
 
   @Test
@@ -199,7 +206,8 @@ class SubtitleExtractionWorkerContractTest {
                 "result",
                 4,
                 SubtitleExtractionAttemptResult.getDescriptor().getFullName(),
-                "oneof frame"));
+                "oneof frame"),
+            tuple("font", 5, SubtitleFont.getDescriptor().getFullName(), "oneof frame"));
     assertThat(wireShapes(SubtitleExtractionAttemptReportMetadata.getDescriptor()))
         .containsExactly(
             tuple("worker_session_id", 1, UUID_TYPE, "singular"),
@@ -305,6 +313,33 @@ class SubtitleExtractionWorkerContractTest {
             tuple("SUBTITLE_DOCUMENT_FORMAT_WEBVTT", 1),
             tuple("SUBTITLE_DOCUMENT_FORMAT_SUBRIP", 2),
             tuple("SUBTITLE_DOCUMENT_FORMAT_ASS", 3));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when a worker reports a"
+          + " font of the media file")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenWorkerReportsAFont() {
+    assertThat(wireShapes(SubtitleFont.getDescriptor()))
+        .containsExactly(
+            tuple("stream_index", 1, "UINT32", "singular"),
+            tuple("file_name", 2, "STRING", "optional"),
+            tuple("media_type", 3, "STRING", "optional"),
+            tuple("content_length_bytes", 4, "UINT64", "oneof outcome"),
+            tuple(
+                "failure", 5, SubtitleFontFailure.getDescriptor().getFullName(), "oneof outcome"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the failure values that workers build against when a report holds no data of a"
+          + " font")
+  void shouldKeepTheFailureValuesThatWorkersBuildAgainstWhenAReportHoldsNoDataOfAFont() {
+    assertThat(values(SubtitleFontFailure.getDescriptor()))
+        .containsExactly(
+            tuple("SUBTITLE_FONT_FAILURE_UNSPECIFIED", 0),
+            tuple("SUBTITLE_FONT_FAILURE_TOO_LARGE", 1),
+            tuple("SUBTITLE_FONT_FAILURE_UNREADABLE", 2));
   }
 
   @Test

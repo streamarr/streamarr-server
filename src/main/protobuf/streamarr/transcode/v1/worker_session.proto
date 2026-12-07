@@ -62,7 +62,7 @@ message WorkerCapabilities {
   // This field lists the nonzero subtitle extraction versions that the worker
   // runs (ADR 0097). A worker without subtitle extraction lists none. Version 1
   // extracts SubRip, ASS, SSA, WebVTT and mov_text tracks by the rules that
-  // SubtitleDocumentFormat states.
+  // SubtitleDocumentFormat states, and reports the media file's fonts.
   repeated uint32 subtitle_extraction_versions = 8;
 }
 
@@ -493,6 +493,11 @@ message WorkerSessionAccepted {
   // the track with SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE. A value of 0
   // states no limit, and the worker then applies no limit of its own.
   uint64 subtitle_document_length_limit_bytes = 8;
+  // This field holds the length in bytes of the longest font that the server
+  // accepts. The worker sends no data of a longer font and reports the font
+  // with SUBTITLE_FONT_FAILURE_TOO_LARGE. A value of 0 states no limit, and the
+  // worker then applies no limit of its own.
+  uint64 subtitle_font_length_limit_bytes = 9;
 }
 
 message StartVariantCommand {
@@ -1088,6 +1093,49 @@ message SubtitleDocumentMetadata {
   uint64 content_length_bytes = 3;
 }
 
+// This message reports one font of the media file. A font is an attachment
+// whose media type starts with font/ or application/x-font, or is
+// application/x-truetype-font, application/vnd.ms-opentype or
+// application/font-sfnt, or whose file name ends in .ttf, .otf, .ttc or .otc.
+// The worker compares without regard to case (streamarr/streamarr-server#60).
+message SubtitleFont {
+  // This field holds the ProbeStreamInfo.index of the font's attachment stream
+  // in the media file. Every font of a report has a different index.
+  uint32 stream_index = 1;
+  // This field holds the attachment's file name as the media file states it,
+  // at most 512 bytes of UTF-8. The worker leaves it out when the name is
+  // missing or longer. The server never reads it as a path.
+  optional string file_name = 2;
+  // This field holds the attachment's media type as the media file states it,
+  // at most 512 bytes of UTF-8. The worker leaves it out when the type is
+  // missing or longer.
+  optional string media_type = 3;
+  // The worker always sets one of these fields.
+  oneof outcome {
+    // This field holds the font's length in bytes. It is at least 1, and at
+    // most WorkerSessionAccepted.subtitle_font_length_limit_bytes when the
+    // server states one. Chunks of the font's data follow this request. The
+    // worker sends the attachment's bytes unchanged and never parses them.
+    uint64 content_length_bytes = 4;
+    // The report holds no data of this font.
+    SubtitleFontFailure failure = 5;
+  }
+}
+
+// This value states why a report holds no data of a font. A font's failure
+// never fails a track or another font.
+enum SubtitleFontFailure {
+  // A current worker never sends this value. The server reads it as
+  // UNREADABLE.
+  SUBTITLE_FONT_FAILURE_UNSPECIFIED = 0;
+  // The font is longer than
+  // WorkerSessionAccepted.subtitle_font_length_limit_bytes.
+  SUBTITLE_FONT_FAILURE_TOO_LARGE = 1;
+  // The worker could not read the attachment's data, or the attachment holds
+  // no data.
+  SUBTITLE_FONT_FAILURE_UNREADABLE = 2;
+}
+
 // This value states why a subtitle extraction attempt failed as a whole. The
 // report then holds no track result and no document.
 enum SubtitleExtractionFailure {
@@ -1189,10 +1237,11 @@ message SubtitleExtractionAttemptResult {
   }
 }
 
-// The first request carries the metadata. Each document then follows as one
-// document request and the chunks of its data, in order, up to its
-// content_length_bytes. The last request carries the result. The server
-// accepts at most 131,072 encoded bytes (128 KiB) in one request.
+// The first request carries the metadata. Each document and each font then
+// follows as one document or font request and the chunks of its data, in
+// order, up to its content_length_bytes. A font with a failure has no chunks.
+// The last request carries the result. The server accepts at most 131,072
+// encoded bytes (128 KiB) in one request.
 message ReportSubtitleExtractionAttemptRequest {
   oneof frame {
     SubtitleExtractionAttemptReportMetadata metadata = 1;
@@ -1200,13 +1249,18 @@ message ReportSubtitleExtractionAttemptRequest {
     // Each chunk holds from 1 to 65,536 bytes (64 KiB).
     bytes data = 3;
     SubtitleExtractionAttemptResult result = 4;
+    // The worker sends one font request for each font of the media file when
+    // the report holds an ASS document, and no font request otherwise. It
+    // reports no font from a subtitle file or from a file beside one
+    // (streamarr/streamarr-server#60).
+    SubtitleFont font = 5;
   }
 }
 
 message ReportSubtitleExtractionAttemptResponse {
   Uuid subtitle_extraction_attempt_id = 1;
-  // This field counts the bytes of the report's documents that the server
-  // accepted.
+  // This field counts the bytes of the report's documents and fonts that the
+  // server accepted.
   uint64 accepted_length_bytes = 2;
 }
 
@@ -1214,9 +1268,10 @@ service TranscodeWorkerService {
   rpc EstablishWorkerSession(stream EstablishWorkerSessionRequest) returns (stream EstablishWorkerSessionResponse) {}
   rpc UploadSegment(stream UploadSegmentRequest) returns (UploadSegmentResponse) {}
   rpc ReportProbeAttempt(stream ReportProbeAttemptRequest) returns (ReportProbeAttemptResponse) {}
-  // The worker sends the documents and the result of one subtitle extraction
-  // attempt on each call. The server keeps a call's documents only after the
-  // call's result arrives. The server refuses a call that breaks a rule of its
-  // messages with INVALID_ARGUMENT, and keeps nothing of that call.
+  // The worker sends the documents, the fonts and the result of one subtitle
+  // extraction attempt on each call. The server keeps a call's documents and
+  // fonts only after the call's result arrives. The server refuses a call that
+  // breaks a rule of its messages with INVALID_ARGUMENT, and keeps nothing of
+  // that call.
   rpc ReportSubtitleExtractionAttempt(stream ReportSubtitleExtractionAttemptRequest) returns (ReportSubtitleExtractionAttemptResponse) {}
 }
