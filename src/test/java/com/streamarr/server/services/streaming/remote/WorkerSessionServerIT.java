@@ -13,6 +13,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -98,7 +99,9 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.Builder;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -106,8 +109,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("IntegrationTest")
 @DisplayName("Worker Session Server Integration Tests")
@@ -1587,10 +1592,6 @@ class WorkerSessionServerIT {
                     .setSegmentName("segment0.ts")
                     .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP2T)
                     .build(),
-                metadata.toBuilder()
-                    .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_AUDIO_MP4)
-                    .setAudioRenditionLabel("audio-1")
-                    .build(),
                 metadata.toBuilder().setContentTypeValue(999).build());
 
         invalidMetadata.forEach(
@@ -1631,6 +1632,60 @@ class WorkerSessionServerIT {
         shutdown(channel);
       }
     }
+  }
+
+  // The server stores no audio rendition yet (#503), so it must not keep a rendition's bytes as
+  // the variant's segment.
+  @ParameterizedTest
+  @MethodSource("segmentsOfAnAudioRendition")
+  @DisplayName(
+      "Should refuse a segment of an audio rendition without storing bytes when handling a worker"
+          + " session")
+  void shouldRefuseASegmentOfAnAudioRenditionWithoutStoringBytesWhenHandlingWorkerSession(
+      UnaryOperator<SegmentUploadMetadata.Builder> ofAnAudioRendition) throws Exception {
+    var segmentStore = new FakeSegmentStore();
+    try (var server = server(segmentStore)) {
+      server.start();
+      var channel = workerChannel(server.port());
+
+      var identity = workerIdentity(UUID.randomUUID());
+      try (var worker = connect(channel, identity)) {
+        var workerSession = worker.nextResponse().getSessionAccepted();
+        var job = variantJob();
+        assertThat(server.dispatch(job)).isPresent();
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
+        var segment =
+            ofAnAudioRendition
+                .apply(segmentMetadata(workerSession, identity, job).setContentLengthBytes(1))
+                .build();
+
+        assertUploadRejectedAsInvalidMetadata(upload(channel, segment, new byte[] {1}));
+
+        assertThat(
+                segmentStore.segmentExists(
+                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+            .isFalse();
+      } finally {
+        shutdown(channel);
+      }
+    }
+  }
+
+  private static Stream<Arguments> segmentsOfAnAudioRendition() {
+    UnaryOperator<SegmentUploadMetadata.Builder> labelOnAVideoSegment =
+        metadata -> metadata.setAudioRenditionLabel("audio-1");
+    UnaryOperator<SegmentUploadMetadata.Builder> audioContentTypeWithoutALabel =
+        metadata -> metadata.setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_AUDIO_MP4);
+    UnaryOperator<SegmentUploadMetadata.Builder> labelWithTheAudioContentType =
+        metadata ->
+            metadata
+                .setAudioRenditionLabel("audio-1")
+                .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_AUDIO_MP4);
+    return Stream.of(
+        argumentSet("a rendition label on a video segment", labelOnAVideoSegment),
+        argumentSet(
+            "the audio content type without a rendition label", audioContentTypeWithoutALabel),
+        argumentSet("a rendition label with the audio content type", labelWithTheAudioContentType));
   }
 
   @Test
