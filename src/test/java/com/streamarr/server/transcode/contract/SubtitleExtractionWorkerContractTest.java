@@ -1,0 +1,345 @@
+package com.streamarr.server.transcode.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import com.google.protobuf.Descriptors.Descriptor;
+import com.google.protobuf.Descriptors.EnumDescriptor;
+import com.google.protobuf.Descriptors.FieldDescriptor;
+import com.google.protobuf.Descriptors.FieldDescriptor.Type;
+import com.streamarr.transcode.v1.CancelSubtitleExtractionCommand;
+import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.ExtractedSubtitleTrack;
+import com.streamarr.transcode.v1.LostSubtitleLines;
+import com.streamarr.transcode.v1.MediaSourceRef;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptResponse;
+import com.streamarr.transcode.v1.StartSubtitleExtractionCommand;
+import com.streamarr.transcode.v1.SubtitleDocumentFormat;
+import com.streamarr.transcode.v1.SubtitleDocumentMetadata;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptEndedWithoutReport;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptResult;
+import com.streamarr.transcode.v1.SubtitleExtractionFailure;
+import com.streamarr.transcode.v1.SubtitleExtractionRequest;
+import com.streamarr.transcode.v1.SubtitleExtractionTrack;
+import com.streamarr.transcode.v1.SubtitleLineLossReason;
+import com.streamarr.transcode.v1.SubtitleTrackFailure;
+import com.streamarr.transcode.v1.SubtitleTrackResult;
+import com.streamarr.transcode.v1.SubtitleTrackResults;
+import com.streamarr.transcode.v1.Uuid;
+import com.streamarr.transcode.v1.WorkerCapabilities;
+import com.streamarr.transcode.v1.WorkerIdentity;
+import com.streamarr.transcode.v1.WorkerRegistration;
+import com.streamarr.transcode.v1.WorkerSessionAccepted;
+import java.util.List;
+import org.assertj.core.groups.Tuple;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Subtitle Extraction Worker Contract Tests")
+class SubtitleExtractionWorkerContractTest {
+
+  private static final String UUID_TYPE = Uuid.getDescriptor().getFullName();
+  private static final String WORKER_IDENTITY_TYPE = WorkerIdentity.getDescriptor().getFullName();
+  private static final String MEDIA_SOURCE_REF_TYPE = MediaSourceRef.getDescriptor().getFullName();
+
+  @Test
+  @DisplayName(
+      "Should take the report's frames and answer with the report response when a worker makes"
+          + " the subtitle extraction report call")
+  void shouldTakeTheReportsFramesAndAnswerWithTheReportResponseWhenWorkerMakesTheReportCall() {
+    var declared =
+        ReportSubtitleExtractionAttemptRequest.getDescriptor()
+            .getFile()
+            .findServiceByName("TranscodeWorkerService")
+            .findMethodByName("ReportSubtitleExtractionAttempt");
+
+    assertThat(declared.getInputType())
+        .isEqualTo(ReportSubtitleExtractionAttemptRequest.getDescriptor());
+    assertThat(declared.getOutputType())
+        .isEqualTo(ReportSubtitleExtractionAttemptResponse.getDescriptor());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when a worker"
+          + " advertises subtitle extraction")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenWorkerAdvertisesExtraction() {
+    var versions =
+        WorkerCapabilities.getDescriptor().findFieldByName("subtitle_extraction_versions");
+    var capacity =
+        WorkerRegistration.getDescriptor().findFieldByName("subtitle_extraction_capacity");
+
+    assertThat(List.of(versions, capacity))
+        .extracting(SubtitleExtractionWorkerContractTest::wireShape)
+        .containsExactly(
+            tuple("subtitle_extraction_versions", 8, "UINT32", "repeated"),
+            tuple("subtitle_extraction_capacity", 8, "UINT32", "singular"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field number and type that workers build against when the server states"
+          + " the subtitle document length limit")
+  void shouldKeepTheFieldNumberAndTypeThatWorkersBuildAgainstWhenServerStatesDocumentLimit() {
+    var limit =
+        WorkerSessionAccepted.getDescriptor()
+            .findFieldByName("subtitle_document_length_limit_bytes");
+
+    assertThat(wireShape(limit))
+        .isEqualTo(tuple("subtitle_document_length_limit_bytes", 8, "UINT64", "singular"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when the server starts"
+          + " a subtitle extraction")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerStartsAnExtraction() {
+    var command =
+        EstablishWorkerSessionResponse.getDescriptor().findFieldByName("start_subtitle_extraction");
+
+    assertThat(wireShape(command))
+        .isEqualTo(
+            tuple(
+                "start_subtitle_extraction",
+                8,
+                StartSubtitleExtractionCommand.getDescriptor().getFullName(),
+                "oneof command"));
+    assertThat(wireShapes(StartSubtitleExtractionCommand.getDescriptor()))
+        .containsExactly(
+            tuple("target", 1, WORKER_IDENTITY_TYPE, "singular"),
+            tuple(
+                "request", 2, SubtitleExtractionRequest.getDescriptor().getFullName(), "singular"));
+    assertThat(wireShapes(SubtitleExtractionRequest.getDescriptor()))
+        .containsExactly(
+            tuple("subtitle_extraction_attempt_id", 1, UUID_TYPE, "singular"),
+            tuple("subtitle_extraction_version", 2, "UINT32", "singular"),
+            tuple("source", 3, MEDIA_SOURCE_REF_TYPE, "singular"),
+            tuple("tracks", 4, SubtitleExtractionTrack.getDescriptor().getFullName(), "repeated"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should name a track by a stream of the media file or by a subtitle file of its own when"
+          + " the server lists the tracks to extract")
+  void shouldNameATrackByAStreamOfTheMediaFileOrByASubtitleFileOfItsOwnWhenServerListsTracks() {
+    assertThat(wireShapes(SubtitleExtractionTrack.getDescriptor()))
+        .containsExactly(
+            tuple("track_number", 1, "UINT32", "singular"),
+            tuple("stream_index", 2, "UINT32", "oneof track_source"),
+            tuple("subtitle_file", 3, MEDIA_SOURCE_REF_TYPE, "oneof track_source"),
+            tuple("language", 4, "STRING", "optional"),
+            tuple("right_to_left", 5, "BOOL", "singular"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when the server cancels"
+          + " a subtitle extraction")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerCancelsAnExtraction() {
+    var command =
+        EstablishWorkerSessionResponse.getDescriptor()
+            .findFieldByName("cancel_subtitle_extraction");
+    var event =
+        EstablishWorkerSessionRequest.getDescriptor()
+            .findFieldByName("subtitle_extraction_attempt_ended_without_report");
+
+    assertThat(List.of(command, event))
+        .extracting(SubtitleExtractionWorkerContractTest::wireShape)
+        .containsExactly(
+            tuple(
+                "cancel_subtitle_extraction",
+                9,
+                CancelSubtitleExtractionCommand.getDescriptor().getFullName(),
+                "oneof command"),
+            tuple(
+                "subtitle_extraction_attempt_ended_without_report",
+                13,
+                SubtitleExtractionAttemptEndedWithoutReport.getDescriptor().getFullName(),
+                "oneof event"));
+    assertThat(wireShapes(CancelSubtitleExtractionCommand.getDescriptor()))
+        .containsExactly(
+            tuple("target", 1, WORKER_IDENTITY_TYPE, "singular"),
+            tuple("subtitle_extraction_attempt_id", 2, UUID_TYPE, "singular"));
+    assertThat(wireShapes(SubtitleExtractionAttemptEndedWithoutReport.getDescriptor()))
+        .containsExactly(tuple("subtitle_extraction_attempt_id", 1, UUID_TYPE, "singular"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when publishing the"
+          + " subtitle extraction report call")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingExtractionReport() {
+    assertThat(wireShapes(ReportSubtitleExtractionAttemptRequest.getDescriptor()))
+        .containsExactly(
+            tuple(
+                "metadata",
+                1,
+                SubtitleExtractionAttemptReportMetadata.getDescriptor().getFullName(),
+                "oneof frame"),
+            tuple(
+                "document",
+                2,
+                SubtitleDocumentMetadata.getDescriptor().getFullName(),
+                "oneof frame"),
+            tuple("data", 3, "BYTES", "oneof frame"),
+            tuple(
+                "result",
+                4,
+                SubtitleExtractionAttemptResult.getDescriptor().getFullName(),
+                "oneof frame"));
+    assertThat(wireShapes(SubtitleExtractionAttemptReportMetadata.getDescriptor()))
+        .containsExactly(
+            tuple("worker_session_id", 1, UUID_TYPE, "singular"),
+            tuple("worker", 2, WORKER_IDENTITY_TYPE, "singular"),
+            tuple("subtitle_extraction_attempt_id", 3, UUID_TYPE, "singular"));
+    assertThat(wireShapes(SubtitleDocumentMetadata.getDescriptor()))
+        .containsExactly(
+            tuple("track_number", 1, "UINT32", "singular"),
+            tuple("format", 2, SubtitleDocumentFormat.getDescriptor().getFullName(), "singular"),
+            tuple("content_length_bytes", 3, "UINT64", "singular"));
+    assertThat(wireShapes(ReportSubtitleExtractionAttemptResponse.getDescriptor()))
+        .containsExactly(
+            tuple("subtitle_extraction_attempt_id", 1, UUID_TYPE, "singular"),
+            tuple("accepted_length_bytes", 2, "UINT64", "singular"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should give each track an outcome of its own beside a failure of the whole extraction when"
+          + " the worker reports the result")
+  void shouldGiveEachTrackAnOutcomeOfItsOwnBesideAFailureOfWholeExtractionWhenWorkerReports() {
+    assertThat(wireShapes(SubtitleExtractionAttemptResult.getDescriptor()))
+        .containsExactly(
+            tuple("tracks", 1, SubtitleTrackResults.getDescriptor().getFullName(), "oneof outcome"),
+            tuple(
+                "failure",
+                2,
+                SubtitleExtractionFailure.getDescriptor().getFullName(),
+                "oneof outcome"));
+    assertThat(wireShapes(SubtitleTrackResults.getDescriptor()))
+        .containsExactly(
+            tuple("tracks", 1, SubtitleTrackResult.getDescriptor().getFullName(), "repeated"));
+    assertThat(wireShapes(SubtitleTrackResult.getDescriptor()))
+        .containsExactly(
+            tuple("track_number", 1, "UINT32", "singular"),
+            tuple(
+                "extracted",
+                2,
+                ExtractedSubtitleTrack.getDescriptor().getFullName(),
+                "oneof outcome"),
+            tuple(
+                "failure", 3, SubtitleTrackFailure.getDescriptor().getFullName(), "oneof outcome"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should count an extracted track's cues and its lost lines by reason when the worker judges"
+          + " the track on its own output")
+  void shouldCountAnExtractedTracksCuesAndItsLostLinesByReasonWhenWorkerJudgesTheTrack() {
+    assertThat(wireShapes(ExtractedSubtitleTrack.getDescriptor()))
+        .containsExactly(
+            tuple("cue_count", 1, "UINT64", "singular"),
+            tuple("lost_lines", 2, LostSubtitleLines.getDescriptor().getFullName(), "repeated"));
+    assertThat(wireShapes(LostSubtitleLines.getDescriptor()))
+        .containsExactly(
+            tuple("reason", 1, SubtitleLineLossReason.getDescriptor().getFullName(), "singular"),
+            tuple("line_count", 2, "UINT64", "singular"));
+    assertThat(values(SubtitleLineLossReason.getDescriptor()))
+        .containsExactly(
+            tuple("SUBTITLE_LINE_LOSS_REASON_UNSPECIFIED", 0),
+            tuple("SUBTITLE_LINE_LOSS_REASON_NOT_UTF8", 1),
+            tuple("SUBTITLE_LINE_LOSS_REASON_ASS_DRAWING", 2),
+            tuple("SUBTITLE_LINE_LOSS_REASON_OTHER", 3));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell an image subtitle codec apart from every other failure when a track has no"
+          + " WebVTT document")
+  void shouldTellAnImageSubtitleCodecApartFromEveryOtherFailureWhenTrackHasNoWebVttDocument() {
+    assertThat(values(SubtitleTrackFailure.getDescriptor()))
+        .containsExactly(
+            tuple("SUBTITLE_TRACK_FAILURE_UNSPECIFIED", 0),
+            tuple("SUBTITLE_TRACK_FAILURE_SOURCE_UNAVAILABLE", 1),
+            tuple("SUBTITLE_TRACK_FAILURE_NOT_A_SUBTITLE_STREAM", 2),
+            tuple("SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC", 3),
+            tuple("SUBTITLE_TRACK_FAILURE_UNSUPPORTED_CODEC", 4),
+            tuple("SUBTITLE_TRACK_FAILURE_EXTRACTION_FAILED", 5),
+            tuple("SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the failure values that workers build against when an extraction fails as a"
+          + " whole")
+  void shouldKeepTheFailureValuesThatWorkersBuildAgainstWhenAnExtractionFailsAsAWhole() {
+    assertThat(values(SubtitleExtractionFailure.getDescriptor()))
+        .containsExactly(
+            tuple("SUBTITLE_EXTRACTION_FAILURE_UNSPECIFIED", 0),
+            tuple("SUBTITLE_EXTRACTION_FAILURE_UNSUPPORTED_VERSION", 1),
+            tuple("SUBTITLE_EXTRACTION_FAILURE_INVALID_REQUEST", 2),
+            tuple("SUBTITLE_EXTRACTION_FAILURE_NO_FREE_CAPACITY", 3),
+            tuple("SUBTITLE_EXTRACTION_FAILURE_EXECUTION_FAILED", 4));
+  }
+
+  @Test
+  @DisplayName(
+      "Should name WebVTT and each original document format when a document starts in the report"
+          + " call")
+  void shouldNameWebVttAndEachOriginalDocumentFormatWhenADocumentStartsInTheReportCall() {
+    assertThat(values(SubtitleDocumentFormat.getDescriptor()))
+        .containsExactly(
+            tuple("SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED", 0),
+            tuple("SUBTITLE_DOCUMENT_FORMAT_WEBVTT", 1),
+            tuple("SUBTITLE_DOCUMENT_FORMAT_SUBRIP", 2),
+            tuple("SUBTITLE_DOCUMENT_FORMAT_ASS", 3));
+  }
+
+  private static List<Tuple> wireShapes(Descriptor message) {
+    return message.getFields().stream()
+        .map(SubtitleExtractionWorkerContractTest::wireShape)
+        .toList();
+  }
+
+  // Each tuple holds what a renamed, renumbered or retyped field changes on the wire: the field's
+  // name, number, type and how often it occurs.
+  private static Tuple wireShape(FieldDescriptor field) {
+    return tuple(field.getName(), field.getNumber(), typeOf(field), occurrenceOf(field));
+  }
+
+  private static String typeOf(FieldDescriptor field) {
+    return switch (field.getType()) {
+      case MESSAGE -> field.getMessageType().getFullName();
+      case ENUM -> field.getEnumType().getFullName();
+      default -> field.getType().name();
+    };
+  }
+
+  private static String occurrenceOf(FieldDescriptor field) {
+    if (field.isRepeated()) {
+      return "repeated";
+    }
+
+    var oneof = field.getRealContainingOneof();
+    if (oneof != null) {
+      return "oneof " + oneof.getName();
+    }
+
+    if (field.getType() != Type.MESSAGE && field.hasPresence()) {
+      return "optional";
+    }
+
+    return "singular";
+  }
+
+  private static List<Tuple> values(EnumDescriptor type) {
+    return type.getValues().stream()
+        .map(value -> tuple(value.getName(), value.getNumber()))
+        .toList();
+  }
+}

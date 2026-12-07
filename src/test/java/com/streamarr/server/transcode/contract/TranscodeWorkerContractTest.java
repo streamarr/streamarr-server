@@ -83,17 +83,19 @@ import org.junit.jupiter.api.Test;
 class TranscodeWorkerContractTest {
   @Test
   @DisplayName(
-      "Should expose only the worker session, segment upload and probe report calls when"
+      "Should expose only the worker session, segment upload and the two report calls when"
           + " validating the protocol")
-  void shouldExposeOnlyTheWorkerSessionSegmentUploadAndProbeReportCallsWhenValidatingProtocol() {
+  void shouldExposeOnlyTheWorkerSessionSegmentUploadAndTheTwoReportCallsWhenValidatingProtocol() {
     var service = TranscodeWorkerServiceGrpc.getServiceDescriptor();
 
-    assertThat(service.getMethods()).hasSize(3);
+    assertThat(service.getMethods()).hasSize(4);
     assertThat(TranscodeWorkerServiceGrpc.getEstablishWorkerSessionMethod().getType())
         .isEqualTo(MethodType.BIDI_STREAMING);
     assertThat(TranscodeWorkerServiceGrpc.getUploadSegmentMethod().getType())
         .isEqualTo(MethodType.CLIENT_STREAMING);
     assertThat(TranscodeWorkerServiceGrpc.getReportProbeAttemptMethod().getType())
+        .isEqualTo(MethodType.CLIENT_STREAMING);
+    assertThat(TranscodeWorkerServiceGrpc.getReportSubtitleExtractionAttemptMethod().getType())
         .isEqualTo(MethodType.CLIENT_STREAMING);
   }
 
