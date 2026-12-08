@@ -82,24 +82,18 @@ class CommentLimitTest {
     assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("lineCommentRunsNamingALicense")
   @DisplayName("Should exempt a line comment run when one of its comments names a license")
-  void shouldExemptALineCommentRunWhenOneOfItsCommentsNamesALicense() {
-    var source =
-        """
-        // one
-        // two
-        // three
-        // License four
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
+  void shouldExemptALineCommentRunWhenOneOfItsCommentsNamesALicense(
+      String situation, String source) {
+    assertThat(CommentLimit.longCommentsIn(source)).as(situation).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"Licensed under", "Copyrighted", "SPDXExtra"})
-  @DisplayName("Should report a long comment when a license word only begins a longer word")
-  void shouldReportALongCommentWhenALicenseWordOnlyBeginsALongerWord(String word) {
+  @ValueSource(strings = {"Licensed under", "Copyrighted", "SPDXExtra", "MyLicense"})
+  @DisplayName("Should report a long comment when a license word is only part of a longer word")
+  void shouldReportALongCommentWhenALicenseWordIsOnlyPartOfALongerWord(String word) {
     var source =
         """
         // one
@@ -368,6 +362,34 @@ class CommentLimitTest {
             // three
             // four
             """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "line comment run that ends the source without a line break",
+            """
+            // one
+            // two
+            // three
+            // four""",
             new LongComment(1, 4)));
+  }
+
+  private static Stream<Arguments> lineCommentRunsNamingALicense() {
+    return Stream.of(
+        Arguments.of(
+            "license in the first comment",
+            """
+            // License one
+            // two
+            // three
+            // four
+            """),
+        Arguments.of(
+            "license in the last comment",
+            """
+            // one
+            // two
+            // three
+            // License four
+            """));
   }
 }
