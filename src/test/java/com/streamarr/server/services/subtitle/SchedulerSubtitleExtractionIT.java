@@ -459,10 +459,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   void shouldTakeANewAttemptWhenTheStoredExtractionIsDroppedWhileTheExecutionThatFoundItWaits()
       throws Exception {
     var file = probedFile();
-    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
-    assertThat(execution.toBuilder().extractor(extractor).build().execute(file))
-        .isEqualTo(new SubtitleExtractionResult.Completed());
-    var stored = extractions.findCurrent(file.mediaFileId(), file.snapshot()).orElseThrow();
+    var stored = storedExtractionOf(file);
     scheduler = newScheduler(Clock.systemUTC());
     scheduler.start();
 
@@ -559,6 +556,14 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         retryPendingExtractionsNow();
       }
     }
+  }
+
+  // The extraction an earlier run of the execution stored for the file's snapshot.
+  private SubtitleExtraction storedExtractionOf(SubtitleExtractionTaskRequest file) {
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    assertThat(execution.toBuilder().extractor(extractor).build().execute(file))
+        .isEqualTo(new SubtitleExtractionResult.Completed());
+    return extractions.findCurrent(file.mediaFileId(), file.snapshot()).orElseThrow();
   }
 
   private void awaitCompletions(int count) throws InterruptedException {
