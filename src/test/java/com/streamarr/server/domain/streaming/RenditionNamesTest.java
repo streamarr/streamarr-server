@@ -850,11 +850,15 @@ class RenditionNamesTest {
           Arguments.of("fre", "French"),
           Arguments.of("ger", "German"),
           Arguments.of("pt-BR", "Portuguese (Brazil)"),
-          Arguments.of("fil", "Filipino"));
+          Arguments.of("fil", "Filipino"),
+          Arguments.of("fil-PH", "Filipino (Philippines)"),
+          Arguments.of("yue-Hant", "Cantonese (Traditional)"));
     }
 
+    // Whether the language has a name decides Unknown. A region or a script names no language.
     @ParameterizedTest
-    @ValueSource(strings = {"und", "qaa", "", " "})
+    @ValueSource(
+        strings = {"und", "qaa", "", " ", "und-US", "qaa-US", "und-Latn", "qaa-Latn-US", "xx-US"})
     @DisplayName("Should name the language Unknown when a track's tag names no language")
     void shouldNameTheLanguageUnknownWhenATracksTagNamesNoLanguage(String tag) {
       var names = subtitleNames(subtitle(tag).isForced(true).build());

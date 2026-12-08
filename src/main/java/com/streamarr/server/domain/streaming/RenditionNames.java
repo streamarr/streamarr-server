@@ -172,12 +172,21 @@ public final class RenditionNames {
       return Locale.forLanguageTag(known.get().tag()).getDisplayName(Locale.ENGLISH);
     }
 
-    var display = Locale.forLanguageTag(tag).getDisplayName(Locale.ENGLISH);
-    if (display.isBlank() || display.equalsIgnoreCase(tag)) {
+    return localeLanguageWord(tag);
+  }
+
+  // Unknown unless the language itself has a display name: a region or a script names no language.
+  private static String localeLanguageWord(String tag) {
+    var locale = Locale.forLanguageTag(tag);
+    var language = locale.getLanguage();
+    var displayLanguage = locale.getDisplayLanguage(Locale.ENGLISH);
+    if (language.isEmpty()
+        || displayLanguage.isBlank()
+        || displayLanguage.equalsIgnoreCase(language)) {
       return UNKNOWN_LANGUAGE;
     }
 
-    return display;
+    return locale.getDisplayName(Locale.ENGLISH);
   }
 
   private static List<BaseName> baseNames(List<Track> group) {
