@@ -6,10 +6,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A media file's subtitle extraction as the server stores it: the inputs that the extraction read,
- * the attempt whose report the server accepted, and the outcome. The subtitle documents and fonts
- * of {@code attemptId} live on disk, never in PostgreSQL. {@code inputsDigest} is {@link
- * SubtitleExtractionInputs#digest()} of the requested inputs.
+ * A media file's subtitle extraction as the server stores it: the inputs it read, the accepted
+ * attempt, whose folder holds the subtitle documents and fonts, and the outcome. {@code
+ * inputsDigest} is the requested inputs' {@link SubtitleExtractionInputs#digest()}.
  */
 @Builder
 public record SubtitleExtraction(

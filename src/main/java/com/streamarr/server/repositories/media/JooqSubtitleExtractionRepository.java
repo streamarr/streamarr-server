@@ -38,10 +38,9 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
 
   private final DSLContext dsl;
 
-  // Every writer of a file's stored probe outcome takes the media file's row lock first, so the
-  // snapshot check reads the outcome as the last committed writer left it, and no probe can replace
-  // that outcome before this transaction ends. The extraction's rows come after the media file row
-  // in every writer, and a media file delete takes the same row first.
+  // Every writer of a file's stored probe outcome locks the media file row first, so the snapshot
+  // check sees the last committed outcome and no probe replaces it before this transaction ends.
+  // A media file delete takes the same row first, and the extraction's rows always come after it.
   @Override
   @Transactional
   public boolean publish(SubtitleExtraction extraction) {
