@@ -37,6 +37,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   static final String BACKFILLS_METRIC = "streamarr.subtitles.extraction_backfills";
   static final String MOVES_METRIC = "streamarr.subtitles.extraction_moves";
   static final int PAGE_SIZE = 100;
+  private static final String CANCELLED = "cancelled";
   // PostgreSQL orders every other UUID after this one.
   private static final UUID BEFORE_EVERY_ID = new UUID(0, 0);
   // A cancelled run ends within milliseconds and then counts its outcome. Without this wait the
@@ -59,7 +60,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
    */
   @EventListener(ApplicationReadyEvent.class)
   public void backfill() {
-    if (properties.backfillAtStartup()) {
+    if (Boolean.TRUE.equals(properties.backfillAtStartup())) {
       runAside(BACKFILLS_METRIC, this::backfillOutcome);
     }
   }
@@ -79,7 +80,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
       work.execute(() -> count(metric, run.get()));
     } catch (RejectedExecutionException _) {
       // The server is shutting down.
-      count(metric, "cancelled");
+      count(metric, CANCELLED);
     }
   }
 
@@ -94,7 +95,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
         page = probedFiles.findPageAfter(after, PAGE_SIZE);
         for (var file : page) {
           if (work.isShutdown()) {
-            return "cancelled";
+            return CANCELLED;
           }
 
           requester.requestIfNeeded(
@@ -134,7 +135,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   // run by interrupting it.
   private String failedUnlessCancelled(String run, RuntimeException failure) {
     if (work.isShutdown()) {
-      return "cancelled";
+      return CANCELLED;
     }
 
     log.warn("Could not {}", run, failure);
