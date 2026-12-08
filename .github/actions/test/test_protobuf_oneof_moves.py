@@ -31,12 +31,16 @@ class ProtobufOneofMoveTests(unittest.TestCase):
     def write(self, messages):
         (self.checkout / "contract.proto").write_text(HEADER + textwrap.dedent(messages))
 
+    def commit(self, subject):
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--allow-empty", "-m", subject)
+
     def start_pull_request(self, base, head):
         self.write(base)
-        self.git("add", "--all")
-        self.git("commit", "--quiet", "-m", "base")
+        self.commit("base")
         self.git("switch", "--quiet", "--create", "pull-request")
         self.write(head)
+        self.commit("head")
 
     def run_check(self, *arguments):
         return subprocess.run(["python3", str(SCRIPT), *arguments], cwd=self.checkout,
@@ -391,6 +395,31 @@ class ProtobufOneofMoveTests(unittest.TestCase):
             "Pair.first (field 1) joined the new oneof value together with second",
             "Pair.second (field 2) joined the new oneof value together with first")
 
+    def test_shouldCompareWithTheNamedBranchAloneWhenOtherBranchNamesEndWithItsName(self):
+        self.start_pull_request(
+            base="""
+                message Pair {
+                  uint32 first = 1;
+                  uint32 second = 2;
+                }
+            """,
+            head="""
+                message Pair {
+                  oneof value {
+                    uint32 first = 1;
+                    uint32 second = 2;
+                  }
+                }
+            """)
+        self.git("branch", "a/buf-base", "pull-request")
+        self.git("branch", "z/buf-base", "pull-request")
+
+        result = self.run_check("buf-base")
+
+        self.assertRejected(result,
+            "Pair.first (field 1) joined the new oneof value together with second",
+            "Pair.second (field 2) joined the new oneof value together with first")
+
     def test_shouldFailWithAnAnnotationWhenBufCannotBuildTheHead(self):
         result = self.check(base="message Pair {}", head="message Pair {")
 
@@ -405,6 +434,24 @@ class ProtobufOneofMoveTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("::error title=Protobuf oneof move check::this checkout has no branch named "
             "buf-base,subdir=injected", result.stdout)
+
+    def test_shouldFailWithAnAnnotationWhenTheNameOnlyBeginsTheNameOfABranch(self):
+        self.start_pull_request(base="message Pair {}", head="message Pair {}")
+
+        result = self.run_check("buf")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(result.stdout,
+            "::error title=Protobuf oneof move check::this checkout has no branch named buf\n")
+
+    def test_shouldKeepTheFailureInOneAnnotationWhenItsMessageHoldsALineBreakAndAPercentSign(self):
+        self.start_pull_request(base="message Pair {}", head="message Pair {}")
+
+        result = self.run_check("100%\nbuf-base")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "::error title=Protobuf oneof move check::"
+            "this checkout has no branch named 100%25%0Abuf-base\n")
 
     def test_shouldFailWhenTheBaseBranchIsNotNamed(self):
         result = self.run_check()
