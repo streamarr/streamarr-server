@@ -199,6 +199,21 @@ class DefaultTrackRankingTest {
     assertDefaultTrack(session, 2, Delivery.copied("eac3", 6));
   }
 
+  @Test
+  @DisplayName(
+      "Should copy the E-AC-3 track with Atmos when the TrueHD track with Atmos has only a lossy"
+          + " encode")
+  void shouldCopyTheEac3TrackWithAtmosWhenTheTrueHdTrackWithAtmosHasOnlyALossyEncode() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    trueHd(SEVEN_ONE).audioProfile(Optional.of(TRUEHD_ATMOS)).isDefault(true),
+                    english("eac3", SURROUND).audioProfile(Optional.of(EAC3_ATMOS)))
+                .declaration(declaring(upTo(AudioCodec.EAC3, 6))));
+
+    assertDefaultTrack(session, 2, Delivery.copied("eac3", 6));
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("tracksOutsideTheAtmosException")
   @DisplayName(
@@ -341,6 +356,19 @@ class DefaultTrackRankingTest {
       "Should copy the FLAC track when the viewer's maximum bitrate leaves room for the FLAC copy")
   void shouldCopyTheFlacTrackWhenTheViewersMaximumBitrateLeavesRoomForTheFlacCopy() {
     var session = rig.createSession(ac3AndFlacUnderAMaximumBitrateOf(6_000_000));
+
+    assertDefaultTrack(session, 2, Delivery.copied("flac", 2));
+  }
+
+  // An encoded video meets the maximum bitrate by lowering its picture before its audio (ADR 0050).
+  @Test
+  @DisplayName(
+      "Should copy the FLAC track when the video is encoded under the viewer's maximum bitrate")
+  void shouldCopyTheFlacTrackWhenTheVideoIsEncodedUnderTheViewersMaximumBitrate() {
+    var session =
+        rig.createSession(
+            ac3AndFlacUnderAMaximumBitrateOf(4_500_000)
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY));
 
     assertDefaultTrack(session, 2, Delivery.copied("flac", 2));
   }
