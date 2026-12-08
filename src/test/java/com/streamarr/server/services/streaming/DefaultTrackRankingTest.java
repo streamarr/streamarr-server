@@ -43,14 +43,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/**
- * Which track of the chosen language plays as the stream session's default track (ADR 0043). The
- * candidates rank by the delivery that the server gives each one as the default track.
- *
- * <p>Each file holds H.264 video at stream index 0, which the client copies, then its audio tracks
- * at stream indexes from 1, in the order that a test lists them. Every track is English unless a
- * test names another language, and every declaration holds a stereo AAC entry.
- */
 @Tag("UnitTest")
 @DisplayName("Default Track Ranking Tests")
 class DefaultTrackRankingTest {
@@ -221,7 +213,6 @@ class DefaultTrackRankingTest {
     assertDefaultTrack(session, 1, Delivery.encoded("flac", 8));
   }
 
-  // The tie goes to the default track before more channels decide it.
   @Test
   @DisplayName(
       "Should keep the flagged default track when another track of the same delivery has more"
@@ -280,10 +271,7 @@ class DefaultTrackRankingTest {
                     english("aac", STEREO).language(Optional.of("fre")),
                     trueHd(SURROUND).language(Optional.of("fre")))
                 .declaration(declaring(upTo(AudioCodec.FLAC, 8)))
-                .options(
-                    StreamingOptions.builder()
-                        .quality(VideoQuality.AUTO)
-                        .audioLanguage(Language.FR)));
+                .options(requesting(Language.FR)));
 
     assertDefaultTrack(session, 3, Delivery.encoded("flac", 6));
   }
@@ -318,7 +306,6 @@ class DefaultTrackRankingTest {
     assertDefaultTrack(session, 1, Delivery.copied("aac", 2));
   }
 
-  // ADR 0043: a track that the viewer chose plays without the ranking.
   @Test
   @DisplayName(
       "Should play the track that the viewer chose when another track in its language ranks above"
@@ -513,8 +500,6 @@ class DefaultTrackRankingTest {
             .build());
   }
 
-  // ADR 0043: a commentary, an audio description, a music-and-effects track and a dependent track
-  // are never candidates while another track remains, whether a flag or a word marks them.
   static Stream<MarkedTrack> tracksThatAreNeverCandidates() {
     return Stream.of(
         new MarkedTrack(
@@ -538,6 +523,10 @@ class DefaultTrackRankingTest {
             () ->
                 english("flac", SURROUND)
                     .audioProperties(Optional.of(surroundProperties().dependent(true).build()))));
+  }
+
+  private static StreamingOptions.StreamingOptionsBuilder requesting(Language language) {
+    return StreamingOptions.builder().quality(VideoQuality.AUTO).audioLanguage(language);
   }
 
   private void assertDefaultTrack(StreamSession session, int streamIndex, Delivery delivery) {
