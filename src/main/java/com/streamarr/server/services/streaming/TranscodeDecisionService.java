@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StartTimeCorrections;
 import com.streamarr.server.domain.streaming.StreamCopySegments;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -183,19 +184,7 @@ public class TranscodeDecisionService {
 
     var mode = resolveTranscodeMode(videoCopyable, audioDecision, subtitleDecision);
     var copyPlan = copy.filter(_ -> mode.copiesVideo()).map(VideoCopyChoice.Copied::plan);
-    var audioDelivery =
-        AudioRenditionPlanner.plan(
-            AudioRenditionPlanner.AudioRenditionPlan.builder()
-                .source(source)
-                .capabilityDeclaration(declaration)
-                .audioDecision(audioDecision)
-                .transcodeMode(mode)
-                .segment(properties.targetSegmentDuration())
-                .trackAudioDecision(
-                    track ->
-                        decideAudio(source.withSessionAudioStream(track), declaration).decision())
-                .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
-                .build());
+    var audioDelivery = planAudioDelivery(request, audioDecision, mode);
 
     return Optional.of(
         TranscodeDecision.builder()
@@ -225,6 +214,23 @@ public class TranscodeDecisionService {
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
             .audioDelivery(audioDelivery)
+            .build());
+  }
+
+  private SessionAudioDelivery planAudioDelivery(
+      TranscodeDecisionRequest request, AudioDecision audio, TranscodeMode mode) {
+    var source = request.source();
+    var declaration = request.capabilityDeclaration();
+    return AudioRenditionPlanner.plan(
+        AudioRenditionPlanner.AudioRenditionPlan.builder()
+            .source(source)
+            .capabilityDeclaration(declaration)
+            .audioDecision(audio)
+            .transcodeMode(mode)
+            .segment(properties.targetSegmentDuration())
+            .trackAudioDecision(
+                track -> decideAudio(source.withSessionAudioStream(track), declaration).decision())
+            .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
             .build());
   }
 
