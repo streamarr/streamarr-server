@@ -385,7 +385,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .execution(execution.toBuilder().extractor(extractor).build())
         .extractions(extractions)
         .probeProperties(probeScheduling)
-        .properties(new SubtitleExtractionProperties(1))
+        .properties(SubtitleExtractionProperties.builder().schedulerThreads(1).build())
         .clock(clock)
         .listeners(List.of(recordingCompletions()))
         .build();

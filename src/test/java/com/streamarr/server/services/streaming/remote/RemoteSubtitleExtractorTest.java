@@ -1,0 +1,345 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.LoopbackProbeWorker;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
+import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.transcode.v1.CancelSubtitleExtractionCommand;
+import com.streamarr.transcode.v1.MediaSourceRef;
+import com.streamarr.transcode.v1.SubtitleExtractionRequest;
+import com.streamarr.transcode.v1.SubtitleExtractionTrack;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+@Tag("UnitTest")
+@DisplayName("Remote subtitle extractor")
+class RemoteSubtitleExtractorTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(5);
+  // The server starts the timeout once it sends the start command, and the test worker never ends
+  // the attempt on its own, so the attempt always reaches the timeout.
+  private static final Duration ELAPSED_TIMEOUT = Duration.ofNanos(1);
+
+  @TempDir Path tempDir;
+
+  @Test
+  @DisplayName("Should have no free capacity when no worker is connected")
+  void shouldHaveNoFreeCapacityWhenNoWorkerIsConnected() throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+
+      assertThat(extractor(server).hasFreeCapacity()).isFalse();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should have no free capacity when the connected worker advertises no subtitle extraction")
+  void shouldHaveNoFreeCapacityWhenTheConnectedWorkerAdvertisesNoSubtitleExtraction()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var _ = probeOnlyWorker(server)) {
+        assertThat(extractor(server).hasFreeCapacity()).isFalse();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should have free capacity when a connected worker advertises the current version with a"
+          + " free unit")
+  void shouldHaveFreeCapacityWhenAConnectedWorkerAdvertisesTheCurrentVersionWithAFreeUnit()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var _ = extractingWorker(server)) {
+        assertThat(extractor(server).hasFreeCapacity()).isTrue();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Should send the attempt's source and tracks when a worker takes the attempt")
+  void shouldSendTheAttemptsSourceAndTracksWhenAWorkerTakesTheAttempt() throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+
+        try (var _ = BoundedTask.start(() -> extractor.extract(attempt))) {
+          var start = worker.nextResponse().getStartSubtitleExtraction();
+
+          assertThat(start.getRequest())
+              .isEqualTo(
+                  SubtitleExtractionRequest.newBuilder()
+                      .setSubtitleExtractionAttemptId(toProto(attempt.attemptId()))
+                      .setSubtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+                      .setSource(
+                          MediaSourceRef.newBuilder()
+                              .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
+                              .setRelativeKey("film.mkv"))
+                      .addTracks(
+                          SubtitleExtractionTrack.newBuilder().setStreamIndex(2).setLanguage("en"))
+                      .addTracks(
+                          SubtitleExtractionTrack.newBuilder()
+                              .setStreamIndex(3)
+                              .setLanguage("ar")
+                              .setRightToLeft(true))
+                      .addTracks(SubtitleExtractionTrack.newBuilder().setStreamIndex(5))
+                      .build());
+          worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Should have no free capacity while the worker's only unit runs an attempt")
+  void shouldHaveNoFreeCapacityWhileTheWorkersOnlyUnitRunsAnAttempt() throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+
+        try (var _ = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          assertThat(extractor.hasFreeCapacity()).isFalse();
+          worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the attempt without a report and free the unit when the worker ends the attempt"
+          + " without a report")
+  void shouldEndTheAttemptWithoutAReportAndFreeTheUnitWhenTheWorkerEndsTheAttemptWithoutAReport()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+
+          assertThat(extraction.await(BOUND))
+              .contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+          assertThat(extractor.hasFreeCapacity()).isTrue();
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell the worker to cancel and end the attempt without a report when the attempt"
+          + " reaches the timeout")
+  void shouldTellTheWorkerToCancelAndEndTheAttemptWithoutAReportWhenTheAttemptReachesTheTimeout()
+      throws Exception {
+    var configuration =
+        serverConfigurationBuilder().subtitleExtractionTimeout(ELAPSED_TIMEOUT).build();
+    try (var server = server(configuration)) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          assertThat(extraction.await(BOUND))
+              .contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+          assertThat(withoutTarget(worker.nextResponse().getCancelSubtitleExtraction()))
+              .isEqualTo(cancel(attempt));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the unit taken after a timeout until the worker ends the cancelled attempt")
+  void shouldKeepTheUnitTakenAfterATimeoutUntilTheWorkerEndsTheCancelledAttempt() throws Exception {
+    var configuration =
+        serverConfigurationBuilder().subtitleExtractionTimeout(ELAPSED_TIMEOUT).build();
+    try (var server = server(configuration)) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+          extraction.await(BOUND);
+        }
+        assertThat(worker.nextResponse().hasCancelSubtitleExtraction()).isTrue();
+
+        assertThat(extractor.hasFreeCapacity()).isFalse();
+        worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell the worker to cancel and leave the attempt untaken when the server stops"
+          + " waiting for it")
+  void shouldTellTheWorkerToCancelAndLeaveTheAttemptUntakenWhenTheServerStopsWaitingForIt()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          extraction.interrupt();
+
+          assertThat(extraction.await(BOUND)).isEmpty();
+          assertThat(withoutTarget(worker.nextResponse().getCancelSubtitleExtraction()))
+              .isEqualTo(cancel(attempt));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Should leave the attempt untaken when the worker session ends during the attempt")
+  void shouldLeaveTheAttemptUntakenWhenTheWorkerSessionEndsDuringTheAttempt() throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          worker.disconnect();
+
+          assertThat(extraction.await(BOUND)).isEmpty();
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Should leave the attempt untaken without a command when no worker has a free unit")
+  void shouldLeaveTheAttemptUntakenWithoutACommandWhenNoWorkerHasAFreeUnit() throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = probeOnlyWorker(server)) {
+        var extractor = extractor(server);
+
+        assertThat(extractor.extract(attempt())).isEmpty();
+        assertThat(worker.hasNoResponse()).isTrue();
+      }
+    }
+  }
+
+  private static WorkerSessionServer server(WorkerSessionServerConfiguration configuration) {
+    return WorkerSessionServer.builder()
+        .eventPublisher(new CapturingEventPublisher())
+        .configuration(configuration)
+        .segmentStore(new FakeSegmentStore())
+        .meterRegistry(new SimpleMeterRegistry())
+        .build();
+  }
+
+  private static LoopbackProbeWorker extractingWorker(WorkerSessionServer server) throws Exception {
+    return LoopbackProbeWorker.builder()
+        .port(server.port())
+        .probeVersion(ProbeVersion.CURRENT)
+        .backgroundProbeCapacity(1)
+        .subtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+        .subtitleExtractionCapacity(1)
+        .build();
+  }
+
+  private static LoopbackProbeWorker probeOnlyWorker(WorkerSessionServer server) throws Exception {
+    return LoopbackProbeWorker.builder()
+        .port(server.port())
+        .probeVersion(ProbeVersion.CURRENT)
+        .backgroundProbeCapacity(1)
+        .build();
+  }
+
+  private RemoteSubtitleExtractor extractor(WorkerSessionServer server) throws IOException {
+    return RemoteSubtitleExtractor.builder()
+        .server(server)
+        .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+        .sourceRoot(sourceRoot())
+        .build();
+  }
+
+  private Path sourceRoot() throws IOException {
+    return Files.createDirectories(tempDir.resolve("movies"));
+  }
+
+  // Three tracks: an English one, an Arabic one that runs right to left, and one without a tag.
+  private SubtitleExtractionAttempt attempt() throws IOException {
+    var source = sourceRoot().resolve("film.mkv");
+    if (Files.notExists(source)) {
+      Files.createFile(source);
+    }
+
+    return SubtitleExtractionAttempt.builder()
+        .attemptId(UUID.randomUUID())
+        .mediaFileId(UUID.randomUUID())
+        .filepathUri(FilepathCodec.encode(source))
+        .inputs(
+            new SubtitleExtractionInputs(
+                SubtitleExtractionFixture.SNAPSHOT,
+                SubtitleExtractionVersion.CURRENT,
+                List.of(
+                    inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
+                    inFileTrack(1, 3).languageTag(Optional.of("ar")).rightToLeft(true).build(),
+                    inFileTrack(2, 5).build())))
+        .build();
+  }
+
+  // The worker's boot identity is random, so the command is compared without its target.
+  private static CancelSubtitleExtractionCommand cancel(SubtitleExtractionAttempt attempt) {
+    return CancelSubtitleExtractionCommand.newBuilder()
+        .setSubtitleExtractionAttemptId(toProto(attempt.attemptId()))
+        .build();
+  }
+
+  private static CancelSubtitleExtractionCommand withoutTarget(
+      CancelSubtitleExtractionCommand command) {
+    return command.toBuilder().clearTarget().build();
+  }
+}

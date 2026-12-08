@@ -16,7 +16,9 @@ public record WorkerSessionServerConfiguration(
     Duration probeCancellationTimeout,
     Duration startReportTimeout,
     WorkerSessionKeepalive keepalive,
-    ProbeReportLimits probeReportLimits) {
+    ProbeReportLimits probeReportLimits,
+    Duration subtitleExtractionTimeout,
+    SubtitleReportLimits subtitleReportLimits) {
 
   public WorkerSessionServerConfiguration {
     probeTimeout = requireNonNullElse(probeTimeout, Duration.ofMinutes(1));
@@ -26,6 +28,8 @@ public record WorkerSessionServerConfiguration(
     startReportTimeout = requireNonNullElse(startReportTimeout, Duration.ofSeconds(10));
     keepalive = requireNonNullElse(keepalive, WorkerSessionKeepalive.DEFAULT);
     probeReportLimits = requireNonNullElse(probeReportLimits, ProbeReportLimits.DEFAULT);
+    subtitleExtractionTimeout = requireNonNullElse(subtitleExtractionTimeout, Duration.ofHours(2));
+    subtitleReportLimits = requireNonNullElse(subtitleReportLimits, SubtitleReportLimits.DEFAULT);
 
     if (probeTimeout.isZero() || probeTimeout.isNegative()) {
       throw new IllegalArgumentException("Worker probe timeout must be positive");
@@ -45,6 +49,10 @@ public record WorkerSessionServerConfiguration(
 
     if (startReportTimeout.isZero() || startReportTimeout.isNegative()) {
       throw new IllegalArgumentException("Worker start report timeout must be positive");
+    }
+
+    if (!subtitleExtractionTimeout.isPositive()) {
+      throw new IllegalArgumentException("Worker subtitle extraction timeout must be positive");
     }
 
     if (address.isBlank()) {

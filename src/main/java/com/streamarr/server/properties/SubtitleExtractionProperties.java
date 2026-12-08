@@ -1,13 +1,21 @@
 package com.streamarr.server.properties;
 
+import java.time.Duration;
+import lombok.Builder;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * @param schedulerThreads how many subtitle extractions one server runs at once; each holds its
- *     thread while a worker reads the media file
+ * Subtitle extraction settings: how many extractions one server runs at once, how long an attempt
+ * runs before the server cancels it as a failed attempt, and the longest document and font that a
+ * worker may report.
  */
+@Builder
 @ConfigurationProperties(prefix = "subtitle-extraction")
-public record SubtitleExtractionProperties(Integer schedulerThreads) {
+public record SubtitleExtractionProperties(
+    Integer schedulerThreads,
+    Duration timeout,
+    Long documentLengthLimitBytes,
+    Long fontLengthLimitBytes) {
 
   private static final int DEFAULT_SCHEDULER_THREADS = 4;
 
