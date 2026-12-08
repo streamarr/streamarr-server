@@ -14,6 +14,12 @@
                value="Localize fully qualified name suppressions to the declaration that requires them."/>
     </module>
     <module name="AvoidStarImport"/>
+    <module name="ImportControl">
+      <property name="file" value="${config_loc}/import-control.xml"/>
+      <property name="path" value="[\\/]src[\\/]main[\\/]java[\\/]com[\\/]streamarr[\\/]server[\\/]"/>
+      <message key="import.control.disallowed"
+               value="Disallowed import - {0}. Repositories must not import services, and only config may import config; move a shared constant into domain."/>
+    </module>
     <module name="NestedIfDepth">
       <property name="max" value="0"/>
     </module>
