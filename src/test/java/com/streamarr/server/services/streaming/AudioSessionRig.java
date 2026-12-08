@@ -126,7 +126,7 @@ final class AudioSessionRig {
       streams.add(track.index(video.index() + streams.size()).build());
     }
 
-    probeResults.setDefaultOutcome(ProbeFixture.completeProbe(probe.streams(streams).build()));
+    storeProbe(probe.streams(streams).build());
     return accepted(
         service.createSession(
             createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
@@ -135,6 +135,10 @@ final class AudioSessionRig {
                 .videoFormatConstraint(request.videoFormatConstraint())
                 .audioTrackPosition(request.audioTrackPosition())
                 .build()));
+  }
+
+  private void storeProbe(MediaProbe probe) {
+    probeResults.setDefaultOutcome(ProbeFixture.completeProbe(probe));
   }
 
   static SessionRequest.SessionRequestBuilder sessionWith(StreamInfo.StreamInfoBuilder... tracks) {

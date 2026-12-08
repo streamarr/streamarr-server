@@ -453,11 +453,19 @@ public record MediaProbe(
   }
 
   /**
+   * Whether {@code track} ends at least {@code margin} before both the media end and the latest end
+   * time that the rule counts, by the rule of {@link #videoEndsEarly} (ADR 0037, early ends).
+   */
+  public boolean audioTrackEndsEarly(@NonNull StreamInfo track, @NonNull Duration margin) {
+    return endsEarly(Optional.of(track), margin);
+  }
+
+  /**
    * Whether the session's audio stream ends at least {@code margin} before both the media end and
    * the latest end time that the rule counts, by the rule of {@link #videoEndsEarly}.
    */
   public boolean sessionAudioEndsEarly(@NonNull Duration margin) {
-    return endsEarly(sessionAudioStream(), margin);
+    return sessionAudioStream().map(track -> audioTrackEndsEarly(track, margin)).orElse(false);
   }
 
   // The session plays the first audio stream that the probe lists.
