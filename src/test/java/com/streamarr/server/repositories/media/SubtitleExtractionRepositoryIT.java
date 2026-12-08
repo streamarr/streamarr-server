@@ -19,7 +19,11 @@ import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.subtitle.LostLineReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.domain.task.ProbeInputs;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -32,6 +36,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -108,6 +113,45 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
 
     assertThat(published).isTrue();
     assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName(
+      "Should read back only the reasons that lost lines when a track reports a count of zero")
+  void shouldReadBackOnlyTheReasonsThatLostLinesWhenATrackReportsACountOfZero() {
+    var file = probedMediaFile(SNAPSHOT);
+    var damaged =
+        new SubtitleTrackResult(
+            SubtitleExtractionFixture.inFileTrack(0, 2).build(),
+            SubtitleTrackOutcome.Extracted.builder()
+                .cueCount(120)
+                .lostLines(
+                    Map.of(
+                        LostLineReason.NOT_UTF8, 0L,
+                        LostLineReason.ASS_DRAWING, 2L,
+                        LostLineReason.OTHER, 0L))
+                .build());
+    var extraction =
+        SubtitleExtractionFixture.extractedBuilder(file.getId())
+            .outcome(new SubtitleExtractionOutcome.Extracted(List.of(damaged), List.of()))
+            .build();
+
+    var published = repository.publish(extraction);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT))
+        .get()
+        .extracting(SubtitleExtraction::outcome)
+        .isEqualTo(
+            new SubtitleExtractionOutcome.Extracted(
+                List.of(
+                    new SubtitleTrackResult(
+                        damaged.track(),
+                        SubtitleTrackOutcome.Extracted.builder()
+                            .cueCount(120)
+                            .lostLines(Map.of(LostLineReason.ASS_DRAWING, 2L))
+                            .build())),
+                List.of()));
   }
 
   @Test

@@ -2,6 +2,7 @@ package com.streamarr.server.domain.subtitle;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -10,8 +11,8 @@ public sealed interface SubtitleTrackOutcome {
 
   /**
    * The track's WebVTT document holds {@code cueCount} cues, possibly none, and lacks the source
-   * lines counted by reason in {@code lostLines}; a track that lost lines is damaged, never failed.
-   * A SubRip, ASS or SSA track also has an original document in {@code originalDocument}'s format.
+   * lines that {@code lostLines} counts by reason, keeping only counts above 0; a damaged track. A
+   * SubRip, ASS or SSA track also has an original document in {@code originalDocument}'s format.
    */
   @Builder
   record Extracted(
@@ -21,7 +22,17 @@ public sealed interface SubtitleTrackOutcome {
       implements SubtitleTrackOutcome {
 
     public Extracted {
-      lostLines = Map.copyOf(lostLines);
+      lostLines.forEach(Extracted::requireCount);
+      lostLines =
+          lostLines.entrySet().stream()
+              .filter(lost -> lost.getValue() > 0)
+              .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    private static void requireCount(LostLineReason reason, long count) {
+      if (count < 0) {
+        throw new NegativeLostLineCountException(reason, count);
+      }
     }
 
     public static class ExtractedBuilder {
