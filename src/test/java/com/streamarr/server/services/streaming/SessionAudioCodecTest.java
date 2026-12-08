@@ -1,0 +1,376 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
+import com.streamarr.server.domain.streaming.AudioCodec;
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioStreamProperties;
+import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * The codec in which a stream session delivers its default audio track (ADR 0043). The server
+ * copies the track when an audio capability entry for HLS covers it. Otherwise it encodes the track
+ * to FLAC when a FLAC entry for HLS accepts the channel count of the FLAC layout, lossless and
+ * lossy tracks alike, and otherwise to ADR 0050's E-AC-3, AC-3 or AAC. The job that the session
+ * starts carries the decision.
+ *
+ * <p>Each file holds H.264 video, which the client copies, and one 48 kHz audio track. A FLAC
+ * encode counts 65 % of its PCM bitrate (ADR 0054).
+ */
+@Tag("UnitTest")
+@DisplayName("Session Audio Codec Tests")
+class SessionAudioCodecTest {
+
+  private static final int SAMPLE_RATE = 48_000;
+
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
+  private final FakeMediaFileContainerInfoRepository probeResults =
+      new FakeMediaFileContainerInfoRepository();
+  private HlsStreamingService service;
+  private MediaFile file;
+
+  @BeforeEach
+  void setUp() {
+    var properties =
+        StreamingProperties.builder()
+            .maxConcurrentTranscodes(3)
+            .targetSegmentDuration(Duration.ofSeconds(6))
+            .sessionTimeout(Duration.ofSeconds(60))
+            .build();
+    var segmentStore = new FakeSegmentStore();
+    var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
+    var meters = new SimpleMeterRegistry();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .properties(properties)
+            .runtimeRegistry(runtimeRegistry)
+            .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .build();
+    service =
+        HlsStreamingService.builder()
+            .mediaFileRepository(mediaFiles)
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .playbackProbeService(
+                playbackProbeServiceBuilder(probeResults)
+                    .eventPublisher(new CapturingEventPublisher())
+                    .build())
+            .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
+            .qualityLadderService(new QualityLadderService())
+            .properties(properties)
+            .authorityGate(new FakePlaybackAuthorityGate())
+            .runtimeRegistry(runtimeRegistry)
+            .producerLifecycle(rig.lifecycle())
+            .deliveryCoordinator(rig.coordinator())
+            .unservedSegments(rig.unservedSegments())
+            .meterRegistry(meters)
+            .languagePreferences((_, _) -> List.of())
+            .build();
+    file =
+        mediaFiles.save(
+            MediaFile.builder()
+                .filepathUri("file:///media/movies/test.mkv")
+                .filename("test.mkv")
+                .status(MediaFileStatus.MATCHED)
+                .size(1_000_000L)
+                .build());
+  }
+
+  // 48 kHz × 24 bits × 8 channels is 9,216 kb/s of PCM, which counts 5,990.4 kb/s.
+  @Test
+  @DisplayName(
+      "Should encode a TrueHD 7.1 track to 24-bit FLAC 7.1 when a FLAC entry accepts 8 channels")
+  void shouldEncodeATrueHd71TrackTo24BitFlac71WhenAFlacEntryAccepts8Channels() {
+    var session = createSession(track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71());
+
+    var audio = jobAudio();
+    assertFlacEncode(audio, "7.1", 8);
+    assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, 24));
+    assertThat(audio.bitrate()).isEqualTo(5_990_400L);
+    assertThat(session.getTranscodeDecision().audioDecision()).isEqualTo(audio);
+    assertThat(session.getTranscodeDecision().reasons())
+        .contains(DecisionReason.AUDIO_CODEC_NOT_DECLARED);
+  }
+
+  // A FLAC encode of decoded lossy audio writes 16 bits and adds no second lossy generation. 48 kHz
+  // × 16 bits × 6 channels is 4,608 kb/s of PCM, which counts 2,995.2 kb/s.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("lossyTracksThatTheClientCannotCopy")
+  @DisplayName(
+      "Should encode a lossy 5.1 track to 16-bit FLAC 5.1 when the client declares FLAC but not the"
+          + " track's codec")
+  void shouldEncodeALossy51TrackTo16BitFlac51WhenTheClientDeclaresFlacButNotTheTracksCodec(
+      String scenario, StreamInfo.StreamInfoBuilder track) {
+    createSession(track, flacIn71());
+
+    var audio = jobAudio();
+    assertFlacEncode(audio, "5.1(side)", 6);
+    assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, 16));
+    assertThat(audio.bitrate()).isEqualTo(2_995_200L);
+  }
+
+  static Stream<Arguments> lossyTracksThatTheClientCannotCopy() {
+    return Stream.of(
+        Arguments.of("an AC-3 5.1 track", track("ac3", "5.1(side)", 6)),
+        Arguments.of(
+            "a DTS core 5.1 track that reports 24 bits",
+            track("dts", "5.1(side)", 6)
+                .audioProfile(Optional.of("DTS"))
+                .bitDepth(OptionalInt.of(24))));
+  }
+
+  // ADR 0043's bit depth: a 16-bit lossless 7.1 track counts 48 kHz × 16 bits × 8 channels, 6,144
+  // kb/s of PCM, at 3,993.6 kb/s.
+  @Test
+  @DisplayName("Should count a 16-bit lossless 7.1 track's FLAC encode at 16 bits")
+  void shouldCountA16BitLossless71TracksFlacEncodeAt16Bits() {
+    createSession(track("pcm_s16le", "7.1", 8).bitDepth(OptionalInt.of(16)), flacIn71());
+
+    var audio = jobAudio();
+    assertFlacEncode(audio, "7.1", 8);
+    assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, 16));
+    assertThat(audio.bitrate()).isEqualTo(3_993_600L);
+  }
+
+  @ParameterizedTest(name = "{0} without a probed depth writes {1} bits")
+  @CsvSource({"pcm_s16le, 16, 3993600", "truehd, 24, 5990400"})
+  @DisplayName("Should follow the source codec when the probe gives the track no bit depth")
+  void shouldFollowTheSourceCodecWhenTheProbeGivesTheTrackNoBitDepth(
+      String codec, int writtenDepth, long bitrate) {
+    createSession(track(codec, "7.1", 8), flacIn71());
+
+    var audio = jobAudio();
+    assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, writtenDepth));
+    assertThat(audio.bitrate()).isEqualTo(bitrate);
+  }
+
+  // ADR 0043: a FLAC encode pads a layout that FLAC lacks with silent channels and keeps a layout
+  // whose surround pair FLAC places elsewhere. No FLAC layout holds 7.1(wide), which ADR 0050
+  // downmixes to 7.1. Each 24-bit track counts 65 % of 48 kHz × 24 bits × the FLAC layout's
+  // channels.
+  @ParameterizedTest(name = "{0} as {2}")
+  @CsvSource({
+    "4.0, 4, 6.1, 7, 5241600",
+    "2.1, 3, 5.1(side), 6, 4492800",
+    "7.0, 7, 7.1, 8, 5990400",
+    "6.1(back), 7, 6.1, 7, 5241600",
+    "7.1(wide), 8, 7.1, 8, 5990400"
+  })
+  @DisplayName(
+      "Should encode a lossless track in the smallest FLAC layout that holds every channel when"
+          + " FLAC lacks the track's layout")
+  void shouldEncodeALosslessTrackInTheSmallestFlacLayoutThatHoldsEveryChannelWhenFlacLacksIt(
+      String trackLayout, int trackChannels, String flacLayout, int flacChannels, long bitrate) {
+    createSession(
+        track("pcm_s24le", trackLayout, trackChannels).bitDepth(OptionalInt.of(24)), flacIn71());
+
+    var audio = jobAudio();
+    assertFlacEncode(audio, flacLayout, flacChannels);
+    assertThat(audio.bitrate()).isEqualTo(bitrate);
+  }
+
+  // ADR 0043 encodes to FLAC only when a FLAC entry accepts the padded layout's 8 channels. ADR
+  // 0105: wherever a 7.0 track cannot keep its seven channels, it encodes in 5.0.
+  @Test
+  @DisplayName(
+      "Should take ADR 0050's encode when the padded FLAC layout holds more channels than the FLAC"
+          + " entry accepts")
+  void shouldTakeAdr0050sEncodeWhenThePaddedFlacLayoutHoldsMoreChannelsThanTheFlacEntryAccepts() {
+    createSession(track("pcm_s24le", "7.0", 7).bitDepth(OptionalInt.of(24)), declaringFlacUpTo(7));
+
+    var audio = jobAudio();
+    assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
+    assertThat(audio.codec()).isEqualTo("eac3");
+    assertThat(audio.channelLayout()).contains(ChannelLayout.FIVE_POINT_ZERO_SIDE);
+    assertThat(audio.writtenSamples()).isEmpty();
+  }
+
+  // The server cannot count a FLAC encode without the rate that the encode keeps (ADR 0054).
+  @Test
+  @DisplayName("Should take ADR 0050's encode when the probe knows no sample rate for the track")
+  void shouldTakeAdr0050sEncodeWhenTheProbeKnowsNoSampleRateForTheTrack() {
+    createSession(
+        track("truehd", "7.1", 8).sampleRate(OptionalInt.empty()).bitDepth(OptionalInt.of(24)),
+        flacIn71());
+
+    var audio = jobAudio();
+    assertThat(audio.codec()).isEqualTo("eac3");
+    assertThat(audio.channelLayout()).contains(ChannelLayout.FIVE_POINT_ONE_SIDE);
+  }
+
+  @Test
+  @DisplayName("Should copy a FLAC track when a FLAC entry for HLS covers it")
+  void shouldCopyAFlacTrackWhenAFlacEntryForHlsCoversIt() {
+    createSession(track("flac", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71());
+
+    var audio = jobAudio();
+    assertThat(audio.mode()).isEqualTo(AudioMode.COPY);
+    assertThat(audio.codec()).isEqualTo("flac");
+  }
+
+  // ADR 0050: the steps below a FLAC encode are the E-AC-3, AC-3 or AAC encode's. The copied video
+  // counts the file's 5,000 kb/s, so beside the FLAC encode's 5,990.4 kb/s it exceeds 6,000 kb/s,
+  // and beside E-AC-3 5.1 at 640 kb/s it fits.
+  @Test
+  @DisplayName(
+      "Should step a FLAC encode down to E-AC-3 5.1 when a video copy beside it exceeds the maximum"
+          + " bitrate")
+  void shouldStepAFlacEncodeDownToEac351WhenAVideoCopyBesideItExceedsTheMaximumBitrate() {
+    var session =
+        createSession(
+            track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)),
+            flacIn71(),
+            withMaximumBitrate(6_000_000));
+
+    var audio = jobAudio();
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(audio)
+        .extracting(AudioDecision::codec, AudioDecision::channels, AudioDecision::bitrate)
+        .containsExactly("eac3", 6, 640_000L);
+    assertThat(session.getTranscodeDecision().reasons())
+        .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
+  }
+
+  // The client declares only H.264, so the server encodes the HEVC video. Beside the FLAC encode's
+  // 5,990.4 kb/s, no tier fits 3,000 kb/s; beside E-AC-3 5.1, the 360p tier's 800 kb/s does.
+  @Test
+  @DisplayName(
+      "Should step a FLAC encode down to E-AC-3 5.1 when it leaves no encoded tier under the"
+          + " maximum bitrate")
+  void shouldStepAFlacEncodeDownToEac351WhenItLeavesNoEncodedTierUnderTheMaximumBitrate() {
+    var session =
+        createSession(
+            defaultProbeBuilder().videoCodec("hevc"),
+            track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)),
+            flacIn71(),
+            withMaximumBitrate(3_000_000));
+
+    var audio = jobAudio();
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
+    assertThat(audio)
+        .extracting(AudioDecision::codec, AudioDecision::channels)
+        .containsExactly("eac3", 6);
+    assertThat(session.getTranscodeDecision().reasons())
+        .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
+  }
+
+  private StreamSession createSession(
+      StreamInfo.StreamInfoBuilder track, ClientCapabilityDeclaration declaration) {
+    return createSession(track, declaration, StreamingOptions.builder().quality(VideoQuality.AUTO));
+  }
+
+  private StreamSession createSession(
+      StreamInfo.StreamInfoBuilder track,
+      ClientCapabilityDeclaration declaration,
+      StreamingOptions.StreamingOptionsBuilder options) {
+    return createSession(defaultProbeBuilder(), track, declaration, options);
+  }
+
+  private StreamSession createSession(
+      MediaProbe.MediaProbeBuilder probe,
+      StreamInfo.StreamInfoBuilder track,
+      ClientCapabilityDeclaration declaration,
+      StreamingOptions.StreamingOptionsBuilder options) {
+    var video = ProbeFixture.videoStreamBuilder(probe.build()).build();
+    var source = probe.streams(List.of(video, track.index(video.index() + 1).build())).build();
+    probeResults.setDefaultOutcome(ProbeFixture.completeProbe(source));
+    return accepted(
+        service.createSession(
+            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+                .options(options.build())
+                .capabilityDeclaration(declaration)
+                .build()));
+  }
+
+  private AudioDecision jobAudio() {
+    return transcodeExecutor.getStartedRequests().getFirst().transcodeDecision().audioDecision();
+  }
+
+  private static void assertFlacEncode(AudioDecision audio, String layout, int channels) {
+    assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
+    assertThat(audio.codec()).isEqualTo("flac");
+    assertThat(audio.channelLayout()).map(ChannelLayout::getFfmpegName).contains(layout);
+    assertThat(audio.channels()).isEqualTo(channels);
+    assertThat(audio.hlsCodecString()).isEqualTo("fLaC");
+  }
+
+  // A 48 kHz audio track, its layout as probe version 7 stores it.
+  private static StreamInfo.StreamInfoBuilder track(String codec, String layout, int channels) {
+    return ProbeFixture.audioStreamBuilder(codec)
+        .channels(OptionalInt.of(channels))
+        .sampleRate(OptionalInt.of(SAMPLE_RATE))
+        .audioProperties(
+            Optional.of(
+                AudioStreamProperties.builder().channelLayout(Optional.of(layout)).build()));
+  }
+
+  private static StreamingOptions.StreamingOptionsBuilder withMaximumBitrate(int maxBitrate) {
+    return StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(maxBitrate);
+  }
+
+  private static ClientCapabilityDeclaration flacIn71() {
+    return declaringFlacUpTo(8);
+  }
+
+  // AAC, E-AC-3 5.1 and FLAC up to the maximum, as a client that plays FLAC declares them.
+  private static ClientCapabilityDeclaration declaringFlacUpTo(int flacMaximum) {
+    return defaultDeclarationBuilder()
+        .audio(
+            List.of(
+                aacEntryBuilder().build(),
+                audioEntryBuilder(AudioCodec.EAC3).maxChannels(6).build(),
+                surround(AudioCodec.FLAC, flacMaximum)))
+        .build();
+  }
+
+  private static AudioCapabilityEntry surround(AudioCodec codec, int maxChannels) {
+    return audioEntryBuilder(codec).maxChannels(maxChannels).build();
+  }
+}

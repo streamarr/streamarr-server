@@ -27,6 +27,7 @@ import com.streamarr.server.domain.streaming.UnsupportedVideoEncodeException;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.BitstreamRewrite;
@@ -50,6 +51,7 @@ import com.streamarr.transcode.v1.VideoDynamicRange;
 import com.streamarr.transcode.v1.VideoMode;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -232,6 +234,80 @@ class RemoteVariantJobMapperTest {
   }
 
   record OutputLayout(ChannelLayout layout, AudioChannelLayout contractLayout) {}
+
+  // ADR 0043: FLAC and ALAC encodes write 6.1, 7.1 and their variants, which AAC, AC-3 and E-AC-3
+  // never write. The contract names each layout by its FFmpeg name.
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "3.0(back), 3, AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO_BACK",
+    "6.1, 7, AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE",
+    "6.1(back), 7, AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE_BACK",
+    "7.1, 8, AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE",
+    "7.1(wide), 8, AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE_WIDE"
+  })
+  @DisplayName(
+      "Should name the encode's output layout when the layout holds the channels that only a"
+          + " lossless encode writes")
+  void shouldNameTheEncodesOutputLayoutWhenTheLayoutHoldsChannelsThatOnlyALosslessEncodeWrites(
+      String ffmpegName, int channels, AudioChannelLayout contractLayout) {
+    var layout =
+        Arrays.stream(ChannelLayout.values())
+            .filter(candidate -> candidate.getFfmpegName().equals(ffmpegName))
+            .findFirst()
+            .orElseThrow();
+    var audio =
+        AudioDecision.builder()
+            .mode(AudioMode.TRANSCODE)
+            .codec("flac")
+            .channels(layout.getChannels())
+            .bitrate(5_990_400L)
+            .channelLayout(Optional.of(layout))
+            .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)))
+            .build();
+
+    var job = mapper.map(encodeAttemptWithAudio(audio));
+
+    assertThat(layout.getChannels()).isEqualTo(channels);
+    assertThat(job.getDecision().getAudio().getChannelLayout()).isEqualTo(contractLayout);
+  }
+
+  // ADR 0043: the server sends the depth that it counted, so the encode and the count agree. The
+  // rate stays the source's, which the job leaves out.
+  @ParameterizedTest(name = "{0} bits")
+  @ValueSource(ints = {16, 24})
+  @DisplayName("Should name the written bit depth when the job encodes the audio to FLAC")
+  void shouldNameTheWrittenBitDepthWhenTheJobEncodesTheAudioToFlac(int bitDepth) {
+    var audio =
+        AudioDecision.builder()
+            .mode(AudioMode.TRANSCODE)
+            .codec("flac")
+            .channels(6)
+            .bitrate(4_492_800L)
+            .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE))
+            .writtenSamples(Optional.of(new WrittenSamples(48_000, bitDepth)))
+            .build();
+
+    var job = mapper.map(encodeAttemptWithAudio(audio));
+
+    assertThat(job.getDecision().getAudio().hasOutputBitDepth()).isTrue();
+    assertThat(job.getDecision().getAudio().getOutputBitDepth()).isEqualTo(bitDepth);
+    assertThat(job.getDecision().getAudio().hasOutputSampleRateHz()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should name no bit depth when the job encodes the audio to a lossy codec")
+  void shouldNameNoBitDepthWhenTheJobEncodesTheAudioToALossyCodec() {
+    var job = mapper.map(encodeAttemptWithAudio(AudioDecision.stereoAac()));
+
+    assertThat(job.getDecision().getAudio().hasOutputBitDepth()).isFalse();
+  }
+
+  private static TranscodeRequest encodeAttemptWithAudio(AudioDecision audio) {
+    var encode = encodeAttempt("h264").build();
+    return encodeAttempt("h264")
+        .transcodeDecision(encode.transcodeDecision().withAudioDecision(audio))
+        .build();
+  }
 
   // A copy keeps the source's own layout, so the job names none.
   @Test

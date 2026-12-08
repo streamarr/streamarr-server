@@ -55,6 +55,18 @@ public record AudioCapabilityEntry(
     return hls && namesCodecOf(stream) && acceptsBlockSizeOf(stream) && channels <= maxChannels;
   }
 
+  /**
+   * Whether this entry accepts an HLS FLAC encode of this many channels whose frames hold this many
+   * samples (ADR 0043, ADR 0049): the entry applies to HLS, names FLAC, accepts that many channels,
+   * and gives no minimum block size above the frame's.
+   */
+  public boolean acceptsHlsFlacEncode(int channels, int frameSamples) {
+    return hls
+        && codec == AudioCodec.FLAC
+        && channels <= maxChannels
+        && minBlockSize.stream().allMatch(minimum -> frameSamples >= minimum);
+  }
+
   // Only a FLAC entry gives a minimum block size, and an unknown block size fits no entry that
   // gives one (ADR 0049).
   private boolean acceptsBlockSizeOf(StreamInfo stream) {

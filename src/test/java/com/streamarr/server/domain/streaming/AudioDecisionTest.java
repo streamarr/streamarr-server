@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
@@ -95,6 +96,65 @@ class AudioDecisionTest {
     assertThatThrownBy(decision::build)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("layout");
+  }
+
+  // ADR 0054 counts a FLAC encode from the samples that it writes.
+  @Test
+  @DisplayName("Should refuse a FLAC encode when it names no written samples")
+  void shouldRefuseAFlacEncodeWhenItNamesNoWrittenSamples() {
+    var decision = flacEncode().writtenSamples(Optional.empty());
+
+    assertThatThrownBy(decision::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("samples");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("decisionsThatAreNotAFlacEncode")
+  @DisplayName("Should refuse written samples when the decision is not a FLAC encode")
+  void shouldRefuseWrittenSamplesWhenTheDecisionIsNotAFlacEncode(
+      String scenario, AudioDecision.AudioDecisionBuilder decision) {
+    var withSamples = decision.writtenSamples(Optional.of(new WrittenSamples(48_000, 16)));
+
+    assertThatThrownBy(withSamples::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("samples");
+  }
+
+  static Stream<Arguments> decisionsThatAreNotAFlacEncode() {
+    return Stream.of(
+        Arguments.of("an AAC encode", AudioDecision.stereoAac().toBuilder()),
+        Arguments.of(
+            "a FLAC copy",
+            AudioDecision.builder()
+                .mode(AudioMode.COPY)
+                .codec("flac")
+                .channels(2)
+                .bitrate(900_000L)
+                .sourceCodecString(Optional.of("fLaC"))));
+  }
+
+  // 48 kHz × 24 bits × 6 channels.
+  @Test
+  @DisplayName("Should give a FLAC encode's PCM bitrate when the decision encodes FLAC")
+  void shouldGiveAFlacEncodesPcmBitrateWhenTheDecisionEncodesFlac() {
+    assertThat(flacEncode().build().pcmBitrate()).hasValue(6_912_000L);
+  }
+
+  @Test
+  @DisplayName("Should give no PCM bitrate when the decision is not a FLAC encode")
+  void shouldGiveNoPcmBitrateWhenTheDecisionIsNotAFlacEncode() {
+    assertThat(AudioDecision.stereoAac().pcmBitrate()).isEmpty();
+  }
+
+  private static AudioDecision.AudioDecisionBuilder flacEncode() {
+    return AudioDecision.builder()
+        .mode(AudioMode.TRANSCODE)
+        .codec("flac")
+        .channels(6)
+        .bitrate(4_492_800L)
+        .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE))
+        .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)));
   }
 
   // A copy keeps the source's own layout, which the copy job does not name.

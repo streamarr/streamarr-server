@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
@@ -41,9 +42,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * How a FLAC capability entry's minimum block size binds an HLS copy and direct play of a FLAC
- * track (ADR 0043, ADR 0049). Each source's first audio track is a 5.1 FLAC track, read by a client
- * whose FLAC entry accepts 6 channels. A refused copy takes the server's E-AC-3, AC-3 or AAC encode
- * until the FLAC encode of streamarr/streamarr-server#503 replaces it.
+ * track (ADR 0043, ADR 0049). Each source's first audio track is a 24-bit 5.1 FLAC track at 48 kHz,
+ * read by a client whose FLAC entry accepts 6 channels. A refused copy takes the server's FLAC
+ * encode, whose frames hold 2,400 samples, when an entry accepts that encode.
  */
 @Tag("UnitTest")
 @DisplayName("Transcode Decision FLAC Block Size Tests")
@@ -62,16 +63,18 @@ class TranscodeDecisionFlacBlockSizeTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("blockSizesBelowTheMinimumOrUnknown")
   @DisplayName(
-      "Should encode a FLAC track when its block size is below the entry's minimum or unknown")
-  void shouldEncodeAFlacTrackWhenItsBlockSizeIsBelowTheEntrysMinimumOrUnknown(
+      "Should encode a FLAC track to FLAC when its block size is below the entry's minimum or"
+          + " unknown")
+  void shouldEncodeAFlacTrackToFlacWhenItsBlockSizeIsBelowTheEntrysMinimumOrUnknown(
       String scenario, StreamInfo track) {
     var declaration = declaringFlac(flacEntry().minBlockSize(OptionalInt.of(APPLE_MIN_BLOCK_SIZE)));
 
     var audio = decideAudio(track, declaration);
 
     assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
-    assertThat(audio.codec()).isEqualTo("eac3");
+    assertThat(audio.codec()).isEqualTo("flac");
     assertThat(audio.channelLayout()).contains(ChannelLayout.FIVE_POINT_ONE_SIDE);
+    assertThat(audio.writtenSamples()).contains(new WrittenSamples(48_000, 24));
   }
 
   static Stream<Arguments> blockSizesBelowTheMinimumOrUnknown() {
@@ -150,15 +153,32 @@ class TranscodeDecisionFlacBlockSizeTest {
         Arguments.of("an unknown block size", flacTrack(OptionalInt.empty())));
   }
 
+  // ADR 0043: a FLAC encode keeps every sample of the track at its own depth.
+  @ParameterizedTest(name = "a {0}-bit track")
+  @ValueSource(ints = {16, 24})
+  @DisplayName(
+      "Should encode FLAC at the track's own depth when the FLAC copy's block size is refused")
+  void shouldEncodeFlacAtTheTracksOwnDepthWhenTheFlacCopysBlockSizeIsRefused(int bitDepth) {
+    var declaration = declaringFlac(flacEntry().minBlockSize(OptionalInt.of(APPLE_MIN_BLOCK_SIZE)));
+    var track = flacTrackBuilder(OptionalInt.of(144)).bitDepth(OptionalInt.of(bitDepth)).build();
+
+    var decision = decide(track, declaration);
+
+    assertThat(decision.audioDecision().writtenSamples())
+        .contains(new WrittenSamples(48_000, bitDepth));
+    assertThat(decision.reasons()).containsExactly(DecisionReason.AUDIO_BLOCK_SIZE_NOT_DECLARED);
+  }
+
+  // The FLAC encode's frames of 2,400 samples fall below a minimum block size of 4,608 too.
   @ParameterizedTest(name = "{0}")
   @MethodSource("encodesInPlaceOfARefusedCopy")
   @DisplayName(
-      "Should take the server's E-AC-3, AC-3 or AAC encode when the FLAC copy's block size is"
-          + " refused")
-  void shouldTakeTheServersEncodeWhenTheFlacCopysBlockSizeIsRefused(
+      "Should take the server's E-AC-3, AC-3 or AAC encode when the FLAC entry refuses both the"
+          + " copy's block size and the FLAC encode's")
+  void shouldTakeTheServersEncodeWhenTheFlacEntryRefusesBothTheCopysBlockSizeAndTheFlacEncodes(
       String scenario, List<AudioCapabilityEntry> encodeEntries, String codec, int channels) {
     var entries = new ArrayList<>(encodeEntries);
-    entries.add(flacEntry().minBlockSize(OptionalInt.of(APPLE_MIN_BLOCK_SIZE)).build());
+    entries.add(flacEntry().minBlockSize(OptionalInt.of(4_608)).build());
     var declaration = defaultDeclarationBuilder().audio(entries).build();
 
     var audio = decideAudio(flacTrack(OptionalInt.of(144)), declaration);
@@ -181,11 +201,13 @@ class TranscodeDecisionFlacBlockSizeTest {
         Arguments.of("stereo AAC without either", List.of(stereoAac), "aac", 2));
   }
 
-  // ADR 0049: an output that needs values from two capability entries fits neither.
+  // ADR 0049: an output that needs values from two capability entries fits neither, so neither the
+  // copy nor the FLAC encode, whose frames of 2,400 samples are below 4,608, fits one entry.
   @Test
   @DisplayName(
-      "Should encode a FLAC track when one entry accepts its channels and another its block size")
-  void shouldEncodeAFlacTrackWhenOneEntryAcceptsItsChannelsAndAnotherItsBlockSize() {
+      "Should encode a FLAC track in E-AC-3 when one entry accepts its channels and another its"
+          + " block size")
+  void shouldEncodeAFlacTrackInEac3WhenOneEntryAcceptsItsChannelsAndAnotherItsBlockSize() {
     var declaration =
         defaultDeclarationBuilder()
             .audio(
@@ -299,11 +321,14 @@ class TranscodeDecisionFlacBlockSizeTest {
   }
 
   private static StreamInfo flacTrack(OptionalInt blockSize) {
+    return flacTrackBuilder(blockSize).build();
+  }
+
+  private static StreamInfo.StreamInfoBuilder flacTrackBuilder(OptionalInt blockSize) {
     return flacTrackBuilder()
         .audioProperties(
             Optional.of(
-                AudioStreamProperties.builder().flacMinimumBlockSizeSamples(blockSize).build()))
-        .build();
+                AudioStreamProperties.builder().flacMinimumBlockSizeSamples(blockSize).build()));
   }
 
   private static StreamInfo flacTrackWithoutAudioProperties() {
@@ -311,6 +336,10 @@ class TranscodeDecisionFlacBlockSizeTest {
   }
 
   private static StreamInfo.StreamInfoBuilder flacTrackBuilder() {
-    return ProbeFixture.audioStreamBuilder("flac").index(1).channels(OptionalInt.of(SURROUND));
+    return ProbeFixture.audioStreamBuilder("flac")
+        .index(1)
+        .channels(OptionalInt.of(SURROUND))
+        .sampleRate(OptionalInt.of(48_000))
+        .bitDepth(OptionalInt.of(24));
   }
 }

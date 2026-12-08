@@ -6,14 +6,18 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import com.streamarr.server.fixtures.ProbeFixture;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -222,6 +226,264 @@ class HlsAudioEncodesTest {
     assertThatNullPointerException()
         .isThrownBy(() -> HlsAudioEncodes.multichannelEncode(declaration, "ac3", null))
         .withMessageContaining("track");
+  }
+
+  // ADR 0043: a FLAC encode writes the smallest FLAC layout that holds every channel. It pads a
+  // layout that FLAC lacks with silent channels, keeps a layout whose surround pair FLAC places on
+  // the sides or the back, and downmixes the wide layouts that no FLAC layout holds.
+  @ParameterizedTest(name = "{0} as {2}")
+  @CsvSource({
+    "mono, 1, mono, 1",
+    "stereo, 2, stereo, 2",
+    "2.1, 3, 5.1(side), 6",
+    "3.0, 3, 3.0, 3",
+    "3.0(back), 3, 6.1, 7",
+    "3.1, 4, 5.1(side), 6",
+    "4.0, 4, 6.1, 7",
+    "quad, 4, quad, 4",
+    "quad(side), 4, quad, 4",
+    "4.1, 5, 6.1, 7",
+    "5.0, 5, 5.0(side), 5",
+    "5.0(side), 5, 5.0(side), 5",
+    "5.1, 6, 5.1(side), 6",
+    "5.1(side), 6, 5.1(side), 6",
+    "6.0, 6, 6.1, 7",
+    "6.1, 7, 6.1, 7",
+    "6.1(back), 7, 6.1, 7",
+    "7.0, 7, 7.1, 8",
+    "7.1, 8, 7.1, 8",
+    "7.1(wide), 8, 7.1, 8",
+    "7.1(wide-side), 8, 7.1, 8"
+  })
+  @DisplayName(
+      "Should write the smallest FLAC layout that holds every channel when the track names its"
+          + " layout")
+  void shouldWriteTheSmallestFlacLayoutThatHoldsEveryChannelWhenTheTrackNamesItsLayout(
+      String trackLayout, int trackChannels, String flacLayout, int flacChannels) {
+    var track = new AudioTrackChannels(trackChannels, Optional.of(trackLayout));
+
+    var encode = HlsAudioEncodes.flacEncode(flacIn71(), track, pcm24Bit()).orElseThrow();
+
+    assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
+    assertThat(encode.channels()).isEqualTo(flacChannels);
+  }
+
+  // ADR 0105: an encode of 5 to 8 channels uses the encoder's own layout for that count, and FLAC
+  // holds no more than 8 channels.
+  @ParameterizedTest(name = "{0} channels in {1}")
+  @CsvSource({
+    "1, '', mono",
+    "2, '', stereo",
+    "3, '', 3.0",
+    "4, '', quad",
+    "5, '', 5.0(side)",
+    "6, '', 5.1(side)",
+    "7, '', 6.1",
+    "8, '', 7.1",
+    "6, hexagonal, 5.1(side)",
+    "12, 7.1.4, 7.1"
+  })
+  @DisplayName(
+      "Should write FLAC's layout of the track's channel count when the track names no layout that"
+          + " FLAC knows")
+  void shouldWriteFlacsLayoutOfTheTracksChannelCountWhenTheTrackNamesNoLayoutThatFlacKnows(
+      int trackChannels, String trackLayout, String flacLayout) {
+    var track =
+        new AudioTrackChannels(trackChannels, Optional.of(trackLayout).filter(s -> !s.isEmpty()));
+
+    var encode = HlsAudioEncodes.flacEncode(flacIn71(), track, pcm24Bit()).orElseThrow();
+
+    assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
+  }
+
+  // ADR 0054: a FLAC encode has no target bitrate, so it counts 65 % of its PCM bitrate, at the
+  // source's rate and the written depth.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("flacEncodesAndTheirCounts")
+  @DisplayName(
+      "Should count a FLAC encode at 65 percent of its PCM bitrate at the source's rate and its"
+          + " written depth")
+  void shouldCountAFlacEncodeAt65PercentOfItsPcmBitrateAtTheSourcesRateAndItsWrittenDepth(
+      String scenario, StreamInfo stream, AudioTrackChannels track, AudioDecision expected) {
+    assertThat(HlsAudioEncodes.flacEncode(flacIn71(), track, stream)).contains(expected);
+  }
+
+  static Stream<Arguments> flacEncodesAndTheirCounts() {
+    return Stream.of(
+        Arguments.of(
+            "16-bit stereo PCM at 48 kHz",
+            ProbeFixture.audioStreamBuilder("pcm_s16le")
+                .sampleRate(OptionalInt.of(48_000))
+                .bitDepth(OptionalInt.of(16))
+                .build(),
+            new AudioTrackChannels(2, Optional.of("stereo")),
+            flacEncode(ChannelLayout.STEREO, new WrittenSamples(48_000, 16), 998_400L)),
+        Arguments.of(
+            "16-bit stereo PCM at 44.1 kHz",
+            ProbeFixture.audioStreamBuilder("pcm_s16le")
+                .sampleRate(OptionalInt.of(44_100))
+                .bitDepth(OptionalInt.of(16))
+                .build(),
+            new AudioTrackChannels(2, Optional.of("stereo")),
+            flacEncode(ChannelLayout.STEREO, new WrittenSamples(44_100, 16), 917_280L)),
+        Arguments.of(
+            "24-bit 5.1 TrueHD at 48 kHz",
+            ProbeFixture.audioStreamBuilder("truehd")
+                .sampleRate(OptionalInt.of(48_000))
+                .bitDepth(OptionalInt.of(24))
+                .build(),
+            new AudioTrackChannels(6, Optional.of("5.1(side)")),
+            flacEncode(
+                ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 24), 4_492_800L)),
+        Arguments.of(
+            "AC-3 5.1 at 48 kHz, decoded at 16 bits",
+            ProbeFixture.audioStreamBuilder("ac3").sampleRate(OptionalInt.of(48_000)).build(),
+            new AudioTrackChannels(6, Optional.of("5.1(side)")),
+            flacEncode(
+                ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 16), 2_995_200L)));
+  }
+
+  // ADR 0043: the server encodes the track to FLAC only if a FLAC entry accepts the channel count
+  // of
+  // the layout that the FLAC encode writes, padding included.
+  @ParameterizedTest(name = "{0} under a FLAC maximum of {2}")
+  @CsvSource({"7.0, 7, 7", "2.1, 3, 5", "4.0, 4, 6"})
+  @DisplayName(
+      "Should name no FLAC encode when the FLAC layout holds more channels than any FLAC entry"
+          + " accepts")
+  void shouldNameNoFlacEncodeWhenTheFlacLayoutHoldsMoreChannelsThanAnyFlacEntryAccepts(
+      String trackLayout, int trackChannels, int flacMaximum) {
+    var track = new AudioTrackChannels(trackChannels, Optional.of(trackLayout));
+
+    assertThat(
+            HlsAudioEncodes.flacEncode(
+                declaringFlac(audioEntryBuilder(AudioCodec.FLAC).maxChannels(flacMaximum)),
+                track,
+                pcm24Bit()))
+        .isEmpty();
+  }
+
+  // ADR 0049: an entry's minimum block size binds the encode's frames, which hold 2,400 samples at
+  // 48 kHz and 4,800 at 96 kHz.
+  @ParameterizedTest(name = "{0} Hz under a minimum block size of {1}")
+  @CsvSource({"48000, 192, true", "48000, 2400, true", "48000, 4608, false", "96000, 4608, true"})
+  @DisplayName(
+      "Should encode FLAC only when the FLAC encode's frames reach the entry's minimum block size")
+  void shouldEncodeFlacOnlyWhenTheFlacEncodesFramesReachTheEntrysMinimumBlockSize(
+      int sampleRateHz, int minBlockSize, boolean encodes) {
+    var declaration =
+        declaringFlac(
+            audioEntryBuilder(AudioCodec.FLAC)
+                .maxChannels(8)
+                .minBlockSize(OptionalInt.of(minBlockSize)));
+    var stream =
+        ProbeFixture.audioStreamBuilder("flac")
+            .sampleRate(OptionalInt.of(sampleRateHz))
+            .bitDepth(OptionalInt.of(24))
+            .build();
+
+    assertThat(HlsAudioEncodes.flacEncode(declaration, trackOf(6), stream).isPresent())
+        .isEqualTo(encodes);
+  }
+
+  // ADR 0049: an output that needs values from two capability entries fits neither.
+  @Test
+  @DisplayName(
+      "Should name no FLAC encode when one entry accepts its channels and another its frames")
+  void shouldNameNoFlacEncodeWhenOneEntryAcceptsItsChannelsAndAnotherItsFrames() {
+    var declaration =
+        defaultDeclarationBuilder()
+            .audio(
+                List.of(
+                    aacEntryBuilder().build(),
+                    audioEntryBuilder(AudioCodec.FLAC).maxChannels(2).build(),
+                    audioEntryBuilder(AudioCodec.FLAC)
+                        .maxChannels(8)
+                        .minBlockSize(OptionalInt.of(4_608))
+                        .build()))
+            .build();
+
+    assertThat(HlsAudioEncodes.flacEncode(declaration, trackOf(6), pcm24Bit())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should name no FLAC encode when only an entry outside HLS accepts its channels")
+  void shouldNameNoFlacEncodeWhenOnlyAnEntryOutsideHlsAcceptsItsChannels() {
+    var declaration =
+        defaultDeclarationBuilder()
+            .audio(
+                List.of(
+                    aacEntryBuilder().build(),
+                    audioEntryBuilder(AudioCodec.FLAC).maxChannels(8).hls(false).build(),
+                    audioEntryBuilder(AudioCodec.FLAC).maxChannels(2).build()))
+            .build();
+
+    assertThat(HlsAudioEncodes.flacEncode(declaration, trackOf(6), pcm24Bit())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should name no FLAC encode when no entry for HLS names FLAC")
+  void shouldNameNoFlacEncodeWhenNoEntryForHlsNamesFlac() {
+    var declaration =
+        defaultDeclarationBuilder()
+            .audio(
+                List.of(
+                    aacEntryBuilder().build(),
+                    audioEntryBuilder(AudioCodec.FLAC).maxChannels(8).hls(false).build()))
+            .build();
+
+    assertThat(HlsAudioEncodes.flacEncode(declaration, trackOf(2), pcm24Bit())).isEmpty();
+  }
+
+  // The count of a FLAC encode depends on its rate, which the encode keeps from the source.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sampleRatesThatCountNoFlacEncode")
+  @DisplayName(
+      "Should name no FLAC encode when the probe knows no sample rate at which a FLAC frame holds a"
+          + " sample")
+  void shouldNameNoFlacEncodeWhenTheProbeKnowsNoSampleRateAtWhichAFlacFrameHoldsASample(
+      String scenario, OptionalInt sampleRate) {
+    var stream =
+        ProbeFixture.audioStreamBuilder("truehd")
+            .sampleRate(sampleRate)
+            .bitDepth(OptionalInt.of(24))
+            .build();
+
+    assertThat(HlsAudioEncodes.flacEncode(flacIn71(), trackOf(8), stream)).isEmpty();
+  }
+
+  static Stream<Arguments> sampleRatesThatCountNoFlacEncode() {
+    return Stream.of(
+        Arguments.of("no sample rate", OptionalInt.empty()),
+        Arguments.of("a sample rate of 19 Hz", OptionalInt.of(19)));
+  }
+
+  private static ClientCapabilityDeclaration flacIn71() {
+    return declaringFlac(audioEntryBuilder(AudioCodec.FLAC).maxChannels(8));
+  }
+
+  private static ClientCapabilityDeclaration declaringFlac(
+      AudioCapabilityEntry.AudioCapabilityEntryBuilder flac) {
+    return defaultDeclarationBuilder()
+        .audio(
+            List.of(
+                aacEntryBuilder().build(),
+                audioEntryBuilder(AudioCodec.EAC3).maxChannels(6).build(),
+                flac.build()))
+        .build();
+  }
+
+  // 24-bit PCM at 48 kHz.
+  private static StreamInfo pcm24Bit() {
+    return ProbeFixture.audioStreamBuilder("pcm_s24le")
+        .sampleRate(OptionalInt.of(48_000))
+        .bitDepth(OptionalInt.of(24))
+        .build();
+  }
+
+  private static AudioDecision flacEncode(
+      ChannelLayout layout, WrittenSamples samples, long bitrate) {
+    return encode("flac", layout).writtenSamples(Optional.of(samples)).bitrate(bitrate).build();
   }
 
   // A track whose layout the probe did not store.

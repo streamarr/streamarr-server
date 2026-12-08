@@ -54,6 +54,7 @@ public final class HlsAudioEncodes {
           "eac3",
           AC3_THREE_AND_FOUR_CHANNEL_LAYOUTS);
   private static final String SEVEN_POINT_ZERO = "7.0";
+  private static final String FLAC = "flac";
   private static final int MONO = 1;
   private static final int STEREO = 2;
   private static final int FOUR_CHANNELS = 4;
@@ -114,6 +115,40 @@ public final class HlsAudioEncodes {
     }
 
     return multichannelEncode(channelMaximums, codec, track);
+  }
+
+  /**
+   * The FLAC encode of the track's stream: the smallest FLAC layout that holds every channel, at
+   * the stream's sample rate and its written bit depth, counted at 65 % of its PCM bitrate (ADR
+   * 0043, ADR 0054). Empty when no audio capability entry for HLS accepts that layout's channel
+   * count and the encode's frames, or when the probe knows no sample rate to count the encode by.
+   */
+  public static Optional<AudioDecision> flacEncode(
+      @NonNull ClientCapabilityDeclaration declaration,
+      @NonNull AudioTrackChannels track,
+      @NonNull StreamInfo stream) {
+    var rate = stream.sampleRate().stream().filter(WrittenSamples::holdsAFlacFrame).findFirst();
+    if (rate.isEmpty() || channelMaximum(declaration, FLAC).isEmpty()) {
+      return Optional.empty();
+    }
+
+    var layout = FlacLayouts.of(track);
+    var channels = layout.getChannels();
+    var samples = new WrittenSamples(rate.getAsInt(), WrittenBitDepth.of(stream));
+    if (declaration.audio().stream()
+        .noneMatch(entry -> entry.acceptsHlsFlacEncode(channels, samples.flacFrameSamples()))) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        AudioDecision.builder()
+            .mode(AudioMode.TRANSCODE)
+            .codec(FLAC)
+            .channels(channels)
+            .channelLayout(Optional.of(layout))
+            .writtenSamples(Optional.of(samples))
+            .bitrate(samples.unmeasuredBitrate(channels))
+            .build());
   }
 
   /** The AAC encode of the track, with at most two channels. */
