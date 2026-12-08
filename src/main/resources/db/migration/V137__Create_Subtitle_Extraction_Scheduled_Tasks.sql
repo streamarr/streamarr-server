@@ -22,3 +22,6 @@ CREATE INDEX subtitle_extraction_scheduled_tasks_execution_time_idx
     ON subtitle_extraction_scheduled_tasks (execution_time);
 CREATE INDEX subtitle_extraction_scheduled_tasks_last_heartbeat_idx
     ON subtitle_extraction_scheduled_tasks (last_heartbeat);
+-- Claims sort by priority, then execution time.
+CREATE INDEX subtitle_extraction_scheduled_tasks_priority_execution_time_idx
+    ON subtitle_extraction_scheduled_tasks (priority DESC, execution_time ASC);
