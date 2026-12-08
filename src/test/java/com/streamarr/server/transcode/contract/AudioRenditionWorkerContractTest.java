@@ -204,7 +204,7 @@ class AudioRenditionWorkerContractTest {
     var features = WorkerCapabilities.getDescriptor().findFieldByName("audio_features");
 
     assertThat(features).isNotNull();
-    assertThat(field(features)).isEqualTo(tuple("audio_features", 8, Type.ENUM, true));
+    assertThat(field(features)).isEqualTo(tuple("audio_features", 9, Type.ENUM, true));
     assertThat(features.getEnumType().getFullName())
         .isEqualTo(AudioFeature.getDescriptor().getFullName());
     assertThat(values(AudioFeature.getDescriptor()))
