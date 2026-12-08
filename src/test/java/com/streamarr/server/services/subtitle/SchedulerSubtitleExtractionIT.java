@@ -1,0 +1,681 @@
+package com.streamarr.server.services.subtitle;
+
+import static com.streamarr.server.fixtures.SubtitleAttemptFixture.reportingEveryTrackExtracted;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
+import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
+import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
+import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
+import com.streamarr.server.config.ProbeSchedulingConfiguration;
+import com.streamarr.server.config.SubtitleExtractionScheduler;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileContainerInfo;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
+import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
+import com.streamarr.server.fakes.FakeSubtitleExtractor;
+import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.properties.ProbeSchedulingProperties;
+import com.streamarr.server.properties.SubtitleExtractionProperties;
+import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.probe.PlaybackProbeClaims;
+import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.support.UnstartedSchedulerConfiguration;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.search.Search;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.sql.Connection;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.stream.Stream;
+import javax.sql.DataSource;
+import org.jooq.DSLContext;
+import org.jooq.Record1;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.env.Environment;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Tag("IntegrationTest")
+@DisplayName("Subtitle extraction scheduling")
+class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
+
+  private static final Duration COMPLETION_WAIT = Duration.ofSeconds(30);
+
+  @Autowired private DbSchedulerCustomizer customizer;
+  @Autowired private DataSource dataSource;
+  @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private Environment environment;
+  @Autowired private DSLContext dsl;
+  @Autowired private ProbeSchedulingProperties probeScheduling;
+  @Autowired private SubtitleExtractionExecution execution;
+  @Autowired private PlaybackProbeClaims playbackProbeClaims;
+  @Autowired private SubtitleExtractionRepository extractions;
+  @Autowired private MediaFileContainerInfoRepository outcomes;
+  @Autowired private MediaFileRepository mediaFiles;
+  @Autowired private LibraryRepository libraries;
+  @Autowired private ApplicationEventPublisher events;
+  @Autowired private MeterRegistry meterRegistry;
+
+  @TempDir private Path folder;
+
+  private final FakeSubtitleExtractor extractor = new FakeSubtitleExtractor();
+  private final BlockingQueue<ExecutionComplete> completions = new LinkedBlockingQueue<>();
+  private final List<MediaFile> createdFiles = new ArrayList<>();
+  private final List<UUID> createdLibraries = new ArrayList<>();
+  private SubtitleExtractionScheduler scheduler;
+
+  @BeforeEach
+  void clearScheduledExtractions() {
+    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME)).execute();
+  }
+
+  @AfterEach
+  void stopSchedulerAndRemoveFiles() {
+    if (scheduler != null) {
+      scheduler.stop();
+    }
+
+    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME)).execute();
+    mediaFiles.deleteAll(createdFiles);
+    libraries.deleteAllById(createdLibraries);
+  }
+
+  @Test
+  @DisplayName("Should store the reported extraction when a requested extraction runs")
+  void shouldStoreTheReportedExtractionWhenARequestedExtractionRuns() throws Exception {
+    var file = probedFile();
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+
+    assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .hasValueSatisfying(
+            stored ->
+                assertThat(stored.outcome())
+                    .isInstanceOf(SubtitleExtractionOutcome.Extracted.class));
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should queue the extraction at the probed priority when the probe publication that stored"
+          + " its outcome commits")
+  void shouldQueueTheExtractionAtTheProbedPriorityWhenTheProbePublicationCommits()
+      throws Exception {
+    var file = probedFile();
+
+    announceProbeOutcome(file);
+
+    assertThat(awaitScheduledPriorityOf(file)).isEqualTo(SubtitleExtractionPriority.PROBED.value());
+  }
+
+  @Test
+  @DisplayName(
+      "Should queue no extraction when the probe publication that stored the outcome rolls back")
+  void shouldQueueNoExtractionWhenTheProbePublicationThatStoredTheOutcomeRollsBack()
+      throws Exception {
+    var rolledBack = probedFile();
+    var committed = probedFile();
+    var requestsBefore = probeRequestsCounted();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            publication -> {
+              events.publishEvent(
+                  new ProbeOutcomeStoredEvent(rolledBack.mediaFileId(), rolledBack.filepathUri()));
+              publication.setRollbackOnly();
+            });
+    announceProbeOutcome(committed);
+    awaitScheduledPriorityOf(committed);
+    awaitProbeRequestsCounted(requestsBefore + 1);
+
+    assertThat(scheduledPriorityOf(rolledBack)).isEmpty();
+    assertThat(probeRequestsCounted()).isEqualTo(requestsBefore + 1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should commit the probe publication and queue one extraction when another request schedules"
+          + " the extraction first and commits while the probe's request waits")
+  void
+      shouldCommitTheProbePublicationAndQueueOneExtractionWhenAnotherRequestSchedulesTheExtractionFirst()
+          throws Exception {
+    var file = probedFile();
+    var reprobed = new SourceFileSnapshot(file.snapshot().size() + 1, file.snapshot().modifiedAt());
+    var requestsBefore = probeRequestsCounted();
+    var requestedBefore = probeRequestsCounted("requested");
+    try (var backfill = dataSource.getConnection();
+        var observer = dataSource.getConnection()) {
+      backfill.setAutoCommit(false);
+      scheduleWithoutCommit(backfill, file);
+
+      assertThat(
+              CompletableFuture.runAsync(
+                  () -> publishProbeOutcome(file, reprobed), Thread.ofVirtual()::start))
+          .succeedsWithin(COMPLETION_WAIT);
+      awaitBlockedBackendPid(observer, backendPid(backfill), "transactionid");
+      backfill.commit();
+    }
+
+    awaitProbeRequestsCounted(requestsBefore + 1);
+    assertThat(probeRequestsCounted("requested")).isEqualTo(requestedBefore + 1);
+    assertThat(outcomes.findByMediaFileId(file.mediaFileId()))
+        .map(MediaFileContainerInfo::getSnapshot)
+        .contains(reprobed);
+    assertThat(scheduledExtractions()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should keep one scheduled extraction when a media file is requested twice")
+  void shouldKeepOneScheduledExtractionWhenAMediaFileIsRequestedTwice() throws Exception {
+    var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
+
+    scheduler.request(file, SubtitleExtractionPriority.BACKFILL);
+    scheduler.request(file, SubtitleExtractionPriority.STREAM_SESSION);
+
+    assertThat(scheduledExtractions()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should store the failure and take no further attempt when three attempts fail")
+  void shouldStoreTheFailureAndTakeNoFurtherAttemptWhenThreeAttemptsFail() throws Exception {
+    var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitFailedAttempts(3);
+
+    assertThat(extractor.attempts()).hasSize(3);
+    assertThat(storedOutcome(file))
+        .contains(
+            new SubtitleExtractionOutcome.Failed(
+                SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should give new inputs three attempts of their own when the inputs change after two failed"
+          + " attempts")
+  void shouldGiveNewInputsThreeAttemptsOfTheirOwnWhenTheInputsChangeAfterTwoFailedAttempts()
+      throws Exception {
+    var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    awaitFailedAttempts(2);
+
+    relabelTheStreamFrench(file);
+    retryPendingExtractionsNow();
+    awaitFailedAttempts(3);
+
+    assertThat(extractor.attempts()).hasSize(5);
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::inputsDigest)
+        .contains(extractor.attempts().getLast().inputs().digest());
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should keep the extraction pending for the busy retry delay when no worker is free")
+  void shouldKeepTheExtractionPendingForTheBusyRetryDelayWhenNoWorkerIsFree() throws Exception {
+    var file = probedFile();
+    extractor.freeCapacity(false);
+    // A frozen clock makes the delay that the completion adds exact.
+    var frozen =
+        new MutableClock(
+            new AtomicReference<>(Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)));
+    scheduler = newScheduler(frozen);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    var deferred = completions.poll(30, TimeUnit.SECONDS);
+
+    assertThat(deferred).isNotNull();
+    assertThat(deferred.getResult()).isEqualTo(ExecutionComplete.Result.OK);
+    assertThat(pendingExecutionTime())
+        .isEqualTo(deferred.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
+    assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should count no failed attempt when no worker was free for an extraction")
+  void shouldCountNoFailedAttemptWhenNoWorkerWasFreeForAnExtraction() throws Exception {
+    var file = probedFile();
+    extractor.freeCapacity(false);
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+
+    extractor.freeCapacity(true);
+    retryPendingExtractionsNow();
+    awaitFailedAttempts(3);
+
+    assertThat(extractor.attempts()).hasSize(3);
+    assertThat(storedOutcome(file)).isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "Should remove the extraction without an attempt when the media file has no stored outcome")
+  void shouldRemoveTheExtractionWithoutAnAttemptWhenTheMediaFileHasNoStoredOutcome()
+      throws Exception {
+    var unprobed = probedFile().toBuilder().mediaFileId(UUID.randomUUID()).build();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(unprobed, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+
+    assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    assertThat(extractor.attempts()).isEmpty();
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should keep the count of failed attempts when the scheduler restarts")
+  void shouldKeepTheCountOfFailedAttemptsWhenTheSchedulerRestarts() throws Exception {
+    var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    awaitFailedAttempts(2);
+    scheduler.stop();
+
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.start();
+    retryPendingExtractionsNow();
+    awaitFailedAttempts(1);
+
+    assertThat(extractor.attempts()).hasSize(3);
+    assertThat(storedOutcome(file)).isPresent();
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("uncountedAttemptEnds")
+  @DisplayName(
+      "Should count no failed attempt when an attempt is stopped or ends with an I/O error")
+  void shouldCountNoFailedAttemptWhenAnAttemptIsStoppedOrEndsWithAnIoError(
+      Function<SubtitleExtractionAttempt, Optional<SubtitleExtractionAttemptEnd>> firstEnd)
+      throws Exception {
+    var file = probedFile();
+    extractor.answerWith(
+        attempt ->
+            extractor.attempts().size() == 1
+                ? firstEnd.apply(attempt)
+                : Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitFailedAttempts(4);
+
+    assertThat(extractor.attempts()).hasSize(4);
+    assertThat(storedOutcome(file))
+        .contains(
+            new SubtitleExtractionOutcome.Failed(
+                SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
+  }
+
+  private static Stream<Arguments> uncountedAttemptEnds() {
+    Function<SubtitleExtractionAttempt, Optional<SubtitleExtractionAttemptEnd>> stopped =
+        _ -> Optional.empty();
+    Function<SubtitleExtractionAttempt, Optional<SubtitleExtractionAttemptEnd>> ioError =
+        _ -> {
+          throw new UncheckedIOException(new IOException("The source share dropped"));
+        };
+    return Stream.of(
+        arguments(named("a cancelled or shut down attempt", stopped)),
+        arguments(named("an I/O error", ioError)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should extract the new source snapshot when the stored outcome changes during an attempt")
+  void shouldExtractTheNewSourceSnapshotWhenTheStoredOutcomeChangesDuringAnAttempt()
+      throws Exception {
+    var file = probedFile();
+    var changed = new AtomicReference<SourceFileSnapshot>();
+    extractor.answerWith(
+        attempt -> {
+          if (extractor.attempts().size() == 1) {
+            changed.set(reprobeChangedSource(file));
+          }
+
+          return Optional.of(reportingEveryTrackExtracted(attempt));
+        });
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+
+    awaitCompletions(2);
+    assertThat(extractions.findCurrent(file.mediaFileId(), changed.get())).isPresent();
+    assertThat(extractor.attempts()).hasSize(2);
+    assertThat(extractor.attempts().getLast().inputs().snapshot()).isEqualTo(changed.get());
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should extract the new inputs at once when the stored outcome's streams change during an"
+          + " attempt")
+  void shouldExtractTheNewInputsAtOnceWhenTheStoredOutcomesStreamsChangeDuringAnAttempt()
+      throws Exception {
+    var file = probedFile();
+    var secondAttemptStart = new AtomicReference<Instant>();
+    extractor.answerWith(
+        attempt -> {
+          if (extractor.attempts().size() == 1) {
+            relabelTheStreamFrench(file);
+          } else {
+            secondAttemptStart.set(Instant.now());
+          }
+
+          return Optional.of(reportingEveryTrackExtracted(attempt));
+        });
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    var changed = completions.poll(30, TimeUnit.SECONDS);
+
+    assertThat(changed).isNotNull();
+    awaitCompletions(1);
+    var newInputs = extractor.attempts().getLast().inputs();
+    assertThat(newInputs).isNotEqualTo(extractor.attempts().getFirst().inputs());
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::inputsDigest)
+        .contains(newInputs.digest());
+    // A busy worker's delay and a failure's backoff are both longer.
+    assertThat(secondAttemptStart.get())
+        .isBefore(changed.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
+  }
+
+  @Test
+  @DisplayName("Should run the extraction of higher priority first when one thread runs them")
+  void shouldRunTheExtractionOfHigherPriorityFirstWhenOneThreadRunsThem() throws Exception {
+    var backfilled = probedFile();
+    var played = probedFile();
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(backfilled, SubtitleExtractionPriority.BACKFILL);
+    scheduler.request(played, SubtitleExtractionPriority.STREAM_SESSION);
+
+    scheduler.start();
+
+    awaitCompletions(2);
+    assertThat(extractor.attempts())
+        .extracting(SubtitleExtractionAttempt::mediaFileId)
+        .containsExactly(played.mediaFileId(), backfilled.mediaFileId());
+  }
+
+  private SubtitleExtractionScheduler newScheduler(Clock clock) {
+    return SubtitleExtractionScheduler.builder()
+        .schedulerProperties(UnstartedSchedulerConfiguration.schedulerProperties(environment))
+        .customizer(customizerWithFreeUnits())
+        .dataSource(dataSource)
+        .transactionManager(transactionManager)
+        .execution(execution.toBuilder().extractor(extractor).build())
+        .extractions(extractions)
+        .probeProperties(probeScheduling)
+        .properties(SubtitleExtractionProperties.builder().schedulerThreads(1).build())
+        .clock(clock)
+        .listeners(List.of(recordingCompletions()))
+        .build();
+  }
+
+  // The fake extractor stands in for the workers, so every claim finds a free unit.
+  private DbSchedulerCustomizer customizerWithFreeUnits() {
+    return new ProbeSchedulingConfiguration()
+        .dbSchedulerCustomizer(
+            customizer.serializer().orElseThrow(),
+            dataSource,
+            ProbeCapacityJdbcCustomization.builder()
+                .capacitySource(() -> ProbeCapacity.NONE)
+                .playbackProbeClaims(playbackProbeClaims)
+                .extractionCapacitySource(
+                    () -> SubtitleExtractionCapacity.builder().freeUnits(1_000).build())
+                .extractionSchedulerUpperLimit(1)
+                .build());
+  }
+
+  private AbstractSchedulerListener recordingCompletions() {
+    return new AbstractSchedulerListener() {
+      @Override
+      public void onExecutionComplete(ExecutionComplete executionComplete) {
+        completions.add(executionComplete);
+      }
+    };
+  }
+
+  private void awaitFailedAttempts(int attempts) throws InterruptedException {
+    for (var attempt = 1; attempt <= attempts; attempt++) {
+      assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+      if (attempt < attempts) {
+        retryPendingExtractionsNow();
+      }
+    }
+  }
+
+  private void awaitCompletions(int count) throws InterruptedException {
+    for (var completion = 1; completion <= count; completion++) {
+      assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    }
+  }
+
+  // Stands in for the retry delay elapsing, once the completion has rescheduled the execution.
+  private void retryPendingExtractionsNow() {
+    await()
+        .atMost(COMPLETION_WAIT)
+        .until(
+            () ->
+                dsl.update(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
+                        .set(DSL.field("execution_time", Instant.class), Instant.now())
+                        .where(DSL.field("picked", Boolean.class).isFalse())
+                        .execute()
+                    == 1);
+  }
+
+  private Instant pendingExecutionTime() {
+    return dsl.select(DSL.field("execution_time", Instant.class))
+        .from(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
+        .where(DSL.field("picked", Boolean.class).isFalse())
+        .fetchSingle()
+        .value1();
+  }
+
+  private Optional<Integer> scheduledPriorityOf(SubtitleExtractionTaskRequest file) {
+    return dsl.select(DSL.field("priority", Integer.class))
+        .from(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
+        .where(DSL.field("task_instance", String.class).eq(file.mediaFileId().toString()))
+        .fetchOptional(Record1::value1);
+  }
+
+  private int scheduledExtractions() {
+    return dsl.fetchCount(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME));
+  }
+
+  // Stands in for a backfill or stream session request whose transaction has not committed yet.
+  private static void scheduleWithoutCommit(
+      Connection connection, SubtitleExtractionTaskRequest file) {
+    DSL.using(connection, SQLDialect.POSTGRES)
+        .insertInto(DSL.table(DSL.name(SubtitleExtractionScheduledTasks.TABLE_NAME)))
+        .set(
+            DSL.field(DSL.name("task_name"), String.class),
+            SubtitleExtractionScheduledTasks.TASK_NAME)
+        .set(DSL.field(DSL.name("task_instance"), String.class), file.mediaFileId().toString())
+        .set(DSL.field(DSL.name("execution_time"), Instant.class), Instant.now())
+        .set(DSL.field(DSL.name("picked"), Boolean.class), false)
+        .set(DSL.field(DSL.name("version"), Long.class), 1L)
+        .set(
+            DSL.field(DSL.name("priority"), Integer.class),
+            SubtitleExtractionPriority.BACKFILL.value())
+        .execute();
+  }
+
+  private void announceProbeOutcome(SubtitleExtractionTaskRequest file) {
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            _ ->
+                events.publishEvent(
+                    new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri())));
+  }
+
+  // The queue requests the extraction on its own thread in the shared context, which no test hook
+  // reaches, so these two poll.
+  private int awaitScheduledPriorityOf(SubtitleExtractionTaskRequest file) {
+    return await()
+        .atMost(COMPLETION_WAIT)
+        .until(() -> scheduledPriorityOf(file), Optional::isPresent)
+        .orElseThrow();
+  }
+
+  private void awaitProbeRequestsCounted(double requests) {
+    await().atMost(COMPLETION_WAIT).until(() -> probeRequestsCounted() >= requests);
+  }
+
+  private double probeRequestsCounted() {
+    return probeRequests().counters().stream().mapToDouble(Counter::count).sum();
+  }
+
+  private double probeRequestsCounted(String outcome) {
+    return probeRequests().tag("outcome", outcome).counters().stream()
+        .mapToDouble(Counter::count)
+        .sum();
+  }
+
+  private Search probeRequests() {
+    return meterRegistry.find(SubtitleExtractionQueue.REQUESTS_METRIC).tag("trigger", "probe");
+  }
+
+  // Stores the outcome and announces it in one transaction, as a probe publication does.
+  private void publishProbeOutcome(
+      SubtitleExtractionTaskRequest file, SourceFileSnapshot snapshot) {
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            _ -> {
+              assertThat(
+                      outcomes.publish(
+                          probedWith(
+                              file.mediaFileId(), snapshot, subtitleStream(2, "subrip", "eng"))))
+                  .isTrue();
+              events.publishEvent(
+                  new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri()));
+            });
+  }
+
+  private Optional<SubtitleExtractionOutcome> storedOutcome(SubtitleExtractionTaskRequest file) {
+    return extractions
+        .findCurrent(file.mediaFileId(), file.snapshot())
+        .map(SubtitleExtraction::outcome);
+  }
+
+  /** A media file whose source is on disk and whose stored outcome lists one SubRip stream. */
+  private SubtitleExtractionTaskRequest probedFile() throws IOException {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    createdLibraries.add(library.getId());
+    var source = Files.writeString(folder.resolve(UUID.randomUUID() + ".mkv"), "media bytes");
+    var file =
+        mediaFiles.saveAndFlush(
+            MediaFile.builder()
+                .libraryId(library.getId())
+                .status(MediaFileStatus.MATCHED)
+                .filename(source.getFileName().toString())
+                .filepathUri(FilepathCodec.encode(source))
+                .size(Files.size(source))
+                .build());
+    createdFiles.add(file);
+    var snapshot = snapshotOf(source);
+    assertThat(
+            outcomes.publish(
+                probedWith(file.getId(), snapshot, subtitleStream(2, "subrip", "eng"))))
+        .isTrue();
+    return SubtitleExtractionTaskRequest.builder()
+        .mediaFileId(file.getId())
+        .filepathUri(file.getFilepathUri())
+        .snapshot(snapshot)
+        .build();
+  }
+
+  private SourceFileSnapshot reprobeChangedSource(SubtitleExtractionTaskRequest file) {
+    try {
+      var source = FilepathCodec.decode(file.filepathUri());
+      Files.writeString(source, "media bytes that changed");
+      var snapshot = snapshotOf(source);
+      outcomes.publish(
+          probedWith(file.mediaFileId(), snapshot, subtitleStream(2, "subrip", "eng")));
+      return snapshot;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private void relabelTheStreamFrench(SubtitleExtractionTaskRequest file) {
+    assertThat(
+            outcomes.publish(
+                probedWith(
+                    file.mediaFileId(), file.snapshot(), subtitleStream(2, "subrip", "fre"))))
+        .isTrue();
+  }
+
+  private static SourceFileSnapshot snapshotOf(Path source) throws IOException {
+    return SourceFileSnapshot.of(Files.readAttributes(source, BasicFileAttributes.class));
+  }
+}

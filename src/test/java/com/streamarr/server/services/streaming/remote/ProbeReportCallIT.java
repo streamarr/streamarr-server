@@ -36,7 +36,7 @@ import org.junit.jupiter.api.Timeout;
 class ProbeReportCallIT {
 
   private static final int PROBE_VERSION = 1;
-  // worker_session.proto states the largest message that the server accepts on every call.
+  // ADR 0062 states the largest message that the server accepts on every call.
   private static final int MESSAGE_LIMIT_BYTES = 131_072;
   // Each keyframe takes the widest sint64 encoding twice, 20 bytes, so this many keyframes make a
   // probe report of more than three messages of the largest size.

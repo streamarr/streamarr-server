@@ -34,7 +34,6 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.Builder;
 import lombok.NonNull;
-import org.springframework.context.SmartLifecycle;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
@@ -47,18 +46,15 @@ import org.springframework.transaction.PlatformTransactionManager;
  * on it. Each start builds a new scheduler, because a stopped scheduler cannot start again.
  * Requests go through a client that works while the scheduler is stopped.
  */
-public final class KeyframePacketScanScheduler
-    implements KeyframePacketScanRequests, BitrateScanRequests, SmartLifecycle {
+public final class KeyframePacketScanScheduler extends OnDemandScheduler
+    implements KeyframePacketScanRequests, BitrateScanRequests {
 
   public static final String TABLE_NAME = "keyframe_scan_scheduled_tasks";
 
   private final Task<KeyframePacketScanTaskRequest> task;
   private final Task<BitrateScanTaskRequest> bitrateScanTask;
   private final SchedulerClient client;
-  private final Supplier<Scheduler> newScheduler;
   private final Clock clock;
-  private final boolean autoStartup;
-  private Scheduler running;
 
   private KeyframePacketScanScheduler(
       Tasks tasks,
@@ -66,12 +62,11 @@ public final class KeyframePacketScanScheduler
       Supplier<Scheduler> newScheduler,
       Clock clock,
       boolean autoStartup) {
+    super(newScheduler, autoStartup);
     this.task = tasks.keyframePacketScan();
     this.bitrateScanTask = tasks.bitrateScan();
     this.client = client;
-    this.newScheduler = newScheduler;
     this.clock = clock;
-    this.autoStartup = autoStartup;
   }
 
   /**
@@ -175,36 +170,6 @@ public final class KeyframePacketScanScheduler
             .priority(priority.value())
             .build(),
         clock.instant());
-  }
-
-  @Override
-  public synchronized void start() {
-    if (running != null) {
-      return;
-    }
-
-    running = newScheduler.get();
-    running.start();
-  }
-
-  @Override
-  public synchronized void stop() {
-    if (running == null) {
-      return;
-    }
-
-    running.stop();
-    running = null;
-  }
-
-  @Override
-  public synchronized boolean isRunning() {
-    return running != null;
-  }
-
-  @Override
-  public boolean isAutoStartup() {
-    return autoStartup;
   }
 
   private record Tasks(

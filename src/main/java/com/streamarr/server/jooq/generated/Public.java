@@ -63,6 +63,10 @@ import com.streamarr.server.jooq.generated.tables.ServerBootstrap;
 import com.streamarr.server.jooq.generated.tables.ServerSettings;
 import com.streamarr.server.jooq.generated.tables.SessionProgress;
 import com.streamarr.server.jooq.generated.tables.SkippedFile;
+import com.streamarr.server.jooq.generated.tables.SubtitleExtraction;
+import com.streamarr.server.jooq.generated.tables.SubtitleExtractionFont;
+import com.streamarr.server.jooq.generated.tables.SubtitleExtractionLostLines;
+import com.streamarr.server.jooq.generated.tables.SubtitleExtractionTrack;
 import com.streamarr.server.jooq.generated.tables.UserAccount;
 import com.streamarr.server.jooq.generated.tables.WatchHistory;
 
@@ -171,6 +175,10 @@ public class Public extends SchemaImpl {
             ServerSettings.SERVER_SETTINGS,
             SessionProgress.SESSION_PROGRESS,
             SkippedFile.SKIPPED_FILE,
+            SubtitleExtraction.SUBTITLE_EXTRACTION,
+            SubtitleExtractionFont.SUBTITLE_EXTRACTION_FONT,
+            SubtitleExtractionLostLines.SUBTITLE_EXTRACTION_LOST_LINES,
+            SubtitleExtractionTrack.SUBTITLE_EXTRACTION_TRACK,
             UserAccount.USER_ACCOUNT,
             WatchHistory.WATCH_HISTORY
         );

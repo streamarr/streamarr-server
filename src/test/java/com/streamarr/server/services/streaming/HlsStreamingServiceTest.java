@@ -2608,8 +2608,8 @@ class HlsStreamingServiceTest {
     assertThat(session.getVariants()).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .extracting(TranscodeRequest::framerate)
-        .isEqualTo(OptionalDouble.empty());
+        .extracting(TranscodeRequest::outputFrameRate)
+        .isEqualTo(Optional.empty());
   }
 
   @ParameterizedTest
@@ -2632,7 +2632,7 @@ class HlsStreamingServiceTest {
     assertThat(session.getVariants())
         .extracting(QualityVariant::frameRate)
         .containsOnly(new Fraction(60_000, 1_001));
-    assertThat(started.framerate()).isEqualTo(OptionalDouble.of(60_000.0 / 1_001));
+    assertThat(started.outputFrameRate()).contains(new Fraction(60_000, 1_001));
   }
 
   // Deinterlaced one frame per field, as item 1.15 of the HLS Authoring Specification for Apple
@@ -3441,6 +3441,41 @@ class HlsStreamingServiceTest {
       var session = createEpisodeSession(StreamingOptions.builder().quality(VideoQuality.AUTO));
 
       assertThat(session.getTranscodeDecision().audioStreamIndex()).hasValue(3);
+    }
+
+    // A blank title is no title, so the handler name marks the track.
+    @Test
+    @DisplayName(
+        "Should pass over a track whose handler name marks an audio description when its title is"
+            + " blank")
+    void shouldPassOverATrackWhoseHandlerNameMarksAnAudioDescriptionWhenItsTitleIsBlank() {
+      useAudioTracks(
+          audioTrack(1, "jpn").build(),
+          audioTrack(2, "eng")
+              .title(Optional.of(""))
+              .handlerName(Optional.of("Descriptive audio"))
+              .build(),
+          audioTrack(3, "eng").build());
+
+      var session = createEpisodeSession(StreamingOptions.builder().quality(VideoQuality.AUTO));
+
+      assertThat(session.getTranscodeDecision().audioStreamIndex()).hasValue(3);
+    }
+
+    // ADR 0043: a generic handler name marks nothing, even when it holds a commentary word.
+    @Test
+    @DisplayName(
+        "Should play a track whose generic handler name holds a commentary word when it has no"
+            + " title")
+    void shouldPlayATrackWhoseGenericHandlerNameHoldsACommentaryWordWhenItHasNoTitle() {
+      useAudioTracks(
+          audioTrack(1, "jpn").build(),
+          audioTrack(2, "eng").handlerName(Optional.of("Gestionnaire de commentaire")).build(),
+          audioTrack(3, "eng").build());
+
+      var session = createEpisodeSession(StreamingOptions.builder().quality(VideoQuality.AUTO));
+
+      assertThat(session.getTranscodeDecision().audioStreamIndex()).hasValue(2);
     }
 
     // ADR 0043: a dependent track played alone carries only what a receiver mixes in.
@@ -4867,7 +4902,6 @@ class HlsStreamingServiceTest {
         .satisfies(
             request -> {
               assertThat(request.outputFrameRate()).contains(new Fraction(30, 1));
-              assertThat(request.framerate()).hasValue(30.0);
               assertThat(request.videoEncodeDecision().orElseThrow().level())
                   .isLessThanOrEqualTo(31);
             });
@@ -6986,7 +7020,6 @@ class HlsStreamingServiceTest {
               assertThat(request.variantLabel())
                   .isEqualTo(session.getVariants().getFirst().label());
               assertThat(request.startSequenceNumber()).isEqualTo(896);
-              assertThat(request.seekPosition()).isEqualTo(5_376);
             });
     assertThat(
             new HlsPlaylistService(streamingProperties())

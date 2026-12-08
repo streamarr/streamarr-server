@@ -1,4 +1,4 @@
-package com.streamarr.server.services.library;
+package com.streamarr.server.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -12,13 +12,12 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The meters of a test of {@link UnmeasuredCopyListener}. They count as a {@link
- * SimpleMeterRegistry} does and signal every counted outcome. The count is a raise's only outcome
- * and lands on the raise's own thread, so a test waits for the signal.
+ * Counts as a {@link SimpleMeterRegistry} does and signals each count by the counter's {@code
+ * outcome} tag. When a count is the only outcome of work on another thread, a test waits for the
+ * signal.
  */
-final class RaiseOutcomeMeters extends SimpleMeterRegistry {
+public final class SignallingMeterRegistry extends SimpleMeterRegistry {
 
-  private static final String MOVED_SCANS_METRIC = "streamarr.probes.bitrate_scans_moved_forward";
   private static final Duration BOUND = Duration.ofSeconds(10);
 
   private final Map<String, Semaphore> counted = new ConcurrentHashMap<>();
@@ -46,20 +45,16 @@ final class RaiseOutcomeMeters extends SimpleMeterRegistry {
     };
   }
 
-  /** Waits until a raise counts the outcome. Each count answers one wait. */
-  void awaitCounted(String outcome) {
+  /** Waits until a counter counts the outcome. Each count answers one wait. */
+  public void awaitCounted(String outcome) {
     try {
       assertThat(signalOf(outcome).tryAcquire(BOUND.toSeconds(), TimeUnit.SECONDS))
-          .as("A raise counted the outcome %s", outcome)
+          .as("A counter counted the outcome %s", outcome)
           .isTrue();
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while waiting for a raise", interrupted);
+      throw new IllegalStateException("Interrupted while waiting for a count", interrupted);
     }
-  }
-
-  double countOf(String outcome) {
-    return counter(MOVED_SCANS_METRIC, "outcome", outcome).count();
   }
 
   private Semaphore signalOf(String outcome) {

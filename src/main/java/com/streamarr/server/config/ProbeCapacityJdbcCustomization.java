@@ -9,9 +9,11 @@ import static org.jooq.impl.DSL.table;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
 import com.github.kagkarlsson.scheduler.task.Priority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.ProbeExecutionsInProgress;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import java.time.Instant;
 import lombok.Builder;
 import lombok.NonNull;
@@ -30,9 +32,10 @@ import org.jooq.impl.DSL;
  *
  * <p>The probe scheduler claims playback probes, which sort first by priority, up to the free
  * playback and background units, and other probes only up to the free background units. The
- * keyframe packet scan scheduler claims scans up to the free scan units. db-scheduler asks for its
- * upper limit minus the executions that it already runs, so the difference counts the executions in
- * progress, including those that have not reached a worker yet.
+ * keyframe packet scan scheduler claims scans up to the free scan units, and the subtitle
+ * extraction scheduler claims extractions up to the free subtitle extraction units. db-scheduler
+ * asks for its upper limit minus the executions that it already runs, so the difference counts the
+ * executions in progress, including those that have not reached a worker yet.
  *
  * <p>Claims from other tables keep db-scheduler's limit. Like {@link PostgreSqlJdbcCustomization}'s
  * generic lock-and-fetch, the query selects the limited rows first, and db-scheduler then updates
@@ -53,25 +56,31 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
 
   private final ProbeCapacitySource capacitySource;
   private final PlaybackProbeClaims playbackProbeClaims;
+  private final SubtitleExtractionCapacitySource extractionCapacitySource;
   private final int probeSchedulerUpperLimit;
   private final int scanSchedulerUpperLimit;
+  private final int extractionSchedulerUpperLimit;
 
   /**
-   * @param probeSchedulerUpperLimit the probe scheduler's threads multiplied by its upper limit
-   *     fraction of threads, the most executions it runs at once
-   * @param scanSchedulerUpperLimit the same for the keyframe packet scan scheduler
+   * @param probeSchedulerUpperLimit the most executions that the probe scheduler runs at once: its
+   *     threads multiplied by its upper limit fraction of threads. The scan and extraction upper
+   *     limits are the same for their schedulers.
    */
   @Builder
   private ProbeCapacityJdbcCustomization(
       @NonNull ProbeCapacitySource capacitySource,
       @NonNull PlaybackProbeClaims playbackProbeClaims,
+      @NonNull SubtitleExtractionCapacitySource extractionCapacitySource,
       int probeSchedulerUpperLimit,
-      int scanSchedulerUpperLimit) {
+      int scanSchedulerUpperLimit,
+      int extractionSchedulerUpperLimit) {
     super(true, false);
     this.capacitySource = capacitySource;
     this.playbackProbeClaims = playbackProbeClaims;
+    this.extractionCapacitySource = extractionCapacitySource;
     this.probeSchedulerUpperLimit = probeSchedulerUpperLimit;
     this.scanSchedulerUpperLimit = scanSchedulerUpperLimit;
+    this.extractionSchedulerUpperLimit = extractionSchedulerUpperLimit;
   }
 
   @Override
@@ -86,6 +95,14 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
                 .keyframePacketScansToClaim(scanSchedulerUpperLimit - limit);
         yield super.createGenericSelectForUpdateQuery(
             tableName, Math.min(limit, scans), requiredAndCondition, orderByPriority);
+      }
+      case SubtitleExtractionScheduledTasks.TABLE_NAME -> {
+        var extractions =
+            extractionCapacitySource
+                .subtitleExtractionCapacity()
+                .extractionsToClaim(extractionSchedulerUpperLimit - limit);
+        yield super.createGenericSelectForUpdateQuery(
+            tableName, Math.min(limit, extractions), requiredAndCondition, orderByPriority);
       }
       default ->
           super.createGenericSelectForUpdateQuery(

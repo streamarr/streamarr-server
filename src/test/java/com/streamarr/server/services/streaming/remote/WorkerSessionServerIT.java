@@ -45,6 +45,7 @@ import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
+import com.streamarr.transcode.v1.AudioRenditionSegment;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
@@ -86,7 +87,6 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
@@ -123,7 +123,7 @@ class WorkerSessionServerIT {
   // Every entry takes the widest sint64 encoding, 10 bytes, so the test covers the largest
   // keyframe positions a worker can report for this many keyframes.
   private static final long WIDEST_KEYFRAME_TIME_DELTA = Long.MIN_VALUE;
-  // worker_session.proto states the largest session message the server accepts.
+  // ADR 0062 states the largest message that the server accepts on every call.
   private static final int SESSION_MESSAGE_LIMIT_BYTES = 131_072;
 
   @ParameterizedTest
@@ -704,7 +704,6 @@ class WorkerSessionServerIT {
         TranscodeRequest.builder()
             .sessionId(UUID.randomUUID())
             .sourcePath(Path.of("/media/movie.mkv"))
-            .framerate(OptionalDouble.of(23.976))
             .transcodeDecision(decision)
             .encoderPreset(EncoderPreset.FASTER)
             .build();
@@ -730,7 +729,6 @@ class WorkerSessionServerIT {
         TranscodeRequest.builder()
             .sessionId(UUID.randomUUID())
             .sourcePath(Path.of("/media/movie.mkv"))
-            .framerate(OptionalDouble.of(23.976))
             .transcodeDecision(fullTranscodeH264Decision().build())
             .targetSegmentDuration(6)
             .startSequenceNumber(2)
@@ -994,7 +992,6 @@ class WorkerSessionServerIT {
             TranscodeRequest.builder()
                 .sessionId(UUID.randomUUID())
                 .sourcePath(Path.of("/media/movie.mkv"))
-                .framerate(OptionalDouble.of(23.976))
                 .transcodeDecision(fullTranscodeH264Decision().build())
                 .encoderPreset(EncoderPreset.FASTER)
                 .pinnedEncoder(Optional.of(WorkerVerifiedEncoderFixture.libx264()))
@@ -1017,7 +1014,6 @@ class WorkerSessionServerIT {
     return TranscodeRequest.builder()
         .sessionId(UUID.randomUUID())
         .sourcePath(Path.of("/media/movie.mkv"))
-        .framerate(OptionalDouble.of(23.976))
         .transcodeDecision(decision.build())
         .encoderPreset(EncoderPreset.FASTER)
         .build();
@@ -1592,7 +1588,8 @@ class WorkerSessionServerIT {
                     .setSegmentName("segment0.ts")
                     .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP2T)
                     .build(),
-                metadata.toBuilder().setContentTypeValue(999).build());
+                metadata.toBuilder().setContentTypeValue(999).build(),
+                metadata.toBuilder().clearContent().build());
 
         invalidMetadata.forEach(
             unsafe ->
@@ -1627,6 +1624,43 @@ class WorkerSessionServerIT {
             .isFalse();
         assertThat(
                 segmentStore.segmentExists(fromProto(job.getStreamSessionId()), "720p/segment0.ts"))
+            .isFalse();
+      } finally {
+        shutdown(channel);
+      }
+    }
+  }
+
+  // The server stores no audio rendition yet (#503), so it must not keep a rendition's bytes as
+  // the variant's segment.
+  @Test
+  @DisplayName(
+      "Should refuse a segment of an audio rendition without storing bytes when handling a worker"
+          + " session")
+  void shouldRefuseASegmentOfAnAudioRenditionWithoutStoringBytesWhenHandlingWorkerSession()
+      throws Exception {
+    var segmentStore = new FakeSegmentStore();
+    try (var server = server(segmentStore)) {
+      server.start();
+      var channel = workerChannel(server.port());
+
+      var identity = workerIdentity(UUID.randomUUID());
+      try (var worker = connect(channel, identity)) {
+        var workerSession = worker.nextResponse().getSessionAccepted();
+        var job = variantJob();
+        assertThat(server.dispatch(job)).isPresent();
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
+        var segment =
+            segmentMetadata(workerSession, identity, job)
+                .setContentLengthBytes(1)
+                .setAudioRenditionSegment(AudioRenditionSegment.newBuilder().setStreamIndex(1))
+                .build();
+
+        assertUploadRejectedAsInvalidMetadata(upload(channel, segment, new byte[] {1}));
+
+        assertThat(
+                segmentStore.segmentExists(
+                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         shutdown(channel);
@@ -1792,7 +1826,6 @@ class WorkerSessionServerIT {
             .sessionId(UUID.randomUUID())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
-            .framerate(OptionalDouble.of(23.976))
             .transcodeDecision(StreamSessionFixture.remuxDecision())
             .width(1920)
             .height(1080)

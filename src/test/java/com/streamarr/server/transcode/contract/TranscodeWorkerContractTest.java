@@ -31,17 +31,21 @@ import com.streamarr.transcode.v1.FieldOrder;
 import com.streamarr.transcode.v1.Fraction;
 import com.streamarr.transcode.v1.HeldBackJobAttempt;
 import com.streamarr.transcode.v1.HoldBackCommand;
+import com.streamarr.transcode.v1.HoldBackJobAttempts;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MediaSourceRef;
+import com.streamarr.transcode.v1.PauseJobAttempts;
 import com.streamarr.transcode.v1.Presence;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbePriority;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.ProbeStreamInfo;
+import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
+import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadLimitReached;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -69,15 +73,11 @@ import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.MethodDescriptor.MethodType;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -88,17 +88,19 @@ import org.junit.jupiter.api.Test;
 class TranscodeWorkerContractTest {
   @Test
   @DisplayName(
-      "Should expose only the worker session, segment upload and probe report calls when"
+      "Should expose only the worker session, segment upload and the two report calls when"
           + " validating the protocol")
-  void shouldExposeOnlyTheWorkerSessionSegmentUploadAndProbeReportCallsWhenValidatingProtocol() {
+  void shouldExposeOnlyTheWorkerSessionSegmentUploadAndTheTwoReportCallsWhenValidatingProtocol() {
     var service = TranscodeWorkerServiceGrpc.getServiceDescriptor();
 
-    assertThat(service.getMethods()).hasSize(3);
+    assertThat(service.getMethods()).hasSize(4);
     assertThat(TranscodeWorkerServiceGrpc.getEstablishWorkerSessionMethod().getType())
         .isEqualTo(MethodType.BIDI_STREAMING);
     assertThat(TranscodeWorkerServiceGrpc.getUploadSegmentMethod().getType())
         .isEqualTo(MethodType.CLIENT_STREAMING);
     assertThat(TranscodeWorkerServiceGrpc.getReportProbeAttemptMethod().getType())
+        .isEqualTo(MethodType.CLIENT_STREAMING);
+    assertThat(TranscodeWorkerServiceGrpc.getReportSubtitleExtractionAttemptMethod().getType())
         .isEqualTo(MethodType.CLIENT_STREAMING);
   }
 
@@ -621,7 +623,6 @@ class TranscodeWorkerContractTest {
             .setExecution(
                 TranscodeExecution.newBuilder()
                     .setStartSequenceNumber(11)
-                    .setSeekPositionSeconds(66)
                     .setSeekPosition(keyframeBeforeLastKeyframe)
                     .setMediaSegmentCount(14)
                     .setAdvertisedEnd(Duration.newBuilder().setSeconds(84)))
@@ -630,7 +631,6 @@ class TranscodeWorkerContractTest {
     var decoded = VariantJob.parseFrom(job.toByteArray()).getExecution();
 
     assertThat(decoded.getSeekPosition()).isEqualTo(keyframeBeforeLastKeyframe.build());
-    assertThat(decoded.getSeekPositionSeconds()).isEqualTo(66);
     assertThat(decoded.getStartSequenceNumber()).isEqualTo(11);
   }
 
@@ -789,21 +789,23 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should carry the stream and the read position with the failure when an attempt can't stand in for a stream that delivered no sample")
-  void shouldCarryTheStreamAndTheReadPositionWithTheFailureWhenAttemptCannotStandInForStream()
+      "Should carry every stream that delivered no sample, each with its read position, with the"
+          + " failure when an attempt can't stand in for them")
+  void shouldCarryEveryStreamThatDeliveredNoSampleWithTheFailureWhenAttemptCannotStandInForThem()
       throws Exception {
+    var readFrom = Duration.newBuilder().setSeconds(30).setNanos(30_000_000).build();
     var copiedAudio =
-        SourceStreamWithoutSamples.newBuilder()
-            .setStreamIndex(0)
-            .setReadFrom(Duration.newBuilder().setSeconds(30).setNanos(30_000_000))
-            .build();
+        SourceStreamWithoutSamples.newBuilder().setStreamIndex(1).setReadFrom(readFrom).build();
+    var commentary =
+        SourceStreamWithoutSamples.newBuilder().setStreamIndex(2).setReadFrom(readFrom).build();
     var failed =
         EstablishWorkerSessionRequest.newBuilder()
             .setJobAttemptFailed(
                 JobAttemptFailed.newBuilder()
                     .setJobAttemptId(uuid(UUID.randomUUID()))
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES)
-                    .setStreamWithoutSamples(copiedAudio))
+                    .addStreamsWithoutSamples(copiedAudio)
+                    .addStreamsWithoutSamples(commentary))
             .build();
 
     var parsed =
@@ -811,9 +813,26 @@ class TranscodeWorkerContractTest {
 
     assertThat(parsed.getFailure())
         .isEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES);
-    assertThat(parsed.getStreamWithoutSamples()).isEqualTo(copiedAudio);
-    assertThat(parsed.getStreamWithoutSamples().hasStreamIndex()).isTrue();
-    assertThat(JobAttemptFailed.getDefaultInstance().hasStreamWithoutSamples()).isFalse();
+    assertThat(parsed.getStreamsWithoutSamplesList()).containsExactly(copiedAudio, commentary);
+    assertThat(JobAttemptFailed.getDefaultInstance().getStreamsWithoutSamplesList()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should reserve the number and name of the single stream without samples when the failure"
+          + " lists every such stream")
+  void shouldReserveTheNumberAndNameOfTheSingleStreamWithoutSamplesWhenTheFailureListsEveryOne() {
+    var failed = JobAttemptFailed.getDescriptor();
+    var declared = failed.toProto();
+
+    assertThat(failed.findFieldByNumber(3)).isNull();
+    assertThat(failed.findFieldByName("stream_without_samples")).isNull();
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
+                .boxed())
+        .containsExactly(3);
+    assertThat(declared.getReservedNameList()).containsExactly("stream_without_samples");
   }
 
   @Test
@@ -867,7 +886,7 @@ class TranscodeWorkerContractTest {
     var readFrom = withoutSamples.findFieldByName("read_from");
     var completedReport =
         JobAttemptCompleted.getDescriptor().findFieldByName("streams_without_samples");
-    var failedReport = JobAttemptFailed.getDescriptor().findFieldByName("stream_without_samples");
+    var failedReport = JobAttemptFailed.getDescriptor().findFieldByName("streams_without_samples");
 
     assertThat(streamIndex.getNumber()).isEqualTo(1);
     assertThat(streamIndex.getType()).isEqualTo(Type.UINT32);
@@ -877,8 +896,8 @@ class TranscodeWorkerContractTest {
     assertThat(completedReport.getNumber()).isEqualTo(4);
     assertThat(completedReport.isRepeated()).isTrue();
     assertThat(completedReport.getMessageType()).isEqualTo(withoutSamples);
-    assertThat(failedReport.getNumber()).isEqualTo(3);
-    assertThat(failedReport.isRepeated()).isFalse();
+    assertThat(failedReport.getNumber()).isEqualTo(4);
+    assertThat(failedReport.isRepeated()).isTrue();
     assertThat(failedReport.getMessageType()).isEqualTo(withoutSamples);
     assertThat(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES.getNumber())
         .isEqualTo(7);
@@ -955,6 +974,27 @@ class TranscodeWorkerContractTest {
             range ->
                 assertThat(9).isGreaterThanOrEqualTo(range.getStart()).isLessThan(range.getEnd()));
     assertThat(declared.getReservedNameList()).contains("segment_start_slots");
+  }
+
+  @Test
+  @DisplayName(
+      "Should reserve the numbers and names of the whole-second seek position and the decimal frame"
+          + " rate when the exact execution fields replace them")
+  void
+      shouldReserveNumbersAndNamesOfWholeSecondSeekAndDecimalFrameRateWhenExactFieldsReplaceThem() {
+    var execution = TranscodeExecution.getDescriptor();
+    var declared = execution.toProto();
+
+    assertThat(execution.findFieldByNumber(1)).isNull();
+    assertThat(execution.findFieldByNumber(3)).isNull();
+    assertThat(execution.findFieldByName("seek_position_seconds")).isNull();
+    assertThat(execution.findFieldByName("framerate")).isNull();
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
+                .boxed())
+        .contains(1, 3);
+    assertThat(declared.getReservedNameList()).contains("seek_position_seconds", "framerate");
   }
 
   // An older worker reads only seek_position and ignores field 12, so it keeps reading from its own
@@ -1038,20 +1078,21 @@ class TranscodeWorkerContractTest {
   }
 
   @Test
-  @DisplayName("Should distinguish short copied audio from failed video when an attempt fails")
-  void shouldDistinguishShortCopiedAudioFromFailedVideoWhenAnAttemptFails() throws Exception {
-    var failure =
-        JobAttemptFailed.newBuilder()
-            .setJobAttemptId(uuid(UUID.randomUUID()))
-            .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT)
-            .build();
+  @DisplayName(
+      "Should reserve the number and name of the copied audio failure when the contract retires it")
+  void shouldReserveTheNumberAndNameOfTheCopiedAudioFailureWhenTheContractRetiresIt() {
+    var failures = JobAttemptFailure.getDescriptor();
+    var declared = failures.toProto();
 
-    var parsed = JobAttemptFailed.parseFrom(failure.toByteArray());
-
-    assertThat(parsed.getFailure())
-        .isEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT)
-        .isNotEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
-    assertThat(parsed.getFailureValue()).isEqualTo(11);
+    assertThat(failures.findValueByNumber(11)).isNull();
+    assertThat(failures.findValueByName("JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT")).isNull();
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.rangeClosed(range.getStart(), range.getEnd()))
+                .boxed())
+        .contains(11);
+    assertThat(declared.getReservedNameList())
+        .contains("JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT");
   }
 
   @Test
@@ -1189,6 +1230,7 @@ class TranscodeWorkerContractTest {
 
     assertThat(parsed.getKeyframeSearchBytesRead()).isEqualTo(268_435_456L);
     assertThat(parsed.hasOutputEnd()).isFalse();
+    assertThat(parsed.hasFfmpegBytesRead()).isFalse();
   }
 
   @Test
@@ -1206,7 +1248,29 @@ class TranscodeWorkerContractTest {
 
     assertThat(parsed.getFfmpegBytesRead()).isEqualTo(3_005_026_741L);
     assertThat(parsed.hasOutputEnd()).isFalse();
+    assertThat(parsed.hasKeyframeSearchBytesRead()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a count of zero bytes apart from no count when an attempt reports its progress")
+  void shouldTellACountOfZeroBytesApartFromNoCountWhenAnAttemptReportsItsProgress()
+      throws Exception {
+    var countedNothingYet =
+        JobAttemptProgress.newBuilder()
+            .setJobAttemptId(uuid(UUID.randomUUID()))
+            .setKeyframeSearchBytesRead(0)
+            .setFfmpegBytesRead(0)
+            .build();
+
+    var parsed = JobAttemptProgress.parseFrom(countedNothingYet.toByteArray());
+
+    assertThat(parsed.hasKeyframeSearchBytesRead()).isTrue();
     assertThat(parsed.getKeyframeSearchBytesRead()).isZero();
+    assertThat(parsed.hasFfmpegBytesRead()).isTrue();
+    assertThat(parsed.getFfmpegBytesRead()).isZero();
+    assertThat(JobAttemptProgress.getDefaultInstance().hasKeyframeSearchBytesRead()).isFalse();
+    assertThat(JobAttemptProgress.getDefaultInstance().hasFfmpegBytesRead()).isFalse();
   }
 
   @Test
@@ -1229,11 +1293,13 @@ class TranscodeWorkerContractTest {
     assertThat(progress.findFieldByName("keyframe_search_bytes_read").getNumber()).isEqualTo(3);
     assertThat(progress.findFieldByName("keyframe_search_bytes_read").getType())
         .isEqualTo(Type.UINT64);
+    assertThat(progress.findFieldByName("keyframe_search_bytes_read").hasPresence()).isTrue();
     assertThat(progress.findFieldByName("ffmpeg_bytes_read"))
         .as("the field that counts the bytes that an attempt's FFmpeg has read")
         .isNotNull();
     assertThat(progress.findFieldByName("ffmpeg_bytes_read").getNumber()).isEqualTo(4);
     assertThat(progress.findFieldByName("ffmpeg_bytes_read").getType()).isEqualTo(Type.UINT64);
+    assertThat(progress.findFieldByName("ffmpeg_bytes_read").hasPresence()).isTrue();
   }
 
   @Test
@@ -1298,11 +1364,6 @@ class TranscodeWorkerContractTest {
         .setLeastSignificantBits(value.getLeastSignificantBits())
         .build();
   }
-
-  private static final Path WORKER_SESSION_PROTO =
-      Path.of("src/main/protobuf/streamarr/transcode/v1/worker_session.proto");
-  private static final Pattern DOCUMENTED_LAYOUT =
-      Pattern.compile("// (\\S+): ([A-Z+]+)\\.\\R\\s*(AUDIO_CHANNEL_LAYOUT_\\w+) = \\d+;");
 
   @Test
   @DisplayName(
@@ -1489,64 +1550,6 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should document each layout's FFmpeg name and channel order when publishing the channel layout contract")
-  void shouldDocumentEachLayoutsFfmpegNameAndChannelOrderWhenPublishingChannelLayoutContract()
-      throws Exception {
-    var proto = Files.readString(WORKER_SESSION_PROTO);
-
-    var documented =
-        DOCUMENTED_LAYOUT
-            .matcher(proto)
-            .results()
-            .collect(
-                Collectors.toMap(
-                    match -> AudioChannelLayout.valueOf(match.group(3)),
-                    match -> match.group(1) + ": " + match.group(2)));
-
-    // ffmpeg -layouts of FFmpeg 8.1.3 in the pinned worker image lists these names and orders.
-    assertThat(documented)
-        .containsExactlyInAnyOrderEntriesOf(
-            Map.ofEntries(
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_MONO, "mono: FC"),
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO, "stereo: FL+FR"),
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_TWO_POINT_ONE, "2.1: FL+FR+LFE"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO, "3.0: FL+FR+FC"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO_BACK,
-                    "3.0(back): FL+FR+BC"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FOUR_POINT_ZERO, "4.0: FL+FR+FC+BC"),
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD, "quad: FL+FR+BL+BR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD_SIDE, "quad(side): FL+FR+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO, "5.0: FL+FR+FC+BL+BR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO_SIDE,
-                    "5.0(side): FL+FR+FC+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE,
-                    "5.1: FL+FR+FC+LFE+BL+BR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE_SIDE,
-                    "5.1(side): FL+FR+FC+LFE+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE,
-                    "6.1: FL+FR+FC+LFE+BC+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE_BACK,
-                    "6.1(back): FL+FR+FC+LFE+BL+BR+BC"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE,
-                    "7.1: FL+FR+FC+LFE+BL+BR+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE_WIDE,
-                    "7.1(wide): FL+FR+FC+LFE+BL+BR+FLC+FRC")));
-  }
-
-  @Test
-  @DisplayName(
       "Should carry the output sample rate and bit depth when a job resamples hi-res lossless audio to 48 kHz")
   void shouldCarryOutputSampleRateAndBitDepthWhenJobResamplesHiResLosslessAudioTo48Khz()
       throws Exception {
@@ -1657,6 +1660,95 @@ class TranscodeWorkerContractTest {
             tuple("target", 1, false, WorkerIdentity.getDescriptor().getFullName()),
             tuple("job_attempt_ids", 2, true, Uuid.getDescriptor().getFullName()),
             tuple("hold_limit", 3, false, Duration.getDescriptor().getFullName()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should carry every job attempt to pause and the hold limit in the pause action when the"
+          + " server sends a seek's yield command")
+  void shouldCarryEveryJobAttemptToPauseAndTheHoldLimitInThePauseActionWhenServerSendsSeeksYield()
+      throws Exception {
+    var steady = uuid(UUID.randomUUID());
+    var otherSteady = uuid(UUID.randomUUID());
+    var holdLimit = Duration.newBuilder().setSeconds(3).build();
+    var command =
+        EstablishWorkerSessionResponse.newBuilder()
+            .setYieldToSeek(
+                YieldToSeekCommand.newBuilder()
+                    .setTarget(workerIdentity())
+                    .setPause(
+                        PauseJobAttempts.newBuilder()
+                            .addJobAttemptIds(steady)
+                            .addJobAttemptIds(otherSteady)
+                            .setHoldLimit(holdLimit)))
+            .build();
+
+    var parsed = EstablishWorkerSessionResponse.parseFrom(command.toByteArray()).getYieldToSeek();
+
+    assertThat(parsed.getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.PAUSE);
+    assertThat(parsed.getPause().getJobAttemptIdsList()).containsExactly(steady, otherSteady);
+    assertThat(parsed.getPause().getHoldLimit()).isEqualTo(holdLimit);
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a resume of every paused job attempt apart from a command that carries only the"
+          + " list and the hold limit when the seek's first segment is delivered")
+  void
+      shouldTellAResumeOfEveryPausedJobAttemptApartFromOnlyTheListWhenSeeksFirstSegmentIsDelivered()
+          throws Exception {
+    var resume =
+        YieldToSeekCommand.newBuilder()
+            .setTarget(workerIdentity())
+            .setResume(ResumePausedJobAttempts.getDefaultInstance())
+            .build();
+    var withoutAction =
+        YieldToSeekCommand.newBuilder()
+            .setTarget(workerIdentity())
+            .addJobAttemptIds(uuid(UUID.randomUUID()))
+            .setHoldLimit(Duration.newBuilder().setSeconds(3))
+            .build();
+
+    var parsedResume = YieldToSeekCommand.parseFrom(resume.toByteArray());
+    var parsedWithoutAction = YieldToSeekCommand.parseFrom(withoutAction.toByteArray());
+
+    assertThat(parsedResume.getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.RESUME);
+    assertThat(parsedWithoutAction.getActionCase())
+        .isEqualTo(YieldToSeekCommand.ActionCase.ACTION_NOT_SET);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when publishing the"
+          + " yield command's actions")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingTheYieldActions() {
+    var yieldToSeek = YieldToSeekCommand.getDescriptor();
+    var pause = PauseJobAttempts.getDescriptor();
+
+    assertThat(yieldToSeek.getOneofs())
+        .singleElement()
+        .satisfies(
+            action -> {
+              assertThat(action.getName()).isEqualTo("action");
+              assertThat(action.getFields())
+                  .extracting(
+                      FieldDescriptor::getName,
+                      FieldDescriptor::getNumber,
+                      field -> field.getMessageType().getFullName())
+                  .containsExactly(
+                      tuple("pause", 4, pause.getFullName()),
+                      tuple("resume", 5, ResumePausedJobAttempts.getDescriptor().getFullName()));
+            });
+    assertThat(pause.getFields())
+        .extracting(
+            FieldDescriptor::getName,
+            FieldDescriptor::getNumber,
+            FieldDescriptor::isRepeated,
+            field -> field.getMessageType().getFullName())
+        .containsExactly(
+            tuple("job_attempt_ids", 1, true, Uuid.getDescriptor().getFullName()),
+            tuple("hold_limit", 2, false, Duration.getDescriptor().getFullName()));
+    assertThat(ResumePausedJobAttempts.getDescriptor().getFields()).isEmpty();
   }
 
   @Test
@@ -1796,6 +1888,91 @@ class TranscodeWorkerContractTest {
             tuple("job_attempts", 2, true, heldBack.getFullName()),
             tuple("job_attempt_id", 1, false, Uuid.getDescriptor().getFullName()),
             tuple("release_after", 2, false, Duration.getDescriptor().getFullName()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should carry every held-back job attempt with its release time in the hold action when the"
+          + " server sends a hold-back command")
+  void shouldCarryEveryHeldBackJobAttemptWithItsReleaseTimeInTheHoldActionWhenServerSendsHoldBack()
+      throws Exception {
+    var ahead = uuid(UUID.randomUUID());
+    var fartherAhead = uuid(UUID.randomUUID());
+    var command =
+        EstablishWorkerSessionResponse.newBuilder()
+            .setHoldBack(
+                HoldBackCommand.newBuilder()
+                    .setTarget(workerIdentity())
+                    .setHold(
+                        HoldBackJobAttempts.newBuilder()
+                            .addJobAttempts(heldBack(ahead, 12))
+                            .addJobAttempts(heldBack(fartherAhead, 40))))
+            .build();
+
+    var parsed = EstablishWorkerSessionResponse.parseFrom(command.toByteArray()).getHoldBack();
+
+    assertThat(parsed.getActionCase()).isEqualTo(HoldBackCommand.ActionCase.HOLD);
+    assertThat(parsed.getHold().getJobAttemptsList())
+        .containsExactly(heldBack(ahead, 12), heldBack(fartherAhead, 40));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a release of every held-back job attempt apart from a command that carries only"
+          + " the list when the server holds nothing back")
+  void shouldTellAReleaseOfEveryHeldBackJobAttemptApartFromOnlyTheListWhenServerHoldsNothingBack()
+      throws Exception {
+    var release =
+        HoldBackCommand.newBuilder()
+            .setTarget(workerIdentity())
+            .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance())
+            .build();
+    var withoutAction =
+        HoldBackCommand.newBuilder()
+            .setTarget(workerIdentity())
+            .addJobAttempts(heldBack(uuid(UUID.randomUUID()), 12))
+            .build();
+
+    var parsedRelease = HoldBackCommand.parseFrom(release.toByteArray());
+    var parsedWithoutAction = HoldBackCommand.parseFrom(withoutAction.toByteArray());
+
+    assertThat(parsedRelease.getActionCase()).isEqualTo(HoldBackCommand.ActionCase.RELEASE);
+    assertThat(parsedWithoutAction.getActionCase())
+        .isEqualTo(HoldBackCommand.ActionCase.ACTION_NOT_SET);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when publishing the"
+          + " hold-back command's actions")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingTheHoldBackActions() {
+    var holdBack = HoldBackCommand.getDescriptor();
+    var hold = HoldBackJobAttempts.getDescriptor();
+
+    assertThat(holdBack.getOneofs())
+        .singleElement()
+        .satisfies(
+            action -> {
+              assertThat(action.getName()).isEqualTo("action");
+              assertThat(action.getFields())
+                  .extracting(
+                      FieldDescriptor::getName,
+                      FieldDescriptor::getNumber,
+                      field -> field.getMessageType().getFullName())
+                  .containsExactly(
+                      tuple("hold", 3, hold.getFullName()),
+                      tuple(
+                          "release", 4, ReleaseHeldBackJobAttempts.getDescriptor().getFullName()));
+            });
+    assertThat(hold.getFields())
+        .extracting(
+            FieldDescriptor::getName,
+            FieldDescriptor::getNumber,
+            FieldDescriptor::isRepeated,
+            field -> field.getMessageType().getFullName())
+        .containsExactly(
+            tuple("job_attempts", 1, true, HeldBackJobAttempt.getDescriptor().getFullName()));
+    assertThat(ReleaseHeldBackJobAttempts.getDescriptor().getFields()).isEmpty();
   }
 
   private static HeldBackJobAttempt heldBack(Uuid jobAttemptId, long releaseAfterSeconds) {

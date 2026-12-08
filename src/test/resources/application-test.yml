@@ -5,6 +5,9 @@ spring:
       # PausedContextConnectionRelease closes a paused context's connections; a zero minimum
       # keeps the pool from reopening them.
       minimum-idle: 0
+      # Keepalive returns a connection it checked to the pool even when a pause evicted it
+      # meanwhile.
+      keepalive-time: 0
 
 auth:
   token:
@@ -49,6 +52,11 @@ db-scheduler:
   enabled: false
   # Schedulers find an execution stored by another client at their next poll, so poll often.
   polling-interval: 100ms
+
+# Integration tests request the subtitle extractions they need. A startup backfill would add the
+# extraction of every probed file left by earlier tests.
+subtitle-extraction:
+  backfill-at-startup: false
 
 # Scans that wait for their probes check stored results often, so tests finish soon after a result.
 probe:

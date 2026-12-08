@@ -60,6 +60,43 @@ class WorkerSessionAcceptedLimitsTest {
 
   @Test
   @DisplayName(
+      "Should state its default subtitle report limits when it accepts a worker session and no"
+          + " limit is configured")
+  void shouldStateItsDefaultSubtitleReportLimitsWhenItAcceptsAWorkerSessionAndNoLimitIsConfigured()
+      throws Exception {
+    var accepted = acceptedBy(WorkerSessionServerConfiguration.builder().build());
+
+    assertThat(accepted.hasSubtitleDocumentLengthLimitBytes()).isTrue();
+    assertThat(accepted.getSubtitleDocumentLengthLimitBytes()).isEqualTo(32L * 1024 * 1024);
+    assertThat(accepted.hasSubtitleFontLengthLimitBytes()).isTrue();
+    assertThat(accepted.getSubtitleFontLengthLimitBytes()).isEqualTo(64L * 1024 * 1024);
+    assertThat(accepted.getSubtitleExtractionTrackLimit()).isEqualTo(256);
+    assertThat(accepted.getSubtitleReportDataLengthLimitBytes()).isEqualTo(65_536);
+    assertThat(accepted.getSubtitleFontFileNameLengthLimitBytes()).isEqualTo(512);
+    assertThat(accepted.getSubtitleFontMediaTypeLengthLimitBytes()).isEqualTo(512);
+  }
+
+  @Test
+  @DisplayName(
+      "Should state the subtitle length limits that it enforces when a ServerAdmin configures"
+          + " them")
+  void shouldStateTheSubtitleLengthLimitsThatItEnforcesWhenAServerAdminConfiguresThem()
+      throws Exception {
+    var limits =
+        SubtitleReportLimits.builder()
+            .documentLengthLimitBytes(1_024)
+            .fontLengthLimitBytes(2_048)
+            .build();
+
+    var accepted =
+        acceptedBy(WorkerSessionServerConfiguration.builder().subtitleReportLimits(limits).build());
+
+    assertThat(accepted.getSubtitleDocumentLengthLimitBytes()).isEqualTo(1_024);
+    assertThat(accepted.getSubtitleFontLengthLimitBytes()).isEqualTo(2_048);
+  }
+
+  @Test
+  @DisplayName(
       "Should leave one connection's calls to the worker session, the segment uploads and the"
           + " report calls when it states their limits")
   void

@@ -9,6 +9,7 @@ import com.streamarr.server.repositories.media.LearnedStreamEndRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.events.library.MediaFileProbeTaskRequested;
+import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -173,16 +174,19 @@ public class PlaybackProbeService {
   }
 
   // Playback reads the file's stored outcome with the stream end times that job attempts learned
-  // and that a keyframe packet scan read for the same source file (ADR 0037, early ends).
+  // and that a keyframe packet scan read for the same source file (ADR 0037, early ends). The
+  // announcement moves the file's subtitle extraction ahead of the rest.
   private Outcome<MediaProbe, CreateStreamSessionRejection> playable(
       UUID mediaFileId, PersistedProbeOutcome stored) {
     return switch (stored.outcome()) {
-      case ProbeOutcome.Success success ->
-          Outcome.accepted(
-              success.mediaProbe().toBuilder()
-                  .sourceSnapshot(Optional.of(stored.snapshot()))
-                  .build()
-                  .withLearnedEndTimes(learnedStreamEnds.findFor(mediaFileId, stored.snapshot())));
+      case ProbeOutcome.Success success -> {
+        eventPublisher.publishEvent(new PlayableMediaFileRequestedEvent(mediaFileId));
+        yield Outcome.accepted(
+            success.mediaProbe().toBuilder()
+                .sourceSnapshot(Optional.of(stored.snapshot()))
+                .build()
+                .withLearnedEndTimes(learnedStreamEnds.findFor(mediaFileId, stored.snapshot())));
+      }
       case ProbeOutcome.Failure(var reason) ->
           Outcome.rejected(new CreateStreamSessionRejection.ProbeFailed(reason));
     };

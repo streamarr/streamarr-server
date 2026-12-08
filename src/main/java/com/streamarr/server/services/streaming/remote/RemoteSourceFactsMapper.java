@@ -7,7 +7,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 // Maps the source facts that probe version 7 adds: a video stream's sample entry and the file's
-// major brand. The contract states each as four printable ASCII characters.
+// major brand. Each is four printable ASCII characters.
 final class RemoteSourceFactsMapper {
 
   private static final Pattern FOUR_PRINTABLE_CHARACTERS = Pattern.compile("[ -~]{4}");

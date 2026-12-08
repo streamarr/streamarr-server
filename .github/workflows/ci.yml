@@ -59,7 +59,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify the Flyway migration order check
+      - name: Set up Buf
+        uses: bufbuild/buf-action@85aebf73123b5c15fd5528aaecbf9129cddf7fa7 # v1.6.0
+        with:
+          version: '1.71.0'
+          setup_only: true
+
+      - name: Verify the Flyway migration order and Protobuf oneof move checks
         run: python3 -m unittest discover -s .github/actions/test -p 'test_*.py'
 
       - name: Reject added Flyway migrations at or below the base branch
@@ -67,12 +73,6 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.base_ref }}
         run: python3 .github/actions/flyway-migration-order.py "${BASE_BRANCH}"
-
-      - name: Set up Buf
-        uses: bufbuild/buf-action@85aebf73123b5c15fd5528aaecbf9129cddf7fa7 # v1.6.0
-        with:
-          version: '1.71.0'
-          setup_only: true
 
       - name: Validate Protobuf contract
         run: |
@@ -85,6 +85,7 @@ jobs:
           if git ls-tree -r --name-only "${{ github.event.pull_request.base.sha }}" -- src/main/protobuf | grep -q '\.proto$'; then
             git branch --force buf-base "${{ github.event.pull_request.base.sha }}"
             buf breaking --against '.git#branch=buf-base'
+            python3 .github/actions/protobuf-oneof-moves.py buf-base
           fi
 
       - name: Verify deployment image configuration

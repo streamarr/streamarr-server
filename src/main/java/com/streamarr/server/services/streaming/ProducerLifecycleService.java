@@ -26,7 +26,6 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -1706,7 +1705,6 @@ public class ProducerLifecycleService {
       request.width(variant.get().width());
       request.height(variant.get().height());
       request.bitrate(variant.get().videoBitrate());
-      request.framerate(OptionalDouble.of(frameRate.toDouble()));
       request.outputFrameRate(Optional.of(frameRate));
       return request.build();
     }
@@ -2010,7 +2008,6 @@ public class ProducerLifecycleService {
 
   private TranscodeRequest.TranscodeRequestBuilder baseRequest(
       StreamSession session, String variantLabel, int startSequenceNumber) {
-    var frameRate = session.getTranscodeDecision().outputFrameRate();
     var timeline = timelineOf(session);
     var readTime = timeline.lastKeyframeReadTime(startSequenceNumber);
     return TranscodeRequest.builder()
@@ -2018,16 +2015,11 @@ public class ProducerLifecycleService {
         .variantLabel(variantLabel)
         .pinnedEncoder(session.getPinnedEncoder(variantLabel))
         .sourcePath(session.getSourcePath())
-        .seekPosition(timeline.mediaSegmentStartSeconds(startSequenceNumber))
         .keyframeSeekPosition(timeline.keyframeSeekPosition(startSequenceNumber))
         .readFromLastKeyframePresentingAtOrBefore(readTime)
         .videoEnd(readTime.flatMap(_ -> session.getMediaProbe().scannedVideoEnd()))
         .exactSegmentStarts(MediaSegmentTimelines.exactSegmentStartsOf(session, timeline))
         .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
-        .framerate(
-            frameRate
-                .map(rate -> OptionalDouble.of(rate.toDouble()))
-                .orElseGet(OptionalDouble::empty))
         .transcodeDecision(session.getTranscodeDecision())
         .startSequenceNumber(startSequenceNumber)
         .mediaSegmentCount(timeline.mediaSegmentCount())

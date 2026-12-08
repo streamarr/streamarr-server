@@ -9,7 +9,6 @@ import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
-import com.streamarr.server.exceptions.ProbeCancelledException;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
@@ -236,20 +235,6 @@ class RemoteProbeResultMapperTest {
         .hasMessage("The worker had no free unit of the probe's capacity when the probe arrived");
   }
 
-  @Test
-  @DisplayName("Should report no failure reason when the worker cancels the probe")
-  void shouldReportNoFailureReasonWhenWorkerCancelsProbe() {
-    var mapper = new RemoteProbeResultMapper();
-    var result =
-        ProbeAttemptResult.newBuilder().setFailure(ProbeFailure.PROBE_FAILURE_CANCELLED).build();
-    var report = reportOf(result);
-
-    assertThatThrownBy(() -> mapper.map(report))
-        .isInstanceOf(ProbeCancelledException.class)
-        .isNotInstanceOf(ProbeExecutionException.class)
-        .hasMessageContaining(ProbeFailure.PROBE_FAILURE_CANCELLED.name());
-  }
-
   @ParameterizedTest
   @MethodSource("unspecifiedOutcomes")
   @DisplayName(
@@ -272,13 +257,17 @@ class RemoteProbeResultMapperTest {
         ProbeAttemptResult.newBuilder().setFailureValue(0).build());
   }
 
-  // A newer worker may report a failure that this server does not know yet.
-  @Test
+  // A newer worker may report a failure that this server does not know yet, and 6 is the retired
+  // cancelled failure.
+  @ParameterizedTest
+  @ValueSource(ints = {6, 999})
   @DisplayName(
-      "Should report a retryable temporary failure when the worker failure is unrecognized")
-  void shouldReportARetryableTemporaryFailureWhenTheWorkerFailureIsUnrecognized() {
+      "Should report a retryable temporary failure when the worker failure is unrecognized or"
+          + " retired")
+  void shouldReportARetryableTemporaryFailureWhenTheWorkerFailureIsUnrecognizedOrRetired(
+      int failure) {
     var mapper = new RemoteProbeResultMapper();
-    var report = reportOf(ProbeAttemptResult.newBuilder().setFailureValue(999).build());
+    var report = reportOf(ProbeAttemptResult.newBuilder().setFailureValue(failure).build());
 
     assertThatThrownBy(() -> mapper.map(report))
         .isNotInstanceOf(ProbeContractViolationException.class)

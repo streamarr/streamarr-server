@@ -54,7 +54,6 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -158,7 +157,6 @@ class RemoteVariantJobMapperTest {
             .sessionId(UUID.randomUUID())
             .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
             .variantLabel(StreamSession.defaultVariant())
-            .framerate(OptionalDouble.of(24))
             .transcodeDecision(
                 TranscodeDecision.builder()
                     .transcodeMode(TranscodeMode.FULL_TRANSCODE)
@@ -577,8 +575,8 @@ class RemoteVariantJobMapperTest {
             com.streamarr.server.domain.streaming.CompatibleBase.PQ,
             com.streamarr.server.domain.streaming.EncodeFormat.hdr(VideoRange.PQ));
 
-    var first = mapper.map(hdr10.seekPosition(0).build()).getDecision().getVideo();
-    var later = mapper.map(hdr10.seekPosition(600).build()).getDecision().getVideo();
+    var first = mapper.map(hdr10.startSequenceNumber(0).build()).getDecision().getVideo();
+    var later = mapper.map(hdr10.startSequenceNumber(100).build()).getDecision().getVideo();
 
     assertThat(first.getOutputDynamicRange().getCompatibleBase())
         .isEqualTo(CompatibleBase.COMPATIBLE_BASE_PQ);
@@ -1679,7 +1677,6 @@ class RemoteVariantJobMapperTest {
             .build();
     var request =
         encodeAttempt("h264")
-            .framerate(OptionalDouble.of(60_000.0 / 1_001))
             .transcodeDecision(
                 TranscodeDecision.builder()
                     .transcodeMode(TranscodeMode.FULL_TRANSCODE)
@@ -1892,7 +1889,6 @@ class RemoteVariantJobMapperTest {
         .sessionId(UUID.randomUUID())
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .variantLabel("1080p")
-        .framerate(OptionalDouble.of(60))
         .width(1920)
         .height(1080)
         .bitrate(5_000_000L)
@@ -1967,7 +1963,6 @@ class RemoteVariantJobMapperTest {
         .sessionId(UUID.randomUUID())
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .variantLabel(StreamSession.defaultVariant())
-        .seekPosition(600)
         .startSequenceNumber(100)
         .mediaSegmentCount(1_200)
         .transcodeDecision(copyDecisionBuilder().build())
