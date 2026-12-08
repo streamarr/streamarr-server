@@ -4,11 +4,13 @@ import static com.streamarr.server.domain.streaming.RenditionCharacteristic.DESC
 import static com.streamarr.server.domain.streaming.RenditionCharacteristic.DESCRIBES_VIDEO;
 import static com.streamarr.server.domain.streaming.RenditionCharacteristic.TRANSCRIBES_SPOKEN_DIALOG;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
@@ -398,6 +400,14 @@ class RenditionNamesTest {
     void shouldNameNoRenditionWhenTheGroupHasNoTracks() {
       assertThat(RenditionNames.forSubtitleTracks(List.of())).isEmpty();
     }
+
+    @Test
+    @DisplayName("Should reject the group when it is missing")
+    void shouldRejectTheGroupWhenItIsMissing() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> RenditionNames.forSubtitleTracks(null))
+          .withMessageContaining("tracks");
+    }
   }
 
   @Nested
@@ -441,6 +451,14 @@ class RenditionNamesTest {
     void shouldNameAnAudioTrackByItsLanguageWhenItsOnlyHandlerNameIsGeneric(String handlerName) {
       var names =
           audioNames(copied(audio("aac", "eng").handlerName(Optional.of(handlerName)).build()));
+
+      assertThat(names).containsExactly("English");
+    }
+
+    @Test
+    @DisplayName("Should name an audio track by its language when its only handler name is blank")
+    void shouldNameAnAudioTrackByItsLanguageWhenItsOnlyHandlerNameIsBlank() {
+      var names = audioNames(copied(audio("aac", "eng").handlerName(Optional.of("  ")).build()));
 
       assertThat(names).containsExactly("English");
     }
@@ -592,28 +610,58 @@ class RenditionNamesTest {
       assertThat(names).containsExactly("English");
     }
 
-    @Test
+    // Two tracks share each title, so the names are built and show the flags.
+    @ParameterizedTest
+    @MethodSource("dispositionsAgainstWords")
     @DisplayName(
         "Should take the flags from the dispositions when a disposition and a word disagree")
-    void shouldTakeTheFlagsFromTheDispositionsWhenADispositionAndAWordDisagree() {
+    void shouldTakeTheFlagsFromTheDispositionsWhenADispositionAndAWordDisagree(
+        UnaryOperator<StreamInfo.StreamInfoBuilder> dispositionAndTitle,
+        String flag,
+        Set<RenditionCharacteristic> characteristics) {
       var names =
           RenditionNames.forAudioTracks(
               List.of(
-                  copied(
-                      audio("ac3", "eng")
-                          .title(Optional.of("Descriptive audio"))
-                          .comment(Optional.of(true))
-                          .build()),
-                  copied(
-                      audio("ac3", "fre")
-                          .title(Optional.of("Descriptive audio"))
-                          .comment(Optional.of(true))
-                          .build())));
+                  copied(dispositionAndTitle.apply(audio("ac3", "eng")).build()),
+                  copied(dispositionAndTitle.apply(audio("ac3", "fre")).build())));
 
       assertThat(names)
           .containsExactly(
-              new RenditionName("English Commentary", Set.of()),
-              new RenditionName("French Commentary", Set.of()));
+              new RenditionName("English " + flag, characteristics),
+              new RenditionName("French " + flag, characteristics));
+    }
+
+    static Stream<Arguments> dispositionsAgainstWords() {
+      return Stream.of(
+          Arguments.of(
+              Named.<UnaryOperator<StreamInfo.StreamInfoBuilder>>of(
+                  "comment against an audio description word",
+                  track ->
+                      track.title(Optional.of("Descriptive audio")).comment(Optional.of(true))),
+              "Commentary",
+              Set.of()),
+          Arguments.of(
+              Named.<UnaryOperator<StreamInfo.StreamInfoBuilder>>of(
+                  "visual_impaired against a commentary word",
+                  track ->
+                      track
+                          .title(Optional.of("Director's Commentary"))
+                          .audioProperties(
+                              Optional.of(
+                                  AudioStreamProperties.builder().visualImpaired(true).build()))),
+              "Audio description",
+              Set.of(DESCRIBES_VIDEO)),
+          Arguments.of(
+              Named.<UnaryOperator<StreamInfo.StreamInfoBuilder>>of(
+                  "clean_effects against an audio description word",
+                  track ->
+                      track
+                          .title(Optional.of("Descriptive audio"))
+                          .audioProperties(
+                              Optional.of(
+                                  AudioStreamProperties.builder().cleanEffects(true).build()))),
+              "Music and effects",
+              Set.of()));
     }
 
     @Test
@@ -854,6 +902,14 @@ class RenditionNamesTest {
     @DisplayName("Should name no rendition when the group has no tracks")
     void shouldNameNoRenditionWhenTheGroupHasNoTracks() {
       assertThat(RenditionNames.forAudioTracks(List.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should reject the group when it is missing")
+    void shouldRejectTheGroupWhenItIsMissing() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> RenditionNames.forAudioTracks(null))
+          .withMessageContaining("tracks");
     }
   }
 
