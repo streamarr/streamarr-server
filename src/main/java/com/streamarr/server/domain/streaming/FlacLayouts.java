@@ -1,5 +1,7 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.Map;
+import java.util.Optional;
 import lombok.NonNull;
 
 /**
@@ -18,10 +20,50 @@ import lombok.NonNull;
  */
 final class FlacLayouts {
 
+  private static final Map<String, ChannelLayout> LAYOUTS =
+      Map.ofEntries(
+          Map.entry("mono", ChannelLayout.MONO),
+          Map.entry("stereo", ChannelLayout.STEREO),
+          Map.entry("3.0", ChannelLayout.THREE_POINT_ZERO),
+          Map.entry("quad", ChannelLayout.QUAD),
+          Map.entry("quad(side)", ChannelLayout.QUAD),
+          Map.entry("5.0", ChannelLayout.FIVE_POINT_ZERO_SIDE),
+          Map.entry("5.0(side)", ChannelLayout.FIVE_POINT_ZERO_SIDE),
+          Map.entry("2.1", ChannelLayout.FIVE_POINT_ONE_SIDE),
+          Map.entry("3.1", ChannelLayout.FIVE_POINT_ONE_SIDE),
+          Map.entry("5.1", ChannelLayout.FIVE_POINT_ONE_SIDE),
+          Map.entry("5.1(side)", ChannelLayout.FIVE_POINT_ONE_SIDE),
+          Map.entry("3.0(back)", ChannelLayout.SIX_POINT_ONE),
+          Map.entry("4.0", ChannelLayout.SIX_POINT_ONE),
+          Map.entry("4.1", ChannelLayout.SIX_POINT_ONE),
+          Map.entry("6.0", ChannelLayout.SIX_POINT_ONE),
+          Map.entry("6.1", ChannelLayout.SIX_POINT_ONE),
+          Map.entry("6.1(back)", ChannelLayout.SIX_POINT_ONE),
+          Map.entry("7.0", ChannelLayout.SEVEN_POINT_ONE),
+          Map.entry("7.1", ChannelLayout.SEVEN_POINT_ONE),
+          Map.entry("7.1(wide)", ChannelLayout.SEVEN_POINT_ONE),
+          Map.entry("7.1(wide-side)", ChannelLayout.SEVEN_POINT_ONE));
+
   private FlacLayouts() {}
 
   static ChannelLayout of(@NonNull AudioTrackChannels track) {
-    throw new UnsupportedOperationException(
-        "streamarr/streamarr-server#503: the FLAC layout table is not implemented yet");
+    return track
+        .layout()
+        .flatMap(name -> Optional.ofNullable(LAYOUTS.get(name)))
+        .orElseGet(() -> byChannelCount(track.count()));
+  }
+
+  // A track of fewer than 1 channel reads as 1, and FLAC holds no more than 8 channels.
+  private static ChannelLayout byChannelCount(int count) {
+    return switch (Math.max(count, 1)) {
+      case 1 -> ChannelLayout.MONO;
+      case 2 -> ChannelLayout.STEREO;
+      case 3 -> ChannelLayout.THREE_POINT_ZERO;
+      case 4 -> ChannelLayout.QUAD;
+      case 5 -> ChannelLayout.FIVE_POINT_ZERO_SIDE;
+      case 6 -> ChannelLayout.FIVE_POINT_ONE_SIDE;
+      case 7 -> ChannelLayout.SIX_POINT_ONE;
+      default -> ChannelLayout.SEVEN_POINT_ONE;
+    };
   }
 }

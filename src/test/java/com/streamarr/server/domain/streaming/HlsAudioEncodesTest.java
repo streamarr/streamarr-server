@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.fixtures.ProbeFixture;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.stream.Stream;
@@ -24,6 +25,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 @Tag("UnitTest")
 @DisplayName("HLS Audio Encodes Tests")
 class HlsAudioEncodesTest {
+
+  // FFmpeg's speakers of each FLAC layout that a padded track takes.
+  private static final Map<String, List<String>> PADDED_FLAC_LAYOUT_SPEAKERS =
+      Map.of(
+          "5.1(side)", List.of("FL", "FR", "FC", "LFE", "SL", "SR"),
+          "6.1", List.of("FL", "FR", "FC", "LFE", "BC", "SL", "SR"),
+          "7.1", List.of("FL", "FR", "FC", "LFE", "BL", "BR", "SL", "SR"));
 
   // Two AC-3 entries accept up to 2 and up to 6 channels, so AC-3 accepts up to 6.
   @Test
@@ -266,6 +274,36 @@ class HlsAudioEncodesTest {
 
     assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
     assertThat(encode.channels()).isEqualTo(flacChannels);
+  }
+
+  // A padded track's FLAC layout names each of the track's speakers, as FFmpeg defines both
+  // layouts, so the worker keeps every channel where it is and adds silent ones rather than
+  // downmixing.
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "2.1, FL FR LFE",
+    "3.1, FL FR FC LFE",
+    "3.0(back), FL FR BC",
+    "4.0, FL FR FC BC",
+    "4.1, FL FR FC LFE BC",
+    "6.0, FL FR FC BC SL SR",
+    "7.0, FL FR FC BL BR SL SR"
+  })
+  @DisplayName(
+      "Should name each of the track's speakers in the larger FLAC layout when FLAC pads the"
+          + " track's layout")
+  void shouldNameEachOfTheTracksSpeakersInTheLargerFlacLayoutWhenFlacPadsTheTracksLayout(
+      String trackLayout, String trackSpeakers) {
+    var speakers = List.of(trackSpeakers.split(" "));
+    var track = new AudioTrackChannels(speakers.size(), Optional.of(trackLayout));
+
+    var encode = HlsAudioEncodes.flacEncode(flacIn71(), track, pcm24Bit()).orElseThrow();
+
+    var flacLayout = encode.channelLayout().map(ChannelLayout::getFfmpegName).orElseThrow();
+    assertThat(PADDED_FLAC_LAYOUT_SPEAKERS.get(flacLayout))
+        .as("FFmpeg's speakers of %s", flacLayout)
+        .containsAll(speakers)
+        .hasSizeGreaterThan(speakers.size());
   }
 
   // ADR 0105: an encode of 5 to 8 channels uses the encoder's own layout for that count, and FLAC
