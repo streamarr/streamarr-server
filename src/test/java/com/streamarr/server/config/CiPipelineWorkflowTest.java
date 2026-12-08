@@ -645,6 +645,22 @@ class CiPipelineWorkflowTest {
   }
 
   @Test
+  @DisplayName(
+      "Should check oneof moves against the same base right after buf's check when a pull request"
+          + " changes the Protobuf contract")
+  void
+      shouldCheckOneofMovesAgainstTheSameBaseRightAfterBufsCheckWhenAPullRequestChangesTheProtobufContract()
+          throws Exception {
+    var comparison = step("contracts", "Detect breaking Protobuf changes");
+
+    assertThat(comparison).containsEntry("if", "github.event_name == 'pull_request'");
+    assertThat(comparison.get("run").toString().lines().map(String::strip))
+        .containsSequence(
+            "buf breaking --against '.git#branch=buf-base'",
+            "python3 .github/actions/protobuf-oneof-moves.py '.git#branch=buf-base' .");
+  }
+
+  @Test
   @DisplayName("Should start the HLS smoke job like the application jobs when checks run")
   void shouldStartHlsSmokeJobLikeApplicationJobsWhenChecksRun() throws Exception {
     assertThat(job("smoke"))
