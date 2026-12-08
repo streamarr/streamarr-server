@@ -9,13 +9,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Warns when the JVM decodes filesystem bytes with something other than UTF-8.
- *
- * <p>{@code sun.jnu.encoding} follows the process locale rather than {@code file.encoding}, so a
- * container started with {@code LC_CTYPE=POSIX} turns every non-ASCII byte in a filename into
- * U+FFFD. Persisted filenames are immune because they are decoded from the filepath URI, but the
- * remaining JDK filesystem interactions are not: a library root configured as {@code /media/Ação}
- * is encoded back to the filesystem through the same charset and will not resolve.
+ * Warns when {@code sun.jnu.encoding}, which follows the process locale, is not UTF-8: a library
+ * root such as {@code /media/Ação} would then not resolve (ADR 0012).
  */
 @Slf4j
 @Component

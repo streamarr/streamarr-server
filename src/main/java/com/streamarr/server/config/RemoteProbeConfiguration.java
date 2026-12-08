@@ -26,10 +26,8 @@ public class RemoteProbeConfiguration {
     return remoteFfprobeService(workerSessionServer, properties);
   }
 
-  // A method reference, so the bean is only a KeyframePacketScanner. Spring matches a singleton by
-  // its instance type, so returning the RemoteFfprobeService would make this bean a second
-  // FfprobeService candidate, and every FfprobeService injection and @TestBean would find two.
-  // For the same reason, RemoteFfprobeService does not implement KeyframePacketScanner.
+  // A method reference, so the bean is only a KeyframePacketScanner: Spring matches a singleton by
+  // its instance type, and the RemoteFfprobeService itself would be a second FfprobeService bean.
   @Bean
   public KeyframePacketScanner keyframePacketScanner(
       WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {

@@ -38,14 +38,9 @@ import lombok.NonNull;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
- * The db-scheduler that runs keyframe packet scans and bitrate scans (ADR 0054), with its own table
- * and thread cap. A keyframe packet scan holds its thread for the whole scan and a bitrate scan for
- * one chunk, so scans never take the threads that run probes. Claims sort by priority, so a waiting
- * keyframe packet scan runs before the next bitrate scan chunk. A scan that waits for a thread
- * stays pending in the table and is not executed. It is deliberately not a {@link Scheduler} bean:
- * the db-scheduler starter would back off from its own probe scheduler, or register the scan task
- * on it. Each start builds a new scheduler, because a stopped scheduler cannot start again.
- * Requests go through a client that works while the scheduler is stopped.
+ * The db-scheduler for keyframe packet scans and bitrate scans (ADR 0054), so scans never take the
+ * threads that run probes. Claims sort by priority, so a waiting keyframe packet scan runs before
+ * the next bitrate scan chunk. Not a {@link Scheduler} bean, as ArtworkScheduler explains.
  */
 public final class KeyframePacketScanScheduler extends OnDemandScheduler
     implements KeyframePacketScanRequests, BitrateScanRequests {

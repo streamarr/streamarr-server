@@ -27,12 +27,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * Pins the operator decision that TMDB does not gate aggregate health: an unreachable metadata
- * provider degrades enrichment, it does not mean this instance should stop taking traffic or be
- * restarted. The shipped application.yml is loaded rather than restated so the aggregation rules
- * under test are the ones that ship.
- */
+/** Pins ADR 0020 against the shipped application.yml, which it loads rather than restates. */
 @Tag("UnitTest")
 @DisplayName("TMDB Health Aggregation Tests")
 class TmdbHealthAggregationTest {
