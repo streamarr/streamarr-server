@@ -64,6 +64,12 @@ class SubtitleExtractionInputsTest {
                 .snapshot(new SourceFileSnapshot(SNAPSHOT.size() + 1, SNAPSHOT.modifiedAt()))
                 .build()),
         Named.of(
+            "the modification time's seconds",
+            inputs(List.of(ENGLISH, ARABIC))
+                .snapshot(
+                    new SourceFileSnapshot(SNAPSHOT.size(), SNAPSHOT.modifiedAt().plusSeconds(1)))
+                .build()),
+        Named.of(
             "the modification time's nanoseconds",
             inputs(List.of(ENGLISH, ARABIC))
                 .snapshot(
