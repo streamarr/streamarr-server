@@ -315,12 +315,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
     scheduler.start();
 
-    await()
-        .atMost(COMPLETION_WAIT)
-        .until(
-            () ->
-                changed.get() != null
-                    && extractions.findCurrent(file.mediaFileId(), changed.get()).isPresent());
+    awaitCompletions(2);
+    assertThat(extractions.findCurrent(file.mediaFileId(), changed.get())).isPresent();
     assertThat(extractor.attempts()).hasSize(2);
     assertThat(extractor.attempts().getLast().inputs().snapshot()).isEqualTo(changed.get());
     assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot())).isEmpty();
@@ -351,7 +347,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var changed = completions.poll(30, TimeUnit.SECONDS);
 
     assertThat(changed).isNotNull();
-    await().atMost(COMPLETION_WAIT).until(() -> scheduledExtractions() == 0);
+    awaitCompletions(1);
     var newInputs = extractor.attempts().getLast().inputs();
     assertThat(newInputs).isNotEqualTo(extractor.attempts().getFirst().inputs());
     assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
@@ -374,7 +370,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
     scheduler.start();
 
-    await().atMost(COMPLETION_WAIT).until(() -> completions.size() == 2);
+    awaitCompletions(2);
     assertThat(extractor.attempts())
         .extracting(SubtitleExtractionAttempt::mediaFileId)
         .containsExactly(played.mediaFileId(), backfilled.mediaFileId());
@@ -410,6 +406,12 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       if (attempt < attempts) {
         retryPendingExtractionsNow();
       }
+    }
+  }
+
+  private void awaitCompletions(int count) throws InterruptedException {
+    for (var completion = 1; completion <= count; completion++) {
+      assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
     }
   }
 
