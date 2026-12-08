@@ -2,6 +2,7 @@ package com.streamarr.server.repositories.media;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +24,16 @@ public interface SubtitleExtractionRepository {
    * stored or when the stored one read another snapshot.
    */
   Optional<SubtitleExtraction> findCurrent(UUID mediaFileId, SourceFileSnapshot snapshot);
+
+  /**
+   * Whether the media file's stored subtitle extraction read these inputs: their snapshot, their
+   * extraction version and their tracks. Reads the database alone.
+   */
+  default boolean holdsExtractionOf(UUID mediaFileId, SubtitleExtractionInputs inputs) {
+    return findCurrent(mediaFileId, inputs.snapshot())
+        .filter(extraction -> extraction.inputsDigest().equals(inputs.digest()))
+        .isPresent();
+  }
 
   /**
    * Locks the media file and reads its stored probe outcome's source snapshot, as {@link #publish}
