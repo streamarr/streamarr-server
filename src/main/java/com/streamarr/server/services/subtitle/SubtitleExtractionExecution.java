@@ -3,6 +3,7 @@ package com.streamarr.server.services.subtitle;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
@@ -13,7 +14,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
-import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.UUID;
@@ -48,22 +48,16 @@ public class SubtitleExtractionExecution {
       return new SubtitleExtractionResult.Completed();
     }
 
-    var digest = current.digest();
-    if (alreadyExtracted(request, digest)) {
+    if (alreadyExtracted(request, current.digest())) {
       return new SubtitleExtractionResult.Completed();
     }
 
     if (current.tracks().isEmpty()) {
-      return publishWithoutTracks(request, digest);
+      return publishWithoutTracks(request.mediaFileId(), current);
     }
 
     if (!extractor.hasFreeCapacity()) {
       return new SubtitleExtractionResult.Deferred();
-    }
-
-    var path = FilepathCodec.decode(fileSystem, request.filepathUri());
-    if (!matchesSource(path, request.snapshot())) {
-      return new SubtitleExtractionResult.Completed();
     }
 
     var attempt =
@@ -73,25 +67,32 @@ public class SubtitleExtractionExecution {
             .filepathUri(request.filepathUri())
             .inputs(current)
             .build();
-
-    var end = extractor.extract(attempt);
-    if (end.isEmpty()) {
-      store.deleteAttempt(attempt.folder());
-      return new SubtitleExtractionResult.Deferred();
+    if (!matchesSource(attempt)) {
+      return new SubtitleExtractionResult.Completed();
     }
 
-    return switch (end.get()) {
-      case SubtitleExtractionAttemptEnd.Reported(SubtitleExtractionOutcome.Extracted outcome) ->
-          storeExtracted(request, path, attempt, outcome);
-      case SubtitleExtractionAttemptEnd.Reported(SubtitleExtractionOutcome.Failed failure) ->
-          failed(request, attempt, failure);
-      case SubtitleExtractionAttemptEnd.EndedWithoutReport() ->
-          failed(
-              request,
-              attempt,
-              new SubtitleExtractionOutcome.Failed(
-                  SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
-    };
+    return take(attempt);
+  }
+
+  private SubtitleExtractionResult take(SubtitleExtractionAttempt attempt) {
+    try (var files = new UnpublishedAttemptFiles(store, attempt.folder())) {
+      var end = extractor.extract(attempt);
+      if (end.isEmpty()) {
+        return new SubtitleExtractionResult.Deferred();
+      }
+
+      return switch (end.get()) {
+        case SubtitleExtractionAttemptEnd.Reported(SubtitleExtractionOutcome.Extracted outcome) ->
+            publish(attempt, outcome, files);
+        case SubtitleExtractionAttemptEnd.Reported(SubtitleExtractionOutcome.Failed failure) ->
+            failed(attempt, failure);
+        case SubtitleExtractionAttemptEnd.EndedWithoutReport() ->
+            failed(
+                attempt,
+                new SubtitleExtractionOutcome.Failed(
+                    SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
+      };
+    }
   }
 
   // Reads the database alone, so an execution that waits for a worker reads no file.
@@ -103,49 +104,36 @@ public class SubtitleExtractionExecution {
   }
 
   private SubtitleExtractionResult publishWithoutTracks(
-      SubtitleExtractionTaskRequest request, String digest) {
+      UUID mediaFileId, SubtitleExtractionInputs inputs) {
     repository.publish(
-        extraction(request, UUID.randomUUID(), digest)
+        extraction(mediaFileId, UUID.randomUUID(), inputs)
             .outcome(new SubtitleExtractionOutcome.Extracted(List.of(), List.of()))
             .build());
     return new SubtitleExtractionResult.Completed();
   }
 
-  private SubtitleExtractionResult storeExtracted(
-      SubtitleExtractionTaskRequest request,
-      Path path,
+  private SubtitleExtractionResult publish(
       SubtitleExtractionAttempt attempt,
-      SubtitleExtractionOutcome.Extracted outcome) {
-    if (!matchesSource(path, request.snapshot())) {
-      store.deleteAttempt(attempt.folder());
-      return new SubtitleExtractionResult.Completed();
-    }
-
-    if (!repository.publish(
-        extraction(request, attempt.attemptId(), attempt.inputs().digest())
-            .outcome(outcome)
-            .build())) {
-      store.deleteAttempt(attempt.folder());
+      SubtitleExtractionOutcome.Extracted outcome,
+      UnpublishedAttemptFiles files) {
+    if (matchesSource(attempt)
+        && repository.publish(extraction(attempt).outcome(outcome).build())) {
+      files.keep();
     }
 
     return new SubtitleExtractionResult.Completed();
   }
 
   private SubtitleExtractionResult failed(
-      SubtitleExtractionTaskRequest request,
-      SubtitleExtractionAttempt attempt,
-      SubtitleExtractionOutcome.Failed outcome) {
-    store.deleteAttempt(attempt.folder());
-    return new SubtitleExtractionResult.Failed(
-        extraction(request, attempt.attemptId(), attempt.inputs().digest())
-            .outcome(outcome)
-            .build());
+      SubtitleExtractionAttempt attempt, SubtitleExtractionOutcome.Failed outcome) {
+    return new SubtitleExtractionResult.Failed(extraction(attempt).outcome(outcome).build());
   }
 
-  private boolean matchesSource(Path path, SourceFileSnapshot snapshot) {
+  private boolean matchesSource(SubtitleExtractionAttempt attempt) {
+    var path = FilepathCodec.decode(fileSystem, attempt.filepathUri());
     try {
       return SourceFileSnapshot.of(Files.readAttributes(path, BasicFileAttributes.class))
-          .equals(snapshot);
+          .equals(attempt.inputs().snapshot());
     } catch (NoSuchFileException _) {
       return false;
     } catch (IOException e) {
@@ -153,13 +141,39 @@ public class SubtitleExtractionExecution {
     }
   }
 
-  private SubtitleExtraction.SubtitleExtractionBuilder extraction(
-      SubtitleExtractionTaskRequest request, UUID attemptId, String digest) {
+  private static SubtitleExtraction.SubtitleExtractionBuilder extraction(
+      SubtitleExtractionAttempt attempt) {
+    return extraction(attempt.mediaFileId(), attempt.attemptId(), attempt.inputs());
+  }
+
+  private static SubtitleExtraction.SubtitleExtractionBuilder extraction(
+      UUID mediaFileId, UUID attemptId, SubtitleExtractionInputs inputs) {
     return SubtitleExtraction.builder()
-        .mediaFileId(request.mediaFileId())
+        .mediaFileId(mediaFileId)
         .attemptId(attemptId)
-        .snapshot(request.snapshot())
+        .snapshot(inputs.snapshot())
         .extractionVersion(SubtitleExtractionVersion.CURRENT)
-        .inputsDigest(digest);
+        .inputsDigest(inputs.digest());
+  }
+
+  // Deletes the attempt's folder when the attempt ends in any way but a published extraction,
+  // an exception included; a failed delete is suppressed into that exception.
+  @RequiredArgsConstructor
+  private static final class UnpublishedAttemptFiles implements AutoCloseable {
+
+    private final SubtitleDocumentStore store;
+    private final SubtitleAttemptFolder folder;
+    private boolean published;
+
+    void keep() {
+      published = true;
+    }
+
+    @Override
+    public void close() {
+      if (!published) {
+        store.deleteAttempt(folder);
+      }
+    }
   }
 }

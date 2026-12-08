@@ -198,7 +198,9 @@ class SubtitleExtractionExecutionTest {
 
     var result =
         reading.execute(
-            request.toBuilder().filepathUri(FilepathCodec.encode(symlinkLoop())).build());
+            request.toBuilder()
+                .filepathUri(FilepathCodec.encode(symlinkLoopAt(folder.resolve("loop"))))
+                .build());
 
     assertThat(result).isEqualTo(new SubtitleExtractionResult.Deferred());
   }
@@ -323,18 +325,75 @@ class SubtitleExtractionExecutionTest {
   @Test
   @DisplayName("Should fail with an I/O error when the source cannot be read")
   void shouldFailWithAnIoErrorWhenTheSourceCannotBeRead() throws IOException {
-    var unreadable = request.toBuilder().filepathUri(FilepathCodec.encode(symlinkLoop()));
+    var unreadable =
+        request.toBuilder()
+            .filepathUri(FilepathCodec.encode(symlinkLoopAt(folder.resolve("loop"))))
+            .build();
 
-    assertThatThrownBy(() -> execution.execute(unreadable.build()))
+    assertThatThrownBy(() -> execution.execute(unreadable))
         .isInstanceOf(UncheckedIOException.class);
     assertThat(extractor.attempts()).isEmpty();
   }
 
+  @Test
+  @DisplayName("Should delete the attempt's files when taking the attempt throws")
+  void shouldDeleteTheAttemptsFilesWhenTakingTheAttemptThrows() {
+    extractor.answerWith(
+        attempt -> {
+          write(attempt.folder());
+          throw new IllegalStateException("The worker session ended");
+        });
+
+    assertThatThrownBy(() -> execution.execute(request)).isInstanceOf(IllegalStateException.class);
+    assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete the attempt's files when the source cannot be read after the attempt reports")
+  void shouldDeleteTheAttemptsFilesWhenTheSourceCannotBeReadAfterTheAttemptReports() {
+    extractor.answerWith(
+        attempt -> {
+          replaceSourceWithASymlinkLoop();
+          return reportExtracted(attempt);
+        });
+
+    assertThatThrownBy(() -> execution.execute(request)).isInstanceOf(UncheckedIOException.class);
+    assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should delete the attempt's files when storing the reported extraction throws")
+  void shouldDeleteTheAttemptsFilesWhenStoringTheReportedExtractionThrows() {
+    extractor.answerWith(this::reportExtracted);
+    var failing =
+        execution.toBuilder()
+            .repository(
+                new FakeSubtitleExtractionRepository() {
+                  @Override
+                  public boolean publish(SubtitleExtraction extraction) {
+                    throw new IllegalStateException("The database refused the connection");
+                  }
+                })
+            .build();
+
+    assertThatThrownBy(() -> failing.execute(request)).isInstanceOf(IllegalStateException.class);
+    assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
+  }
+
   // Reading this path's attributes fails with an I/O error other than a missing file.
-  private Path symlinkLoop() throws IOException {
-    var loop = folder.resolve("loop-a");
-    Files.createSymbolicLink(loop, Files.createSymbolicLink(folder.resolve("loop-b"), loop));
-    return loop;
+  private Path symlinkLoopAt(Path path) throws IOException {
+    var other = path.resolveSibling(path.getFileName() + "-other");
+    return Files.createSymbolicLink(path, Files.createSymbolicLink(other, path));
+  }
+
+  private void replaceSourceWithASymlinkLoop() {
+    try {
+      Files.delete(source);
+      symlinkLoopAt(source);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private void storeProbeOutcome(UUID id, StreamInfo... streams) {
