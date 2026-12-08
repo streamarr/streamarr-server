@@ -209,8 +209,8 @@ public record MediaProbe(
 
   /**
    * This probe with {@code stream} as the session's audio track: it takes the first audio stream's
-   * place, and the probe's audio facts come from it. {@code stream} must be one of the probe's
-   * audio streams.
+   * place, every other stream keeps its order, and the probe's audio facts come from it. The stream
+   * must be one of the probe's audio streams.
    */
   public MediaProbe withSessionAudioStream(@NonNull StreamInfo stream) {
     var firstAudio = audioStreams().getFirst();
@@ -218,8 +218,6 @@ public record MediaProbe(
       return this;
     }
 
-    // The chosen stream takes the first audio stream's place, so every other stream keeps its
-    // order.
     var reordered = new ArrayList<StreamInfo>(streams.size());
     for (var current : streams) {
       if (current == firstAudio) {

@@ -141,7 +141,7 @@ final class AudioSessionRig {
     return SessionRequest.builder().tracks(tracks);
   }
 
-  // A 48 kHz English track, its layout as probe version 7 stores it.
+  // The layout as probe version 7 stores it.
   static StreamInfo.StreamInfoBuilder english(String codec, TrackLayout layout) {
     return ProbeFixture.audioStreamBuilder(codec)
         .language(Optional.of("eng"))

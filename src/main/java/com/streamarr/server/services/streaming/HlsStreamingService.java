@@ -108,8 +108,7 @@ public class HlsStreamingService implements StreamingService {
     return languages;
   }
 
-  // ADR 0043 ranks the default track of an HLS stream session. A track that the viewer chose
-  // plays without the ranking, and direct play keeps the language's track.
+  // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
   private MediaProbe withRankedDefaultTrack(CreateStreamSessionCommand command, MediaProbe probe) {
     if (command.audioTrackPosition().isPresent()) {
       return probe;
