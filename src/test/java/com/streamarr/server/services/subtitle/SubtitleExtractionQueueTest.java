@@ -5,8 +5,7 @@ import static com.streamarr.server.domain.task.SubtitleExtractionPriority.STREAM
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.SNAPSHOT;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
-import static com.streamarr.server.services.subtitle.SubtitleExtractionQueue.BACKFILLS_METRIC;
-import static com.streamarr.server.services.subtitle.SubtitleExtractionQueue.MOVES_METRIC;
+import static com.streamarr.server.services.subtitle.SubtitleExtractionQueue.REQUESTS_METRIC;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.MediaFile;
@@ -115,7 +114,7 @@ class SubtitleExtractionQueueTest {
       queue.close();
 
       assertThat(scheduler.scheduledFor(unextracted.mediaFileId())).isEmpty();
-      assertThat(meters.find(BACKFILLS_METRIC).counters()).isEmpty();
+      assertThat(meters.find(REQUESTS_METRIC).tag("trigger", "backfill").counters()).isEmpty();
     }
 
     @Test
@@ -131,7 +130,7 @@ class SubtitleExtractionQueueTest {
       queue.backfill();
       meters.awaitCounted("failed");
 
-      assertThat(countOf(BACKFILLS_METRIC, "failed")).isOne();
+      assertThat(countOf("backfill", "failed")).isOne();
     }
 
     @Test
@@ -158,7 +157,7 @@ class SubtitleExtractionQueueTest {
       meters.awaitCounted("cancelled");
 
       assertThat(requested).hasSize(1);
-      assertThat(countOf(BACKFILLS_METRIC, "cancelled")).isOne();
+      assertThat(countOf("backfill", "cancelled")).isOne();
     }
 
     @Test
@@ -182,8 +181,8 @@ class SubtitleExtractionQueueTest {
       queue.close();
       meters.awaitCounted("cancelled");
 
-      assertThat(countOf(BACKFILLS_METRIC, "cancelled")).isOne();
-      assertThat(countOf(BACKFILLS_METRIC, "failed")).isZero();
+      assertThat(countOf("backfill", "cancelled")).isOne();
+      assertThat(countOf("backfill", "failed")).isZero();
     }
   }
 
@@ -259,7 +258,7 @@ class SubtitleExtractionQueueTest {
       queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
       meters.awaitCounted("failed");
 
-      assertThat(countOf(MOVES_METRIC, "failed")).isOne();
+      assertThat(countOf("playback", "failed")).isOne();
     }
 
     @Test
@@ -271,7 +270,7 @@ class SubtitleExtractionQueueTest {
       queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
 
       assertThat(scheduler.scheduledFor(file.mediaFileId())).isEmpty();
-      assertThat(countOf(MOVES_METRIC, "cancelled")).isOne();
+      assertThat(countOf("playback", "cancelled")).isOne();
     }
   }
 
@@ -340,8 +339,8 @@ class SubtitleExtractionQueueTest {
     return scheduler.scheduledFor(file.mediaFileId()).map(Scheduled::priority);
   }
 
-  private double countOf(String metric, String outcome) {
-    return meters.counter(metric, "outcome", outcome).count();
+  private double countOf(String trigger, String outcome) {
+    return meters.counter(REQUESTS_METRIC, "trigger", trigger, "outcome", outcome).count();
   }
 
   private static void await(CountDownLatch latch) throws InterruptedException {

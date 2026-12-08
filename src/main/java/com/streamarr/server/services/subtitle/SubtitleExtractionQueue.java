@@ -34,10 +34,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class SubtitleExtractionQueue implements AutoCloseable {
 
-  static final String BACKFILLS_METRIC = "streamarr.subtitles.extraction_backfills";
-  static final String MOVES_METRIC = "streamarr.subtitles.extraction_moves";
+  static final String REQUESTS_METRIC = "streamarr.subtitles.extraction_requests";
   static final int PAGE_SIZE = 100;
   private static final String CANCELLED = "cancelled";
+  private static final String BACKFILL_TRIGGER = "backfill";
+  private static final String PLAYBACK_TRIGGER = "playback";
   // PostgreSQL orders every other UUID after this one.
   private static final UUID BEFORE_EVERY_ID = new UUID(0, 0);
   // A cancelled run ends within milliseconds and then counts its outcome. Without this wait the
@@ -61,7 +62,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   @EventListener(ApplicationReadyEvent.class)
   public void backfill() {
     if (Boolean.TRUE.equals(properties.backfillAtStartup())) {
-      runAside(BACKFILLS_METRIC, this::backfillOutcome);
+      runAside(BACKFILL_TRIGGER, this::backfillOutcome);
     }
   }
 
@@ -72,15 +73,15 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   @EventListener
   public void onPlayableMediaFileRequested(PlayableMediaFileRequestedEvent event) {
     var mediaFileId = event.mediaFileId();
-    runAside(MOVES_METRIC, () -> moveAhead(mediaFileId));
+    runAside(PLAYBACK_TRIGGER, () -> moveAhead(mediaFileId));
   }
 
-  private void runAside(String metric, Supplier<String> run) {
+  private void runAside(String trigger, Supplier<String> run) {
     try {
-      work.execute(() -> count(metric, run.get()));
+      work.execute(() -> count(trigger, run.get()));
     } catch (RejectedExecutionException _) {
       // The server is shutting down.
-      count(metric, CANCELLED);
+      count(trigger, CANCELLED);
     }
   }
 
@@ -142,8 +143,8 @@ public class SubtitleExtractionQueue implements AutoCloseable {
     return "failed";
   }
 
-  private void count(String metric, String outcome) {
-    meterRegistry.counter(metric, "outcome", outcome).increment();
+  private void count(String trigger, String outcome) {
+    meterRegistry.counter(REQUESTS_METRIC, "trigger", trigger, "outcome", outcome).increment();
   }
 
   /**
