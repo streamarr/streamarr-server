@@ -23,6 +23,8 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.subtitle.LostLineReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleFont;
+import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.domain.task.ProbeInputs;
@@ -164,6 +166,26 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
                             .lostLines(Map.of(LostLineReason.ASS_DRAWING, 2L))
                             .build())),
                 List.of()));
+  }
+
+  @Test
+  @DisplayName("Should read back a delivered font of no bytes when the font attachment is empty")
+  void shouldReadBackADeliveredFontOfNoBytesWhenTheFontAttachmentIsEmpty() {
+    var file = probedMediaFile(SNAPSHOT);
+    var emptyFont =
+        SubtitleFont.builder()
+            .streamIndex(SubtitleExtractionFixture.DELIVERED_FONT_STREAM)
+            .outcome(new SubtitleFontOutcome.Delivered(0))
+            .build();
+    var extraction =
+        SubtitleExtractionFixture.extractedBuilder(file.getId())
+            .outcome(new SubtitleExtractionOutcome.Extracted(List.of(), List.of(emptyFont)))
+            .build();
+
+    var published = repository.publish(extraction);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
   }
 
   @Test

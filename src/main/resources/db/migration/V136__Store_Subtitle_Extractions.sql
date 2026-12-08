@@ -79,7 +79,7 @@ CREATE TABLE subtitle_extraction_font
     stream_index      INTEGER NOT NULL CHECK (stream_index >= 0),
     file_name         TEXT,
     media_type        TEXT,
-    length_bytes      BIGINT CHECK (length_bytes > 0),
+    length_bytes      BIGINT CHECK (length_bytes >= 0),
     failure_reason    TEXT CHECK (failure_reason IN ('TOO_LARGE', 'UNREADABLE')),
     PRIMARY KEY (media_file_id, stream_index),
     CONSTRAINT font_is_delivered_or_failed
