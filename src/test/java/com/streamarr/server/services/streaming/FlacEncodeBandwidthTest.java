@@ -50,9 +50,10 @@ class FlacEncodeBandwidthTest {
   // variant's 3,000,000 b/s 3,600,000.
   @Test
   @DisplayName(
-      "Should add the FLAC encode's peak to 1.2 times each encoded variant's video when the session"
-          + " encodes the audio to FLAC")
-  void shouldAddTheFlacEncodesPeakToEachEncodedVariantsVideoWhenTheSessionEncodesTheAudioToFlac() {
+      "Should add the FLAC encode's peak to each encoded variant's video with headroom when the"
+          + " session encodes FLAC")
+  void
+      shouldAddTheFlacEncodesPeakToEachEncodedVariantsVideoWithHeadroomWhenTheSessionEncodesFlac() {
     var playlist = multivariantPlaylist(encodedLadder(STEREO_16_BIT_FLAC));
 
     assertThat(playlist)
@@ -93,9 +94,10 @@ class FlacEncodeBandwidthTest {
   // the copy without its audio.
   @Test
   @DisplayName(
-      "Should add the FLAC encode's peak to 1.2 times the copy without its audio when the copy has"
-          + " no measured peak")
-  void shouldAddTheFlacEncodesPeakToTheCopyWithoutItsAudioWhenTheCopyHasNoMeasuredPeak() {
+      "Should add the FLAC encode's peak to the copy without its audio with headroom when the copy"
+          + " has no measured peak")
+  void
+      shouldAddTheFlacEncodesPeakToTheCopyWithoutItsAudioWithHeadroomWhenTheCopyHasNoMeasuredPeak() {
     var session =
         StreamSessionFixture.defaultSessionBuilder()
             .transcodeDecision(

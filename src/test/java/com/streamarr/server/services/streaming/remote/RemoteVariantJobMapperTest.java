@@ -245,10 +245,8 @@ class RemoteVariantJobMapperTest {
     "7.1, 8, AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE",
     "7.1(wide), 8, AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE_WIDE"
   })
-  @DisplayName(
-      "Should name the encode's output layout when the layout holds the channels that only a"
-          + " lossless encode writes")
-  void shouldNameTheEncodesOutputLayoutWhenTheLayoutHoldsChannelsThatOnlyALosslessEncodeWrites(
+  @DisplayName("Should name the encode's output layout when a FLAC encode writes the layout")
+  void shouldNameTheEncodesOutputLayoutWhenAFlacEncodeWritesTheLayout(
       String ffmpegName, int channels, AudioChannelLayout contractLayout) {
     var layout =
         Arrays.stream(ChannelLayout.values())
