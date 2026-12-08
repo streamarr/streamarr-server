@@ -54,15 +54,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The codec in which a stream session delivers its default audio track (ADR 0043). The server
- * copies the track when an audio capability entry for HLS covers it. Otherwise it encodes the track
- * to FLAC when a FLAC entry for HLS accepts the channel count of the FLAC layout, or, for a track
- * of 7 or more channels, accepts 6 or 7 channels (#503), lossless and lossy tracks alike, and
- * otherwise to ADR 0050's E-AC-3, AC-3 or AAC. The job that the session starts carries the
- * decision.
- *
- * <p>Each file holds H.264 video, which the client copies, and one 48 kHz audio track. A FLAC
- * encode counts 65 % of its PCM bitrate (#503).
+ * The codec in which a stream session delivers its default audio track (ADR 0043, ADR 0115), as the
+ * job that the session starts carries it. Each file holds H.264 video, which the client copies, and
+ * one 48 kHz audio track; a FLAC encode counts 65 % of its PCM bitrate.
  */
 @Tag("UnitTest")
 @DisplayName("Session Audio Codec Tests")
@@ -197,11 +191,9 @@ class SessionAudioCodecTest {
     assertThat(audio.bitrate()).isEqualTo(bitrate);
   }
 
-  // ADR 0043: a FLAC encode pads a layout that FLAC lacks with silent channels and keeps a layout
-  // whose surround pair FLAC places elsewhere. Hexagonal's back centre needs 6.1, beside its back
-  // pair as the side pair. No FLAC layout holds 7.1(wide)'s front-of-centre pair, so ADR 0105
-  // downmixes the track in FLAC's layout for its eight channels, 7.1. Each 24-bit track counts 65 %
-  // of 48 kHz × 24 bits × the FLAC layout's channels.
+  // Hexagonal's back centre needs 6.1, beside its back pair as the side pair, and no FLAC layout
+  // holds 7.1(wide)'s front-of-centre pair (ADR 0043, ADR 0105). Each 24-bit track counts 65 % of
+  // 48 kHz × 24 bits × the FLAC layout's channels.
   @ParameterizedTest(name = "{0}")
   @MethodSource("losslessTracksInLayoutsThatFlacLacks")
   @DisplayName(
@@ -255,11 +247,9 @@ class SessionAudioCodecTest {
             .build());
   }
 
-  // #503: a FLAC entry of 6 or 7 channels takes a track of 7 or more channels in ADR 0105's layout
-  // under that maximum, as FLAC writes it: 5.1(side), or 5.0(side) for 7.0, which gains no
-  // low-frequency channel. That layout lacks some of the track's speakers, so the worker mixes them
-  // with ADR 0105's named matrix. Each 24-bit track counts 65 % of 48 kHz × 24 bits × the written
-  // channels.
+  // ADR 0115: a FLAC entry of 6 or 7 takes a track of 7 or more channels in ADR 0105's downmix,
+  // 5.1(side), or 5.0(side) for 7.0, which gains no low-frequency channel. Each 24-bit track counts
+  // 65 % of 48 kHz × 24 bits × the written channels.
   @ParameterizedTest(name = "{0}")
   @MethodSource("tracksOf7OrMoreChannelsUnderAFlacMaximumOf6Or7")
   @DisplayName(
@@ -315,10 +305,9 @@ class SessionAudioCodecTest {
             .build());
   }
 
-  // ADR 0049: an output fits only when one entry accepts the whole output, so a track keeps its
-  // FLAC 7.1 when one FLAC entry accepts 8 channels and the frames, whichever entry comes first.
-  // #503 downmixes only when no entry accepts the FLAC layout, and then under an entry of 6 or 7
-  // that accepts the frames itself.
+  // ADR 0049: one entry must accept the whole output, so a track keeps FLAC 7.1 when one entry
+  // accepts 8 channels and the frames, whichever comes first; ADR 0115 downmixes only when none
+  // does, under an entry of 6 or 7 that accepts the frames itself.
   @ParameterizedTest(name = "{0}")
   @MethodSource("severalFlacEntries")
   @DisplayName(
@@ -357,12 +346,9 @@ class SessionAudioCodecTest {
             .build());
   }
 
-  // #503 takes a FLAC downmix only of a track of 7 or more channels under a FLAC entry of 6 or 7.
-  // Under an entry of 5 or fewer, the lossy encode keeps at least as many channels. A capped FLAC
-  // encode of a 3- or 4-channel track can keep fewer channels than the lossy encode. Hexagonal and
-  // 4.0 pad to 6.1, which an entry of 6 refuses. ADR 0105: a 7.0 track that cannot keep its seven
-  // channels encodes in 5.0, and an encode that no channel maximum caps writes a 3- or 4-channel
-  // track in stereo, which only AAC keeps.
+  // ADR 0115 takes a FLAC downmix only of 7 or more channels under an entry of 6 or 7. Hexagonal
+  // and 4.0 pad to 6.1, which an entry of 6 refuses. ADR 0105: an uncapped encode of 4.0 is
+  // stereo, which only AAC keeps, and a 7.0 track that cannot keep its seven channels is in 5.0.
   @ParameterizedTest(name = "{0}")
   @MethodSource("tracksThatTheFlacEntryCapsWithoutAFlacDownmix")
   @DisplayName(
