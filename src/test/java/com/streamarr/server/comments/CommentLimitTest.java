@@ -171,6 +171,22 @@ class CommentLimitTest {
             // three
             """),
         Arguments.of(
+            "line comment run taken past three lines only by a /// delimiter line",
+            """
+            // one
+            ///
+            // two
+            // three
+            """),
+        Arguments.of(
+            "line comment run taken past three lines only by a /// line ending in a tab",
+            """
+            // one
+            ///\t
+            // two
+            // three
+            """),
+        Arguments.of(
             "line comment runs that blank lines split",
             """
             // one

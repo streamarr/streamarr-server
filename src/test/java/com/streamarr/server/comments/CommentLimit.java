@@ -130,8 +130,13 @@ final class CommentLimit {
       }
 
       var text = source.substring(index + 2, end);
-      addComment(text.isBlank() ? 0 : 1, standsAlone(index), text);
+      addComment(lineCommentHoldsText(text) ? 1 : 0, standsAlone(index), text);
       index = end;
+    }
+
+    private static boolean lineCommentHoldsText(String text) {
+      var trimmed = text.stripTrailing();
+      return !trimmed.isEmpty() && !trimmed.equals("/");
     }
 
     private void blockComment() {
