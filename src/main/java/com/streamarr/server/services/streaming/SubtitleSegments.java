@@ -1,8 +1,18 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
+import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.WebVttDocument;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +33,35 @@ public class SubtitleSegments {
    * Empty when the session has no such rendition or media segment, or the document is missing.
    */
   public Optional<String> segment(StreamSession session, int trackNumber, int index) {
-    throw new UnsupportedOperationException("Not implemented yet");
+    var rendition = session.findSubtitleRendition(trackNumber);
+    if (rendition.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var timeline = MediaSegmentTimelines.of(session, properties);
+    if (!timeline.advertises(index)) {
+      return Optional.empty();
+    }
+
+    // The session reads the WebVTT document of the attempt it started with, never a later one.
+    var folder = new SubtitleAttemptFolder(session.getMediaFileId(), rendition.get().attemptId());
+    return documents
+        .open(folder, new SubtitleAttemptFile.WebVttDocument(trackNumber))
+        .map(stream -> cut(stream, timeline, index));
+  }
+
+  private static String cut(InputStream stream, MediaSegmentTimeline timeline, int index) {
+    try (stream) {
+      var text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+      return WebVttDocument.parse(text).segment(intervalOf(timeline, index));
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to read the track's WebVTT document", e);
+    }
+  }
+
+  // Segment 0 opens at the media's start, and every later segment opens where the one before ends.
+  private static MediaTimeRange intervalOf(MediaSegmentTimeline timeline, int index) {
+    var start = index == 0 ? Duration.ZERO : timeline.mediaSegmentEnd(index - 1);
+    return new MediaTimeRange(start, timeline.mediaSegmentEnd(index));
   }
 }

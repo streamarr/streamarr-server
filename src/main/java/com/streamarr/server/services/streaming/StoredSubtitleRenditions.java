@@ -1,10 +1,21 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.RenditionNames;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
+import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionReader;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +31,55 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
 
   @Override
   public List<SubtitleRendition> renditionsOf(UUID mediaFileId, MediaProbe probe) {
-    throw new UnsupportedOperationException("Not implemented yet");
+    return probe
+        .sourceSnapshot()
+        .flatMap(snapshot -> extractions.findCurrent(mediaFileId, snapshot))
+        .map(extraction -> renditionsOf(extraction, probe))
+        .orElse(List.of());
   }
+
+  private List<SubtitleRendition> renditionsOf(SubtitleExtraction extraction, MediaProbe probe) {
+    if (!(extraction.outcome() instanceof SubtitleExtractionOutcome.Extracted(var results, _))) {
+      return List.of();
+    }
+
+    var kept = keptTracks(results, probe);
+    var names = RenditionNames.forSubtitleTracks(kept.stream().map(KeptTrack::stream).toList());
+    return IntStream.range(0, kept.size())
+        .mapToObj(index -> renditionOf(kept.get(index), names.get(index), extraction.attemptId()))
+        .toList();
+  }
+
+  // A track of the media file's streams keeps its rendition only when it extracted and its stream
+  // still exists in the probe. A subtitle file source has no rendition until slice 6b serves it.
+  private List<KeptTrack> keptTracks(List<SubtitleTrackResult> results, MediaProbe probe) {
+    return results.stream()
+        .filter(result -> result.outcome() instanceof SubtitleTrackOutcome.Extracted)
+        .flatMap(result -> keptTrackOf(result.track(), probe).stream())
+        .toList();
+  }
+
+  private Optional<KeptTrack> keptTrackOf(SubtitleExtractionTrack track, MediaProbe probe) {
+    if (!(track.source() instanceof SubtitleTrackSource.InFileStream(var streamIndex))) {
+      return Optional.empty();
+    }
+
+    return probe.streams().stream()
+        .filter(stream -> stream.index() == streamIndex)
+        .map(stream -> new KeptTrack(track, stream))
+        .findFirst();
+  }
+
+  private static SubtitleRendition renditionOf(KeptTrack kept, RenditionName name, UUID attemptId) {
+    return SubtitleRendition.builder()
+        .trackNumber(kept.track().trackNumber())
+        .name(name)
+        .languageTag(kept.track().languageTag())
+        .forced(kept.stream().isForced())
+        .attemptId(attemptId)
+        .build();
+  }
+
+  /** One kept track with the stream of the probe that its subtitle stream index names. */
+  private record KeptTrack(SubtitleExtractionTrack track, StreamInfo stream) {}
 }

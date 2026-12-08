@@ -51,6 +51,8 @@ public class StreamController {
 
   private static final MediaType HLS_MEDIA_TYPE =
       MediaType.parseMediaType("application/vnd.apple.mpegurl");
+  private static final MediaType WEBVTT_MEDIA_TYPE =
+      MediaType.parseMediaType("text/vtt;charset=UTF-8");
   private static final MediaType MP4_MEDIA_TYPE = MediaType.parseMediaType("video/mp4");
   private static final String SOURCE_PATH = "/{sessionId}/source.{extension}";
   private static final String MEDIA_SEGMENT_PATH_VARIABLE =
@@ -256,7 +258,16 @@ public class StreamController {
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   public ResponseEntity<String> getSubtitlePlaylist(
       @PathVariable UUID sessionId, @PathVariable int trackNumber) {
-    throw new UnsupportedOperationException("Not implemented yet");
+    var session =
+        findSession(sessionId)
+            .filter(found -> found.findSubtitleRendition(trackNumber).isPresent());
+    if (session.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    var playlist = playlistService.generateSubtitlePlaylist(session.get(), playbackToken());
+
+    return ResponseEntity.ok().contentType(HLS_MEDIA_TYPE).body(playlist);
   }
 
   /** Serves one WebVTT segment of the stream session's rendition of a text subtitle track. */
@@ -267,7 +278,17 @@ public class StreamController {
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   public ResponseEntity<String> getSubtitleSegment(
       @PathVariable UUID sessionId, @PathVariable int trackNumber, @PathVariable int segmentIndex) {
-    throw new UnsupportedOperationException("Not implemented yet");
+    var session = findSession(sessionId);
+    if (session.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    var segment = subtitleSegments.segment(session.get(), trackNumber, segmentIndex);
+    if (segment.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    return ResponseEntity.ok().contentType(WEBVTT_MEDIA_TYPE).body(segment.get());
   }
 
   /**
