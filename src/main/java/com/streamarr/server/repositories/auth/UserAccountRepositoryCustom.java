@@ -20,10 +20,8 @@ public interface UserAccountRepositoryCustom {
   void refresh(UserAccount account);
 
   /**
-   * The Account whose email equals {@code email} under PostgreSQL's {@code lower()}, the comparison
-   * {@code uq_user_account_email} enforces. Not a derived query: Spring Data derives {@code
-   * IgnoreCase} with {@code upper()}, which folds some letters, such as U+0130 and U+0131,
-   * differently.
+   * Compares under PostgreSQL's {@code lower()}, as {@code uq_user_account_email} does. Spring Data
+   * derives {@code IgnoreCase} with {@code upper()}, which folds U+0130 and U+0131 differently.
    */
   Optional<UserAccount> findByEmailIgnoreCase(String email);
 
@@ -61,10 +59,8 @@ public interface UserAccountRepositoryCustom {
   List<UUID> findUsableHouseholdIds(UUID accountId);
 
   /**
-   * Locks every requested Account so credential transitions follow Account-before-credential order.
-   * Rows are taken in PostgreSQL {@code uuid} order (not Java {@code UUID.compareTo}), the wait is
-   * bounded by a transaction-local {@code lock_timeout}, and an active transaction is required.
-   * Returns the ids that exist and are now locked.
+   * Locks the existing requested Accounts, Account before credential, in PostgreSQL {@code uuid}
+   * order rather than {@code UUID.compareTo}, within a transaction-local {@code lock_timeout}.
    */
   Set<UUID> lockByIds(Set<UUID> accountIds, Duration timeout);
 
@@ -81,10 +77,8 @@ public interface UserAccountRepositoryCustom {
   boolean tryLockEnabledServerAdmin(UUID accountId);
 
   /**
-   * Locks the Household's {@code household_guard} row (one per Household, created by V056's
-   * trigger) and chooses the role for a newly accepted Account under that lock. The first Account
-   * becomes HouseholdAdmin; later Accounts keep the invitation's requested role. Empty means the
-   * Household no longer exists.
+   * Chooses a newly accepted Account's role under the Household's {@code household_guard} row lock:
+   * the first Account becomes HouseholdAdmin. Empty when the Household no longer exists.
    */
   Optional<HouseholdRole> roleForNewAccount(UUID householdId, HouseholdRole requestedRole);
 

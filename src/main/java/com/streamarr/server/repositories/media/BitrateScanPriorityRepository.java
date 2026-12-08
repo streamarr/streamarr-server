@@ -7,10 +7,8 @@ import java.util.UUID;
 public interface BitrateScanPriorityRepository {
 
   /**
-   * Raises the claim priority of the file's bitrate scan and keeps its execution time, inputs and
-   * failure history. A running scan keeps the raised priority for its remaining chunks. Returns
-   * {@code false} without writing when the file has no bitrate scan or its scan already has at
-   * least that priority.
+   * Raises the file's bitrate scan priority, which a running scan keeps for its remaining chunks.
+   * False without writing when there is no scan or it already has at least that priority.
    */
   boolean tryRaisePriority(UUID mediaFileId, BitrateScanPriority priority);
 }

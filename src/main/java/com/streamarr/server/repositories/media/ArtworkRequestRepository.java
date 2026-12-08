@@ -14,11 +14,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Stores at most one artwork request per target. A request with changed sources or a stronger
- * refresh mode starts a new generation; a request that changes neither keeps the pending
- * generation. A library operation's request takes over the pending request: the request then
- * carries the operation's id, and a request from outside an operation keeps the id that the pending
- * request carries.
+ * At most one artwork request per target; changed sources or a stronger refresh mode start a new
+ * generation. A library operation's request takes over the pending one and carries its id.
  */
 public interface ArtworkRequestRepository {
 
@@ -73,10 +70,8 @@ public interface ArtworkRequestRepository {
   List<ArtworkCompletionEvidence> findCompletionEvidence(Collection<ArtworkTarget> targets);
 
   /**
-   * Counts the images that the primary artwork requests carrying the library operation's id still
-   * need: for each such request, the images of its generation that have no result carrying the
-   * operation's id. A result counts whatever its outcome, so a step that waits to retry holds no
-   * operation open.
+   * Counts the images the operation's primary artwork requests still need a result for. A result of
+   * any outcome counts, so a step that waits to retry holds no operation open.
    */
   long countPrimaryImagesAwaitingResultForLibraryOperation(UUID libraryOperationId);
 

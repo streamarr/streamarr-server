@@ -16,12 +16,8 @@ import org.jooq.Condition;
 import org.jooq.Field;
 
 /**
- * The watch-state conditions for one movie or episode. The watch status filter and Continue
- * Watching both build on these conditions, so the two lists apply the same rule as the {@code
- * watchStatus} field.
- *
- * <p>The subqueries use their own table aliases. A caller can therefore correlate the subqueries
- * with a query that reads the same tables.
+ * The watch-state conditions for one movie or episode, shared by the watch status filter, Continue
+ * Watching and the {@code watchStatus} field. Their own table aliases let a caller correlate them.
  */
 public final class WatchStateConditions {
 
