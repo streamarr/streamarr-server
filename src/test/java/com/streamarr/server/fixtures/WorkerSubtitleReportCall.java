@@ -32,6 +32,8 @@ public final class WorkerSubtitleReportCall {
   private final StreamObserver<ReportSubtitleExtractionAttemptRequest> requests;
   private final CompletableFuture<ReportSubtitleExtractionAttemptResponse> answer =
       new CompletableFuture<>();
+  // gRPC calls the observer one callback at a time.
+  private ReportSubtitleExtractionAttemptResponse received;
 
   private WorkerSubtitleReportCall(Channel channel) {
     requests =
@@ -40,9 +42,10 @@ public final class WorkerSubtitleReportCall {
                 new StreamObserver<>() {
                   @Override
                   public void onNext(ReportSubtitleExtractionAttemptResponse response) {
-                    answer.complete(response);
+                    received = response;
                   }
 
+                  // A response that a non-OK status follows is no answer.
                   @Override
                   public void onError(Throwable failure) {
                     answer.completeExceptionally(failure);
@@ -50,7 +53,13 @@ public final class WorkerSubtitleReportCall {
 
                   @Override
                   public void onCompleted() {
-                    // The answer has already completed the future.
+                    if (received == null) {
+                      answer.completeExceptionally(
+                          new IllegalStateException("The call ended OK without an answer"));
+                      return;
+                    }
+
+                    answer.complete(received);
                   }
                 });
   }
