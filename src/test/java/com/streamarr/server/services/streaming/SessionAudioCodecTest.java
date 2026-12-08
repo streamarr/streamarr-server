@@ -42,6 +42,8 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.Stream;
+import lombok.Builder;
+import lombok.NonNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -128,7 +130,9 @@ class SessionAudioCodecTest {
   @DisplayName(
       "Should encode a TrueHD 7.1 track to 24-bit FLAC 7.1 when a FLAC entry accepts 8 channels")
   void shouldEncodeATrueHd71TrackTo24BitFlac71WhenAFlacEntryAccepts8Channels() {
-    var session = createSession(track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71());
+    var session =
+        createSession(
+            sessionFor(track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71()));
 
     var audio = jobAudio();
     assertFlacEncode(audio, "7.1", 8);
@@ -148,7 +152,7 @@ class SessionAudioCodecTest {
           + " track's codec")
   void shouldEncodeALossy51TrackTo16BitFlac51WhenTheClientDeclaresFlacButNotTheTracksCodec(
       String scenario, StreamInfo.StreamInfoBuilder track) {
-    createSession(track, flacIn71());
+    createSession(sessionFor(track, flacIn71()));
 
     var audio = jobAudio();
     assertFlacEncode(audio, "5.1(side)", 6);
@@ -171,7 +175,8 @@ class SessionAudioCodecTest {
   @Test
   @DisplayName("Should count a 16-bit lossless 7.1 track's FLAC encode at 16 bits")
   void shouldCountA16BitLossless71TracksFlacEncodeAt16Bits() {
-    createSession(track("pcm_s16le", "7.1", 8).bitDepth(OptionalInt.of(16)), flacIn71());
+    createSession(
+        sessionFor(track("pcm_s16le", "7.1", 8).bitDepth(OptionalInt.of(16)), flacIn71()));
 
     var audio = jobAudio();
     assertFlacEncode(audio, "7.1", 8);
@@ -184,7 +189,7 @@ class SessionAudioCodecTest {
   @DisplayName("Should follow the source codec when the probe gives the track no bit depth")
   void shouldFollowTheSourceCodecWhenTheProbeGivesTheTrackNoBitDepth(
       String codec, int writtenDepth, long bitrate) {
-    createSession(track(codec, "7.1", 8), flacIn71());
+    createSession(sessionFor(track(codec, "7.1", 8), flacIn71()));
 
     var audio = jobAudio();
     assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, writtenDepth));
@@ -209,7 +214,9 @@ class SessionAudioCodecTest {
   void shouldEncodeALosslessTrackInTheSmallestFlacLayoutThatHoldsEveryChannelWhenFlacLacksIt(
       String trackLayout, int trackChannels, String flacLayout, int flacChannels, long bitrate) {
     createSession(
-        track("pcm_s24le", trackLayout, trackChannels).bitDepth(OptionalInt.of(24)), flacIn71());
+        sessionFor(
+            track("pcm_s24le", trackLayout, trackChannels).bitDepth(OptionalInt.of(24)),
+            flacIn71()));
 
     var audio = jobAudio();
     assertFlacEncode(audio, flacLayout, flacChannels);
@@ -223,7 +230,9 @@ class SessionAudioCodecTest {
       "Should take ADR 0050's encode when the padded FLAC layout holds more channels than the FLAC"
           + " entry accepts")
   void shouldTakeAdr0050sEncodeWhenThePaddedFlacLayoutHoldsMoreChannelsThanTheFlacEntryAccepts() {
-    createSession(track("pcm_s24le", "7.0", 7).bitDepth(OptionalInt.of(24)), declaringFlacUpTo(7));
+    createSession(
+        sessionFor(
+            track("pcm_s24le", "7.0", 7).bitDepth(OptionalInt.of(24)), declaringFlacUpTo(7)));
 
     var audio = jobAudio();
     assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
@@ -237,8 +246,9 @@ class SessionAudioCodecTest {
   @DisplayName("Should take ADR 0050's encode when the probe knows no sample rate for the track")
   void shouldTakeAdr0050sEncodeWhenTheProbeKnowsNoSampleRateForTheTrack() {
     createSession(
-        track("truehd", "7.1", 8).sampleRate(OptionalInt.empty()).bitDepth(OptionalInt.of(24)),
-        flacIn71());
+        sessionFor(
+            track("truehd", "7.1", 8).sampleRate(OptionalInt.empty()).bitDepth(OptionalInt.of(24)),
+            flacIn71()));
 
     var audio = jobAudio();
     assertThat(audio.codec()).isEqualTo("eac3");
@@ -248,7 +258,7 @@ class SessionAudioCodecTest {
   @Test
   @DisplayName("Should copy a FLAC track when a FLAC entry for HLS covers it")
   void shouldCopyAFlacTrackWhenAFlacEntryForHlsCoversIt() {
-    createSession(track("flac", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71());
+    createSession(sessionFor(track("flac", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71()));
 
     var audio = jobAudio();
     assertThat(audio.mode()).isEqualTo(AudioMode.COPY);
@@ -265,9 +275,8 @@ class SessionAudioCodecTest {
   void shouldStepAFlacEncodeDownToEac351WhenAVideoCopyBesideItExceedsTheMaximumBitrate() {
     var session =
         createSession(
-            track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)),
-            flacIn71(),
-            withMaximumBitrate(6_000_000));
+            sessionFor(track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71())
+                .options(withMaximumBitrate(6_000_000)));
 
     var audio = jobAudio();
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
@@ -287,10 +296,9 @@ class SessionAudioCodecTest {
   void shouldStepAFlacEncodeDownToEac351WhenItLeavesNoEncodedTierUnderTheMaximumBitrate() {
     var session =
         createSession(
-            defaultProbeBuilder().videoCodec("hevc"),
-            track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)),
-            flacIn71(),
-            withMaximumBitrate(3_000_000));
+            sessionFor(track("truehd", "7.1", 8).bitDepth(OptionalInt.of(24)), flacIn71())
+                .probe(defaultProbeBuilder().videoCodec("hevc"))
+                .options(withMaximumBitrate(3_000_000)));
 
     var audio = jobAudio();
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
@@ -301,32 +309,44 @@ class SessionAudioCodecTest {
         .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
   }
 
-  private StreamSession createSession(
-      StreamInfo.StreamInfoBuilder track, ClientCapabilityDeclaration declaration) {
-    return createSession(track, declaration, StreamingOptions.builder().quality(VideoQuality.AUTO));
-  }
-
-  private StreamSession createSession(
-      StreamInfo.StreamInfoBuilder track,
-      ClientCapabilityDeclaration declaration,
-      StreamingOptions.StreamingOptionsBuilder options) {
-    return createSession(defaultProbeBuilder(), track, declaration, options);
-  }
-
-  private StreamSession createSession(
-      MediaProbe.MediaProbeBuilder probe,
-      StreamInfo.StreamInfoBuilder track,
-      ClientCapabilityDeclaration declaration,
-      StreamingOptions.StreamingOptionsBuilder options) {
-    var video = ProbeFixture.videoStreamBuilder(probe.build()).build();
-    var source = probe.streams(List.of(video, track.index(video.index() + 1).build())).build();
+  private StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
+    var request = requestBuilder.build();
+    var video = ProbeFixture.videoStreamBuilder(request.probe().build()).build();
+    var source =
+        request
+            .probe()
+            .streams(List.of(video, request.track().index(video.index() + 1).build()))
+            .build();
     probeResults.setDefaultOutcome(ProbeFixture.completeProbe(source));
     return accepted(
         service.createSession(
             createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-                .options(options.build())
-                .capabilityDeclaration(declaration)
+                .options(request.options().build())
+                .capabilityDeclaration(request.declaration())
                 .build()));
+  }
+
+  // A session that plays the track beside the file's H.264 video, at the automatic quality unless
+  // the caller names other options.
+  private static SessionRequest.SessionRequestBuilder sessionFor(
+      StreamInfo.StreamInfoBuilder track, ClientCapabilityDeclaration declaration) {
+    return SessionRequest.builder().track(track).declaration(declaration);
+  }
+
+  @Builder
+  private record SessionRequest(
+      @NonNull MediaProbe.MediaProbeBuilder probe,
+      @NonNull StreamInfo.StreamInfoBuilder track,
+      @NonNull ClientCapabilityDeclaration declaration,
+      @NonNull StreamingOptions.StreamingOptionsBuilder options) {
+
+    // Lombok builder defaults — its generated setters assign them
+    @SuppressWarnings("java:S1068")
+    private static class SessionRequestBuilder {
+      private MediaProbe.MediaProbeBuilder probe = defaultProbeBuilder();
+      private StreamingOptions.StreamingOptionsBuilder options =
+          StreamingOptions.builder().quality(VideoQuality.AUTO);
+    }
   }
 
   private AudioDecision jobAudio() {
