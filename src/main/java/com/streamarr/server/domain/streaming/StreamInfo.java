@@ -17,8 +17,9 @@ import lombok.NonNull;
  * only. An empty {@code comment} counts as false, and so does each disposition of an empty {@code
  * audioProperties}. {@code sampleEntry} comes from probe version 7 and later, for video streams
  * whose MP4 or MOV file stores one. {@code maximumFrameRate}, the highest rate that the stream's
- * presentation times show over 1 to 24 consecutive frame intervals, comes from probe version 8 and
- * later, for the chosen progressive video stream when the probe measured it; empty means unknown.
+ * presentation times show, comes from probe version 8 and later, for the chosen progressive video
+ * stream when the probe measured it; empty means unknown. Probe version 9 measures it over 24
+ * consecutive picture intervals; a version 8 result measured it over 1 to 24.
  */
 @Builder(toBuilder = true)
 public record StreamInfo(
