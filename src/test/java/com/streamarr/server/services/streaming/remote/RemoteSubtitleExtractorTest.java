@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -20,7 +21,6 @@ import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.CancelSubtitleExtractionCommand;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
-import com.streamarr.transcode.v1.SubtitleExtractionTrack;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -103,14 +103,10 @@ class RemoteSubtitleExtractorTest {
                           MediaSourceRef.newBuilder()
                               .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
                               .setRelativeKey("film.mkv"))
+                      .addTracks(protoTrack().setStreamIndex(2).setLanguage("en"))
                       .addTracks(
-                          SubtitleExtractionTrack.newBuilder().setStreamIndex(2).setLanguage("en"))
-                      .addTracks(
-                          SubtitleExtractionTrack.newBuilder()
-                              .setStreamIndex(3)
-                              .setLanguage("ar")
-                              .setRightToLeft(true))
-                      .addTracks(SubtitleExtractionTrack.newBuilder().setStreamIndex(5))
+                          protoTrack().setStreamIndex(3).setLanguage("ar").setRightToLeft(true))
+                      .addTracks(protoTrack().setStreamIndex(5))
                       .build());
           worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
         }
@@ -312,6 +308,14 @@ class RemoteSubtitleExtractorTest {
 
   // Three tracks: an English one, an Arabic one that runs right to left, and one without a tag.
   private SubtitleExtractionAttempt attempt() throws IOException {
+    return attemptReading(
+        inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
+        inFileTrack(1, 3).languageTag(Optional.of("ar")).rightToLeft(true).build(),
+        inFileTrack(2, 5).build());
+  }
+
+  private SubtitleExtractionAttempt attemptReading(SubtitleExtractionTrack... tracks)
+      throws IOException {
     var source = sourceRoot().resolve("film.mkv");
     if (Files.notExists(source)) {
       Files.createFile(source);
@@ -325,11 +329,14 @@ class RemoteSubtitleExtractorTest {
             new SubtitleExtractionInputs(
                 SubtitleExtractionFixture.SNAPSHOT,
                 SubtitleExtractionVersion.CURRENT,
-                List.of(
-                    inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
-                    inFileTrack(1, 3).languageTag(Optional.of("ar")).rightToLeft(true).build(),
-                    inFileTrack(2, 5).build())))
+                List.of(tracks)))
         .build();
+  }
+
+  // The domain and the worker contract both name a track SubtitleExtractionTrack.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.SubtitleExtractionTrack.Builder protoTrack() {
+    return com.streamarr.transcode.v1.SubtitleExtractionTrack.newBuilder();
   }
 
   // The worker's boot identity is random, so the command is compared without its target.
