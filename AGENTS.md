@@ -165,9 +165,10 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
   narrate names, control flow, tests, or duplicate ADR and policy text
 - Use Javadoc only for caller-visible contracts; keep implementation rationale as a concise local
   comment beside the relevant code
-- A comment, Javadoc included, holds at most three lines of text. Its tags count; lines that hold
-  only delimiters do not. The lint check fails the build past the limit; generated code and license
-  notices are exempt
+- A comment, Javadoc included, holds at most three lines of text. Its tags count. A line does not
+  count when it holds nothing but whitespace and at most one delimiter: `/*`, `/**`, `*/` or a lone
+  `*` in a block comment, `//` or `///` in a line comment. The lint check fails the build past the
+  limit; generated code and license notices are exempt
 - Answer a review finding, or a comment that defends fragile code, with a change to the code, a
   test, an ADR or an issue — never with a new or longer comment. Prefer tests and static
   enforcement over prose that can drift
