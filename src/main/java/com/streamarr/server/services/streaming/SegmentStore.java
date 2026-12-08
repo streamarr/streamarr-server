@@ -35,11 +35,9 @@ public interface SegmentStore {
     void append(ByteBuffer bytes);
 
     /**
-     * Makes the prepared bytes readable under the segment's name. A segment is stored once: its
-     * first publication is atomic, and the bytes stored under a name never change afterwards. A
-     * later publication of a media segment succeeds and leaves the stored segment untouched. A
-     * later publication of a variant's initialization segment succeeds with identical bytes and is
-     * refused with different bytes.
+     * Makes the prepared bytes readable under the segment's name, atomically and once: a later
+     * media segment publication succeeds and changes nothing, and a later initialization segment
+     * publication succeeds only with identical bytes.
      */
     SegmentPublication publish();
 

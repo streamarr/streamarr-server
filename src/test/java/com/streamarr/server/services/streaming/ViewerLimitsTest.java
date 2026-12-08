@@ -203,11 +203,9 @@ class ViewerLimitsTest {
   @Builder
   record FirstStepBesideCopy(int maxBitrate, long bitrate) {}
 
-  // ADR 0054: over the 1,200 segments of the 2-hour default media playlist, 4,050,000,000 measured
-  // video bytes, 115,216 bytes of video framing and the encoded AAC's 10,876,816 bytes of framing
-  // for 675,001 frames at the encoder's highest rate of 96 kHz average 4,512,214 b/s, which the
-  // viewer's maximum bitrate checks instead of the probed 6 Mb/s video and the 8 Mb/s container.
-  // The session's AAC adds its 128 kb/s.
+  // ADR 0054: over 1,200 segments of 2 hours, 4,050,000,000 video bytes, 115,216 of video framing
+  // and 10,876,816 framing the AAC's 675,001 frames at 96 kHz average 4,512,214 b/s, checked
+  // instead of the probed 6 Mb/s video and 8 Mb/s container; the session's AAC adds its 128 kb/s.
   @Test
   @DisplayName(
       "Should keep the session's audio beside a copy when the copy's measured average equals the"

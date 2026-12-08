@@ -727,10 +727,9 @@ class TranscodeDecisionServiceTest {
         .isEqualTo(expectedRefusals);
   }
 
-  // FFmpeg corrects the start time of a source whose demuxer allows timestamp discontinuities, so a
-  // copy places its keyframes at their stored ticks only with the probe's start time correction,
-  // which no stored probe outcome carries yet (ADR 0037, segment list). MP4, MOV, Matroska and AVI
-  // demuxers allow none.
+  // FFmpeg corrects the start time of a source whose demuxer allows timestamp discontinuities,
+  // which no stored probe outcome carries yet, so such a copy cannot keep its keyframes' stored
+  // ticks (ADR 0093). MP4, MOV, Matroska and AVI demuxers allow none.
   @ParameterizedTest(name = "{0}")
   @CsvSource({
     "mpegts, VIDEO_TRANSCODE, 1",
@@ -848,11 +847,9 @@ class TranscodeDecisionServiceTest {
         .isEqualTo(1.0);
   }
 
-  // The keyframe at 12.5 s presents less than 2 s after segment 1's start at 11 s, so it opens no
-  // segment, and segment 1 runs from 11 s to 17 s across the slots that start at 6 s and at 12 s.
-  // The worker takes each segment's audio from its exact start to the next one's: segment 1 also
-  // holds the copied AC-3 interval from 12.5 s to 17 s, whose 1,000,000 bytes in 200 frames join a
-  // video segment that fits alone.
+  // The keyframe at 12.5 s lies less than 2 s after segment 1's start at 11 s and opens no segment,
+  // so segment 1 runs from 11 to 17 s and also holds the copied AC-3 from 12.5 s to 17 s: 1,000,000
+  // bytes in 200 frames, joining a video segment that fits alone.
   @Test
   @DisplayName(
       "Should count the copied audio up to the next segment's exact start when a keyframe that"
@@ -882,10 +879,9 @@ class TranscodeDecisionServiceTest {
     assertThat(decision.reasons()).containsExactly(DecisionReason.SEGMENT_EXCEEDS_CAP);
   }
 
-  // Segment 0 runs from zero to the keyframe at 11 s, so the FLAC track encoded to AAC fills 11 s
-  // of its interval, not the 6 s of its first slot. Its video, with framing and heap cost, leaves
-  // 200,000 bytes of the cap: more than 6 s of the encoded frames at 1.2 times their bitrate take,
-  // and less than 11 s take (ADR 0054).
+  // Segment 0 runs to the keyframe at 11 s, so the FLAC track encoded to AAC fills 11 s, not 6 s.
+  // Its video leaves 200,000 bytes of the cap: more than 6 s of encoded frames at 1.2 times their
+  // bitrate take, and less than 11 s take (ADR 0054).
   @Test
   @DisplayName(
       "Should count the encoded audio up to the next segment's exact start when that start lies"

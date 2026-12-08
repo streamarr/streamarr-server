@@ -39,11 +39,9 @@ import lombok.NonNull;
 import lombok.experimental.UtilityClass;
 
 /**
- * The sources of the Dolby Vision conformance matrix, in the order of
- * streamarr/streamarr-server#399's gate, then profile 6 and the stream whose RPUs start their
- * samples. Every source is a probe outcome built in code: no row reads a media file. Each
- * expectation follows the epic's "Dolby Vision delivery" rules for the client's declaration, with
- * the comment that names the rule.
+ * The Dolby Vision conformance matrix's sources, in #399's gate order, then profile 6 and the
+ * stream whose RPUs start their samples, all built in code. Each expectation follows the epic's
+ * "Dolby Vision delivery" rules, with a comment naming the rule.
  */
 @UtilityClass
 class ConformanceRows {
@@ -360,10 +358,9 @@ class ConformanceRows {
         .build();
   }
 
-  // The profile 8.1 rules would copy this stream, but ADR 0037 copies a source only when its
-  // segments start at the keyframes' stored ticks, and FFmpeg corrects an MPEG-TS source's start
-  // time, which no stored probe outcome carries yet. So every client receives the encode, and no
-  // copy exercises the descriptor's metadata compression.
+  // The profile 8.1 rules would copy this stream, but a copy needs its keyframes' stored ticks, and
+  // FFmpeg corrects an MPEG-TS start time no stored outcome carries yet (ADR 0093). So every client
+  // receives the encode, and no copy exercises the descriptor's metadata compression.
   private static ConformanceRow mpegTsWithMetadataCompression() {
     return ConformanceRow.builder()
         .title("MPEG-TS with metadata compression")

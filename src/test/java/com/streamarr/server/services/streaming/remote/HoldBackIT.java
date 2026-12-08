@@ -63,10 +63,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Plays a stream session on a loopback worker over a real worker session while its job attempt
- * stores media far ahead of its viewer, and reads the job attempts that the server holds back (ADR
- * 0044, hold-back). Segments last 6 s, and the marks are the defaults: a job attempt is held back
- * once more than 60 s of its own media lies ahead of its viewer, and released at 30 s.
+ * Plays a stream session on a loopback worker over a real worker session while its attempt stores
+ * media far ahead, and reads which attempts the server holds back (ADR 0099): with 6 s segments,
+ * one is held past 60 s of its own media ahead of its viewer and released at 30 s.
  */
 @Tag("IntegrationTest")
 @DisplayName("Hold-Back Integration Tests")
@@ -394,11 +393,9 @@ class HoldBackIT {
                         .equals(playing.job().getJobAttemptId()));
   }
 
-  // Pauses the job attempt's upload of segment 12 inside its publication, which holds its worker
-  // connection's monitor, and parks a dispatch that holds the worker session server's monitor while
-  // it waits for that connection. Segment 6 places the viewer 30 s behind the job attempt's own
-  // media, so its request releases the hold; it must arrive well before the paused publication
-  // gives up after 5 s.
+  // Pauses the upload of segment 12 inside its publication, holding its connection's monitor, and
+  // parks a dispatch holding the server's monitor; segment 6 puts the viewer 30 s behind, so its
+  // request releases the hold and must arrive well before the paused publication gives up at 5 s.
   private void assertSegmentSixArrivesAndReleasesTheHoldWhileAPublicationAndADispatchWait(
       Playing playing) throws Exception {
     publications.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);

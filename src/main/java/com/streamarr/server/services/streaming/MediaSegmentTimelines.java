@@ -14,10 +14,8 @@ import java.time.Duration;
 import java.util.Optional;
 
 /**
- * The one derivation of a probed media file's media segment timeline, shared by the media playlist
- * and every job attempt so that both advertise the same media segments. Every timeline of a stream
- * session ends at the session's {@link StreamSession#getMediaEnd}, whether its variants copy or
- * encode.
+ * The one derivation of a media file's segment timeline, shared by the media playlist and every job
+ * attempt so both advertise the same segments, ending at {@link StreamSession#getMediaEnd}.
  */
 final class MediaSegmentTimelines {
 
@@ -33,10 +31,8 @@ final class MediaSegmentTimelines {
   }
 
   /**
-   * A stream copy's segments open at the source keyframes, on the segment list that they build. The
-   * transcode decision copies the video only when the keyframes are known and open at least one
-   * segment, so a copy session always has them. An encode's attempts seek to the source keyframes
-   * when they are known.
+   * A stream copy's segments open at the source keyframes; the transcode decision copies only when
+   * they are known and open a segment. An encode's attempts seek to them when known.
    */
   static MediaSegmentTimeline of(StreamSession session, StreamingProperties properties) {
     var grid = gridEndingAt(session.getMediaEnd(), properties);

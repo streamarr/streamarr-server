@@ -8,10 +8,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * {@code playbackChoice} is the playback choice that plays now: {@code requestedChoice}, or Auto
- * once Original reaches an encode (ADR 0052). {@code formatChange} says why the output differs from
- * the output that {@code requestedChoice} asked for. {@code decisions} holds the decision of each
- * format attempt that started, the initial format first (#751).
+ * {@code playbackChoice} is {@code requestedChoice}, or Auto once Original reaches an encode (ADR
+ * 0052), and {@code formatChange} says why the output differs from the requested one. {@code
+ * decisions} holds each started format attempt's decision, the initial format first (#751).
  */
 @Builder
 public record PlaybackSessionSnapshot(

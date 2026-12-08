@@ -128,10 +128,8 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, UUID retiredStreamId, Optional<ReservedFormatAttempt> next) {}
 
   /**
-   * The format attempt that a reservation starts: its stream session and the video operations it
-   * may use. It plays {@code choice}, or {@code choiceWhenEncoding} once it turns out to encode the
-   * video. {@code softwareEncodeCodecFamily} names the codec family that it encodes in software
-   * after a hardware encoder failure.
+   * The format attempt a reservation starts: its stream session and the video operations it may
+   * use. It plays {@code choice}, or {@code choiceWhenEncoding} once it turns out to encode.
    */
   @Builder
   private record ReservedFormatAttempt(
@@ -251,16 +249,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Moves a playback session that direct-plays the source to HLS for the audio track that the
-   * viewer chose, as a player that cannot select an audio track in a directly played file needs
-   * (ADR 0045). The HLS format attempt is the one that follows a failed direct play: a copy keeps
-   * Original without a format change, and an encode plays in Auto with {@code
-   * AUDIO_TRACK_SWITCHED}. It spends no format attempt (ADR 0043), and every later format attempt
-   * plays the chosen track. A switch is the viewer's choice, not a failure, so direct play stops
-   * only once the HLS stream session has started. When it does not start or fails first, direct
-   * play goes on and the outcome says why. The playback session stays as it is when the stream
-   * session is not its current direct-play format attempt, or when that attempt already plays the
-   * chosen track.
+   * Moves a direct-play session to HLS for the viewer's audio track (ADR 0045), as the attempt
+   * after a failed direct play but spending no format attempt (ADR 0043). Direct play stops only
+   * once HLS has started, so a switch that fails leaves it playing and the outcome says why.
    */
   public Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection> switchAudioTrack(
       @NonNull SwitchPlaybackAudioTrackCommand command) {
@@ -278,10 +269,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * The HLS stream session {@code streamId} that an audio switch starts for the track at {@code
-   * position}, to replace the direct-play stream session {@code directPlayId}. {@code startFailed}
-   * records a worker failure of that stream session, and {@code directPlayFailure} a format failure
-   * of direct play, before the switch completes.
+   * The HLS stream session {@code streamId} an audio switch starts for the track at {@code
+   * position} to replace direct play {@code directPlayId}; the failure fields record a failure of
+   * either before the switch completes.
    */
   @Builder(toBuilder = true)
   private record PendingAudioTrackSwitch(
@@ -831,10 +821,9 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  // A format attempt fails before it is ready only through a worker's report about a copy. The
-  // worker reports a Dolby Vision conversion failure only from a copy that converts profile 7 on a
-  // PQ base (streamarr/streamarr-server#651), so that report names a Dolby Vision copy on an HDR
-  // base; its output mismatch names a copy.
+  // A format attempt fails before it is ready only through a worker's report about a copy, and the
+  // Dolby Vision conversion failure only from a profile 7 copy on a PQ base (#651), so that report
+  // names a Dolby Vision copy on an HDR base.
   private static FailedFormatAttempt failedAttempt(
       PlaybackSession playback, PlaybackSessionFailure reason) {
     if (playback.current instanceof PlaybackFormatAttempt.Ready(var session)) {

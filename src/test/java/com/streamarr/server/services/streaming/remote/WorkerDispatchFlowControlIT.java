@@ -27,11 +27,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Verifies that a flow-control-blocked control stream does not freeze liveness queries behind the
- * server monitor. This test exhausts the worker's HTTP/2 stream window for real (the client parks
- * inside its first {@code onNext} and never requests another message) and then floods dispatches
- * far past the window. If sends block, the bounded flood wait fails; if gRPC buffers outbound
- * messages asynchronously, the flood and a subsequent liveness probe complete promptly.
+ * A flow-control-blocked control stream must not freeze liveness queries behind the server monitor.
+ * The client parks in its first {@code onNext}, exhausting the HTTP/2 window, and dispatches flood
+ * past it: blocking sends fail the bounded wait, buffered ones let a probe finish.
  */
 @Tag("IntegrationTest")
 @DisplayName("Worker Dispatch Flow Control Integration Tests")

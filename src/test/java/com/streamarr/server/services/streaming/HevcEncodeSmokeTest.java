@@ -57,12 +57,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Real-worker proof of the H.265 level table and of H.265 Main 10 HDR10 encodes (ADR 0013,
- * streamarr/streamarr-server#58). Each test probes a synthetic source through the worker image and
- * starts an Auto stream session whose encode is libx265. The playlist's codec string must equal the
- * codec string of the initialization segment that the worker produced with the forced level and
- * tier, and the codec string that libx265 writes when it chooses the level and tier on its own with
- * the worker's other settings.
+ * Real-worker proof of the H.265 level table and Main 10 HDR10 encodes (ADR 0013, #58): the
+ * playlist's codec string must equal the initialization segment's with the forced level and tier,
+ * and the one libx265 writes when choosing them itself.
  */
 @Tag("SmokeTest")
 @DisplayName("HEVC Encode Smoke Tests")

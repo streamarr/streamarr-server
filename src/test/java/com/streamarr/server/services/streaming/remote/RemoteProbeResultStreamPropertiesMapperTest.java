@@ -479,10 +479,9 @@ class RemoteProbeResultStreamPropertiesMapperTest {
             declaredBaselessStream("av1", profile10Record().setBaseLayerCompatibilityId(0))));
   }
 
-  // ADR 0036: a configuration record that names a profile decides whether the stream has a base.
-  // Only when the record names none does the first RPU header name profile 5 in HEVC, and 10.0 in
-  // AV1, and only when it has vdr_rpu_profile 0 and bl_video_full_range_flag 1. Every other stream
-  // takes its base from the signaled transfer.
+  // ADR 0036: a record naming a profile decides whether the stream has a base. Only without one
+  // does a first RPU header with vdr_rpu_profile 0 and bl_video_full_range_flag 1 name profile 5 in
+  // HEVC or 10.0 in AV1; every other stream takes its base from the signaled transfer.
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   @ParameterizedTest(name = "{0}")
   @MethodSource("profilesWithABase")

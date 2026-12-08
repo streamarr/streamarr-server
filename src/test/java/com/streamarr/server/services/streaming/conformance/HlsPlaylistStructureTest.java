@@ -35,16 +35,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Spec-cited HLS playlist structure suite. Each case parses a playlist actually produced by {@link
- * HlsPlaylistService} and asserts a structural obligation from RFC 8216 (and its 8216bis revision),
- * citing the relevant section in its {@code @DisplayName} and an inline comment. One case checks
- * the AVPlayer frame-rate check on hand-written lines instead, because no produced playlist
- * announces HDR yet.
- *
- * <p>Tagged {@code HlsConformance} in addition to {@code UnitTest} so it runs inside the standard
- * {@code ./mvnw verify} CI gate. ADR 0019 records the intentional advertise-ahead deviation;
- * delivery and recovery behavior is tracked separately because a generated playlist alone cannot
- * prove that its segment URIs are downloadable.
+ * Asserts RFC 8216 (and 8216bis) structure on playlists {@link HlsPlaylistService} produces, citing
+ * each section; one case checks AVPlayer's frame-rate rule on hand-written lines, as no produced
+ * playlist announces HDR yet. ADR 0019 records the advertise-ahead deviation.
  */
 @Tag("UnitTest")
 @Tag("HlsConformance")
@@ -267,11 +260,9 @@ class HlsPlaylistStructureTest {
           .allSatisfy(streamInf -> assertThat(streamInf.hasFrameRate()).isTrue());
     }
 
-    // RFC 8216 §4.3.4.2 makes FRAME-RATE optional, but AVPlayer drops a VIDEO-RANGE=PQ or HLG
-    // variant without it and fails the item with NSURLErrorDomain -1002 before it fetches the media
-    // playlist. A variant with SUPPLEMENTAL-CODECS announces an enhancement layer and is held to
-    // the same rule. ADR 0013 makes one exception: an HDR copy whose frame rate is unknown still
-    // announces its range, because no encode can replace it (#446).
+    // RFC 8216 §4.3.4.2 makes FRAME-RATE optional, but AVPlayer drops a PQ or HLG variant without
+    // it, failing with NSURLErrorDomain -1002, and SUPPLEMENTAL-CODECS is held to the same rule.
+    // ADR 0013 excepts an HDR copy of unknown frame rate, which no encode can replace (#446).
     @ParameterizedTest(name = "{0}")
     @MethodSource("sessionsAtAKnownFrameRate")
     @DisplayName(

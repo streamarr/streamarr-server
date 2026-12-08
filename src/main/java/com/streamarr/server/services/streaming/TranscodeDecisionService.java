@@ -97,18 +97,9 @@ public class TranscodeDecisionService {
   private final MeterRegistry meterRegistry;
 
   /**
-   * Whether the stream session direct-plays the source file from its source container (ADR 0045),
-   * or plays over HLS and why. Only a format attempt that may direct-play does, and only in
-   * Original; any other format attempt names no refusal. The declaration must cover the video and
-   * every audio track from the file's source container (ADR 0049). The decision names the stream
-   * session's audio track, which a player that selects audio tracks selects. A player that cannot
-   * select one starts on the file's first audio track, unless an MP4 or MOV file's enabled flags
-   * start Chromium on another, so it direct-plays only when the session's track is the first and
-   * every such player starts on it (ADR 0045). An interlaced source, a property issue that rules
-   * out a copy (ADR 0049) and a forced image subtitle in the language of any audio track (#506)
-   * keep the file on HLS. The refusals name every check that the file fails. The keyframe grid, the
-   * interim HDR copy rule and the codec string bind only HLS copies. A copy in Original ignores the
-   * viewer's limits (ADR 0050), and so does direct play.
+   * Whether the session direct-plays the source from its container (ADR 0045), or plays over HLS
+   * and why; only a format attempt that may direct-play does, in Original. The refusals name every
+   * check the file fails, and direct play, like a copy in Original, ignores the viewer's limits.
    */
   public DirectPlayChoice decideDirectPlay(@NonNull DirectPlayRequest request) {
     if (request.videoFormatConstraint() != VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE
@@ -164,17 +155,9 @@ public class TranscodeDecisionService {
   }
 
   /**
-   * A copy needs a video capability entry for HLS that accepts the copy, and a source that fits the
-   * viewer's limits or that no encode can play: the source has no encoded variant, or no video
-   * capability entry for HLS accepts one in a codec that a connected worker's verified encoder
-   * encodes, busy or not (ADR 0050). A copy whose planned output needs more than passing the source
-   * through also needs a connected worker, busy or not, that delivers it (ADR 0036), including the
-   * Dolby Vision sample entry of a profile 5 or 10.0 copy (ADR 0013). An encode uses, among the
-   * codecs that a worker-verified encoder encodes (ADR 0009), the one whose video capability entry
-   * for HLS fits an encoded variant of the source at the highest frame rate (ADR 0049), and the
-   * first in the codec preference on a tie (ADR 0009). The audio follows the audio capability
-   * entries for HLS. Returns empty when neither a copy nor a supported encode satisfies the
-   * request's constraints.
+   * Copies when an HLS entry accepts the copy and the source fits the viewer's limits or no encode
+   * can play it (ADR 0050), with a worker delivering any rewrite (ADR 0036); otherwise encodes in
+   * the codec whose entry fits the fastest frame rate, preference breaking ties (ADR 0009, 0049).
    */
   public Optional<TranscodeDecision> decide(@NonNull TranscodeDecisionRequest request) {
     var source = request.source();
@@ -230,10 +213,9 @@ public class TranscodeDecisionService {
             .build());
   }
 
-  // What each entry of the source's codec family refuses, so media info can show why the server
-  // encoded the stream or left part of it out (#396): direct play first when the file plays over
-  // HLS because direct play was refused, then the best copy that the format attempt permits over
-  // HLS, whatever the copy rules decide.
+  // What each entry of the source's codec family refuses, so media info can show why the stream was
+  // encoded or cut (#396): direct play first when its refusal put the file on HLS, then the best
+  // copy the format attempt permits over HLS, whatever the copy rules decide.
   private static List<VideoCapabilityEntryRefusal> entryRefusals(TranscodeDecisionRequest request) {
     var source = request.source();
     var stream = VideoStreamCopy.of(source);
@@ -320,14 +302,9 @@ public class TranscodeDecisionService {
   // The session's audio, and why it is encoded when it is.
   private record SessionAudio(AudioDecision decision, Optional<DecisionReason> encodeReason) {}
 
-  // A copy needs a source within the viewer's limits beside the first audio step at which the
-  // copy's cost fits the maximum bitrate, so the audio steps down before the video is encoded (ADR
-  // 0050). A copy over the viewer's limits beats refusing playback when no encode can play it: the
-  // source has no output frame rate (#446) or no picture size that the worker encodes, or no video
-  // capability entry accepts its encoded variant in a codec that a verified encoder encodes. Such a
-  // copy takes the first step that fits, or else keeps the session's audio, because a lower step
-  // would not bring it within the maximum either. A format attempt that must encode names no
-  // reason here: the playback session names the failure that led to it.
+  // A copy needs a source within the viewer's limits beside the first audio step that fits the
+  // maximum bitrate (ADR 0050), unless no encode can play it: then it takes that step or keeps the
+  // session's audio. A format attempt that must encode names no reason; the session names it.
   private VideoCopyChoice videoCopy(TranscodeDecisionRequest request, AudioDecision sessionAudio) {
     var encodeOnly = request.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY;
     var choice = copyChoice(request, sessionAudio, !encodeOnly);
@@ -444,10 +421,8 @@ public class TranscodeDecisionService {
   }
 
   // Busy workers' verified encoders count, so a lack of free slots refuses a session for capacity
-  // and never turns it into a copy. Connected workers without a verified encoder for any codec
-  // that the declaration accepts are faulty and leave nothing to encode to. Without a connected
-  // worker no encoder is verified either, but the stream session is refused for capacity before
-  // any copy starts.
+  // rather than turning it into a copy. Connected workers with no encoder the declaration accepts
+  // are faulty; without any worker, the session is refused for capacity before a copy starts.
   private static boolean hasVerifiedEncodeThatTheClientPlays(TranscodeDecisionRequest request) {
     var source = request.source();
     var declaration = request.capabilityDeclaration();
@@ -511,11 +486,9 @@ public class TranscodeDecisionService {
         instanceof PlanChoice.Accepted;
   }
 
-  // The first copy plan that a video capability entry for HLS accepts, or the reasons that the copy
-  // rules or every entry refuse each plan. Apple's HLS Authoring Specification item 1.14 requires
-  // deinterlaced video, so the worker deinterlaces an interlaced source while it encodes
-  // (streamarr/streamarr-server#653). A plan after the first leaves out what the entries refused in
-  // the plans before it.
+  // The first copy plan an HLS entry accepts, or why the copy rules or every entry refuse each, a
+  // later plan leaving out what earlier ones were refused. Apple's HLS Authoring Specification 1.14
+  // requires deinterlaced video, so an interlaced source is deinterlaced in an encode (#653).
   private static PlanChoice copyPlanBeforeTheKeyframeCheck(
       MediaProbe source,
       ClientCapabilityDeclaration declaration,
@@ -581,12 +554,8 @@ public class TranscodeDecisionService {
         .toList();
   }
 
-  // The copies that the server can plan, the best picture first: the server picks one output for
-  // each client and format attempt (ADR 0013). A copy that keeps Dolby Vision on a PQ or HLG base
-  // writes the record that the playlist describes, and strips HDR10+ by default (ADR 0036); a copy
-  // of single-track profile 7 converts it to profile 8.1 the same way (streamarr/streamarr-server
-  // #651). A client that declares the base range but not the Dolby Vision gets the copy with Dolby
-  // Vision stripped, and one that declares the base range but not HDR10+ gets the copy with HDR10+
+  // The copies the server can plan, best picture first (ADR 0013), with ADR 0091's rewrites. A
+  // client declaring the base range but not the Dolby Vision or HDR10+ gets the copy with that
   // stripped.
   private static List<CopyPlan> copyPlans(VideoStreamCopy copy) {
     var hasHdr10Plus = copy.dynamicRange().hdr10Plus() == Presence.PRESENT;
@@ -658,11 +627,9 @@ public class TranscodeDecisionService {
       @NonNull Optional<DynamicRangeChoice> dynamicRangeChoice) {}
 
   /**
-   * The fastest frame rate at which one entry encodes the source-sized variant in the codec profile
-   * and one of the permitted encode formats, or empty when no entry fits. An encode takes the codec
-   * family with the fastest such rate. A source without an output frame rate or a picture that the
-   * worker encodes at any size has no encoded variant, and the stream session refuses its encode
-   * for that reason, so only the codec profile is checked, at a frame rate of 0 for every family.
+   * The fastest frame rate at which one entry encodes the source-sized variant in the profile and a
+   * permitted format, empty when none fits. A source with no encoded variant is refused its encode
+   * anyway, so only the codec profile is checked, at frame rate 0 for every family.
    */
   static OptionalDouble encodedFrameRate(EncodeFitting fitting, EncodeCodecProfile profile) {
     return permittedEncodeFormats(fitting, profile).stream()
@@ -695,12 +662,9 @@ public class TranscodeDecisionService {
         .isPresent();
   }
 
-  // The formats that an encode of the source may write in the codec profile, best first: the
-  // source's PQ or HLG range, then 10-bit SDR for a 10-bit SDR source, then 8-bit SDR. PQ also
-  // stands for Dolby Vision without a compatible base, which the worker reshapes with its RPUs.
-  // Each format has a bit depth that the profile holds, so H.264 High and H.265 Main stay 8-bit
-  // SDR and H.265 Main 10 never writes 8 bits (#397, #58). The viewer's SDR choice keeps no HDR
-  // range (ADR 0013).
+  // The formats an encode may write in the profile, best first: the source's PQ or HLG range (PQ
+  // also for baseless Dolby Vision, which the worker reshapes), 10-bit SDR for a 10-bit SDR source,
+  // then 8-bit SDR, each within the profile's bit depths (#397, #58) and the viewer's SDR choice.
   private static List<EncodeFormat> permittedEncodeFormats(
       EncodeFitting fitting, EncodeCodecProfile profile) {
     var source = fitting.source();
@@ -781,11 +745,9 @@ public class TranscodeDecisionService {
     return declaration.video().stream().filter(VideoCapabilityEntry::hls);
   }
 
-  // A stream copy's segments can start only at source keyframes (ADR 0037), so the video is copied
-  // only when the known keyframes, or those kept from an earlier packet scan, open its segment
-  // list. A slot without a keyframe merges into the segment before it. Each segment starts at its
-  // keyframe's stored tick, which a copy keeps only when FFmpeg makes no start time correction, as
-  // no stored probe outcome carries one yet.
+  // A copy's segments start only at source keyframes (ADR 0093), so the video is copied only when
+  // known or earlier-scanned keyframes open its segment list. Starts keep stored ticks only while
+  // FFmpeg makes no start time correction, which no stored probe outcome carries yet.
   private Optional<StreamCopyRefusal> streamCopyRefusal(MediaProbe source) {
     return switch (source.keyframes()) {
       case KeyframeKnowledge.Known _, KeyframeKnowledge.PacketScanRequiredWithKeptPositions _
@@ -992,11 +954,9 @@ public class TranscodeDecisionService {
         .orElse(true);
   }
 
-  // The encode at the fastest frame rate wins, then an HDR encode, so an HDR source keeps its range
-  // for a client that declares it even in a codec family after H.264. A 10-bit encode then wins
-  // over 8-bit H.264, so a 10-bit SDR source keeps its 10 bits (decision 179), while a codec family
-  // that a worker encodes in hardware keeps its place before it. Then the codec preference and,
-  // within a codec family, 10-bit SDR before 8-bit SDR.
+  // The fastest frame rate wins, then HDR, so an HDR source keeps its range even past H.264; then
+  // 10-bit over 8-bit H.264 (decision 179) unless a hardware family comes first; then the codec
+  // preference and, within a family, 10-bit SDR before 8-bit SDR.
   private static Optional<EncodeChoice> selectEncode(TranscodeDecisionRequest request) {
     return codecPreference(request).stream()
         .filter(

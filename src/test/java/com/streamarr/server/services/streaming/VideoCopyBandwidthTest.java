@@ -32,10 +32,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * A measured copy delivers, in every media segment, a moof header, an mfhd and an mdat header of 32
- * bytes, then for each track a traf, tfhd, tfdt and trun header of 64 bytes and a trun entry of 16
- * bytes for each sample. Over three segments, 1,000,000 video bytes in 216 samples arrive in
- * 1,003,744 bytes.
+ * A measured copy's segment framing: 32 bytes of moof, mfhd and mdat headers, 64 per track of traf,
+ * tfhd, tfdt and trun headers, and 16 per sample, so three segments carry 1,000,000 video bytes in
+ * 216 samples as 1,003,744 bytes.
  */
 @Tag("UnitTest")
 @DisplayName("Video Copy Bandwidth Tests")

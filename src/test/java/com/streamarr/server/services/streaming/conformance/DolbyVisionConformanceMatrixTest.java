@@ -26,11 +26,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The Dolby Vision conformance matrix of streamarr/streamarr-server#399: every source row against
- * every client column, through the real playback session service, transcode decision and playlist
- * writer. Each cell's planned output must be the one that the epic's "Dolby Vision delivery" rules
- * name, its playlist must announce that output as ADR 0013 describes it, and the rendered matrix
- * must equal the committed document, so a pull request that changes a cell changes the document.
+ * The Dolby Vision conformance matrix of #399 through the real services: each cell plans the output
+ * the epic's "Dolby Vision delivery" rules name, announced as ADR 0013 describes, and the rendered
+ * matrix must equal the committed document, so a changed cell changes the document.
  */
 @Tag("UnitTest")
 @Tag("HlsConformance")

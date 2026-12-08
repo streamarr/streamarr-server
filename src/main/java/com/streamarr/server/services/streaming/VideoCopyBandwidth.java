@@ -20,10 +20,9 @@ import java.util.OptionalLong;
 import lombok.NonNull;
 
 /**
- * What a video copy costs beside the stream session's audio: the AVERAGE-BANDWIDTH that the
- * multivariant playlist advertises for the copy and the cost that the viewer's maximum bitrate
- * bounds (ADR 0050, ADR 0054), the BANDWIDTH that a measured copy advertises, and whether a copy's
- * media segments fit the segment cap, by their measured sizes or by an estimate (ADR 0037).
+ * What a video copy costs beside the session's audio: its advertised AVERAGE-BANDWIDTH and the cost
+ * the viewer's maximum bitrate bounds (ADR 0050, 0054), a measured copy's BANDWIDTH, and whether
+ * its segments fit the segment cap, measured or estimated (ADR 0037).
  */
 final class VideoCopyBandwidth {
 
@@ -45,19 +44,9 @@ final class VideoCopyBandwidth {
   private VideoCopyBandwidth() {}
 
   /**
-   * The copied video's bitrate plus the stream session's audio bitrate, counted so that it never
-   * falls below what the player downloads. When the server holds a measurement of the source's
-   * streams and a stream copy lists the media playlist, the copy costs every byte that its media
-   * segments deliver over the sum of the playlist's EXTINF durations: the measured video bytes, a
-   * copied audio track's measured bytes, and the fragment framing of each segment, track and
-   * sample. Encoded audio adds its bitrate and the framing of the frames that its encoder writes.
-   *
-   * <p>Without a measurement, the probed bitrate of the copied video counts. When the probe knows
-   * no bitrate for the copied video, as for Matroska, the container bitrate stands in for it. That
-   * rate already holds every source track, so a copied audio track adds nothing to it, while
-   * encoded audio adds its bitrate on top. A copied audio track whose bitrate the probe does not
-   * know takes a nominal bitrate, which can be far below a lossless track's rate, so a known
-   * container bitrate, which holds that track, bounds the copy from below.
+   * The copied video's bitrate plus the session's audio, never below what the player downloads: the
+   * measured segment bytes over the EXTINF sum (ADR 0054), else the probed rate, the container's
+   * standing in and bounding a copy whose audio takes a nominal rate, as it holds every track.
    */
   static long averageBandwidth(
       @NonNull MediaProbe source,
@@ -67,10 +56,9 @@ final class VideoCopyBandwidth {
   }
 
   /**
-   * A measured copy's peak segment bit rate: the copied video's peak plus the copied audio's peak
-   * over the media segments that a stream copy lists (RFC 8216 §4.1, ADR 0054), never below the
-   * copy's average. Empty when the copy has no measured average, or when the measured keyframe
-   * intervals do not follow the source's keyframe positions.
+   * A measured copy's peak segment bit rate, video peak plus copied audio peak over the listed
+   * segments (RFC 8216 §4.1, ADR 0054), never below its average. Empty without a measured average
+   * or when the measured keyframe intervals do not follow the source's keyframe positions.
    */
   static OptionalLong peakBandwidth(
       @NonNull MediaProbe source,
@@ -101,12 +89,9 @@ final class VideoCopyBandwidth {
   }
 
   /**
-   * Whether a measured segment of the copy, with the stream session's audio for the same interval,
-   * exceeds the segment cap (ADR 0037). Copied audio without a measurement counts nothing, so the
-   * measured video alone bounds the segment. False when the server did not measure the copied video
-   * over the source's keyframe positions. {@link #estimateExceedsSegmentCap} bounds a copy whose
-   * video has no measurement. For a measurement that does not follow the keyframe positions, the
-   * worker's own cap check fails the attempt.
+   * Whether a measured segment of the copy, with the session's audio for its interval, exceeds the
+   * segment cap (ADR 0037); unmeasured copied audio counts nothing. False without a video
+   * measurement over the keyframe positions, where the estimate or the worker's own check applies.
    */
   static boolean exceedsSegmentCap(
       @NonNull MediaProbe source,
@@ -127,13 +112,9 @@ final class VideoCopyBandwidth {
   }
 
   /**
-   * Whether, without a measurement of the copied video, a segment's estimate exceeds the segment
-   * cap (ADR 0037). Each segment's estimate is twice the copy's unmeasured cost, which holds the
-   * stream session's audio, over the segment's EXTINF duration. The factor of two allows for a
-   * segment whose rate lies above the file's average, and for the segment's framing and the heap
-   * cost of its samples. When the probe knows no container bitrate, the file's size over the
-   * playlist's duration stands in for it. False when the server measured the copied video, which
-   * {@link #exceedsSegmentCap} bounds instead.
+   * Whether, without a video measurement, a segment's estimate exceeds the cap (ADR 0037): twice
+   * the copy's unmeasured cost over its EXTINF duration, for above-average segments, framing and
+   * heap, file size standing in for a missing container bitrate.
    */
   static boolean estimateExceedsSegmentCap(
       @NonNull MediaProbe source,
@@ -260,11 +241,9 @@ final class VideoCopyBandwidth {
   }
 
   /**
-   * The bytes that the copy's media segments deliver over the playlist's duration, plus encoded
-   * audio's bitrate. The encoder writes its frames over the playlist's duration with its priming
-   * samples. Empty when the server did not measure the copied video or a copied audio track, when
-   * the encoded audio's framing is not known, or when no stream copy lists the media playlist. The
-   * copy carries the source's first audio stream.
+   * The bytes the copy's segments deliver over the playlist's duration plus encoded audio's
+   * bitrate, the encoder writing its frames and priming over that duration. Empty without measured
+   * video and copied audio, known encoded framing and a stream copy's playlist.
    */
   private static Optional<Long> measuredCost(
       MediaProbe source, AudioDecision audio, CopyMediaPlaylist playlist) {
@@ -297,10 +276,9 @@ final class VideoCopyBandwidth {
   }
 
   /**
-   * The bitrate that a copied audio track's measured bytes come to over a media playlist: the bytes
-   * × 8 divided by the sum of the playlist's EXTINF durations (ADR 0054). It counts no segment
-   * framing. Empty when the server did not measure the track or the playlist lists no media
-   * segment. The copy carries the source's first audio stream.
+   * A copied audio track's measured bytes × 8 over the playlist's EXTINF sum (ADR 0054), without
+   * framing; empty when unmeasured or the playlist lists no segment. The copy carries the source's
+   * first audio stream.
    */
   static Optional<Long> copiedAudioBitrate(
       @NonNull MediaProbe source, @NonNull MediaSegmentTimeline timeline) {

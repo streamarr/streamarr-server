@@ -583,11 +583,9 @@ class ProbeVersion9WorkerIT extends AbstractIntegrationTest {
         "yuv420p");
   }
 
-  // Two seconds at 24 fps with a keyframe every second. MP4 keeps each frame's duration exact, so
-  // every repeat of the clip starts on the 24 fps grid. Matroska stores the last frame's duration
-  // in whole milliseconds, and each repeat would start 1 ms early. testsrc names no color
-  // primaries, transfer or matrix, and without them MP4 stores the color range only with
-  // write_colr.
+  // Two seconds at 24 fps, a keyframe each second. MP4 keeps frame durations exact, so each repeat
+  // starts on the 24 fps grid, where Matroska's whole-millisecond last frame would start it 1 ms
+  // early. testsrc names no color signaling, so MP4 stores the range only with write_colr.
   private static List<String> shortMedia() {
     return List.of(
         "-f",

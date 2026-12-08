@@ -5,14 +5,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A headless check that reads the output of a copy that real FFmpeg delivers from a constructed
- * source, which the test generates when it runs. Each check runs in its repository's smoke tests.
- *
- * @param anchor the anchor of the check's entry in the matrix document
- * @param title the check's short name, which a cell shows
- * @param description what the check's source holds and what it asserts about the output
- * @param readsSamples whether the check reads the delivered samples, not only the initialization
- *     segment
+ * A headless check, run in its repository's smoke tests, that reads what real FFmpeg's copy
+ * delivers from a generated constructed source. {@code anchor} names its matrix document entry, and
+ * {@code readsSamples} whether it reads samples beyond the initialization segment.
  */
 @Builder
 record SampleCheck(

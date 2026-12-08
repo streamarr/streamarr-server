@@ -41,10 +41,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * How the transcode decision uses the facts that probe version 5 adds (streamarr/streamarr-server
- * #394). Each source is the chosen video stream of a stored outcome whose keyframes open every grid
- * interval, read by a client that names H.264 and HEVC, so only the stream's facts decide whether
- * the video is copied.
+ * How the transcode decision uses probe version 5's facts (#394): each source's keyframes open
+ * every grid interval for a client naming H.264 and HEVC, so only the stream's facts decide a copy.
  */
 @Tag("UnitTest")
 @DisplayName("Transcode Decision Frame Facts Tests")

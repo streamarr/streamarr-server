@@ -10,11 +10,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What the ladder of an encode is built from: the source's probe, the viewer's limits, the client
- * capability declaration whose entries each variant fits, the codec profile that the encode forces,
- * the source's output frame rate, the stream session's audio steps, and the range and bit depth
- * that every variant writes. The audio step that the ladder takes is part of every variant's cost,
- * because every variant shares the one audio rendition (ADR 0043).
+ * What an encode's ladder is built from. The audio step the ladder takes is part of every variant's
+ * cost, because every variant shares the one audio rendition (ADR 0043).
  */
 @Builder
 public record QualityLadderRequest(

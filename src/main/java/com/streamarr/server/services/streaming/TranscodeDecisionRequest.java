@@ -14,14 +14,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What a transcode decision reads. {@code videoCopySupport} lists what each connected worker can
- * deliver beyond passing a copied video stream through, including busy workers. {@code
- * videoEncoders} are the worker-verified encoders whose encode features name the outputs beyond
- * 8-bit SDR that an encode may plan (#397), and {@code verifiedVideoEncoders} adds busy workers'
- * encoders. An encode plans no format in {@code excludedEncodeFormats}. {@code directPlayRefusals}
- * names why the format attempt does not direct-play the source file, and the decision names them
- * before its own reasons. {@code softwareEncodeCodecFamily} names the only codec family that the
- * decision may encode, with the software encoder, after a hardware encoder failed (ADR 0044).
+ * What a transcode decision reads. Busy workers count in {@code videoCopySupport} and {@code
+ * verifiedVideoEncoders}, not in {@code videoEncoders}; {@code softwareEncodeCodecFamily} is the
+ * only family the decision may encode, in software, after a hardware encoder failed (ADR 0100).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecisionRequest(

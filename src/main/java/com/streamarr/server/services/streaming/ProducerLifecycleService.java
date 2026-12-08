@@ -39,12 +39,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
- * Owns every producer (transcode process) mutation for a stream session: initial start, resume of a
- * suspended session, relocation to a distant segment, replacement, and suspension. Every mutation
- * serializes on the per-session mutex this service holds, including initial startup because the
- * session is published before its producers finish starting. A thread holds at most one stream
- * session's mutex: a stream session that stops another stream session's left variant releases its
- * own mutex first, and takes the other session's mutex only when no other thread holds it.
+ * Owns every producer mutation of a stream session, serialized on this service's per-session mutex,
+ * startup included, since the session is published before its producers start. A thread holds at
+ * most one session's mutex: it releases its own before taking a free one to stop a left variant.
  */
 @Slf4j
 @Builder
@@ -226,16 +223,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Observes progress and decides whether to wait, replace, or exhaust under the same session mutex
-   * as every producer mutation. Recovery state is committed before releasing it. Once a newer
-   * request has positioned the variant, this request never relocates or resumes it: it ends as
-   * {@link RecoveryResult#SUPERSEDED} when its segment needs either. Any request still replaces a
-   * dead or stalled job attempt. When a media-segment request's replacement of the requested
-   * variant finds no free worker job slot, it stops the stream session's own other video variants
-   * that run on the replacement's worker and tries once more, then looks for another stream
-   * session's left variant to stop and tries once more. When a worker refused the variant's copy at
-   * startup, it looks for another stream session's left copy on that worker; once it stops one, it
-   * starts the copy on that worker once more.
+   * Observes progress and decides to wait, replace or exhaust under the session mutex. A request a
+   * newer one superseded ends {@link RecoveryResult#SUPERSEDED} rather than relocate or resume the
+   * variant (ADR 0019), yet still replaces a dead or stalled job attempt.
    */
   public RecoveryResult recover(SegmentRequest request) {
     var reclaim = LeftVariantReclaim.allowed();
@@ -568,10 +558,9 @@ public class ProducerLifecycleService {
         && request.variantLabel().equals(firstListedVariant(session));
   }
 
-  // Once a request for a media segment has positioned the variant, a replacement never starts past
-  // that request's segment until the segment is stored, then starts where the replaced job attempt
-  // stopped. A start at a later held request's segment would skip the segment of a superseded
-  // request, which cannot move the variant back (ADR 0019).
+  // Once a media-segment request positioned the variant, a replacement starts no later than that
+  // segment until it is stored, then where the replaced attempt stopped: a later held request's
+  // start would skip a superseded request's segment, which cannot move the variant back (ADR 0019).
   private int replacementStart(VariantDeliveryState state, PendingSegment pending) {
     var requestedIndex = pending.requestedIndex();
     var newest = newestPositioningRequest(pending.request());
@@ -754,11 +743,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Starts the variant that the multivariant playlist lists first, at the stream session's current
-   * segment. No other variant starts until the player requests one of its segments (ADR 0019). When
-   * no slot is free, another stream session's left variant stops first. Throws {@link
-   * TranscodeLimitReachedException} and starts nothing when the transcode limit still leaves no
-   * place for a stream session that encodes the video.
+   * Starts the variant the multivariant playlist lists first at the session's current segment (ADR
+   * 0089). Throws {@link TranscodeLimitReachedException} and starts nothing when the transcode
+   * limit leaves no place for a stream session that encodes the video.
    */
   public StreamSession startFirstListedVariant(StreamSession session) {
     var sessionId = session.getSessionId();
@@ -813,20 +800,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Applies the on-demand rules of ADR 0019 to one segment request under one session lock. A
-   * media-segment request stops the job attempts of the other video variants, except the variant
-   * that the player plays while that variant's running job attempt can produce the requested
-   * segment without a relocation. A request for a variant without a job attempt then starts that
-   * variant: at the requested media segment, or at the current segment for the initialization
-   * segment. When no slot is free and the start of a media-segment request's variant fails, the
-   * variant that the player plays stops if its stop frees the slot that the start lacks, and the
-   * start is tried once more. When the start still finds no free slot, the server looks for another
-   * stream session's left variant to stop and tries the start once more, since another stream
-   * session may also have freed a slot. Only the stream session's newest media-segment request
-   * makes room: an initialization request never does. A stored media segment starts nothing, and
-   * neither does a full transcode limit. A variant that does not start stays without a job attempt,
-   * so recovery answers the request as {@link RecoveryResult#VARIANT_NOT_RUNNING}. Returns the
-   * request numbered in order of arrival; the caller passes it to every later {@link #recover}.
+   * Applies the on-demand rules of ADR 0089 to one segment request under one session lock; only the
+   * newest media-segment request makes room. Returns the request numbered in order of arrival,
+   * which the caller passes to every later {@link #recover}.
    */
   public SegmentRequest prepareRequestedVariant(
       UUID sessionId, String variantLabel, String segmentName) {
@@ -904,9 +880,8 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Stops the left variant of one stream session other than the given one when no slot is free for
-   * a producer with this decision. A left variant only serves a switch back, so it never keeps
-   * another stream session from starting or replacing a variant (ADR 0019). The caller must hold no
+   * Stops another stream session's left variant when no slot is free for a producer with this
+   * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds no
    * session mutex. Answers whether it stopped one.
    */
   public boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
@@ -988,10 +963,9 @@ public class ProducerLifecycleService {
     return true;
   }
 
-  // While the variant that the player switched to has no running job attempt, the left variant is
-  // the only variant that can serve the player. Another stream session's left variant stops only
-  // while its job attempt runs (ADR 0019); once it ends, that stream session's next media-segment
-  // request stops it.
+  // While the switched-to variant has no running attempt, only the left variant can serve the
+  // player. Another session's left variant stops only while its attempt runs (ADR 0089); once it
+  // ends, that session's next media-segment request stops it.
   private boolean freesSlotFor(StreamSession session, String leftVariant, SlotShortage shortage) {
     var sessionId = session.getSessionId();
     var switchedVariant = newestMediaSegmentRequests.get(sessionId).variantLabel();
@@ -1082,10 +1056,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * The current segment (ADR 0019): the media segment that the player needs next. That is the
-   * segment of the stream session's newest media-segment request until that segment is stored, and
-   * the segment after it once it is stored, unless it is the last advertised segment. Before any
-   * media-segment request, it is the segment at which the stream session starts.
+   * The current segment (ADR 0089): the newest media-segment request's segment until it is stored,
+   * then the one after unless it is the last advertised; before any such request, the start
+   * segment.
    */
   private int currentSegment(StreamSession session) {
     var newest = newestMediaSegmentRequests.get(session.getSessionId());
@@ -1135,12 +1108,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Once the player has received the request's media segment, stops every other video variant when
-   * the request's variant is the variant of the stream session's newest media-segment request, and
-   * the request arrived no earlier than the request that made it that variant: the player then
-   * plays that variant, so the variant that the player left stops (ADR 0019). A delivered segment
-   * of a variant that the player has since left, or of an earlier switch to the same variant,
-   * changes nothing.
+   * Once the player received the request's segment, stops every other video variant when the
+   * request's variant is the newest request's and it arrived no earlier than the switch to it (ADR
+   * 0089). A delivery from a left variant or an earlier switch to the same variant changes nothing.
    */
   public void completeVariantSwitch(SegmentRequest delivered) {
     if (SegmentNames.indexOf(delivered.segmentName()).isEmpty() || hasNoSwitchPending(delivered)) {
@@ -1150,10 +1120,9 @@ public class ProducerLifecycleService {
     withSessionLock(delivered.sessionId(), () -> doCompleteVariantSwitch(delivered));
   }
 
-  // Read without the session mutex, so most deliveries skip it. When the player already plays the
-  // delivered variant and keeps no left variant, the locked step could stop only variants that an
-  // initialization request started, which run until the next media-segment request. A stale read
-  // only sends the delivery to the locked step, which decides again.
+  // Read without the session mutex so most deliveries skip it: with the delivered variant playing
+  // and no left variant, the locked step could stop only variants an initialization request
+  // started, and a stale read only sends the delivery on to the locked step.
   private boolean hasNoSwitchPending(SegmentRequest delivered) {
     return delivered.variantLabel().equals(playingVariants.get(delivered.sessionId()))
         && !sessionsKeepingLeftVariant.contains(delivered.sessionId());
@@ -1287,10 +1256,9 @@ public class ProducerLifecycleService {
 
     var startSequenceNumber =
         SegmentNames.indexOf(request.segmentName()).orElseGet(() -> currentSegment(session));
-    // The variant that the player plays must not keep the requested variant from starting: when no
-    // slot was free and the start fails beside it, that variant stops if its stop frees the slot
-    // that the start lacks, and the start is tried once more (ADR 0019). A start that fails for
-    // another reason leaves it running.
+    // The played variant must not keep the requested one from starting: when no slot was free and
+    // the start fails, it stops if that frees the slot and the start is tried once more (ADR 0089);
+    // a start failing for another reason leaves it running.
     var shortage = slotShortage(session, variantLabel);
     var refusal = attemptOnDemandStart(session, variantLabel, startSequenceNumber);
     if (refusal.isPresent()
@@ -1416,11 +1384,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * The configured transcode limit across every stream session that encodes the video (ADR 0019). A
-   * start reserves a place before it dispatches its job attempt, and gives the place back once the
-   * started job attempt's handle is saved, where the limit counts the job attempt, or once the
-   * dispatch fails. Two starts therefore never take the same last place. The monitor guards only
-   * these counts, so no start waits on another start's dispatch.
+   * The transcode limit across stream sessions that encode the video (ADR 0019). A start reserves a
+   * place before dispatching and returns it once its handle is saved or the dispatch fails, so two
+   * starts never take the last place; the monitor guards only these counts, never a dispatch.
    */
   private final class TranscodeLimit {
 
@@ -1676,9 +1642,8 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * A suspended handle is the planned-suspension fence: replaceable only when the caller's resume
-   * attempt just failed (recovery is then the only path back to a producer) or when the session is
-   * merely part-suspended (a partial resume failure). FAILED stays replaceable so the new-target
+   * A suspended handle is the planned-suspension fence: replaceable only after the caller's resume
+   * failed, or while the session is part-suspended. FAILED stays replaceable so the new-target
    * reset can revive the exhausted attempt.
    */
   private static boolean isReplaceableStatus(
@@ -1719,12 +1684,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * A running encoder produces segments sequentially from its start segment. A requested media
-   * segment needs the variant's encoder relocated when it lies behind that start (it will never be
-   * produced) or so far ahead of that job attempt's own output that waiting would stall the player
-   * longer than restarting. A segment that an earlier job attempt stored is not that output. A
-   * request past the last segment with source media counts as one for that segment, where a job
-   * attempt starts. An initialization segment and a variant without a job attempt never relocate.
+   * A media segment needs the encoder relocated when it lies behind the job attempt's start, or so
+   * far ahead of its own output that waiting would stall longer than restarting; segments earlier
+   * attempts stored are not that output. A request past the last source segment counts as for it.
    */
   private boolean requiresRelocation(
       StreamSession session, String variantLabel, String segmentName) {
@@ -1778,12 +1740,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Settles a stream copy's completed job attempt (ADR 0052). The worker reports the completion
-   * only after the server accepted the attempt's last segment, so a copy whose stored media
-   * segments from the attempt's first one stop before the playlist's last ran short there. The
-   * stream session keeps the first short copy that a completion shows. Answers the short copy when
-   * this completion showed it. In every stream session, a completion that reports that the source
-   * ended early sets the last segment at which a job attempt may start.
+   * Settles a stream copy's completed job attempt (ADR 0052). Completion comes only after the
+   * server accepted the last segment, so stored segments ending short of the playlist's last show a
+   * short copy. A source-ended-early report caps later starts.
    */
   public Optional<ShortCopy> settleCompletedJobAttempt(@NonNull CompletedJobAttempt completion) {
     return withSessionLock(
@@ -1902,12 +1861,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * The media time that the requested variant's stored media segments cover without a gap around
-   * the position: from the start of the first segment of that run to the end of its last. The
-   * requested variant is the variant of the stream session's newest media-segment request, and the
-   * variant that the multivariant playlist lists first before the player requests a media segment.
-   * Empty for a direct-play stream session and when the media segment that holds the position is
-   * not stored.
+   * The media time the requested variant's stored segments cover without a gap around the position;
+   * the requested variant is the newest media-segment request's, else the first listed. Empty for
+   * direct play and when the segment holding the position is not stored.
    */
   public Optional<MediaTimeRange> producedRangeAround(
       @NonNull StreamSession session, @NonNull Duration position) {

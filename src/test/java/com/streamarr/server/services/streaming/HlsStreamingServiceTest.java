@@ -1517,10 +1517,9 @@ class HlsStreamingServiceTest {
         .containsExactly(AudioMode.TRANSCODE, "ac3", 6, 448_000L);
   }
 
-  // The player declares E-AC-3 5.1, so the server would encode the track as E-AC-3. A copied AAC
-  // 5.1 track at 384 kb/s leaves 766 kb/s under 1,150 kb/s, and its own codec's 320 kb/s step
-  // leaves 830. A copied AC-3 5.1 track at 640 kb/s leaves 660 kb/s under 1,300 kb/s, and its own
-  // codec's 448 kb/s step leaves 852.
+  // E-AC-3 5.1 is declared, so the server would encode E-AC-3. AAC 5.1 at 384 kb/s leaves 766
+  // under 1,150 kb/s and its 320 kb/s step 830; AC-3 5.1 at 640 kb/s leaves 660 under 1,300 kb/s
+  // and its 448 kb/s step 852.
   @ParameterizedTest(name = "{0}")
   @MethodSource("surroundCopiesInACodecTheServerEncodes")
   @DisplayName(
@@ -1633,11 +1632,9 @@ class HlsStreamingServiceTest {
   @Builder
   record Aac71Step(boolean declaresEac3, int maxBitrate, String codec, long bitrate) {}
 
-  // A copied AAC 4.0 track at 384 kb/s leaves 716 kb/s under 1,100 kb/s, and its own 256 kb/s step
-  // leaves 844. A copied AAC 3.0 track at 320 kb/s leaves 730 kb/s under 1,050 kb/s, and its own
-  // 192 kb/s step leaves 858. AAC carries 3.0 and 4.0 exactly, so each step keeps the copy's layout
-  // (ADR 0050) and comes before stereo. AAC carries quad only as channel configuration 0, so a
-  // copied AAC quad track steps to stereo at 128 kb/s, which leaves 972.
+  // AAC 4.0 at 384 kb/s leaves 716 under 1,100 kb/s, its 256 step 844; AAC 3.0 at 320 leaves 730
+  // under 1,050, its 192 step 858, each step keeping the exact layout before stereo (ADR 0050). AAC
+  // carries quad only as channel configuration 0, so quad steps to 128 kb/s stereo, leaving 972.
   @ParameterizedTest(name = "{0}")
   @MethodSource("copiedAacTracksOfThreeAndFourChannels")
   @DisplayName(
@@ -1985,12 +1982,9 @@ class HlsStreamingServiceTest {
     assertDeliversTheSessionsAudioWithinTheMaximumBitrate(session, 5_268_000);
   }
 
-  // ADR 0054: the server measured the copied video at 2,700,000,000 bytes in 172,800 packets, 24
-  // fps over the 2-hour source. Its 1,200 segments add 2,880,000 bytes of framing, and the
-  // session's
-  // E-AC-3 at its highest rate of 48 kHz writes 225,001 frames, whose framing adds 3,676,816 bytes.
-  // The copy averages 3,007,286 b/s beside the E-AC-3's 768 kb/s, 3,775,286 b/s in all, far below
-  // the 4.5 Mb/s probed video that no audio step fits beside.
+  // ADR 0054: 2,700,000,000 measured video bytes over 2 hours, 2,880,000 bytes of segment framing
+  // and 3,676,816 for E-AC-3's 225,001 frames at 48 kHz average 3,007,286 b/s, 3,775,286 with the
+  // 768 kb/s E-AC-3: far below the 4.5 Mb/s probed video that no audio step fits beside.
   @Test
   @DisplayName(
       "Should copy the video beside the session's audio when the copy's measured average equals the"
@@ -2074,10 +2068,9 @@ class HlsStreamingServiceTest {
   record StepBesideCopy(
       VideoQuality quality, int maxBitrate, String codec, int channels, long bitrate) {}
 
-  // At 4,595,999 kb/s even AAC stereo at 96 kb/s leaves the 4.5 Mb/s copy over the maximum, so the
-  // video is encoded. The encode then takes its audio step by its own rule (ADR 0050): E-AC-3 5.1
-  // at 768 kb/s leaves room for the 360p tier there, and under 1,400 kb/s the 360p tier's 800 kb/s
-  // fits only beside 448 kb/s.
+  // At 4,595,999 kb/s even 96 kb/s AAC stereo leaves the 4.5 Mb/s copy over the maximum, so the
+  // video is encoded, taking its audio step by its own rule (ADR 0050): E-AC-3 5.1 at 768 kb/s
+  // leaves room for 360p, and under 1,400 kb/s the 360p tier's 800 kb/s fits only beside 448 kb/s.
   @ParameterizedTest(name = "{0}")
   @MethodSource("maximumsBelowTheCopyBesideEveryAudioStep")
   @DisplayName(
@@ -2847,10 +2840,9 @@ class HlsStreamingServiceTest {
         .isEqualTo(3);
   }
 
-  // No duration bound limits a merged segment (ADR 0037): the segment that the keyframe at 6 s
-  // opens takes every later slot and runs to the end of the 2 h source. Without a measurement,
-  // that segment's estimate is twice the 64,000 bit/s container bitrate over 7,194 s: 115,104,000
-  // bytes, within the 128 MiB segment cap.
+  // No duration bound limits a merged segment (ADR 0037): the keyframe at 6 s opens a segment to
+  // the end of the 2 h source, estimated unmeasured at twice the 64,000 bit/s container bitrate
+  // over 7,194 s, 115,104,000 bytes, within the 128 MiB cap.
   @Test
   @DisplayName("Should copy the video when the source's keyframes stop long before the media end")
   void shouldCopyTheVideoWhenTheSourcesKeyframesStopLongBeforeTheMediaEnd() {
@@ -4281,10 +4273,9 @@ class HlsStreamingServiceTest {
     assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
   }
 
-  // The only worker with an H.264 encoder leaves right after the server reads the verified
-  // encoders, beside a connected worker without one. The read refused the copy because an H.264
-  // encoder was verified, so the stream session fails for capacity with an answer that the client
-  // can retry, not with a refusal that blames the viewer's device.
+  // The only H.264-encoding worker leaves right after the verified encoders are read, beside one
+  // without; that read refused the copy, so the session fails for capacity with a retryable answer,
+  // not a refusal blaming the viewer's device.
   @Test
   @DisplayName(
       "Should report transient capacity instead of refusing the video format when the worker with"
@@ -4728,11 +4719,9 @@ class HlsStreamingServiceTest {
         .build();
   }
 
-  // A 3840x1920 HEVC source at 49 Mb/s whose keyframes open every segment interval, beside a
-  // copyable stereo AAC track.
-  // An HEVC entry that lists only HEVC Main 10. No encode forces Main 10, so the entry takes an
-  // HEVC
-  // copy whose probe names no codec profile but no encode.
+  // A 3840x1920 HEVC source at 49 Mb/s whose keyframes open every interval, beside a copyable
+  // stereo AAC track, and an HEVC entry listing only Main 10: no encode forces Main 10, so the
+  // entry takes an HEVC copy whose probe names no codec profile, but no encode.
   private static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
       hevcMain10OnlyDeclarationBuilder() {
     return defaultDeclarationBuilder()

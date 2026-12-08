@@ -2217,10 +2217,9 @@ class PlaybackSessionServiceTest {
             });
   }
 
-  // The worker reports a conversion failure only from a copy that converts Dolby Vision profile 7
-  // on a PQ base (streamarr/streamarr-server#651), so the failure names a Dolby Vision copy on an
-  // HDR base even before the format attempt that it fails is ready, and the copy with Dolby Vision
-  // stripped follows in every playback choice (ADR 0052).
+  // The worker reports a conversion failure only from a profile 7 copy on a PQ base (#651), so it
+  // names a Dolby Vision copy on an HDR base even before its format attempt is ready, and the copy
+  // with Dolby Vision stripped follows in every playback choice (ADR 0052).
   @ParameterizedTest
   @CsvSource({"AUTO,", "ORIGINAL, DOLBY_VISION_STRIPPED", "HIGH_720P, DOLBY_VISION_STRIPPED"})
   @DisplayName(

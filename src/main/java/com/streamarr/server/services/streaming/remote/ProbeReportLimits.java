@@ -5,18 +5,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The bounds that the server enforces on the probe reports that workers send in report calls. The
- * server states the keyframe limit, the measured keyframe interval limit, the length limit, the
- * result length limit and {@link #REPORT_CALLS_PER_WORKER} to every worker whose session it
- * accepts.
- *
- * @param keyframeLimit the most keyframes in one probe report
- * @param measuredKeyframeIntervalLimit the most measured keyframe intervals in one probe report,
- *     added up over its measured streams
- * @param lengthLimitBytes the length of the longest probe report
- * @param resultLengthLimitBytes the length of the longest encoded result in one probe report
- * @param idleTimeout how long a report call may leave a message that the server asked for unsent
- * @param memoryBudgetBytes the most bytes of probe reports that the server reads at once
+ * The bounds the server enforces on workers' probe reports. It states every limit but the idle
+ * timeout and memory budget to each worker whose session it accepts; the measured keyframe interval
+ * limit adds up all measured streams, and the budget bounds the bytes read at once.
  */
 @Builder
 public record ProbeReportLimits(

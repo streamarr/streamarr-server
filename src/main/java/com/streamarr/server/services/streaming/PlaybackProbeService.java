@@ -49,11 +49,9 @@ public class PlaybackProbeService {
   private final LearnedStreamEndRepository learnedStreamEnds;
 
   /**
-   * Reads the media file's stored probe outcome. When the file has none, requests its probe ahead
-   * of every queued probe and waits, up to the configured limit, for the probe to store an outcome.
-   * The wait ends without an outcome, as not ready, when no compatible worker is connected, when an
-   * attempt after the request fails, when the source is removed, or at the limit. The probe keeps
-   * running in each case.
+   * Reads the file's stored probe outcome, or requests its probe ahead of the queue and waits up to
+   * the configured limit. The wait ends not ready when no compatible worker is connected, an
+   * attempt fails, the source is removed or the limit passes; the probe keeps running.
    */
   public Outcome<MediaProbe, CreateStreamSessionRejection> read(@NonNull UUID mediaFileId) {
     var stored = reader.find(mediaFileId);

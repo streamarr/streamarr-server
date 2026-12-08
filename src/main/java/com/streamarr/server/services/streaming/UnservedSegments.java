@@ -12,16 +12,9 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Counts the media segments that the server stored for an HLS stream session and removed without
- * answering a viewer's request with them.
- *
- * <p>A stream session is followed from {@link #streamSessionStarts} until one of the counts, which
- * each caller makes after it deleted the session's stored segments. Nothing is kept for a stream
- * session that is not followed.
- *
- * <p>The count is approximate. Each of these races can put it off by one segment: a request that is
- * answered while its session's segments are counted, a stored segment that is announced after that
- * count, and a request that is refused for its range after the segment was opened for it.
+ * Counts the media segments stored for an HLS stream session and removed unserved, following a
+ * session from {@link #streamSessionStarts} until a count, which callers make after deleting its
+ * segments. Races around that count can put it off by one segment.
  */
 @Component
 @RequiredArgsConstructor

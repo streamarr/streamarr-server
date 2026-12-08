@@ -17,7 +17,6 @@ final class RemoteProbeFailureMapper {
    *
    * @throws ProbeWorkersBusyException when the attempt waits for a worker without a failure
    * @throws ProbeExecutionException when the attempt may succeed on a retry
-   * @throws ProbeContractViolationException when the result reports no outcome
    */
   static ProbeError terminalError(ProbeAttemptResult result) {
     return switch (result.getFailure()) {

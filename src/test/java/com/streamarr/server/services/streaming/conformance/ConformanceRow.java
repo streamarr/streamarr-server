@@ -8,10 +8,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One row of the Dolby Vision conformance matrix: a source that the test constructs as a stored
- * probe outcome, the output that streamarr/streamarr-server#399 expects for each client, and the
- * sample checks that read constructed media of each kind of output. {@code plumbingOnly} marks a
- * constructed sample whose RPUs check the plumbing and not the colours.
+ * One Dolby Vision conformance matrix row: a constructed stored probe outcome, the output #399
+ * expects per client, and its sample checks. {@code plumbingOnly} marks constructed RPUs that check
+ * the plumbing, not the colours.
  */
 @Builder
 record ConformanceRow(

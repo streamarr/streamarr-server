@@ -29,17 +29,9 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Names the job attempts that give up CPU to a seek (ADR 0044, seek priority). A seek's first
- * segment is pending from the relocation that starts the seek's job attempt until the server
- * delivers that segment. Meanwhile the worker that runs the seek's job attempt pauses every other
- * job attempt on it, of any stream session, when the media that its variant has stored after its
- * viewer's media segment outlasts the hold limit, the job attempt's next segment and {@code
- * streaming.seek-priority-position-margin}, and the job attempt started within that media. The
- * position comes from the viewer's latest timeline report while that report is fresh and follows
- * the stream session's latest seek, and otherwise from the highest media segment that the player
- * has requested since that seek. No job attempt that a player's segment request waits on yields.
- * The same leads decide which job attempts {@link HoldBack} holds back because they run far ahead
- * of their viewers.
+ * Names the job attempts that give up CPU to a seek's pending first segment, and with the same
+ * leads those {@link HoldBack} holds back (ADR 0099). No job attempt that a player's segment
+ * request waits on yields.
  */
 @Slf4j
 public class SeekPriority {
@@ -98,11 +90,9 @@ public class SeekPriority {
 
   private record VariantKey(UUID sessionId, String variantLabel) {}
 
-  // A job attempt's own output: the media segments that its uploads stored, in order from its start
-  // through storedThrough, short of nextStored. From nextStored on lies media that it found stored
-  // past a gap when it started, which it reaches only by reproducing that media too. An upload of
-  // another job attempt, even one that a disconnected worker finishes late, credits this one
-  // nothing. The execution target is where its uploads came from, known once it stored a segment.
+  // A job attempt's own output: the segments its uploads stored, from its start through
+  // storedThrough, short of nextStored, past which lies media found stored beyond a gap. Another
+  // attempt's upload, even a disconnected worker's late one, credits it nothing.
   private record OwnOutput(
       UUID attemptId, int storedThrough, int nextStored, Optional<ExecutionTargetId> uploadedFrom) {
 
@@ -123,10 +113,9 @@ public class SeekPriority {
     }
   }
 
-  // A request that arrived up to arrivalFloor came before the seek, so only the seek's own first
-  // segment ends the seek when such a request delivers it. The target is the worker whose pauses
-  // the seek holds: empty before the seek's first job attempt runs, and the earlier seek's worker
-  // until the new job attempt runs. Announced once the seek's job attempt runs on the target.
+  // Requests up to arrivalFloor came before the seek, so only its first segment ends the seek when
+  // they deliver it. The target is the worker whose pauses the seek holds, empty before the seek's
+  // first attempt runs and the earlier seek's worker until the new one runs; then it is announced.
   private record PendingSeek(
       int segmentIndex, long arrivalFloor, Optional<ExecutionTargetId> target, boolean announced) {
 
@@ -332,11 +321,9 @@ public class SeekPriority {
   }
 
   /**
-   * Whether the uploads of the variant's running job attempt have stored the media segment. A job
-   * attempt stores its media segments in order, so its own output is the stored media from its
-   * first segment through the last one that it uploaded. A segment that only another job attempt
-   * stored does not count, because it says nothing of how far the running one is (ADR 0019,
-   * relocation gap).
+   * Whether the variant's running job attempt stored the segment itself, uploading in order from
+   * its first segment; a segment only another attempt stored says nothing of its progress (ADR
+   * 0019).
    */
   public synchronized boolean runningJobAttemptHasStored(
       @NonNull StreamSession session, @NonNull String variantLabel, int segmentIndex) {
@@ -541,10 +528,9 @@ public class SeekPriority {
         .filter(output -> output.attemptId().equals(handle.attemptId()));
   }
 
-  // The media that the job attempt has stored itself without a gap after the viewer's segment
-  // outlasts the hold limit, the time to produce the longest segment ahead at real time and the
-  // position margin, so its viewer plays through the longest pause and every segment after it, even
-  // after many pauses.
+  // The attempt's own gapless stored media past the viewer's segment outlasts the hold limit, the
+  // time to produce the longest segment ahead at real time, and the position margin, so its viewer
+  // plays through the longest pause and every segment after it, even after many pauses.
   private boolean leadsItsViewer(
       StreamSession session, String variantLabel, TranscodeHandle handle, int viewerSegment) {
     return ownLead(session, variantLabel, handle, viewerSegment)
@@ -560,10 +546,9 @@ public class SeekPriority {
         .isPresent();
   }
 
-  // The media that the job attempt has stored itself without a gap after the viewer's segment, and
-  // the index of the segment that it produces next. Empty when it has produced nothing past the
-  // viewer, or when a stored segment that is not its own output follows that media: its next work
-  // is then reproducing that media rather than a segment that a lead budgets.
+  // The attempt's own gapless stored media past the viewer's segment, and its next segment's index;
+  // empty when it produced nothing past the viewer or stored media not its own follows, as its next
+  // work then reproduces that media rather than a budgeted segment.
   private Optional<OwnLead> ownLead(
       StreamSession session, String variantLabel, TranscodeHandle handle, int viewerSegment) {
     var timeline = MediaSegmentTimelines.of(session, properties);

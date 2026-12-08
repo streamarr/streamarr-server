@@ -15,10 +15,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The limits that bound a stream session's output apart from the client capability declaration: the
- * picture box of the fixed quality that the viewer picked, and the maximum width, height and
- * bitrate that the client sends (ADR 0050). {@code dynamicRangeChoice} is the viewer's HDR choice,
- * which only a fixed quality takes (ADR 0013).
+ * The limits bounding a stream session's output apart from the capability declaration: the picked
+ * fixed quality's box and the client's maximum size and bitrate (ADR 0050). {@code
+ * dynamicRangeChoice} is the viewer's HDR choice, which only a fixed quality takes (ADR 0013).
  */
 @Builder
 public record ViewerLimits(
@@ -130,10 +129,9 @@ public record ViewerLimits(
   }
 
   /**
-   * The first audio step beside which a copy of the source costs at most the maximum bitrate, or
-   * empty when none does (ADR 0050). A copy in Original, a copy without a maximum bitrate and a
-   * copy whose video bitrate and container bitrate are both unknown keep the session's audio. The
-   * copy's media playlist is the one a stream copy of the source would list.
+   * The first audio step beside which a copy costs at most the maximum bitrate, empty when none
+   * does (ADR 0050). A copy in Original, without a maximum, or with no known video or container
+   * bitrate keeps the session's audio.
    */
   public Optional<AudioDecision> audioStepBesideCopyOf(
       @NonNull MediaProbe source, @NonNull AudioSteps steps, @NonNull CopyMediaPlaylist playlist) {
