@@ -197,21 +197,23 @@ class SessionAudioCodecTest {
   }
 
   // ADR 0043: a FLAC encode pads a layout that FLAC lacks with silent channels and keeps a layout
-  // whose surround pair FLAC places elsewhere. No FLAC layout holds 7.1(wide), which ADR 0050
-  // downmixes to 7.1. Each 24-bit track counts 65 % of 48 kHz × 24 bits × the FLAC layout's
-  // channels.
+  // whose surround pair FLAC places elsewhere. Hexagonal's back centre needs 6.1, beside its back
+  // pair as the side pair. No FLAC layout holds 7.1(wide)'s front-of-centre pair, which ADR 0105
+  // folds into the front pair of 5.1(side). Each 24-bit track counts 65 % of 48 kHz × 24 bits ×
+  // the FLAC layout's channels.
   @ParameterizedTest(name = "{0} as {2}")
   @CsvSource({
     "4.0, 4, 6.1, 7, 5241600",
     "2.1, 3, 5.1(side), 6, 4492800",
     "7.0, 7, 7.1, 8, 5990400",
     "6.1(back), 7, 6.1, 7, 5241600",
-    "7.1(wide), 8, 7.1, 8, 5990400"
+    "hexagonal, 6, 6.1, 7, 5241600",
+    "7.1(wide), 8, 5.1(side), 6, 4492800"
   })
   @DisplayName(
-      "Should encode a lossless track in the smallest FLAC layout that holds every channel when"
-          + " FLAC lacks the track's layout")
-  void shouldEncodeALosslessTrackInTheSmallestFlacLayoutThatHoldsEveryChannelWhenFlacLacksIt(
+      "Should encode a lossless track in the smallest FLAC layout that keeps the most of its"
+          + " speakers when FLAC lacks the track's layout")
+  void shouldEncodeALosslessTrackInTheSmallestFlacLayoutThatKeepsTheMostOfItsSpeakers(
       String trackLayout, int trackChannels, String flacLayout, int flacChannels, long bitrate) {
     createSession(
         sessionFor(
@@ -223,21 +225,25 @@ class SessionAudioCodecTest {
     assertThat(audio.bitrate()).isEqualTo(bitrate);
   }
 
-  // ADR 0043 encodes to FLAC only when a FLAC entry accepts the padded layout's 8 channels. ADR
-  // 0105: wherever a 7.0 track cannot keep its seven channels, it encodes in 5.0.
-  @Test
+  // ADR 0043 encodes to FLAC only when a FLAC entry accepts the padded layout's channels: 8 for
+  // 7.0 and 7 for hexagonal. ADR 0105: wherever a 7.0 track cannot keep its seven channels, it
+  // encodes in 5.0, and E-AC-3 writes 6 channels in 5.1(side).
+  @ParameterizedTest(name = "{0} under a FLAC maximum of {2}")
+  @CsvSource({"7.0, 7, 7, 5.0(side)", "hexagonal, 6, 6, 5.1(side)"})
   @DisplayName(
       "Should take ADR 0050's encode when the padded FLAC layout holds more channels than the FLAC"
           + " entry accepts")
-  void shouldTakeAdr0050sEncodeWhenThePaddedFlacLayoutHoldsMoreChannelsThanTheFlacEntryAccepts() {
+  void shouldTakeAdr0050sEncodeWhenThePaddedFlacLayoutHoldsMoreChannelsThanTheFlacEntryAccepts(
+      String trackLayout, int trackChannels, int flacMaximum, String eac3Layout) {
     createSession(
         sessionFor(
-            track("pcm_s24le", "7.0", 7).bitDepth(OptionalInt.of(24)), declaringFlacUpTo(7)));
+            track("pcm_s24le", trackLayout, trackChannels).bitDepth(OptionalInt.of(24)),
+            declaringFlacUpTo(flacMaximum)));
 
     var audio = jobAudio();
     assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
     assertThat(audio.codec()).isEqualTo("eac3");
-    assertThat(audio.channelLayout()).contains(ChannelLayout.FIVE_POINT_ZERO_SIDE);
+    assertThat(audio.channelLayout()).map(ChannelLayout::getFfmpegName).contains(eac3Layout);
     assertThat(audio.writtenSamples()).isEmpty();
   }
 

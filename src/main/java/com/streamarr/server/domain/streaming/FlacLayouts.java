@@ -1,69 +1,70 @@
 package com.streamarr.server.domain.streaming;
 
-import java.util.Map;
-import java.util.Optional;
+import java.util.List;
+import java.util.Set;
 import lombok.NonNull;
 
 /**
- * The layout that a FLAC encode writes for a track: the smallest FLAC layout that holds every
- * channel of the track (ADR 0043, ADR 0105).
+ * The layout that a FLAC encode writes for a track (ADR 0043, ADR 0105): of FLAC's layouts, mono,
+ * stereo, {@code 3.0}, {@code quad}, {@code 5.0(side)}, {@code 5.1(side)}, {@code 6.1} and {@code
+ * 7.1}, the one with the fewest channels among those that keep the most of the speakers in which
+ * FFmpeg decodes the track.
  *
- * <p>FLAC carries mono, stereo, {@code 3.0}, {@code quad}, {@code 5.0(side)}, {@code 5.1(side)},
- * {@code 6.1} and {@code 7.1}. A side pair and a back pair are one surround pair, so a track in
- * {@code quad(side)}, {@code 5.0} or {@code 5.1} keeps every channel in FLAC's layout of its count,
- * and {@code 6.1(back)} keeps every channel as FLAC's {@code 6.1}. FLAC pads {@code 2.1} and {@code
- * 3.1} to {@code 5.1(side)}, {@code 3.0(back)}, {@code 4.0}, {@code 4.1} and {@code 6.0} to {@code
- * 6.1}, and {@code 7.0} to {@code 7.1}, with silent channels. No FLAC layout holds {@code
- * 7.1(wide)} or {@code 7.1(wide-side)}, so they take ADR 0105's downmix to {@code 7.1}. A track
- * whose layout the probe did not store, or that names another layout, takes FLAC's layout of its
- * channel count, and a track of more than 8 channels takes {@code 7.1}.
+ * <p>A layout keeps a speaker that it names. A side pair and a back pair are one surround pair, so
+ * it also keeps a surround speaker whose partner it names when the track lacks that partner; the
+ * worker renames the pair. A larger layout that keeps every speaker pads the others with silence,
+ * so {@code 2.1} becomes {@code 5.1(side)} and {@code hexagonal} becomes {@code 6.1}. The worker
+ * downmixes the speakers that a layout does not keep with ADR 0105's matrix, such as the
+ * front-of-centre pair of {@code 7.1(wide)} into the front pair of {@code 5.1(side)}. A track of
+ * two or more channels keeps at least two, so a pair that no FLAC layout holds, such as {@code
+ * binaural} or a stereo {@code downmix}, stays a pair. A track in which FFmpeg names no speakers
+ * takes FLAC's layout of its channel count, up to {@code 7.1}.
  */
 final class FlacLayouts {
 
-  private static final Map<String, ChannelLayout> LAYOUTS =
-      Map.ofEntries(
-          Map.entry("mono", ChannelLayout.MONO),
-          Map.entry("stereo", ChannelLayout.STEREO),
-          Map.entry("3.0", ChannelLayout.THREE_POINT_ZERO),
-          Map.entry("quad", ChannelLayout.QUAD),
-          Map.entry("quad(side)", ChannelLayout.QUAD),
-          Map.entry("5.0", ChannelLayout.FIVE_POINT_ZERO_SIDE),
-          Map.entry("5.0(side)", ChannelLayout.FIVE_POINT_ZERO_SIDE),
-          Map.entry("2.1", ChannelLayout.FIVE_POINT_ONE_SIDE),
-          Map.entry("3.1", ChannelLayout.FIVE_POINT_ONE_SIDE),
-          Map.entry("5.1", ChannelLayout.FIVE_POINT_ONE_SIDE),
-          Map.entry("5.1(side)", ChannelLayout.FIVE_POINT_ONE_SIDE),
-          Map.entry("3.0(back)", ChannelLayout.SIX_POINT_ONE),
-          Map.entry("4.0", ChannelLayout.SIX_POINT_ONE),
-          Map.entry("4.1", ChannelLayout.SIX_POINT_ONE),
-          Map.entry("6.0", ChannelLayout.SIX_POINT_ONE),
-          Map.entry("6.1", ChannelLayout.SIX_POINT_ONE),
-          Map.entry("6.1(back)", ChannelLayout.SIX_POINT_ONE),
-          Map.entry("7.0", ChannelLayout.SEVEN_POINT_ONE),
-          Map.entry("7.1", ChannelLayout.SEVEN_POINT_ONE),
-          Map.entry("7.1(wide)", ChannelLayout.SEVEN_POINT_ONE),
-          Map.entry("7.1(wide-side)", ChannelLayout.SEVEN_POINT_ONE));
+  // Fewest channels first.
+  private static final List<ChannelLayout> LAYOUTS =
+      List.of(
+          ChannelLayout.MONO,
+          ChannelLayout.STEREO,
+          ChannelLayout.THREE_POINT_ZERO,
+          ChannelLayout.QUAD,
+          ChannelLayout.FIVE_POINT_ZERO_SIDE,
+          ChannelLayout.FIVE_POINT_ONE_SIDE,
+          ChannelLayout.SIX_POINT_ONE,
+          ChannelLayout.SEVEN_POINT_ONE);
+  private static final int PAIR = 2;
 
   private FlacLayouts() {}
 
   static ChannelLayout of(@NonNull AudioTrackChannels track) {
-    return track
-        .layout()
-        .flatMap(name -> Optional.ofNullable(LAYOUTS.get(name)))
-        .orElseGet(() -> byChannelCount(track.count()));
+    return SpeakerLayouts.decodedSpeakers(track)
+        .map(FlacLayouts::keepingTheMostSpeakers)
+        .orElseGet(() -> LAYOUTS.get(Math.clamp(track.count(), 1, LAYOUTS.size()) - 1));
   }
 
-  // A track of fewer than 1 channel reads as 1, and FLAC holds no more than 8 channels.
-  private static ChannelLayout byChannelCount(int count) {
-    return switch (Math.max(count, 1)) {
-      case 1 -> ChannelLayout.MONO;
-      case 2 -> ChannelLayout.STEREO;
-      case 3 -> ChannelLayout.THREE_POINT_ZERO;
-      case 4 -> ChannelLayout.QUAD;
-      case 5 -> ChannelLayout.FIVE_POINT_ZERO_SIDE;
-      case 6 -> ChannelLayout.FIVE_POINT_ONE_SIDE;
-      case 7 -> ChannelLayout.SIX_POINT_ONE;
-      default -> ChannelLayout.SEVEN_POINT_ONE;
-    };
+  private static ChannelLayout keepingTheMostSpeakers(Set<Speaker> track) {
+    var fewestChannels = Math.min(track.size(), PAIR);
+    return LAYOUTS.stream()
+        .filter(layout -> layout.getChannels() >= fewestChannels)
+        .reduce(
+            (best, larger) ->
+                keptSpeakers(track, larger) > keptSpeakers(track, best) ? larger : best)
+        .orElseThrow();
+  }
+
+  private static long keptSpeakers(Set<Speaker> track, ChannelLayout layout) {
+    var flac = SpeakerLayouts.of(layout);
+    return track.stream()
+        .filter(speaker -> flac.contains(speaker) || renamedIntoItsPartner(speaker, track, flac))
+        .count();
+  }
+
+  private static boolean renamedIntoItsPartner(
+      Speaker speaker, Set<Speaker> track, Set<Speaker> flac) {
+    return speaker
+        .surroundPartner()
+        .filter(partner -> flac.contains(partner) && !track.contains(partner))
+        .isPresent();
   }
 }
