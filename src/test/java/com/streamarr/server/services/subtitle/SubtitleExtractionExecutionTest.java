@@ -119,7 +119,7 @@ class SubtitleExtractionExecutionTest {
 
     var result = execution.execute(request);
 
-    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.AlreadyStored());
     assertThat(extractor.attempts()).hasSize(1);
   }
 

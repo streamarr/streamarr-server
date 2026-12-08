@@ -50,7 +50,7 @@ public class SubtitleExtractionExecution {
 
     // Reads the database alone, so an execution that waits for a worker reads no file.
     if (repository.holdsExtractionOf(request.mediaFileId(), current)) {
-      return new SubtitleExtractionResult.Completed();
+      return new SubtitleExtractionResult.AlreadyStored();
     }
 
     if (current.tracks().isEmpty()) {
