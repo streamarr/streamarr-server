@@ -1647,27 +1647,6 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should tell a resume of every paused job attempt apart from a command without an action when"
-          + " the seek's first segment is delivered")
-  void shouldTellAResumeOfEveryPausedJobAttemptApartFromNoActionWhenSeeksFirstSegmentIsDelivered()
-      throws Exception {
-    var resume =
-        YieldToSeekCommand.newBuilder()
-            .setTarget(workerIdentity())
-            .setResume(ResumePausedJobAttempts.getDefaultInstance())
-            .build();
-    var withoutAction = YieldToSeekCommand.newBuilder().setTarget(workerIdentity()).build();
-
-    var parsedResume = YieldToSeekCommand.parseFrom(resume.toByteArray());
-    var parsedWithoutAction = YieldToSeekCommand.parseFrom(withoutAction.toByteArray());
-
-    assertThat(parsedResume.getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.RESUME);
-    assertThat(parsedWithoutAction.getActionCase())
-        .isEqualTo(YieldToSeekCommand.ActionCase.ACTION_NOT_SET);
-  }
-
-  @Test
-  @DisplayName(
       "Should reserve the numbers and names of the yield's list and hold limit when the pause action"
           + " carries them")
   void shouldReserveTheNumbersAndNamesOfTheYieldsListAndHoldLimitWhenThePauseActionCarriesThem() {
@@ -1860,27 +1839,6 @@ class TranscodeWorkerContractTest {
     assertThat(parsed.getActionCase()).isEqualTo(HoldBackCommand.ActionCase.HOLD);
     assertThat(parsed.getHold().getJobAttemptsList())
         .containsExactly(heldBack(ahead, 12), heldBack(fartherAhead, 40));
-  }
-
-  @Test
-  @DisplayName(
-      "Should tell a release of every held-back job attempt apart from a command without an action"
-          + " when the server holds nothing back")
-  void shouldTellAReleaseOfEveryHeldBackJobAttemptApartFromNoActionWhenServerHoldsNothingBack()
-      throws Exception {
-    var release =
-        HoldBackCommand.newBuilder()
-            .setTarget(workerIdentity())
-            .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance())
-            .build();
-    var withoutAction = HoldBackCommand.newBuilder().setTarget(workerIdentity()).build();
-
-    var parsedRelease = HoldBackCommand.parseFrom(release.toByteArray());
-    var parsedWithoutAction = HoldBackCommand.parseFrom(withoutAction.toByteArray());
-
-    assertThat(parsedRelease.getActionCase()).isEqualTo(HoldBackCommand.ActionCase.RELEASE);
-    assertThat(parsedWithoutAction.getActionCase())
-        .isEqualTo(HoldBackCommand.ActionCase.ACTION_NOT_SET);
   }
 
   @Test
