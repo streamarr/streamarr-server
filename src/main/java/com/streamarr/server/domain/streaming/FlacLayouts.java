@@ -14,7 +14,7 @@ import lombok.NonNull;
  * and {@code 6.1(back)} keeps every channel as FLAC's {@code 6.1}. FLAC pads {@code 2.1} and {@code
  * 3.1} to {@code 5.1(side)}, {@code 3.0(back)}, {@code 4.0}, {@code 4.1} and {@code 6.0} to {@code
  * 6.1}, and {@code 7.0} to {@code 7.1}, with silent channels. No FLAC layout holds {@code
- * 7.1(wide)} or {@code 7.1(wide-side)}, so they take ADR 0050's downmix to {@code 7.1}. A track
+ * 7.1(wide)} or {@code 7.1(wide-side)}, so they take ADR 0105's downmix to {@code 7.1}. A track
  * whose layout the probe did not store, or that names another layout, takes FLAC's layout of its
  * channel count, and a track of more than 8 channels takes {@code 7.1}.
  */
