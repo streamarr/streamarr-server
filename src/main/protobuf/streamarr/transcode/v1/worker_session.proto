@@ -60,6 +60,7 @@ message WorkerCapabilities {
   repeated VideoCopyFeature video_copy_features = 6;
   repeated WorkerVerifiedVideoEncoder software_video_encoders = 7;
   repeated uint32 subtitle_extraction_versions = 8;
+  repeated AudioFeature audio_features = 9;
 }
 
 message WorkerRegistration {
@@ -113,6 +114,20 @@ message AudioDecision {
   optional uint32 stream_index = 7;
   optional uint32 output_sample_rate_hz = 8;
   optional uint32 output_bit_depth = 9;
+}
+
+enum AudioFeature {
+  AUDIO_FEATURE_UNSPECIFIED = 0;
+  AUDIO_FEATURE_RENDITIONS = 1;
+}
+
+message AudioRendition {
+  AudioDecision decision = 1;
+}
+
+message AudioRenditions {
+  map<uint32, AudioRendition> renditions_by_stream_index = 1;
+  optional uint32 default_track_stream_index = 2;
 }
 
 enum AudioChannelLayout {
@@ -315,7 +330,10 @@ enum DeinterlaceOutput {
 message TranscodeDecision {
   TranscodeMode mode = 1;
   string video_codec_family = 2;
-  AudioDecision audio = 3;
+  oneof audio_delivery {
+    AudioDecision audio = 3;
+    AudioRenditions audio_renditions = 8;
+  }
   SubtitleDecision subtitle = 4;
   ContainerFormat container = 5;
   reserved 6;
@@ -942,10 +960,17 @@ message SegmentUploadMetadata {
   Uuid job_attempt_id = 5;
   string variant_label = 6;
   string segment_name = 7;
-  SegmentContentType content_type = 8;
+  oneof content {
+    SegmentContentType content_type = 8;
+    AudioRenditionSegment audio_rendition_segment = 12;
+  }
   uint64 content_length_bytes = 9;
   google.protobuf.Duration media_duration = 10;
   google.protobuf.Duration production_time = 11;
+}
+
+message AudioRenditionSegment {
+  optional uint32 stream_index = 1;
 }
 
 message UploadSegmentRequest {

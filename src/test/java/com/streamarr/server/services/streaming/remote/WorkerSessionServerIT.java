@@ -45,6 +45,7 @@ import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
+import com.streamarr.transcode.v1.AudioRenditionSegment;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
@@ -1587,7 +1588,8 @@ class WorkerSessionServerIT {
                     .setSegmentName("segment0.ts")
                     .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP2T)
                     .build(),
-                metadata.toBuilder().setContentTypeValue(999).build());
+                metadata.toBuilder().setContentTypeValue(999).build(),
+                metadata.toBuilder().clearContent().build());
 
         invalidMetadata.forEach(
             unsafe ->
@@ -1622,6 +1624,43 @@ class WorkerSessionServerIT {
             .isFalse();
         assertThat(
                 segmentStore.segmentExists(fromProto(job.getStreamSessionId()), "720p/segment0.ts"))
+            .isFalse();
+      } finally {
+        shutdown(channel);
+      }
+    }
+  }
+
+  // The server stores no audio rendition yet (#503), so it must not keep a rendition's bytes as
+  // the variant's segment.
+  @Test
+  @DisplayName(
+      "Should refuse a segment of an audio rendition without storing bytes when handling a worker"
+          + " session")
+  void shouldRefuseASegmentOfAnAudioRenditionWithoutStoringBytesWhenHandlingWorkerSession()
+      throws Exception {
+    var segmentStore = new FakeSegmentStore();
+    try (var server = server(segmentStore)) {
+      server.start();
+      var channel = workerChannel(server.port());
+
+      var identity = workerIdentity(UUID.randomUUID());
+      try (var worker = connect(channel, identity)) {
+        var workerSession = worker.nextResponse().getSessionAccepted();
+        var job = variantJob();
+        assertThat(server.dispatch(job)).isPresent();
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
+        var segment =
+            segmentMetadata(workerSession, identity, job)
+                .setContentLengthBytes(1)
+                .setAudioRenditionSegment(AudioRenditionSegment.newBuilder().setStreamIndex(1))
+                .build();
+
+        assertUploadRejectedAsInvalidMetadata(upload(channel, segment, new byte[] {1}));
+
+        assertThat(
+                segmentStore.segmentExists(
+                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         shutdown(channel);
