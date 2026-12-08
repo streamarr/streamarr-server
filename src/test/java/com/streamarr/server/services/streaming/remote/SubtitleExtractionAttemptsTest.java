@@ -42,7 +42,8 @@ class SubtitleExtractionAttemptsTest {
     attempts.start(request(UUID.randomUUID()).build()).orElseThrow();
 
     assertThat(attempts.endWithoutReport(WORKER_SESSION_ID, UUID.randomUUID())).isFalse();
-    assertThat(currentCapacity()).isEqualTo(new SubtitleExtractionCapacity(0, 1));
+    assertThat(currentCapacity())
+        .isEqualTo(SubtitleExtractionCapacity.builder().waitedAttempts(1).build());
   }
 
   @Test
@@ -53,7 +54,8 @@ class SubtitleExtractionAttemptsTest {
     attempts.start(request(attemptId).build()).orElseThrow();
 
     assertThat(attempts.endWithoutReport(UUID.randomUUID(), attemptId)).isFalse();
-    assertThat(currentCapacity()).isEqualTo(new SubtitleExtractionCapacity(0, 1));
+    assertThat(currentCapacity())
+        .isEqualTo(SubtitleExtractionCapacity.builder().waitedAttempts(1).build());
   }
 
   @Test
@@ -65,7 +67,8 @@ class SubtitleExtractionAttemptsTest {
 
     assertThat(attempts.start(request)).isEmpty();
     assertThat(commands).hasSize(1);
-    assertThat(currentCapacity()).isEqualTo(new SubtitleExtractionCapacity(1, 1));
+    assertThat(currentCapacity())
+        .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
   }
 
   @Test
@@ -128,7 +131,7 @@ class SubtitleExtractionAttemptsTest {
 
     assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
     assertThat(timingOut.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT))
-        .isEqualTo(new SubtitleExtractionCapacity(1, 0));
+        .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
   }
 
   private SubtitleExtractionCapacity currentCapacity() {
