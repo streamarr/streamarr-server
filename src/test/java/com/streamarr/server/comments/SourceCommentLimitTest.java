@@ -31,9 +31,9 @@ class SourceCommentLimitTest {
   private static final Path GENERATED_SOURCES =
       MAIN_SOURCES.resolve("com/streamarr/server/jooq/generated");
   private static final Path SQL_MIGRATIONS = Path.of("src/main/resources/db/migration");
-  // Main held migrations up to V135 when this check began. Applied migrations never change, so
-  // only a newer one, or one without a version, is checked.
-  private static final long[] NEWEST_APPLIED_MIGRATION = {135};
+  // Main held migrations up to V137 when this branch was last rebased. Applied migrations never
+  // change, so only a newer one, or one without a version, is checked.
+  private static final long[] NEWEST_APPLIED_MIGRATION = {137};
   private static final Pattern MIGRATION_VERSION = Pattern.compile("V(\\d+(?:[._]\\d+)*)__.*");
 
   private static final String LONG_SQL_COMMENT =
@@ -93,7 +93,7 @@ class SourceCommentLimitTest {
 
   @ParameterizedTest(name = "{0}")
   @ValueSource(
-      strings = {"V136__Add_Example.sql", "V135_1__Add_Example.sql", "R__Refresh_Example.sql"})
+      strings = {"V138__Add_Example.sql", "V137_1__Add_Example.sql", "R__Refresh_Example.sql"})
   @DisplayName("Should report a comment over the limit when a new SQL migration holds it")
   void shouldReportACommentOverTheLimitWhenANewSqlMigrationHoldsIt(
       String fileName, @TempDir Path project) throws IOException {
@@ -104,7 +104,7 @@ class SourceCommentLimitTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"V135__Applied_Example.sql", "V024__Applied_Example.sql"})
+  @ValueSource(strings = {"V137__Applied_Example.sql", "V024__Applied_Example.sql"})
   @DisplayName("Should skip a comment over the limit when an applied SQL migration holds it")
   void shouldSkipACommentOverTheLimitWhenAnAppliedSqlMigrationHoldsIt(
       String fileName, @TempDir Path project) throws IOException {
