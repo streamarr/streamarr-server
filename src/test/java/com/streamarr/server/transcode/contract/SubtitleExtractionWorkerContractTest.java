@@ -50,8 +50,8 @@ class SubtitleExtractionWorkerContractTest {
   private static final String WORKER_IDENTITY_TYPE = WorkerIdentity.getDescriptor().getFullName();
   private static final String MEDIA_SOURCE_REF_TYPE = MediaSourceRef.getDescriptor().getFullName();
 
-  // worker_session.proto states both: the most tracks in one request, and the largest request that
-  // the server accepts on the report call.
+  // The most tracks that one request lists, and the largest message that the server accepts in any
+  // call (ADR 0062).
   private static final int TRACK_LIMIT = 256;
   private static final int REQUEST_LIMIT_BYTES = 131_072;
   private static final int LARGEST_UINT32 = -1;

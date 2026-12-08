@@ -59,10 +59,6 @@ message WorkerCapabilities {
   repeated BitstreamRewrite bitstream_rewrites = 5;
   repeated VideoCopyFeature video_copy_features = 6;
   repeated WorkerVerifiedVideoEncoder software_video_encoders = 7;
-  // This field lists the nonzero subtitle extraction versions that the worker
-  // runs (ADR 0097). A worker without subtitle extraction lists none. Version 1
-  // extracts SubRip, ASS, SSA, WebVTT and mov_text tracks by the rules that
-  // SubtitleDocumentFormat states, and reports the media file's fonts.
   repeated uint32 subtitle_extraction_versions = 8;
 }
 
@@ -74,10 +70,6 @@ message WorkerRegistration {
   uint32 playback_probe_capacity = 5;
   uint32 keyframe_packet_scan_capacity = 6;
   BackgroundProbeCapacityControl background_probe_capacity_control = 7;
-  // This field counts the subtitle extractions that the connection runs at
-  // once. The worker never changes it during the session. The server counts an
-  // extraction from its start command until its report call ends, its
-  // SubtitleExtractionAttemptEndedWithoutReport arrives or the session ends.
   uint32 subtitle_extraction_capacity = 8;
 }
 
@@ -488,15 +480,7 @@ message WorkerSessionAccepted {
   uint32 keyframe_limit = 5;
   uint32 measured_keyframe_interval_limit = 6;
   uint64 probe_result_length_limit_bytes = 7;
-  // This field holds the length in bytes of the longest subtitle document that
-  // the server accepts. When a document of a track is longer, the worker fails
-  // the track with SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE. A value of 0
-  // states no limit, and the worker then applies no limit of its own.
   uint64 subtitle_document_length_limit_bytes = 8;
-  // This field holds the length in bytes of the longest font that the server
-  // accepts. The worker sends no data of a longer font and reports the font
-  // with SUBTITLE_FONT_FAILURE_TOO_LARGE. A value of 0 states no limit, and the
-  // worker then applies no limit of its own.
   uint64 subtitle_font_length_limit_bytes = 9;
 }
 
@@ -980,312 +964,138 @@ message ReportProbeAttemptResponse {
   uint64 accepted_length_bytes = 2;
 }
 
-// The server sends this command only to a worker that lists the request's
-// subtitle extraction version (ADR 0097), and only within the worker's
-// subtitle_extraction_capacity.
 message StartSubtitleExtractionCommand {
   WorkerIdentity target = 1;
   SubtitleExtractionRequest request = 2;
 }
 
-// This message asks for one subtitle extraction attempt, which extracts the
-// listed text subtitle tracks of one media file (ADR 0097). The worker reads
-// each subtitle file by itself, and answers with one
-// ReportSubtitleExtractionAttempt call.
 message SubtitleExtractionRequest {
-  // The server sends a new, non-nil value for every attempt.
   Uuid subtitle_extraction_attempt_id = 1;
-  // This field names the requested subtitle extraction version. Zero is
-  // invalid.
   uint32 subtitle_extraction_version = 2;
-  // This field names the media file. The server always sets it. The worker
-  // extracts all of the file's listed streams in one pass over the file. It
-  // makes a further pass only after a pass in which a stream failed, and
-  // leaves out of it every stream that failed an earlier pass of the attempt.
-  // An attempt therefore makes at most one more pass than it has failed
-  // streams. Each track's result states the outcome of its own stream.
   MediaSourceRef source = 3;
-  // This field lists each track to extract once: no two tracks share a track
-  // number or a track source. It holds from 1 to 256 tracks, so that the
-  // report's result fits one request.
   repeated SubtitleExtractionTrack tracks = 4;
 }
 
-// This message names one text subtitle track and the facts that the worker
-// needs to repair the track's cues (streamarr/streamarr-server#60).
 message SubtitleExtractionTrack {
-  // This field numbers the track within the request. Every track of a request
-  // has a different number. The report names the track by this number.
   uint32 track_number = 1;
-  // The server always sets one of these fields.
   oneof track_source {
-    // This field holds the ProbeStreamInfo.index of a subtitle stream in the
-    // media file.
     uint32 stream_index = 2;
-    // This field names a subtitle file beside the media file, such as a .srt
-    // file with the same base name. The worker extracts the file's first
-    // subtitle stream. The file's cue times already are media time.
     MediaSourceRef subtitle_file = 3;
   }
-  // This field holds the track's language as a BCP 47 language tag, such as de
-  // or pt-BR. Before FFmpeg reads a SubRip cue that is not valid UTF-8, the
-  // worker converts the cue from this language's code page. A byte that the
-  // code page leaves undefined becomes U+FFFD, so the repair drops no cue.
-  // Absent means that the server knows no language. The worker then uses
-  // windows-1252, as it does for a language without a code page of its own.
   optional string language = 4;
-  // When this field is true, the track's text runs from right to left. The
-  // worker then wraps each line of the track's WebVTT cues in U+202B and
-  // U+202C, whatever the track's codec.
   bool right_to_left = 5;
 }
 
-// The worker answers with SubtitleExtractionAttemptEndedWithoutReport once the
-// extraction has ended, and makes no ReportSubtitleExtractionAttempt call for
-// the attempt. The worker first cancels a call that is already open.
 message CancelSubtitleExtractionCommand {
   WorkerIdentity target = 1;
   Uuid subtitle_extraction_attempt_id = 2;
 }
 
-// The worker sends this message when a subtitle extraction attempt has ended
-// on the worker and the worker reports nothing further for the attempt. The
-// worker sends it after every CancelSubtitleExtractionCommand, and after a
-// ReportSubtitleExtractionAttempt call that ended without the server's answer.
 message SubtitleExtractionAttemptEndedWithoutReport {
-  // This field names the attempt. The server keeps a report that it had
-  // accepted, as when its answer was lost, and the event then changes nothing.
-  // The server keeps nothing of an attempt whose report it had not accepted,
-  // as when it had refused or cancelled the call or no call reached it. The
-  // event then ends that attempt on the server, which accepts no later report
-  // for it.
   Uuid subtitle_extraction_attempt_id = 1;
 }
 
 message SubtitleExtractionAttemptReportMetadata {
-  // This field holds the WorkerSessionAccepted.worker_session_id of the worker
-  // session that carried the attempt's start command. The worker makes the
-  // call only while that session is live, and the server accepts the call only
-  // from that session.
   Uuid worker_session_id = 1;
   WorkerIdentity worker = 2;
   Uuid subtitle_extraction_attempt_id = 3;
 }
 
-// These values name the format of a subtitle document. Every document is UTF-8
-// text. Its cue times are in media time: presentation time measured from the
-// media file's container start time, the zero that every job attempt shares.
-// The worker never counts from a track's first cue (ADR 0097).
 enum SubtitleDocumentFormat {
-  // The worker never sends this value.
   SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED = 0;
-  // The track's WebVTT document, whole and without an X-TIMESTAMP-MAP header.
-  // The worker escapes each & that begins no character reference, and each <
-  // that begins no timestamp tag and no start or end tag of c, i, b, u, ruby,
-  // rt, v or lang. A WebVTT track keeps its cue settings, tags and character
-  // references unchanged. From an ASS or SSA track, \h becomes a no-break
-  // space and the worker drops drawings (streamarr/streamarr-server#60).
   SUBTITLE_DOCUMENT_FORMAT_WEBVTT = 1;
-  // The original document of a SubRip track, after the character set repair
-  // that SubtitleExtractionTrack.language describes.
   SUBTITLE_DOCUMENT_FORMAT_SUBRIP = 2;
-  // The original document of an ASS or SSA track, with its styles. The
-  // document's own header tells the two apart. A byte sequence of the source
-  // that is not valid UTF-8 becomes U+FFFD in this document.
   SUBTITLE_DOCUMENT_FORMAT_ASS = 3;
 }
 
-// This message starts one document of a subtitle extraction report. An
-// original document holds the source track's cues with their own styling, for
-// a client's subtitle layer (ADR 0097).
 message SubtitleDocumentMetadata {
-  // This field holds the SubtitleExtractionTrack.track_number of the
-  // document's track.
   uint32 track_number = 1;
-  // A track has at most one document of each format.
   SubtitleDocumentFormat format = 2;
-  // This field holds the document's length in bytes. It is at most
-  // WorkerSessionAccepted.subtitle_document_length_limit_bytes when the server
-  // states one. A document of 0 bytes, such as the SubRip document of a track
-  // without cues, has no chunks.
   uint64 content_length_bytes = 3;
 }
 
-// This message reports one font of the media file. A font is an attachment
-// whose media type starts with font/ or application/x-font, or is
-// application/x-truetype-font, application/vnd.ms-opentype or
-// application/font-sfnt, or whose file name ends in .ttf, .otf, .ttc or .otc.
-// The worker compares without regard to case (streamarr/streamarr-server#60).
 message SubtitleFont {
-  // This field holds the ProbeStreamInfo.index of the font's attachment stream
-  // in the media file. Every font of a report has a different index.
   uint32 stream_index = 1;
-  // This field holds the attachment's file name as the media file states it,
-  // at most 512 bytes of UTF-8. The worker leaves it out when the name is
-  // missing or longer. The server never reads it as a path.
   optional string file_name = 2;
-  // This field holds the attachment's media type as the media file states it,
-  // at most 512 bytes of UTF-8. The worker leaves it out when the type is
-  // missing or longer.
   optional string media_type = 3;
-  // The worker always sets one of these fields.
   oneof outcome {
-    // This field holds the font's length in bytes. It is at least 1, and at
-    // most WorkerSessionAccepted.subtitle_font_length_limit_bytes when the
-    // server states one. Chunks of the font's data follow this request. The
-    // worker sends the attachment's bytes unchanged and never parses them.
     uint64 content_length_bytes = 4;
-    // The report holds no data of this font.
     SubtitleFontFailure failure = 5;
   }
 }
 
-// This value states why a report holds no data of a font. A font's failure
-// never fails a track or another font.
 enum SubtitleFontFailure {
-  // A current worker never sends this value. The server reads it as
-  // UNREADABLE.
   SUBTITLE_FONT_FAILURE_UNSPECIFIED = 0;
-  // The font is longer than
-  // WorkerSessionAccepted.subtitle_font_length_limit_bytes.
   SUBTITLE_FONT_FAILURE_TOO_LARGE = 1;
-  // The worker could not read the attachment's data, or the attachment holds
-  // no data.
   SUBTITLE_FONT_FAILURE_UNREADABLE = 2;
 }
 
-// This value states why a subtitle extraction attempt failed as a whole. The
-// report then holds no track result and no document.
 enum SubtitleExtractionFailure {
-  // A current worker never sends this value. The server reads it as
-  // EXECUTION_FAILED.
   SUBTITLE_EXTRACTION_FAILURE_UNSPECIFIED = 0;
-  // The worker does not run the requested subtitle extraction version.
   SUBTITLE_EXTRACTION_FAILURE_UNSUPPORTED_VERSION = 1;
-  // The request breaks a rule of SubtitleExtractionRequest or of one of its
-  // tracks, such as version 0 or a repeated track number.
   SUBTITLE_EXTRACTION_FAILURE_INVALID_REQUEST = 2;
-  // Every unit of the capacity was busy, so the extraction never started. The
-  // server keeps the extraction queued.
   SUBTITLE_EXTRACTION_FAILURE_NO_FREE_CAPACITY = 3;
-  // The worker failed before it could judge any track.
   SUBTITLE_EXTRACTION_FAILURE_EXECUTION_FAILED = 4;
 }
 
-// This value states why a track has no document in the report. One track's
-// failure never fails another track (streamarr/streamarr-server#60).
 enum SubtitleTrackFailure {
-  // A current worker never sends this value. The server reads it as
-  // EXTRACTION_FAILED.
   SUBTITLE_TRACK_FAILURE_UNSPECIFIED = 0;
-  // The worker cannot read the file that holds the track: the media file or
-  // the track's subtitle file.
   SUBTITLE_TRACK_FAILURE_SOURCE_UNAVAILABLE = 1;
-  // The media file has no subtitle stream at the track's stream_index, or the
-  // track's subtitle file holds no subtitle stream.
   SUBTITLE_TRACK_FAILURE_NOT_A_SUBTITLE_STREAM = 2;
-  // The track's codec is an image subtitle codec, such as PGS, VobSub or DVB.
-  // The worker never converts an image subtitle to text.
   SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC = 3;
-  // The track's codec is a subtitle codec that the requested version does not
-  // extract, such as teletext.
   SUBTITLE_TRACK_FAILURE_UNSUPPORTED_CODEC = 4;
-  // FFmpeg could not read the track, or wrote no WebVTT document for it.
   SUBTITLE_TRACK_FAILURE_EXTRACTION_FAILED = 5;
-  // A document of the track is longer than
-  // WorkerSessionAccepted.subtitle_document_length_limit_bytes.
   SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE = 6;
 }
 
-// This value states why a line of the source track is missing from the track's
-// WebVTT document.
 enum SubtitleLineLossReason {
-  // The server reads this value as OTHER.
   SUBTITLE_LINE_LOSS_REASON_UNSPECIFIED = 0;
-  // The line's text is not valid UTF-8, and the worker's character set repair
-  // does not cover the line.
   SUBTITLE_LINE_LOSS_REASON_NOT_UTF8 = 1;
-  // The line is an ASS drawing. The worker drops every drawing, because WebVTT
-  // cannot hold one.
   SUBTITLE_LINE_LOSS_REASON_ASS_DRAWING = 2;
-  // The worker cannot tell why the line is missing.
   SUBTITLE_LINE_LOSS_REASON_OTHER = 3;
 }
 
 message LostSubtitleLines {
   SubtitleLineLossReason reason = 1;
-  // This field counts the lost lines. It is at least 1.
   uint64 line_count = 2;
 }
 
-// The report holds this track's WebVTT document. It also holds the track's
-// original document when the source track is SubRip, ASS or SSA. A WebVTT or
-// mov_text track has no original document: its WebVTT document is the only
-// form that the worker returns (streamarr/streamarr-server#60).
 message ExtractedSubtitleTrack {
-  // This field counts the cues in the track's WebVTT document. It can be 0.
   uint64 cue_count = 1;
-  // This field counts, by reason, the lines of the source track that the
-  // WebVTT document lacks. A line is one cue of the source track. The worker
-  // lists each reason at most once and leaves out a reason without lost lines.
   repeated LostSubtitleLines lost_lines = 2;
 }
 
-// The worker judges each track on the track's own output
-// (streamarr/streamarr-server#60).
 message SubtitleTrackResult {
-  // This field holds the track's SubtitleExtractionTrack.track_number.
   uint32 track_number = 1;
-  // The worker always sets one of these fields.
   oneof outcome {
     ExtractedSubtitleTrack extracted = 2;
-    // The report holds no document of this track.
     SubtitleTrackFailure failure = 3;
   }
 }
 
-// This message lists one result for each track of the request.
 message SubtitleTrackResults {
   repeated SubtitleTrackResult tracks = 1;
 }
 
 message SubtitleExtractionAttemptResult {
-  // The worker always sets one of these fields.
   oneof outcome {
     SubtitleTrackResults tracks = 1;
     SubtitleExtractionFailure failure = 2;
   }
 }
 
-// The first request carries the metadata. Each document and each font then
-// follows as one document or font request and the chunks of its data, in
-// order, up to its content_length_bytes. A font with a failure has no chunks.
-// The last request carries the result. The server accepts at most 131,072
-// encoded bytes (128 KiB) in one request.
 message ReportSubtitleExtractionAttemptRequest {
   oneof frame {
     SubtitleExtractionAttemptReportMetadata metadata = 1;
     SubtitleDocumentMetadata document = 2;
-    // Each chunk holds from 1 to 65,536 bytes (64 KiB).
     bytes data = 3;
     SubtitleExtractionAttemptResult result = 4;
-    // The worker sends one font request for each font of the media file when
-    // the report holds an ASS document, and no font request otherwise. It
-    // reports no font from a subtitle file or from a file beside one
-    // (streamarr/streamarr-server#60).
     SubtitleFont font = 5;
   }
 }
 
-// The server sends this answer when it accepts the report. For the worker, a
-// call that ends with any status but OK ended without the server's answer,
-// even when the server had accepted the report and its answer was lost. The
-// worker then sends SubtitleExtractionAttemptEndedWithoutReport and makes no
-// further call for the attempt.
 message ReportSubtitleExtractionAttemptResponse {
   Uuid subtitle_extraction_attempt_id = 1;
-  // This field counts the bytes of the report's documents and fonts that the
-  // server accepted.
   uint64 accepted_length_bytes = 2;
 }
 
@@ -1293,11 +1103,5 @@ service TranscodeWorkerService {
   rpc EstablishWorkerSession(stream EstablishWorkerSessionRequest) returns (stream EstablishWorkerSessionResponse) {}
   rpc UploadSegment(stream UploadSegmentRequest) returns (UploadSegmentResponse) {}
   rpc ReportProbeAttempt(stream ReportProbeAttemptRequest) returns (ReportProbeAttemptResponse) {}
-  // The worker sends the documents, the fonts and the result of one subtitle
-  // extraction attempt on each call. The server accepts a report only after
-  // its result has arrived, and keeps documents and fonts only from a report
-  // that it accepted. A request over 131,072 encoded bytes ends the call with
-  // RESOURCE_EXHAUSTED, and a broken rule of its messages with
-  // INVALID_ARGUMENT.
   rpc ReportSubtitleExtractionAttempt(stream ReportSubtitleExtractionAttemptRequest) returns (ReportSubtitleExtractionAttemptResponse) {}
 }
