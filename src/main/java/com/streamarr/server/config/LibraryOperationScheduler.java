@@ -37,10 +37,9 @@ public final class LibraryOperationScheduler implements LibraryOperationScheduli
 
   private final Task<UUID> task;
   private final SchedulerClient client;
-  private final Supplier<Scheduler> newScheduler;
+  private final OnDemandScheduler scheduler;
   private final Clock clock;
   private final boolean autoStartup;
-  private Scheduler running;
 
   private LibraryOperationScheduler(
       Task<UUID> task,
@@ -50,7 +49,7 @@ public final class LibraryOperationScheduler implements LibraryOperationScheduli
       boolean autoStartup) {
     this.task = task;
     this.client = client;
-    this.newScheduler = newScheduler;
+    this.scheduler = new OnDemandScheduler(newScheduler);
     this.clock = clock;
     this.autoStartup = autoStartup;
   }
@@ -121,7 +120,7 @@ public final class LibraryOperationScheduler implements LibraryOperationScheduli
 
   private void checkForDueExecutionsAfterCommit() {
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      checkForDueExecutions();
+      scheduler.triggerCheckForDueExecutions();
       return;
     }
 
@@ -129,42 +128,24 @@ public final class LibraryOperationScheduler implements LibraryOperationScheduli
         new TransactionSynchronization() {
           @Override
           public void afterCommit() {
-            checkForDueExecutions();
+            scheduler.triggerCheckForDueExecutions();
           }
         });
   }
 
-  private synchronized void checkForDueExecutions() {
-    if (running == null) {
-      return;
-    }
-
-    running.triggerCheckForDueExecutions();
+  @Override
+  public void start() {
+    scheduler.start();
   }
 
   @Override
-  public synchronized void start() {
-    if (running != null) {
-      return;
-    }
-
-    running = newScheduler.get();
-    running.start();
+  public void stop() {
+    scheduler.stop();
   }
 
   @Override
-  public synchronized void stop() {
-    if (running == null) {
-      return;
-    }
-
-    running.stop();
-    running = null;
-  }
-
-  @Override
-  public synchronized boolean isRunning() {
-    return running != null;
+  public boolean isRunning() {
+    return scheduler.isRunning();
   }
 
   @Override

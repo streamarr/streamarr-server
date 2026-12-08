@@ -55,10 +55,9 @@ public final class KeyframePacketScanScheduler
   private final Task<KeyframePacketScanTaskRequest> task;
   private final Task<BitrateScanTaskRequest> bitrateScanTask;
   private final SchedulerClient client;
-  private final Supplier<Scheduler> newScheduler;
+  private final OnDemandScheduler scheduler;
   private final Clock clock;
   private final boolean autoStartup;
-  private Scheduler running;
 
   private KeyframePacketScanScheduler(
       Tasks tasks,
@@ -69,7 +68,7 @@ public final class KeyframePacketScanScheduler
     this.task = tasks.keyframePacketScan();
     this.bitrateScanTask = tasks.bitrateScan();
     this.client = client;
-    this.newScheduler = newScheduler;
+    this.scheduler = new OnDemandScheduler(newScheduler);
     this.clock = clock;
     this.autoStartup = autoStartup;
   }
@@ -178,28 +177,18 @@ public final class KeyframePacketScanScheduler
   }
 
   @Override
-  public synchronized void start() {
-    if (running != null) {
-      return;
-    }
-
-    running = newScheduler.get();
-    running.start();
+  public void start() {
+    scheduler.start();
   }
 
   @Override
-  public synchronized void stop() {
-    if (running == null) {
-      return;
-    }
-
-    running.stop();
-    running = null;
+  public void stop() {
+    scheduler.stop();
   }
 
   @Override
-  public synchronized boolean isRunning() {
-    return running != null;
+  public boolean isRunning() {
+    return scheduler.isRunning();
   }
 
   @Override

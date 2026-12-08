@@ -43,10 +43,9 @@ public final class SubtitleExtractionScheduler
 
   private final Task<SubtitleExtractionTaskRequest> task;
   private final SchedulerClient client;
-  private final Supplier<Scheduler> newScheduler;
+  private final OnDemandScheduler scheduler;
   private final Clock clock;
   private final boolean autoStartup;
-  private Scheduler running;
 
   private SubtitleExtractionScheduler(
       Task<SubtitleExtractionTaskRequest> task,
@@ -56,7 +55,7 @@ public final class SubtitleExtractionScheduler
       boolean autoStartup) {
     this.task = task;
     this.client = client;
-    this.newScheduler = newScheduler;
+    this.scheduler = new OnDemandScheduler(newScheduler);
     this.clock = clock;
     this.autoStartup = autoStartup;
   }
@@ -138,28 +137,18 @@ public final class SubtitleExtractionScheduler
   }
 
   @Override
-  public synchronized void start() {
-    if (running != null) {
-      return;
-    }
-
-    running = newScheduler.get();
-    running.start();
+  public void start() {
+    scheduler.start();
   }
 
   @Override
-  public synchronized void stop() {
-    if (running == null) {
-      return;
-    }
-
-    running.stop();
-    running = null;
+  public void stop() {
+    scheduler.stop();
   }
 
   @Override
-  public synchronized boolean isRunning() {
-    return running != null;
+  public boolean isRunning() {
+    return scheduler.isRunning();
   }
 
   @Override
