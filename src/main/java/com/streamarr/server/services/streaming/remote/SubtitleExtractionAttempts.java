@@ -21,11 +21,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
-import lombok.NonNull;
 
 /**
  * The subtitle extraction attempts that the connected worker sessions run (ADR 0113). An attempt
@@ -40,7 +39,7 @@ final class SubtitleExtractionAttempts {
   private final long timeoutNanos;
   private final Map<UUID, ExtractingSession> sessions = new ConcurrentHashMap<>();
 
-  SubtitleExtractionAttempts(@NonNull Duration timeout) {
+  SubtitleExtractionAttempts(Duration timeout) {
     timeoutNanos = timeout.toNanos();
   }
 
@@ -71,10 +70,7 @@ final class SubtitleExtractionAttempts {
 
   /** Ends the worker session's attempts, which leaves each of them untaken. */
   void disconnect(UUID workerSessionId) {
-    var session = sessions.remove(workerSessionId);
-    if (session != null) {
-      session.end();
-    }
+    Optional.ofNullable(sessions.remove(workerSessionId)).ifPresent(ExtractingSession::end);
   }
 
   SubtitleExtractionCapacity capacity(UUID sourceNamespaceId, int version) {
@@ -162,7 +158,7 @@ final class SubtitleExtractionAttempts {
       }
 
       synchronized (this) {
-        attempt.delivered = true;
+        attempt.state = AttemptState.DELIVERED;
       }
 
       sendCancelIfStopped(attempt);
@@ -197,14 +193,13 @@ final class SubtitleExtractionAttempts {
     }
 
     private synchronized Optional<EstablishWorkerSessionResponse> cancelCommand(Attempt attempt) {
-      if (!attempt.delivered
-          || attempt.cancelled
+      if (attempt.state != AttemptState.DELIVERED
           || !attempt.end.isDone()
           || attempts.get(attempt.id) != attempt) {
         return Optional.empty();
       }
 
-      attempt.cancelled = true;
+      attempt.state = AttemptState.CANCELLED;
       return Optional.of(
           EstablishWorkerSessionResponse.newBuilder()
               .setCancelSubtitleExtraction(
@@ -231,19 +226,26 @@ final class SubtitleExtractionAttempts {
     }
   }
 
+  private enum AttemptState {
+    RESERVED,
+    DELIVERED,
+    CANCELLED
+  }
+
   private static final class Attempt implements Running {
 
     private final ExtractingSession session;
     private final UUID id;
     private final CompletableFuture<Optional<SubtitleExtractionAttemptEnd>> end =
         new CompletableFuture<>();
+    private final CountDownLatch ended = new CountDownLatch(1);
     // Guarded by the session's monitor.
-    private boolean delivered;
-    private boolean cancelled;
+    private AttemptState state = AttemptState.RESERVED;
 
     private Attempt(ExtractingSession session, UUID id) {
       this.session = session;
       this.id = id;
+      end.thenRun(ended::countDown);
     }
 
     private boolean isWaited() {
@@ -269,11 +271,9 @@ final class SubtitleExtractionAttempts {
 
     @Override
     public Optional<SubtitleExtractionAttemptEnd> awaitEnd() throws InterruptedException {
-      try {
-        return end.get();
-      } catch (ExecutionException e) {
-        throw new IllegalStateException("A subtitle extraction attempt never fails its end", e);
-      }
+      ended.await();
+      // Every completion of the end holds a value.
+      return end.resultNow();
     }
 
     @Override
