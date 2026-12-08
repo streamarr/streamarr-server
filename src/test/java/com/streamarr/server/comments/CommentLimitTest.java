@@ -356,6 +356,16 @@ class CommentLimitTest {
             """,
             new LongComment(1, 4)),
         Arguments.of(
+            "block comment whose edge lines hold two delimiters",
+            """
+            /* *
+             * one
+             * two
+             * three
+             * */
+            """,
+            new LongComment(1, 5)),
+        Arguments.of(
             "block comment with text beside its opening and closing delimiters",
             """
             /** one
@@ -579,6 +589,17 @@ class CommentLimitTest {
             three
             four
             */
+            SELECT 1;
+            """,
+            new LongComment(1, 5)),
+        Arguments.of(
+            "nested block comment whose edge lines hold two delimiters",
+            """
+            /* /*
+            one
+            two
+            three
+            */ */
             SELECT 1;
             """,
             new LongComment(1, 5)),

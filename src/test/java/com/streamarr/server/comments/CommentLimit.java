@@ -265,7 +265,7 @@ final class CommentLimit {
       }
 
       var end = close < 0 ? limit : close + 2;
-      var text = source.substring(index + 2, close < 0 ? limit : close);
+      var text = source.substring(index, end);
       var textLines = (int) text.lines().map(String::strip).filter(Scanner::holdsText).count();
       addComment(textLines, false, text);
       index = end;
