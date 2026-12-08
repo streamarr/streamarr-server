@@ -8,6 +8,7 @@ import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
 import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -27,6 +28,7 @@ class ProbeCapacityJdbcCustomizationTest {
 
   private static final String PROBE_TABLE = JdbcTaskRepository.DEFAULT_TABLE_NAME;
   private static final String SCAN_TABLE = KeyframePacketScanScheduler.TABLE_NAME;
+  private static final String EXTRACTION_TABLE = SubtitleExtractionScheduler.TABLE_NAME;
   private static final String CONDITION = " AND task_name = 'media-probe'";
   private static final int SCHEDULER_UPPER_LIMIT = 8;
   private static final Pattern BACKGROUND_LIMIT =
@@ -117,6 +119,27 @@ class ProbeCapacityJdbcCustomizationTest {
                 SCAN_TABLE, claimed, CONDITION, false));
   }
 
+  @ParameterizedTest(name = "limit={0}, free units={1}, waited attempts={2} -> {3}")
+  @CsvSource({"8, 1, 0, 1", "8, 0, 1, 0", "6, 2, 0, 0", "6, 2, 2, 2", "8, 3, 0, 3"})
+  @DisplayName(
+      "Should claim extractions up to the free subtitle extraction units when subtitle extractions"
+          + " are due")
+  void shouldClaimExtractionsUpToTheFreeSubtitleExtractionUnitsWhenSubtitleExtractionsAreDue(
+      int limit, int freeUnits, int waitedAttempts, int claimed) {
+    var capacity =
+        SubtitleExtractionCapacity.builder()
+            .freeUnits(freeUnits)
+            .waitedAttempts(waitedAttempts)
+            .build();
+
+    assertThat(
+            customization(ProbeCapacity.NONE, capacity)
+                .createGenericSelectForUpdateQuery(EXTRACTION_TABLE, limit, CONDITION, true))
+        .isEqualTo(
+            genericLockAndFetch.createGenericSelectForUpdateQuery(
+                EXTRACTION_TABLE, claimed, CONDITION, true));
+  }
+
   @Test
   @DisplayName("Should keep the scheduler's limit when another scheduler claims from its own table")
   void shouldKeepTheSchedulersLimitWhenAnotherSchedulerClaimsFromItsOwnTable() {
@@ -130,8 +153,8 @@ class ProbeCapacityJdbcCustomizationTest {
 
   @Test
   @DisplayName(
-      "Should reject the customization when its capacity source or playback claims are missing")
-  void shouldRejectTheCustomizationWhenItsCapacitySourceOrPlaybackClaimsAreMissing() {
+      "Should reject the customization when a capacity source or the playback claims are missing")
+  void shouldRejectTheCustomizationWhenACapacitySourceOrThePlaybackClaimsAreMissing() {
     var capacity = ProbeCapacity.builder().build();
 
     assertThatNullPointerException()
@@ -145,6 +168,14 @@ class ProbeCapacityJdbcCustomizationTest {
         .isThrownBy(
             () -> ProbeCapacityJdbcCustomization.builder().capacitySource(() -> capacity).build())
         .withMessageContaining("playbackProbeClaims");
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                ProbeCapacityJdbcCustomization.builder()
+                    .capacitySource(() -> capacity)
+                    .playbackProbeClaims(playbackProbeClaims)
+                    .build())
+        .withMessageContaining("extractionCapacitySource");
   }
 
   @Test
@@ -178,11 +209,18 @@ class ProbeCapacityJdbcCustomizationTest {
   }
 
   private ProbeCapacityJdbcCustomization customization(ProbeCapacity capacity) {
+    return customization(capacity, SubtitleExtractionCapacity.NONE);
+  }
+
+  private ProbeCapacityJdbcCustomization customization(
+      ProbeCapacity capacity, SubtitleExtractionCapacity extractionCapacity) {
     return ProbeCapacityJdbcCustomization.builder()
         .capacitySource(() -> capacity)
         .playbackProbeClaims(playbackProbeClaims)
+        .extractionCapacitySource(() -> extractionCapacity)
         .probeSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
         .scanSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
+        .extractionSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
         .build();
   }
 

@@ -13,6 +13,7 @@ import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import java.time.Clock;
 import java.time.Duration;
@@ -106,6 +107,7 @@ record ProbeSchedulerStarter(
             ProbeCapacityJdbcCustomization.builder()
                 .capacitySource(probeCapacity)
                 .playbackProbeClaims(playbackProbeClaims)
+                .extractionCapacitySource(() -> SubtitleExtractionCapacity.NONE)
                 .probeSchedulerUpperLimit(threads)
                 .scanSchedulerUpperLimit(
                     Binder.get(environment)

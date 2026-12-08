@@ -12,6 +12,8 @@ import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
+import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -31,6 +33,8 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.probe.PlaybackProbeClaims;
+import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -80,6 +84,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private DSLContext dsl;
   @Autowired private ProbeSchedulingProperties probeScheduling;
   @Autowired private SubtitleExtractionExecution execution;
+  @Autowired private PlaybackProbeClaims playbackProbeClaims;
   @Autowired private SubtitleExtractionRepository extractions;
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private MediaFileRepository mediaFiles;
@@ -379,7 +384,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   private SubtitleExtractionScheduler newScheduler(Clock clock) {
     return SubtitleExtractionScheduler.builder()
         .schedulerProperties(UnstartedSchedulerConfiguration.schedulerProperties(environment))
-        .customizer(customizer)
+        .customizer(customizerWithFreeUnits())
         .dataSource(dataSource)
         .transactionManager(transactionManager)
         .execution(execution.toBuilder().extractor(extractor).build())
@@ -389,6 +394,21 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .clock(clock)
         .listeners(List.of(recordingCompletions()))
         .build();
+  }
+
+  // The fake extractor stands in for the workers, so every claim finds a free unit.
+  private DbSchedulerCustomizer customizerWithFreeUnits() {
+    return new ProbeSchedulingConfiguration()
+        .dbSchedulerCustomizer(
+            customizer.serializer().orElseThrow(),
+            dataSource,
+            ProbeCapacityJdbcCustomization.builder()
+                .capacitySource(() -> ProbeCapacity.NONE)
+                .playbackProbeClaims(playbackProbeClaims)
+                .extractionCapacitySource(
+                    () -> SubtitleExtractionCapacity.builder().freeUnits(1_000).build())
+                .extractionSchedulerUpperLimit(1)
+                .build());
   }
 
   private AbstractSchedulerListener recordingCompletions() {
