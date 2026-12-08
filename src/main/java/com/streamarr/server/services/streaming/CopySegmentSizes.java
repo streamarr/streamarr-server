@@ -82,33 +82,35 @@ final class CopySegmentSizes {
    * Each segment's encoded audio, which the worker takes from the segment's exact start to the next
    * one's, as it does copied audio. The segment holds the frames that the encoder writes over that
    * audio, with its priming samples in segment 0, plus one frame that the snap can move across an
-   * edge. Each frame carries 1.2 × the encoded audio's bitrate over its length (ADR 0054), or a
-   * FLAC encode's full PCM bitrate, which bounds every FLAC frame (#503), and its share of the
-   * audio track's framing.
+   * edge. Each frame carries 1.2 × the encoded audio's bitrate over its length (ADR 0054), or the
+   * largest frame that a FLAC encode writes (#503), and its share of the audio track's framing.
    */
   static List<SegmentSize> encodedAudio(
       EncodedAudioFrames encoded, AudioDecision audio, CopyMediaPlaylist playlist) {
-    var peakBytesPerSecond = peakBitsPerSecond(audio).divide(BigDecimal.valueOf(Byte.SIZE));
     var sizes = new ArrayList<SegmentSize>();
     for (var segment = 0; segment < playlist.segmentCount(); segment++) {
       var audioSeconds = audioSeconds(playlist, segment);
       var frames = encoded.over(audioSeconds, segment == 0).add(BigInteger.ONE);
       var framing = SegmentFraming.trackBytes(BigInteger.ONE, frames);
-      var payload = peakBytesPerSecond.multiply(encoded.secondsOf(frames));
-      var bytes = payload.add(new BigDecimal(framing));
+      var bytes = peakPayloadBytes(encoded, audio, frames).add(new BigDecimal(framing));
       sizes.add(new SegmentSize(bytes, playlist.segments().get(segment).extinfSeconds(), frames));
     }
 
     return sizes;
   }
 
-  private static BigDecimal peakBitsPerSecond(AudioDecision audio) {
-    var pcmBitrate = audio.pcmBitrate();
-    if (pcmBitrate.isPresent()) {
-      return BigDecimal.valueOf(pcmBitrate.getAsLong());
+  /** The most bytes that the encoder writes in this many frames. */
+  private static BigDecimal peakPayloadBytes(
+      EncodedAudioFrames encoded, AudioDecision audio, BigInteger frames) {
+    var largestFlacFrameBytes = audio.largestFlacFrameBytes();
+    if (largestFlacFrameBytes.isPresent()) {
+      return new BigDecimal(frames.multiply(BigInteger.valueOf(largestFlacFrameBytes.getAsLong())));
     }
 
-    return BigDecimal.valueOf(audio.bitrate()).multiply(ENCODED_AUDIO_PEAK_HEADROOM);
+    return BigDecimal.valueOf(audio.bitrate())
+        .multiply(ENCODED_AUDIO_PEAK_HEADROOM)
+        .divide(BigDecimal.valueOf(Byte.SIZE))
+        .multiply(encoded.secondsOf(frames));
   }
 
   /**

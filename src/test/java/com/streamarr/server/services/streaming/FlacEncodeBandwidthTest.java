@@ -15,27 +15,28 @@ import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.stream.Stream;
+import lombok.Builder;
+import lombok.NonNull;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * What a FLAC encode of the session's audio counts in the multivariant playlist (#503). A FLAC
- * encode has no target bitrate, so without a measurement it counts 65 % of its PCM bitrate plus its
- * framing in AVERAGE-BANDWIDTH. Its peak is the full PCM bitrate over a segment's frames widened by
- * one frame, plus that segment's framing. An encoded variant, or a copy without a measured peak,
- * then advertises BANDWIDTH as 1.2 × AVERAGE-BANDWIDTH without the audio, plus that peak.
- *
- * <p>Segments last the 6 s target. A 48 kHz FLAC encode writes frames of 2,400 samples, 50 ms, so a
- * segment holds 120 frames, and 121 at its peak. Each segment carries 64 bytes of track framing and
- * each frame 16 bytes. The stereo 16-bit encode is 1,536,000 b/s of PCM, which counts 998,400 b/s,
- * and its framing (64 + 120 × 16) × 8 / 6 = 2,645.3 b/s, so 1,001,046 b/s on average. Its peak is
- * (1,536,000 × 6.05 + (64 + 121 × 16) × 8) / 6 = 1,551,466.7 b/s.
+ * What an unmeasured FLAC encode counts in the multivariant playlist (#503): 65 % of its PCM
+ * bitrate on average, and at its peak each of a 6 s segment's 120 frames and one more at the
+ * largest size that FFmpeg writes. Both add 64 bytes of framing for each segment and 16 for each
+ * frame.
  */
 @Tag("UnitTest")
 @DisplayName("FLAC Encode Bandwidth Tests")
 class FlacEncodeBandwidthTest {
 
+  // 998,400 + (64 + 120 × 16) × 8 / 6 = 1,001,045.3 b/s on average. Each frame of 2,400 samples is
+  // at most 16 + 2 × 3 + 33 × 2,400 / 8 + 2 = 9,924 bytes, with the side channel's extra bit, so
+  // the peak is (121 × 9,924 + 64 + 121 × 16) × 8 / 6 = 1,603,738.7 b/s.
   private static final AudioDecision STEREO_16_BIT_FLAC =
       flacEncode(ChannelLayout.STEREO, new WrittenSamples(48_000, 16), 998_400L);
 
@@ -57,37 +58,61 @@ class FlacEncodeBandwidthTest {
     var playlist = multivariantPlaylist(encodedLadder(STEREO_16_BIT_FLAC));
 
     assertThat(playlist)
-        .contains("BANDWIDTH=7551467,AVERAGE-BANDWIDTH=6001046,")
-        .contains("BANDWIDTH=5151467,AVERAGE-BANDWIDTH=4001046,");
+        .contains("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=6001046,")
+        .contains("BANDWIDTH=5203739,AVERAGE-BANDWIDTH=4001046,");
   }
 
-  // 48 kHz × 24 bits × 6 channels is 6,912,000 b/s of PCM, which counts 4,492,800 b/s. It averages
-  // 4,495,446 b/s with its framing and peaks at (6,912,000 × 6.05 + 16,000) / 6 = 6,972,266.7 b/s.
-  @Test
+  // FFmpeg's largest FLAC frame (flac_get_max_frame_size): a 16-byte header, (bit depth + 14) ÷ 8
+  // bytes of subframe header for each channel, the samples, and a 2-byte footer. A stereo sample
+  // takes one more bit, for the side channel. The 1080p variant adds 6,000,000 b/s of video.
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("unmeasuredFlacEncodes")
   @DisplayName(
-      "Should count a 24-bit 5.1 FLAC encode's own PCM bitrate when the session encodes more"
-          + " channels at a greater depth")
+      "Should count each frame of the peak at the largest frame that FFmpeg writes when the FLAC"
+          + " encode has no measurement")
   void
-      shouldCountA24Bit51FlacEncodesOwnPcmBitrateWhenTheSessionEncodesMoreChannelsAtAGreaterDepth() {
-    var surround =
-        flacEncode(ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 24), 4_492_800L);
-
-    var playlist = multivariantPlaylist(encodedLadder(surround));
-
-    assertThat(playlist).contains("BANDWIDTH=12972267,AVERAGE-BANDWIDTH=9495446,");
-  }
-
-  // 44.1 kHz frames hold 2,205 samples, so 6 s still hold 120 frames. 1,411,200 b/s of PCM counts
-  // 917,280 b/s, plus the same framing, and peaks at (1,411,200 × 6.05 + 16,000) / 6 =
-  // 1,425,626.7 b/s.
-  @Test
-  @DisplayName("Should count a FLAC encode at the source's rate when the source runs at 44.1 kHz")
-  void shouldCountAFlacEncodeAtTheSourcesRateWhenTheSourceRunsAt441Khz() {
-    var audio = flacEncode(ChannelLayout.STEREO, new WrittenSamples(44_100, 16), 917_280L);
+      shouldCountEachFrameOfThePeakAtTheLargestFrameThatFfmpegWritesWhenTheFlacEncodeHasNoMeasurement(
+          UnmeasuredFlacEncode encode) {
+    var audio = flacEncode(encode.layout(), encode.samples(), encode.bitrate());
 
     var playlist = multivariantPlaylist(encodedLadder(audio));
 
-    assertThat(playlist).contains("BANDWIDTH=7425627,AVERAGE-BANDWIDTH=5919926,");
+    assertThat(playlist).contains(encode.variant());
+  }
+
+  static Stream<UnmeasuredFlacEncode> unmeasuredFlacEncodes() {
+    return Stream.of(
+        // 16 + 2 × 4 + 49 × 2,400 / 8 + 2 = 14,726 bytes, which peak at 2,378,461.3 b/s.
+        UnmeasuredFlacEncode.builder()
+            .layout(ChannelLayout.STEREO)
+            .samples(new WrittenSamples(48_000, 24))
+            .bitrate(1_497_600L)
+            .variant("BANDWIDTH=8378462,AVERAGE-BANDWIDTH=6500246,")
+            .build(),
+        // Frames of 400 samples: 16 + 3 + 6,400 / 8 + 2 = 821 bytes, which peak at 135,121.3 b/s.
+        // The PCM bitrate, 128,000 b/s, would count 774,400 bits of the 121 frames' 794,728.
+        UnmeasuredFlacEncode.builder()
+            .layout(ChannelLayout.MONO)
+            .samples(new WrittenSamples(8_000, 16))
+            .bitrate(83_200L)
+            .variant("BANDWIDTH=6135122,AVERAGE-BANDWIDTH=5085846,")
+            .build(),
+        // 16 + 6 × 4 + 345,600 / 8 + 2 = 43,242 bytes, which peak at 6,979,042.7 b/s.
+        UnmeasuredFlacEncode.builder()
+            .layout(ChannelLayout.FIVE_POINT_ONE_SIDE)
+            .samples(new WrittenSamples(48_000, 24))
+            .bitrate(4_492_800L)
+            .variant("BANDWIDTH=12979043,AVERAGE-BANDWIDTH=9495446,")
+            .build(),
+        // Frames of 2,205 samples: 16 + 2 × 3 + 72,765 / 8 rounded up + 2 = 9,120 bytes, which
+        // peak at 1,474,026.7 b/s.
+        UnmeasuredFlacEncode.builder()
+            .layout(ChannelLayout.STEREO)
+            .samples(new WrittenSamples(44_100, 16))
+            .bitrate(917_280L)
+            .variant("BANDWIDTH=7474027,AVERAGE-BANDWIDTH=5919926,")
+            .build());
   }
 
   // The probe knows no bitrate for the copied video, so the container's 5,000,000 b/s stands in for
@@ -108,18 +133,19 @@ class FlacEncodeBandwidthTest {
 
     var playlist = multivariantPlaylist(session);
 
-    assertThat(playlist).contains("BANDWIDTH=7551467,AVERAGE-BANDWIDTH=6001046,");
+    assertThat(playlist).contains("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=6001046,");
   }
 
-  // A measured copy advertises its own peak. Its 6 s segment 2 holds 902,400 video bytes, 1,203,200
-  // b/s, and each segment the FLAC encode's 121 frames at the PCM bitrate with their framing,
-  // 1,551,466.7 b/s. On average, the copy delivers 2,414,400 video bytes and the FLAC encode's 720
-  // frames of framing and 384 bytes of track framing over 36 s, 539,178.7 b/s, plus 998,400 b/s.
-  @Test
+  // Segment 2 of the measured copy holds 902,400 video bytes, 1,203,200 b/s. On average, the copy
+  // delivers 2,414,400 video bytes and the FLAC encode's 720 frames of framing and 384 bytes of
+  // track framing over 36 s, 539,178.7 b/s, beside the encode's own count.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("measuredCopiesBesideAFlacEncode")
   @DisplayName(
-      "Should add the FLAC encode's PCM bitrate to each segment of a measured copy when the copy"
+      "Should add the FLAC encode's largest frames to each segment of a measured copy when the copy"
           + " has a measured peak")
-  void shouldAddTheFlacEncodesPcmBitrateToEachSegmentOfAMeasuredCopyWhenTheCopyHasAMeasuredPeak() {
+  void shouldAddTheFlacEncodesLargestFramesToEachSegmentOfAMeasuredCopyWhenTheCopyHasAMeasuredPeak(
+      MeasuredCopy copy) {
     var source =
         StreamMeasurementFixture.CopySource.builder()
             .duration(Duration.ofSeconds(36))
@@ -133,13 +159,30 @@ class FlacEncodeBandwidthTest {
             .transcodeDecision(
                 StreamSessionFixture.remuxDecisionBuilder()
                     .videoSource(probe.videoPlaybackFacts())
-                    .audioDecision(STEREO_16_BIT_FLAC)
+                    .audioDecision(copy.audio())
                     .build())
             .build();
 
     var playlist = multivariantPlaylist(session);
 
-    assertThat(playlist).contains("BANDWIDTH=2754667,AVERAGE-BANDWIDTH=1537579,");
+    assertThat(playlist).contains(copy.variant());
+  }
+
+  static Stream<MeasuredCopy> measuredCopiesBesideAFlacEncode() {
+    return Stream.of(
+        // 1,203,200 + 1,603,738.7 b/s at the peak, and 539,178.7 + 998,400 b/s on average.
+        MeasuredCopy.builder()
+            .scenario("stereo at 48 kHz and 16 bits")
+            .audio(STEREO_16_BIT_FLAC)
+            .variant("BANDWIDTH=2806939,AVERAGE-BANDWIDTH=1537579,")
+            .build(),
+        // 121 frames of 821 bytes: 1,203,200 + 135,121.3 b/s at the peak, and 539,178.7 + 83,200
+        // b/s on average.
+        MeasuredCopy.builder()
+            .scenario("mono at 8 kHz and 16 bits")
+            .audio(flacEncode(ChannelLayout.MONO, new WrittenSamples(8_000, 16), 83_200L))
+            .variant("BANDWIDTH=1338322,AVERAGE-BANDWIDTH=622379,")
+            .build());
   }
 
   private String multivariantPlaylist(StreamSession session) {
@@ -164,5 +207,38 @@ class FlacEncodeBandwidthTest {
         .channelLayout(Optional.of(layout))
         .writtenSamples(Optional.of(samples))
         .build();
+  }
+
+  /**
+   * An unmeasured FLAC encode, its 65 % count, and the 1080p variant's BANDWIDTH and
+   * AVERAGE-BANDWIDTH beside it.
+   */
+  @Builder
+  private record UnmeasuredFlacEncode(
+      @NonNull ChannelLayout layout,
+      @NonNull WrittenSamples samples,
+      long bitrate,
+      @NonNull String variant) {
+
+    @Override
+    public String toString() {
+      return layout.getFfmpegName()
+          + " at "
+          + samples.sampleRateHz()
+          + " Hz and "
+          + samples.bitDepth()
+          + " bits";
+    }
+  }
+
+  /** A FLAC encode beside the measured copy, and the copy's BANDWIDTH and AVERAGE-BANDWIDTH. */
+  @Builder
+  private record MeasuredCopy(
+      @NonNull String scenario, @NonNull AudioDecision audio, @NonNull String variant) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
   }
 }

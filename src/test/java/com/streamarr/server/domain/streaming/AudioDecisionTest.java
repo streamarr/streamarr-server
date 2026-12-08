@@ -135,16 +135,17 @@ class AudioDecisionTest {
   }
 
   // 48 kHz × 24 bits × 6 channels.
+  // FFmpeg's largest 5.1 frame of 2,400 24-bit samples: 16 + 6 × 4 + 345,600 / 8 + 2 bytes.
   @Test
-  @DisplayName("Should give a FLAC encode's PCM bitrate when the decision encodes FLAC")
-  void shouldGiveAFlacEncodesPcmBitrateWhenTheDecisionEncodesFlac() {
-    assertThat(flacEncode().build().pcmBitrate()).hasValue(6_912_000L);
+  @DisplayName("Should give a FLAC encode's largest frame when the decision encodes FLAC")
+  void shouldGiveAFlacEncodesLargestFrameWhenTheDecisionEncodesFlac() {
+    assertThat(flacEncode().build().largestFlacFrameBytes()).hasValue(43_242L);
   }
 
   @Test
-  @DisplayName("Should give no PCM bitrate when the decision is not a FLAC encode")
-  void shouldGiveNoPcmBitrateWhenTheDecisionIsNotAFlacEncode() {
-    assertThat(AudioDecision.stereoAac().pcmBitrate()).isEmpty();
+  @DisplayName("Should give no largest FLAC frame when the decision is not a FLAC encode")
+  void shouldGiveNoLargestFlacFrameWhenTheDecisionIsNotAFlacEncode() {
+    assertThat(AudioDecision.stereoAac().largestFlacFrameBytes()).isEmpty();
   }
 
   private static AudioDecision.AudioDecisionBuilder flacEncode() {

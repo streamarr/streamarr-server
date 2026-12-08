@@ -15,6 +15,12 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
   // A FLAC encode that the server has not measured counts 65 % of its PCM bitrate (#503).
   private static final long UNMEASURED_PERCENT_OF_PCM = 65;
   private static final long PERCENT = 100;
+  // FFmpeg's FLAC encoder writes a frame that does not compress as plain samples, and keeps any
+  // smaller frame: its flac_get_max_frame_size bounds every frame, with these sizes.
+  private static final int FLAC_FRAME_HEADER_BYTES = 16;
+  private static final int FLAC_SUBFRAME_HEADER_BITS_BEYOND_DEPTH = 14;
+  private static final int FLAC_FRAME_FOOTER_BYTES = 2;
+  private static final int STEREO = 2;
 
   public WrittenSamples {
     if (!holdsAFlacFrame(sampleRateHz)) {
@@ -45,5 +51,20 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
   /** The samples in each FLAC frame that the worker writes. */
   public int flacFrameSamples() {
     return sampleRateHz / FLAC_FRAMES_PER_SECOND;
+  }
+
+  /**
+   * The largest FLAC frame of this many channels that the worker's FFmpeg writes, in bytes (#503).
+   * A stereo frame can store its side channel, whose samples take one more bit.
+   */
+  public long largestFlacFrameBytes(int channels) {
+    var sideChannelBits = channels == STEREO ? 1 : 0;
+    var sampleBits = (long) flacFrameSamples() * (channels * bitDepth + sideChannelBits);
+    var subframeHeaderBytes =
+        channels * ((bitDepth + FLAC_SUBFRAME_HEADER_BITS_BEYOND_DEPTH) / Byte.SIZE);
+    return FLAC_FRAME_HEADER_BYTES
+        + subframeHeaderBytes
+        + Math.ceilDiv(sampleBits, Byte.SIZE)
+        + FLAC_FRAME_FOOTER_BYTES;
   }
 }

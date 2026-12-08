@@ -90,11 +90,13 @@ public record AudioDecision(
   }
 
   /**
-   * A FLAC encode's PCM bitrate, which bounds every frame that it writes (#503); empty for any
-   * other decision.
+   * The largest frame that a FLAC encode writes, in bytes, which bounds its peak (#503); empty for
+   * any other decision.
    */
-  public OptionalLong pcmBitrate() {
-    return writtenSamples.stream().mapToLong(samples -> samples.pcmBitrate(channels)).findFirst();
+  public OptionalLong largestFlacFrameBytes() {
+    return writtenSamples.stream()
+        .mapToLong(samples -> samples.largestFlacFrameBytes(channels))
+        .findFirst();
   }
 
   public String hlsCodecString() {
