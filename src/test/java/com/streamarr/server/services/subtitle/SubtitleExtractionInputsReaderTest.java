@@ -10,6 +10,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -21,6 +22,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @Tag("UnitTest")
 @DisplayName("Subtitle extraction inputs reader")
@@ -65,6 +68,34 @@ class SubtitleExtractionInputsReaderTest {
                     inFileTrack(2, 5).build(),
                     inFileTrack(3, 6).languageTag(Optional.of("he")).rightToLeft(true).build(),
                     inFileTrack(4, 7).build())));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "ara, true",
+    "per, true",
+    "heb, true",
+    "kas, true",
+    "ku-Arab, true",
+    "ff-Adlm, true",
+    "ar-Latn, false",
+    "eng, false"
+  })
+  @DisplayName("Should mark a track right to left from the language tag that its stream carries")
+  void shouldMarkATrackRightToLeftFromTheLanguageTagThatItsStreamCarries(
+      String streamLanguage, boolean rightToLeft) {
+    outcomes.publish(
+        probedWith(mediaFileId, SNAPSHOT, subtitleStream(2, "subrip", streamLanguage)));
+
+    var inputs = reader.inputsOf(mediaFileId);
+
+    assertThat(inputs)
+        .hasValueSatisfying(
+            read ->
+                assertThat(read.tracks())
+                    .singleElement()
+                    .extracting(SubtitleExtractionTrack::rightToLeft)
+                    .isEqualTo(rightToLeft));
   }
 
   @Test

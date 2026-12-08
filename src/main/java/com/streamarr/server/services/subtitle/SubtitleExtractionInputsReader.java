@@ -68,12 +68,11 @@ public class SubtitleExtractionInputsReader {
   }
 
   private static SubtitleExtractionTrack trackOf(int trackNumber, StreamInfo stream) {
-    var languageTag = stream.language().flatMap(Language::ofFileCode).map(Language::tag);
     return SubtitleExtractionTrack.builder()
         .trackNumber(trackNumber)
         .source(new SubtitleTrackSource.InFileStream(stream.index()))
-        .languageTag(languageTag)
-        .rightToLeft(languageTag.map(RightToLeftScripts::isRightToLeft).orElse(false))
+        .languageTag(stream.language().flatMap(Language::ofFileCode).map(Language::tag))
+        .rightToLeft(stream.language().map(RightToLeftScripts::isRightToLeft).orElse(false))
         .build();
   }
 }
