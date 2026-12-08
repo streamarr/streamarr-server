@@ -352,7 +352,8 @@ public class HlsStreamingService implements StreamingService {
       TranscodeDecisionRequest request, TranscodeDecision decisionWithSessionAudio) {
     var ladder = resolveLadder(request, decisionWithSessionAudio);
     return new Admission(
-        decisionWithSessionAudio.withAudioDecision(ladder.audio()), ladder.variants());
+        transcodeDecisionService.withAudioStep(request, decisionWithSessionAudio, ladder.audio()),
+        ladder.variants());
   }
 
   // A stopped left variant's worker may encode a codec family in hardware that no free worker

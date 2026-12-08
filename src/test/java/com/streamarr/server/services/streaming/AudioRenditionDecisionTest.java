@@ -20,6 +20,8 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.services.streaming.AudioSessionRig.TrackLayout;
 import java.time.Duration;
@@ -423,6 +425,31 @@ class AudioRenditionDecisionTest {
                 .renditions(
                     List.of(Delivered.encoded(1, "eac3", 6), Delivered.copied(2, "eac3", 6)))
                 .build());
+  }
+
+  // Beside the FLAC 7.1 encode's 5,990.4 kb/s, no encoded tier fits 3,000 kb/s; beside E-AC-3
+  // 5.1, one does.
+  @Test
+  @DisplayName(
+      "Should plan every rendition in the stepped codec when the maximum bitrate steps the default"
+          + " track down beside an encoded video")
+  void
+      shouldPlanEveryRenditionInTheSteppedCodecWhenTheMaximumBitrateStepsTheDefaultTrackDownBesideAnEncodedVideo() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("truehd", SEVEN_ONE).isDefault(true).bitDepth(OptionalInt.of(24)),
+                    track("fre", "aac", STEREO))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .options(
+                    StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(3_000_000))
+                .declaration(declaring(upTo(AudioCodec.EAC3, 6), upTo(AudioCodec.FLAC, 8))));
+
+    var planned = renditionsOf(session);
+    assertThat(planned.renditions().getFirst().decision())
+        .isEqualTo(session.getTranscodeDecision().audioDecision());
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.encoded(1, "eac3", 6), Delivered.encoded(2, "eac3", 2));
   }
 
   @Test

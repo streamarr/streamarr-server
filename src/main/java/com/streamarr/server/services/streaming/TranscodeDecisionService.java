@@ -217,6 +217,24 @@ public class TranscodeDecisionService {
             .build());
   }
 
+  /**
+   * The decision after the audio step of ADR 0050, with its audio renditions planned again from the
+   * stepped audio per ADR 0043. The decision is unchanged when the step leaves its audio as it is.
+   */
+  public TranscodeDecision withAudioStep(
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull TranscodeDecision decision,
+      @NonNull AudioDecision audio) {
+    if (audio.equals(decision.audioDecision())) {
+      return decision;
+    }
+
+    var stepped = decision.withAudioDecision(audio);
+    return stepped.toBuilder()
+        .audioDelivery(planAudioDelivery(request, stepped.audioDecision(), stepped.transcodeMode()))
+        .build();
+  }
+
   private SessionAudioDelivery planAudioDelivery(
       TranscodeDecisionRequest request, AudioDecision audio, TranscodeMode mode) {
     var source = request.source();
