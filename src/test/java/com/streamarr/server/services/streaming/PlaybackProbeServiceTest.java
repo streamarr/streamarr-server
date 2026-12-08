@@ -32,6 +32,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.events.library.MediaFileProbeTaskRequested;
+import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -123,6 +124,28 @@ class PlaybackProbeServiceTest {
       assertThat(probe.width()).isEqualTo(1920);
       assertThat(probe.height()).isEqualTo(1080);
       assertThat(events.getEventsOfType(MediaFileProbeTaskRequested.class)).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should announce the playable media file when playback has a successful probe outcome")
+    void shouldAnnounceThePlayableMediaFileWhenPlaybackHasASuccessfulProbeOutcome() {
+      outcomes.store(success());
+
+      service().read(mediaFileId);
+
+      assertThat(events.getEventsOfType(PlayableMediaFileRequestedEvent.class))
+          .containsExactly(new PlayableMediaFileRequestedEvent(mediaFileId));
+    }
+
+    @Test
+    @DisplayName("Should announce no playable media file when playback has a failed probe outcome")
+    void shouldAnnounceNoPlayableMediaFileWhenPlaybackHasAFailedProbeOutcome() {
+      outcomes.store(mediaError(ProbeError.INVALID_MEDIA));
+
+      service().read(mediaFileId);
+
+      assertThat(events.getEventsOfType(PlayableMediaFileRequestedEvent.class)).isEmpty();
     }
 
     @Test
