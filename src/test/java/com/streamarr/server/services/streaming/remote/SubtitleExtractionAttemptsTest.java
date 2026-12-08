@@ -27,6 +27,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -46,6 +48,8 @@ class SubtitleExtractionAttemptsTest {
   private static final UUID LATER_VISITED_SESSION = new UUID(0, 1);
   private static final Duration NO_TIMEOUT_IN_THE_TEST = Duration.ofHours(1);
   private static final Duration BOUND = Duration.ofSeconds(5);
+  // A report call that has nothing left to write.
+  private static final CompletionStage<Void> CLOSED = CompletableFuture.completedFuture(null);
   // No test of these attempts reports one, so the store never writes.
   private static final SubtitleReportTarget UNREPORTED =
       new SubtitleReportTarget(
@@ -234,7 +238,7 @@ class SubtitleExtractionAttemptsTest {
         BoundedTask.start(() -> attempts.start(request(attemptId).build(), UNREPORTED))) {
       assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
 
-      var admission = attempts.admitReport(WORKER_SESSION_ID, attemptId, _ -> {});
+      var admission = attempts.admitReport(WORKER_SESSION_ID, attemptId, _ -> CLOSED);
 
       assertThat(admission)
           .isInstanceOfSatisfying(
@@ -255,7 +259,14 @@ class SubtitleExtractionAttemptsTest {
     attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
     var running = attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
     var callEnds = new CopyOnWriteArrayList<Status>();
-    var admission = attempts.admitReport(WORKER_SESSION_ID, attemptId, callEnds::add);
+    var admission =
+        attempts.admitReport(
+            WORKER_SESSION_ID,
+            attemptId,
+            status -> {
+              callEnds.add(status);
+              return CLOSED;
+            });
 
     running.stopWaiting();
 
@@ -282,7 +293,7 @@ class SubtitleExtractionAttemptsTest {
     attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
     attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
 
-    var admission = attempts.admitReport(UUID.randomUUID(), attemptId, _ -> {});
+    var admission = attempts.admitReport(UUID.randomUUID(), attemptId, _ -> CLOSED);
 
     assertThat(admission).isEqualTo(new SubtitleReportAdmission.NotOwned());
   }

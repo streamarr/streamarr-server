@@ -21,11 +21,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -80,6 +80,17 @@ final class SubtitleExtractionAttempts {
     boolean end(Optional<SubtitleExtractionAttemptEnd> end);
   }
 
+  /** The admitted report call of an attempt, as the attempt's end sees it. */
+  @FunctionalInterface
+  interface ReportCall {
+
+    /**
+     * Ends the call with the status unless it has ended. The stage completes once the call can
+     * create and write no file of the attempt.
+     */
+    CompletionStage<Void> end(Status status);
+  }
+
   /**
    * Lets the worker session take attempts at the versions, in the source namespaces and up to the
    * capacity that its registration advertises. {@code commands} sends to the worker session and
@@ -130,15 +141,14 @@ final class SubtitleExtractionAttempts {
   }
 
   /**
-   * Admits the report call of the worker session's attempt. {@code endCall} ends the call with a
-   * status when the attempt ends without it, and never runs under a monitor of these attempts.
+   * Admits the report call of the worker session's attempt. The attempt ends the call when it ends
+   * without it, and never under a monitor of these attempts.
    */
-  SubtitleReportAdmission admitReport(
-      UUID workerSessionId, UUID attemptId, Consumer<Status> endCall) {
+  SubtitleReportAdmission admitReport(UUID workerSessionId, UUID attemptId, ReportCall call) {
     var session = sessions.get(workerSessionId);
     return session == null
         ? new SubtitleReportAdmission.NotOwned()
-        : session.admitReport(attemptId, endCall);
+        : session.admitReport(attemptId, call);
   }
 
   private final class ExtractingSession {
@@ -286,8 +296,7 @@ final class SubtitleExtractionAttempts {
 
     // A worker may report before the send of the start returns here. An attempt that the server
     // stopped waiting for keeps its unit until its worker ends it.
-    private synchronized SubtitleReportAdmission admitReport(
-        UUID attemptId, Consumer<Status> endCall) {
+    private synchronized SubtitleReportAdmission admitReport(UUID attemptId, ReportCall call) {
       var attempt = attempts.get(attemptId);
       if (attempt == null) {
         return new SubtitleReportAdmission.NotOwned();
@@ -301,13 +310,13 @@ final class SubtitleExtractionAttempts {
         return new SubtitleReportAdmission.AlreadyReported();
       }
 
-      attempt.reportCall = endCall;
-      return new SubtitleReportAdmission.Admitted(attempt.reportedBy(endCall));
+      attempt.reportCall = call;
+      return new SubtitleReportAdmission.Admitted(attempt.reportedBy(call));
     }
 
     // Completes the end under this monitor, so no stop of the attempt overtakes its report.
     private synchronized boolean endReported(
-        Attempt attempt, Consumer<Status> call, Optional<SubtitleExtractionAttemptEnd> end) {
+        Attempt attempt, ReportCall call, Optional<SubtitleExtractionAttemptEnd> end) {
       if (attempt.reportCall != call) {
         return false;
       }
@@ -318,7 +327,7 @@ final class SubtitleExtractionAttempts {
       return true;
     }
 
-    private synchronized Optional<Consumer<Status>> stopReportCall(Attempt attempt) {
+    private synchronized Optional<ReportCall> stopReportCall(Attempt attempt) {
       attempt.stopped = true;
       return attempt.takeReportCall();
     }
@@ -345,7 +354,7 @@ final class SubtitleExtractionAttempts {
     // Guarded by the session's monitor, as are stopped and reportCall.
     private AttemptState state = AttemptState.RESERVED;
     private boolean stopped;
-    private Consumer<Status> reportCall;
+    private ReportCall reportCall;
 
     private Attempt(ExtractingSession session, UUID id, SubtitleReportTarget target) {
       this.session = session;
@@ -378,7 +387,7 @@ final class SubtitleExtractionAttempts {
     // call's end frees the unit, after the cancel that needs the attempt.
     private void stop(Optional<SubtitleExtractionAttemptEnd> stoppedEnd) {
       var call = session.stopReportCall(this);
-      call.ifPresent(open -> open.accept(CANCELLED));
+      call.ifPresent(open -> open.end(CANCELLED));
       end.complete(stoppedEnd);
       session.sendCancelIfStopped(this);
       call.ifPresent(_ -> session.remove(this));
@@ -390,18 +399,18 @@ final class SubtitleExtractionAttempts {
         Status callEnd, Optional<SubtitleExtractionAttemptEnd> attemptEnd) {
       var call = takeReportCall();
       return () -> {
-        call.ifPresent(open -> open.accept(callEnd));
+        call.ifPresent(open -> open.end(callEnd));
         end.complete(attemptEnd);
       };
     }
 
-    private Optional<Consumer<Status>> takeReportCall() {
+    private Optional<ReportCall> takeReportCall() {
       var call = Optional.ofNullable(reportCall);
       reportCall = null;
       return call;
     }
 
-    private ReportedAttempt reportedBy(Consumer<Status> call) {
+    private ReportedAttempt reportedBy(ReportCall call) {
       return new ReportedAttempt() {
         @Override
         public SubtitleReportTarget target() {

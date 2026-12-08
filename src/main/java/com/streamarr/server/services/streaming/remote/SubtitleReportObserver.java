@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -329,13 +331,13 @@ final class SubtitleReportObserver
     endAttempt(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
   }
 
-  // The attempt has already ended without this call.
-  private synchronized void endForEndedAttempt(Status status) {
-    if (closed) {
-      return;
+  // The attempt has already ended without this call. The call has closed its file on return.
+  private synchronized CompletionStage<Void> endForEndedAttempt(Status status) {
+    if (!closed) {
+      end(status);
     }
 
-    end(status);
+    return CompletableFuture.completedFuture(null);
   }
 
   private void breakRule(String rule) {

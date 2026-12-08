@@ -447,7 +447,7 @@ final class LiveWorkerConnectionRegistry {
   SubtitleReportAdmission admitSubtitleReport(
       UUID authenticatedWorkerId,
       SubtitleExtractionAttemptReportMetadata metadata,
-      Consumer<Status> endReportCall) {
+      SubtitleExtractionAttempts.ReportCall reportCall) {
     var connection = connections.get(authenticatedWorkerId);
     if (connection == null
         || !connection.isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker())) {
@@ -457,7 +457,7 @@ final class LiveWorkerConnectionRegistry {
     return subtitleExtractions.admitReport(
         connection.workerSessionId(),
         fromProto(metadata.getSubtitleExtractionAttemptId()),
-        endReportCall);
+        reportCall);
   }
 
   /**
