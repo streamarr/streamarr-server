@@ -33,7 +33,8 @@ public record TranscodeDecisionRequest(
     @NonNull List<WorkerVerifiedEncoder> videoEncoders,
     @NonNull List<WorkerVerifiedEncoder> verifiedVideoEncoders,
     @NonNull List<DecisionReason> directPlayRefusals,
-    @NonNull Optional<String> softwareEncodeCodecFamily) {
+    @NonNull Optional<String> softwareEncodeCodecFamily,
+    boolean audioRenditionsDeliverable) {
 
   public TranscodeDecisionRequest {
     // A codec family that a worker with a free slot encodes has a worker-verified encoder.
@@ -81,7 +82,8 @@ public record TranscodeDecisionRequest(
           videoEncoders,
           verifiedVideoEncoders,
           directPlayRefusals,
-          softwareEncodeCodecFamily);
+          softwareEncodeCodecFamily,
+          audioRenditionsDeliverable);
     }
   }
 }

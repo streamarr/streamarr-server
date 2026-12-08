@@ -167,6 +167,7 @@ public class HlsStreamingService implements StreamingService {
                 WorkerVerifiedCodecFamilies.codecFamiliesOfAny(verifiedWorkers))
             .viewerLimits(ViewerLimits.of(options))
             .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
+            .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
             .videoEncoders(encodableVideoEncoders(command.softwareEncodeCodecFamily()))
             .verifiedVideoEncoders(verifiedVideoEncoders(command.softwareEncodeCodecFamily()))
             .directPlayRefusals(directPlay.refusals())

@@ -92,6 +92,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       new AtomicReference<>();
   private volatile List<WorkerVerifiedCodecFamilies> listedWorkers;
   private volatile List<WorkerVideoCopySupport> videoCopySupport = List.of();
+  private volatile boolean deliversAudioRenditions;
   private volatile boolean failUntargetedStarts;
 
   @Override
@@ -715,6 +716,15 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   @Override
   public List<WorkerVideoCopySupport> videoCopySupportByWorker() {
     return videoCopySupport;
+  }
+
+  public void setDeliversAudioRenditions(boolean delivers) {
+    deliversAudioRenditions = delivers;
+  }
+
+  @Override
+  public boolean deliversAudioRenditions() {
+    return deliversAudioRenditions;
   }
 
   /** The encoders that targets with a free job slot advertise. */
