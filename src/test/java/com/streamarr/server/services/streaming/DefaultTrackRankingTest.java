@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -18,6 +19,9 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
@@ -31,6 +35,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -399,6 +404,51 @@ class DefaultTrackRankingTest {
   }
 
   @Test
+  @DisplayName(
+      "Should encode the AC-3 track as the default track when the flagged default track's codec is"
+          + " unknown")
+  void shouldEncodeTheAc3TrackAsTheDefaultTrackWhenTheFlaggedDefaultTracksCodecIsUnknown() {
+    var unknownCodec = english("ac3", STEREO).codec(Optional.empty()).codecString(Optional.empty());
+    var session =
+        createSession(
+            sessionWith(english("ac3", SURROUND), unknownCodec.isDefault(true))
+                .declaration(declaring()));
+
+    assertDefaultTrack(session, 1, Delivery.encoded("aac", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should direct-play the flagged default track when a lossless track would rank above it over"
+          + " HLS")
+  void shouldDirectPlayTheFlaggedDefaultTrackWhenALosslessTrackWouldRankAboveItOverHls() {
+    var matroska = List.of(SourceContainer.MATROSKA);
+    var declaration =
+        ClientCapabilityDeclaration.builder()
+            .video(List.of(h264EntryBuilder().directPlayContainers(matroska).build()))
+            .audio(
+                List.of(
+                    aacEntryBuilder().directPlayContainers(matroska).build(),
+                    audioEntryBuilder(AudioCodec.FLAC)
+                        .maxChannels(8)
+                        .directPlayContainers(matroska)
+                        .build()))
+            .selectsAudioTrackInDirectPlay(true)
+            .build();
+
+    var session =
+        createSession(
+            sessionWith(english("aac", STEREO).isDefault(true), english("flac", SURROUND))
+                .probe(directPlayableProbeBuilder())
+                .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL))
+                .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+                .declaration(declaration));
+
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    assertThat(session.getDirectPlayAudioTrackPosition()).hasValue(0);
+  }
+
+  @Test
   @DisplayName("Should play the main track when a commentary track is flagged default beside it")
   void shouldPlayTheMainTrackWhenACommentaryTrackIsFlaggedDefaultBesideIt() {
     var session =
@@ -562,7 +612,7 @@ class DefaultTrackRankingTest {
 
   private StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
-    var probe = defaultProbeBuilder();
+    var probe = request.probe();
     var video = ProbeFixture.videoStreamBuilder(probe.build()).build();
     var streams = new ArrayList<StreamInfo>(List.of(video));
     for (var track : request.tracks()) {
@@ -575,6 +625,7 @@ class DefaultTrackRankingTest {
             createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
                 .options(request.options().build())
                 .capabilityDeclaration(request.declaration())
+                .videoFormatConstraint(request.videoFormatConstraint())
                 .audioTrackPosition(request.audioTrackPosition())
                 .build()));
   }
@@ -608,6 +659,18 @@ class DefaultTrackRankingTest {
         .audioProperties(
             Optional.of(
                 AudioStreamProperties.builder().channelLayout(Optional.of(layout.name())).build()));
+  }
+
+  private static MediaProbe.MediaProbeBuilder directPlayableProbeBuilder() {
+    var facts =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .streamIndex(0)
+            .videoProperties(
+                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
+            .build();
+    return defaultProbeBuilder()
+        .containerFormat(Optional.of("matroska,webm"))
+        .videoPlaybackFacts(Optional.of(facts));
   }
 
   private static StreamInfo.StreamInfoBuilder trueHd(TrackLayout layout) {
@@ -665,16 +728,20 @@ class DefaultTrackRankingTest {
 
   @Builder
   private record SessionRequest(
+      @NonNull MediaProbe.MediaProbeBuilder probe,
       @NonNull List<StreamInfo.StreamInfoBuilder> tracks,
       @NonNull ClientCapabilityDeclaration declaration,
       @NonNull StreamingOptions.StreamingOptionsBuilder options,
+      @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull OptionalInt audioTrackPosition) {
 
     // Lombok builder defaults — its generated setters assign them
     @SuppressWarnings("java:S1068")
     private static class SessionRequestBuilder {
+      private MediaProbe.MediaProbeBuilder probe = defaultProbeBuilder();
       private StreamingOptions.StreamingOptionsBuilder options =
           StreamingOptions.builder().quality(VideoQuality.AUTO);
+      private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
       private OptionalInt audioTrackPosition = OptionalInt.empty();
     }
   }
