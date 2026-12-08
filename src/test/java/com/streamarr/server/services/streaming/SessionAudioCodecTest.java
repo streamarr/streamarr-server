@@ -315,12 +315,54 @@ class SessionAudioCodecTest {
             .build());
   }
 
+  // ADR 0049: an output fits only when one entry accepts the whole output, so a track keeps its
+  // FLAC 7.1 when one FLAC entry accepts 8 channels and the frames, whichever entry comes first.
+  // #503 downmixes only when no entry accepts the FLAC layout, and then under an entry of 6 or 7
+  // that accepts the frames itself.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("severalFlacEntries")
+  @DisplayName(
+      "Should encode FLAC in the most channels that one FLAC entry accepts when the client declares"
+          + " several FLAC entries")
+  void
+      shouldEncodeFlacInTheMostChannelsThatOneFlacEntryAcceptsWhenTheClientDeclaresSeveralFlacEntries(
+          SeveralFlacEntriesCase entriesCase) {
+    createSession(
+        sessionFor(
+            trueHd24Bit(new TrackLayout("7.1", 8)), declaringFlac(entriesCase.flacEntries())));
+
+    assertFlacEncode(jobAudio(), entriesCase.flacLayout(), entriesCase.flacChannels());
+  }
+
+  // A 48 kHz encode writes frames of 2,400 samples.
+  static Stream<SeveralFlacEntriesCase> severalFlacEntries() {
+    return Stream.of(
+        SeveralFlacEntriesCase.builder()
+            .scenario("FLAC entries of 6 and then 8 channels")
+            .flacEntries(List.of(surround(AudioCodec.FLAC, 6), surround(AudioCodec.FLAC, 8)))
+            .flacLayout("7.1")
+            .flacChannels(8)
+            .build(),
+        SeveralFlacEntriesCase.builder()
+            .scenario("a FLAC entry of 8 channels that refuses the frames, and one of 6")
+            .flacEntries(
+                List.of(
+                    audioEntryBuilder(AudioCodec.FLAC)
+                        .maxChannels(8)
+                        .minBlockSize(OptionalInt.of(4_608))
+                        .build(),
+                    surround(AudioCodec.FLAC, 6)))
+            .flacLayout("5.1(side)")
+            .flacChannels(6)
+            .build());
+  }
+
   // #503 takes a FLAC downmix only of a track of 7 or more channels under a FLAC entry of 6 or 7.
   // Under an entry of 5 or fewer, the lossy encode keeps at least as many channels. A capped FLAC
   // encode of a 3- or 4-channel track can keep fewer channels than the lossy encode. Hexagonal and
   // 4.0 pad to 6.1, which an entry of 6 refuses. ADR 0105: a 7.0 track that cannot keep its seven
-  // channels encodes in 5.0.
-  // ADR 0050's encode of a 3- or 4-channel default track is stereo.
+  // channels encodes in 5.0, and an encode that no channel maximum caps writes a 3- or 4-channel
+  // track in stereo, which only AAC keeps.
   @ParameterizedTest(name = "{0}")
   @MethodSource("tracksThatTheFlacEntryCapsWithoutAFlacDownmix")
   @DisplayName(
@@ -516,6 +558,19 @@ class SessionAudioCodecTest {
   }
 
   @Builder
+  private record SeveralFlacEntriesCase(
+      @NonNull String scenario,
+      @NonNull List<AudioCapabilityEntry> flacEntries,
+      @NonNull String flacLayout,
+      int flacChannels) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
+  }
+
+  @Builder
   private record LossyFallbackCase(
       @NonNull TrackLayout track, int flacMaximum, @NonNull String codec, @NonNull String layout) {
 
@@ -551,14 +606,20 @@ class SessionAudioCodecTest {
     return declaringFlacUpTo(8);
   }
 
-  // AAC, E-AC-3 5.1 and FLAC up to the maximum, as a client that plays FLAC declares them.
   private static ClientCapabilityDeclaration declaringFlacUpTo(int flacMaximum) {
+    return declaringFlac(List.of(surround(AudioCodec.FLAC, flacMaximum)));
+  }
+
+  // AAC, E-AC-3 5.1 and the FLAC entries, as a client that plays FLAC declares them.
+  private static ClientCapabilityDeclaration declaringFlac(List<AudioCapabilityEntry> flacEntries) {
     return defaultDeclarationBuilder()
         .audio(
-            List.of(
-                aacEntryBuilder().build(),
-                audioEntryBuilder(AudioCodec.EAC3).maxChannels(6).build(),
-                surround(AudioCodec.FLAC, flacMaximum)))
+            Stream.concat(
+                    Stream.of(
+                        aacEntryBuilder().build(),
+                        audioEntryBuilder(AudioCodec.EAC3).maxChannels(6).build()),
+                    flacEntries.stream())
+                .toList())
         .build();
   }
 
