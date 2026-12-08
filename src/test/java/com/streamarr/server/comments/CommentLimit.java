@@ -97,6 +97,8 @@ final class CommentLimit {
   private static final class Scanner {
 
     private static final String TEXT_BLOCK_QUOTES = "\"\"\"";
+    private static final Pattern DOLLAR_QUOTE_TAG =
+        Pattern.compile("\\$(?:[A-Za-z_][A-Za-z_0-9]*)?\\$");
 
     private final String source;
     private final Syntax syntax;
@@ -104,6 +106,7 @@ final class CommentLimit {
     private int index;
     private int line = 1;
     private int lineCountedTo;
+    private String openDollarQuoteTag = "";
 
     Scanner(String source, Syntax syntax) {
       this.source = source;
@@ -170,6 +173,10 @@ final class CommentLimit {
 
     private int sqlLiteralEnd() {
       var quote = source.charAt(index);
+      if (quote == '$') {
+        return dollarQuoteTagEnd();
+      }
+
       if (quote != '\'' && quote != '"') {
         return index + 1;
       }
@@ -182,11 +189,35 @@ final class CommentLimit {
           return end + 1;
         }
 
+        if (!openDollarQuoteTag.isEmpty() && source.startsWith(openDollarQuoteTag, end)) {
+          return end;
+        }
+
         var pair = source.startsWith(doubledQuote, end) || (escapes && source.charAt(end) == '\\');
         end += pair ? 2 : 1;
       }
 
       return source.length();
+    }
+
+    private int dollarQuoteTagEnd() {
+      if (!openDollarQuoteTag.isEmpty()) {
+        return source.startsWith(openDollarQuoteTag, index) ? closeTheDollarQuote() : index + 1;
+      }
+
+      var tag = DOLLAR_QUOTE_TAG.matcher(source).region(index, source.length());
+      if (!tag.lookingAt() || (index > 0 && isIdentifierPart(source.charAt(index - 1)))) {
+        return index + 1;
+      }
+
+      openDollarQuoteTag = tag.group();
+      return tag.end();
+    }
+
+    private int closeTheDollarQuote() {
+      var end = index + openDollarQuoteTag.length();
+      openDollarQuoteTag = "";
+      return end;
     }
 
     private boolean opensAnEscapeString() {

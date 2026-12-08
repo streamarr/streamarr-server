@@ -631,6 +631,40 @@ class CommentLimitTest {
             """,
             new LongComment(2, 4)),
         Arguments.of(
+            "line comment run after a dollar-quoted string that holds an apostrophe",
+            """
+            SELECT $$it's fine$$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a tagged dollar-quoted string that holds an apostrophe",
+            """
+            SELECT $note$it's fine$note$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run inside a dollar-quoted function body",
+            """
+            CREATE FUNCTION example() RETURNS trigger AS $body$
+            BEGIN
+              -- one
+              -- two
+              -- three
+              -- four
+              RETURN NEW;
+            END;
+            $body$ LANGUAGE plpgsql;
+            """,
+            new LongComment(3, 4)),
+        Arguments.of(
             "line comment run after a string literal that spans lines",
             """
             INSERT INTO example VALUES ('one
