@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.services.streaming.PeakSegmentBitRate.SegmentSize;
@@ -8,6 +9,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * The bytes that each media segment of a measured stream copy delivers for one track: the track's
@@ -17,7 +19,7 @@ import java.util.List;
 final class CopySegmentSizes {
 
   // ADR 0054: an encoded audio rendition's peak is 1.2 × its bitrate, the headroom that ADR 0044
-  // gives every encoded rate.
+  // gives every encoded rate, except a FLAC encode's, which has no target bitrate.
   private static final BigDecimal ENCODED_AUDIO_PEAK_HEADROOM = new BigDecimal("1.2");
 
   private static final int NANOSECOND_DIGITS = 9;
@@ -78,29 +80,38 @@ final class CopySegmentSizes {
   }
 
   /**
-   * Each segment's encoded audio, which the worker takes from the segment's exact start to the next
-   * one's, as it does copied audio. The segment holds the frames that the encoder writes over that
-   * audio, with its priming samples in segment 0, plus one frame that the snap can move across an
-   * edge. Each frame carries 1.2 × the encoded audio's bitrate over its length (ADR 0054) and its
-   * share of the audio track's framing.
+   * Each segment's encoded audio from its exact start to the next one's: the frames over it, with
+   * the priming in segment 0, one more that the snap can move, and their framing. A frame carries
+   * 1.2 × the bitrate over its length (ADR 0054), or a FLAC encode's largest frame (#503).
    */
   static List<SegmentSize> encodedAudio(
-      EncodedAudioFrames encoded, long bitrate, CopyMediaPlaylist playlist) {
-    var peakBytesPerSecond =
-        BigDecimal.valueOf(bitrate)
-            .multiply(ENCODED_AUDIO_PEAK_HEADROOM)
-            .divide(BigDecimal.valueOf(Byte.SIZE));
+      EncodedAudioFrames encoded, AudioDecision audio, CopyMediaPlaylist playlist) {
+    var peakPayloadBytes = peakPayloadBytes(encoded, audio);
     var sizes = new ArrayList<SegmentSize>();
     for (var segment = 0; segment < playlist.segmentCount(); segment++) {
       var audioSeconds = audioSeconds(playlist, segment);
       var frames = encoded.over(audioSeconds, segment == 0).add(BigInteger.ONE);
       var framing = SegmentFraming.trackBytes(BigInteger.ONE, frames);
-      var payload = peakBytesPerSecond.multiply(encoded.secondsOf(frames));
-      var bytes = payload.add(new BigDecimal(framing));
+      var bytes = peakPayloadBytes.apply(frames).add(new BigDecimal(framing));
       sizes.add(new SegmentSize(bytes, playlist.segments().get(segment).extinfSeconds(), frames));
     }
 
     return sizes;
+  }
+
+  private static Function<BigInteger, BigDecimal> peakPayloadBytes(
+      EncodedAudioFrames encoded, AudioDecision audio) {
+    var largestFlacFrameBytes = audio.largestFlacFrameBytes();
+    if (largestFlacFrameBytes.isPresent()) {
+      var frameBytes = BigInteger.valueOf(largestFlacFrameBytes.getAsLong());
+      return frames -> new BigDecimal(frames.multiply(frameBytes));
+    }
+
+    var bytesPerSecond =
+        BigDecimal.valueOf(audio.bitrate())
+            .multiply(ENCODED_AUDIO_PEAK_HEADROOM)
+            .divide(BigDecimal.valueOf(Byte.SIZE));
+    return frames -> bytesPerSecond.multiply(encoded.secondsOf(frames));
   }
 
   /**

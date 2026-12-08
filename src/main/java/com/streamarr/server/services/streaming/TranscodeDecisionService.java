@@ -886,7 +886,7 @@ public class TranscodeDecisionService {
                         stream -> audioBlockSizeRefusal(declaration, stream, sourceChannels)))
             .or(() -> audioEndRefusal(source));
     if (encodeReason.isPresent()) {
-      return new SessionAudio(HlsAudioEncodes.forTrack(declaration, track), encodeReason);
+      return new SessionAudio(encode(declaration, track, sourceStream), encodeReason);
     }
 
     var copy =
@@ -898,6 +898,18 @@ public class TranscodeDecisionService {
             .sourceCodecString(sourceCodecString)
             .build();
     return new SessionAudio(copy, Optional.empty());
+  }
+
+  // ADR 0043: the default track that the server cannot copy becomes FLAC when an entry accepts its
+  // FLAC encode, lossless or lossy alike. Otherwise ADR 0050 picks E-AC-3, AC-3 or AAC. The steps
+  // below a FLAC encode are that same E-AC-3, AC-3 or AAC encode's (AudioSteps).
+  private static AudioDecision encode(
+      ClientCapabilityDeclaration declaration,
+      AudioTrackChannels track,
+      Optional<StreamInfo> sourceStream) {
+    return sourceStream
+        .flatMap(stream -> HlsAudioEncodes.flacEncode(declaration, track, stream))
+        .orElseGet(() -> HlsAudioEncodes.forTrack(declaration, track));
   }
 
   // A measurement holds the bytes that a copy delivers, so it comes before the probed bitrate and

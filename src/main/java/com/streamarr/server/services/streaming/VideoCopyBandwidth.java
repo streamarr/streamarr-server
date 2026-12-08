@@ -190,7 +190,7 @@ final class VideoCopyBandwidth {
               .orElseGet(List::of);
       case TRANSCODE ->
           encodedAudioFrames(source, audio)
-              .map(encoded -> CopySegmentSizes.encodedAudio(encoded, audio.bitrate(), playlist))
+              .map(encoded -> CopySegmentSizes.encodedAudio(encoded, audio, playlist))
               .orElseGet(List::of);
     };
   }
@@ -216,7 +216,7 @@ final class VideoCopyBandwidth {
               .map(
                   encoded ->
                       PeakSegmentBitRate.of(
-                          CopySegmentSizes.encodedAudio(encoded, audio.bitrate(), playlist),
+                          CopySegmentSizes.encodedAudio(encoded, audio, playlist),
                           playlist.targetDurationSeconds()));
     };
   }
@@ -341,10 +341,16 @@ final class VideoCopyBandwidth {
   /**
    * The frames that the session's audio encoder writes, at the lowest rate that it takes at or
    * above the source's first audio stream's rate, or at its highest rate when that rate is higher
-   * or not known. Empty for an encoder whose framing is not known.
+   * or not known. A FLAC encode writes its own frames at its written rate. Empty for an encoder
+   * whose framing is not known.
    */
   private static Optional<EncodedAudioFrames> encodedAudioFrames(
       MediaProbe source, AudioDecision audio) {
+    var written = audio.writtenSamples();
+    if (written.isPresent()) {
+      return Optional.of(EncodedAudioFrames.flac(written.get()));
+    }
+
     var encoder = Optional.ofNullable(audio.codec()).map(AUDIO_ENCODERS::get);
     if (encoder.isEmpty()) {
       return Optional.empty();

@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.ChromaSubsampling;
 import com.streamarr.transcode.v1.ContainerFormat;
@@ -340,6 +341,7 @@ final class RemoteVariantJobMapper {
         .map(RemoteVariantJobMapper::channelLayout)
         .ifPresent(audio::setChannelLayout);
     transcode.audioStreamIndex().ifPresent(audio::setStreamIndex);
+    decision.writtenSamples().map(WrittenSamples::bitDepth).ifPresent(audio::setOutputBitDepth);
     return audio.build();
   }
 
@@ -356,6 +358,11 @@ final class RemoteVariantJobMapper {
       case FIVE_POINT_ZERO_SIDE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO_SIDE;
       case FIVE_POINT_ONE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE;
       case FIVE_POINT_ONE_SIDE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE_SIDE;
+      case THREE_POINT_ZERO_BACK -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO_BACK;
+      case SIX_POINT_ONE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE;
+      case SIX_POINT_ONE_BACK -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE_BACK;
+      case SEVEN_POINT_ONE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE;
+      case SEVEN_POINT_ONE_WIDE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE_WIDE;
     };
   }
 

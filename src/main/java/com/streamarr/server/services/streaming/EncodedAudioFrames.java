@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
@@ -11,6 +12,11 @@ import java.math.RoundingMode;
 record EncodedAudioFrames(long frameSamples, long primingSamples, int sampleRate) {
 
   private static final int NANOSECOND_DIGITS = 9;
+
+  /** The frames of a FLAC encode: its written rate ÷ 20 samples each, with no priming. */
+  static EncodedAudioFrames flac(WrittenSamples samples) {
+    return new EncodedAudioFrames(samples.flacFrameSamples(), 0, samples.sampleRateHz());
+  }
 
   /** The frames that cover this many seconds, with the priming samples when the stream starts. */
   BigInteger over(BigDecimal seconds, boolean startsTheStream) {

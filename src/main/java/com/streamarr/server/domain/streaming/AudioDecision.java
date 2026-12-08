@@ -2,13 +2,16 @@ package com.streamarr.server.domain.streaming;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * {@code channelLayout} names an encode's output layout (ADR 0050). A copy keeps the source's own
- * layout, so it names none.
+ * layout, so it names none. {@code writtenSamples} gives the rate and depth that a FLAC encode
+ * writes, and only a FLAC encode gives them; its {@code bitrate} is the count of those samples
+ * (#503).
  */
 @Builder(toBuilder = true)
 public record AudioDecision(
@@ -17,9 +20,11 @@ public record AudioDecision(
     int channels,
     long bitrate,
     @NonNull Optional<String> sourceCodecString,
-    @NonNull Optional<ChannelLayout> channelLayout) {
+    @NonNull Optional<ChannelLayout> channelLayout,
+    @NonNull Optional<WrittenSamples> writtenSamples) {
 
   private static final int SEVEN_CHANNELS = 7;
+  private static final String FLAC = "flac";
 
   // Every HLS variant is multiplexed fragmented MP4, which carries exactly these audio codecs.
   // Encodes use these codec strings; copies carry the source's probed codec string instead.
@@ -50,6 +55,11 @@ public record AudioDecision(
       throw new IllegalArgumentException(
           "An encode's output layout must hold the encode's channel count");
     }
+
+    if (writtenSamples.isPresent() != (encodes && FLAC.equals(codec))) {
+      throw new IllegalArgumentException(
+          "A FLAC encode names the samples that it writes, and no other decision names them");
+    }
   }
 
   // Lombok builder default — its generated setter assigns it
@@ -57,6 +67,7 @@ public record AudioDecision(
   public static class AudioDecisionBuilder {
     private Optional<String> sourceCodecString = Optional.empty();
     private Optional<ChannelLayout> channelLayout = Optional.empty();
+    private Optional<WrittenSamples> writtenSamples = Optional.empty();
   }
 
   public static AudioDecision stereoAac() {
@@ -76,6 +87,16 @@ public record AudioDecision(
   /** The audio codecs that HLS delivery carries, by their probed codec names. */
   public static Set<String> deliverableCodecs() {
     return HLS_CODEC_STRINGS.keySet();
+  }
+
+  /**
+   * The largest frame that a FLAC encode writes, in bytes, which bounds its peak (#503); empty for
+   * any other decision.
+   */
+  public OptionalLong largestFlacFrameBytes() {
+    return writtenSamples.stream()
+        .mapToLong(samples -> samples.largestFlacFrameBytes(channels))
+        .findFirst();
   }
 
   public String hlsCodecString() {

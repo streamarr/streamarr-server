@@ -199,6 +199,48 @@ class ShortCopyListenerTest {
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).hasSize(1);
   }
 
+  // ADR 0052 and streamarr/streamarr-server#503: every source stream counts, so an audio track that
+  // the session does not play keeps a short copy from ending normally while it has media after the
+  // copy's end.
+  @Test
+  @DisplayName(
+      "Should publish the failed copy when an audio track other than the default track has media"
+          + " after the copy's end")
+  void
+      shouldPublishTheFailedCopyWhenAnAudioTrackOtherThanTheDefaultTrackHasMediaAfterTheCopysEnd() {
+    var copy =
+        started(
+            defaultSessionBuilder()
+                .mediaProbe(probeWithASecondAudioTrackEndingAt(Duration.ofMillis(30_001)))
+                .build());
+    storeSegments(copy, 4);
+
+    listener.onJobAttemptCompleted(completionBuilderOf(copy).build());
+
+    assertThat(copy.getShortCopy()).contains(new ShortCopy(3, Duration.ofSeconds(24), false));
+    assertThat(copy.getNormalEnd()).isEmpty();
+    assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end playback normally when every audio track, the default track or not, has ended by"
+          + " the copy's end")
+  void shouldEndPlaybackNormallyWhenEveryAudioTrackTheDefaultTrackOrNotHasEndedByTheCopysEnd() {
+    var copy =
+        started(
+            defaultSessionBuilder()
+                .mediaProbe(probeWithASecondAudioTrackEndingAt(Duration.ofSeconds(24)))
+                .build());
+    storeSegments(copy, 4);
+
+    listener.onJobAttemptCompleted(completionBuilderOf(copy).build());
+
+    assertThat(copy.getShortCopy()).contains(new ShortCopy(3, Duration.ofSeconds(24), true));
+    assertThat(copy.getNormalEnd()).contains(Duration.ofSeconds(24));
+    assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+  }
+
   @Test
   @DisplayName("Should show no short copy when the stream session ended before the completion")
   void shouldShowNoShortCopyWhenTheStreamSessionEndedBeforeTheCompletion() {
@@ -218,6 +260,20 @@ class ShortCopyListenerTest {
         .streams(
             List.of(
                 audioStreamBuilder("aac").endTime(Optional.of(Duration.ofMillis(30_001))).build()))
+        .build();
+  }
+
+  // The default audio track ends with the fourth segment, and a second audio track at the end.
+  private static MediaProbe probeWithASecondAudioTrackEndingAt(Duration end) {
+    return defaultProbeBuilder()
+        .streams(
+            List.of(
+                audioStreamBuilder("aac")
+                    .index(1)
+                    .isDefault(true)
+                    .endTime(Optional.of(Duration.ofSeconds(24)))
+                    .build(),
+                audioStreamBuilder("ac3").index(2).endTime(Optional.of(end)).build()))
         .build();
   }
 
