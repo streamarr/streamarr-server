@@ -32,6 +32,7 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionFontRecord;
+import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionLostLinesRecord;
 import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionTrackRecord;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.support.ConstraintViolations;
@@ -491,6 +492,16 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     assertRefused(file.getId(), broken);
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("lostLinesThatBreakARule")
+  @DisplayName("Should refuse lost lines when they break one of the lost lines table's rules")
+  void shouldRefuseLostLinesWhenTheyBreakOneOfTheLostLinesTablesRules(BrokenRow broken) {
+    var file = probedMediaFile(SNAPSHOT);
+    repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
+
+    assertRefused(file.getId(), broken);
+  }
+
   private void assertRefused(UUID mediaFileId, BrokenRow broken) {
     assertThatThrownBy(
             () ->
@@ -517,7 +528,28 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
             "tracks_require_extracted_extraction",
             (context, mediaFileId) ->
                 extractedTrack(context, mediaFileId)
-                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)));
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)),
+        new BrokenRow(
+            "a delivered font",
+            "fonts_require_extracted_extraction",
+            (context, mediaFileId) ->
+                font(context, mediaFileId).set(SUBTITLE_EXTRACTION_FONT.LENGTH_BYTES, 1_024L)));
+  }
+
+  private static Stream<BrokenRow> lostLinesThatBreakARule() {
+    return Stream.of(
+        new BrokenRow(
+            "lost lines of a track that failed",
+            "lost_lines_require_extracted_track",
+            (context, mediaFileId) ->
+                lostLines(context, mediaFileId, SubtitleExtractionFixture.IMAGE_TRACK)
+                    .set(SUBTITLE_EXTRACTION_LOST_LINES.LINE_COUNT, 4L)),
+        new BrokenRow(
+            "lost lines with a count of zero",
+            "subtitle_extraction_lost_lines_line_count_check",
+            (context, mediaFileId) ->
+                lostLines(context, mediaFileId, SubtitleExtractionFixture.ASS_TRACK)
+                    .set(SUBTITLE_EXTRACTION_LOST_LINES.LINE_COUNT, 0L)));
   }
 
   private static Stream<BrokenRow> rowsThatBreakACheck() {
@@ -675,6 +707,16 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
         .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
         .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "FAILED")
         .set(SUBTITLE_EXTRACTION_TRACK.FAILURE_REASON, "EXTRACTION_FAILED");
+  }
+
+  // OTHER is a reason that no track of the fixture lost lines to.
+  private static InsertSetMoreStep<SubtitleExtractionLostLinesRecord> lostLines(
+      DSLContext context, UUID mediaFileId, int trackNumber) {
+    return context
+        .insertInto(SUBTITLE_EXTRACTION_LOST_LINES)
+        .set(SUBTITLE_EXTRACTION_LOST_LINES.MEDIA_FILE_ID, mediaFileId)
+        .set(SUBTITLE_EXTRACTION_LOST_LINES.TRACK_NUMBER, trackNumber)
+        .set(SUBTITLE_EXTRACTION_LOST_LINES.REASON, LostLineReason.OTHER.name());
   }
 
   private static InsertSetMoreStep<SubtitleExtractionFontRecord> font(
