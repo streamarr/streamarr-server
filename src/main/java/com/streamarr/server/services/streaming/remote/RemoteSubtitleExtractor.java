@@ -59,7 +59,10 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
                   SubtitleExtractionFailureReason.INVALID_REQUEST)));
     }
 
-    var started = server.startSubtitleExtraction(request);
+    var started =
+        server.startSubtitleExtraction(
+            request,
+            new SubtitleReportTarget(attempt.inputs().tracks(), documentStore, attempt.folder()));
     if (started.isEmpty()) {
       return Optional.empty();
     }

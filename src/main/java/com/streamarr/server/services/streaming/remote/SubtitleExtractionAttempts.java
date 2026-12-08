@@ -83,11 +83,11 @@ final class SubtitleExtractionAttempts {
 
   /**
    * Sends the attempt to a worker session that runs its version, holds its source namespace and has
-   * a free unit. Empty when none does.
+   * a free unit. Empty when none does. The attempt's report goes to the target.
    */
-  Optional<Running> start(SubtitleExtractionRequest request) {
+  Optional<Running> start(SubtitleExtractionRequest request, SubtitleReportTarget target) {
     for (var session : List.copyOf(sessions.values())) {
-      var started = session.tryStart(request);
+      var started = session.tryStart(request, target);
       if (started.isPresent()) {
         return started;
       }
@@ -135,8 +135,9 @@ final class SubtitleExtractionAttempts {
     }
 
     // Sends outside this session's monitor, so the session's end never waits behind a send.
-    private Optional<Running> tryStart(SubtitleExtractionRequest request) {
-      var reserved = reserve(request);
+    private Optional<Running> tryStart(
+        SubtitleExtractionRequest request, SubtitleReportTarget target) {
+      var reserved = reserve(request, target);
       if (reserved.isEmpty()) {
         return Optional.empty();
       }
@@ -165,7 +166,8 @@ final class SubtitleExtractionAttempts {
       return Optional.of(attempt);
     }
 
-    private synchronized Optional<Attempt> reserve(SubtitleExtractionRequest request) {
+    private synchronized Optional<Attempt> reserve(
+        SubtitleExtractionRequest request, SubtitleReportTarget target) {
       var attemptId = fromProto(request.getSubtitleExtractionAttemptId());
       if (ended
           || !runs(
@@ -175,7 +177,7 @@ final class SubtitleExtractionAttempts {
         return Optional.empty();
       }
 
-      var attempt = new Attempt(this, attemptId);
+      var attempt = new Attempt(this, attemptId, target);
       attempts.put(attemptId, attempt);
       return Optional.of(attempt);
     }
@@ -236,15 +238,17 @@ final class SubtitleExtractionAttempts {
 
     private final ExtractingSession session;
     private final UUID id;
+    private final SubtitleReportTarget target;
     private final CompletableFuture<Optional<SubtitleExtractionAttemptEnd>> end =
         new CompletableFuture<>();
     private final CountDownLatch ended = new CountDownLatch(1);
     // Guarded by the session's monitor.
     private AttemptState state = AttemptState.RESERVED;
 
-    private Attempt(ExtractingSession session, UUID id) {
+    private Attempt(ExtractingSession session, UUID id, SubtitleReportTarget target) {
       this.session = session;
       this.id = id;
+      this.target = target;
       end.thenRun(ended::countDown);
     }
 

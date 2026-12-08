@@ -6,6 +6,9 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.server.support.BoundedTask;
@@ -40,6 +43,12 @@ class SubtitleExtractionAttemptsTest {
   private static final UUID LATER_VISITED_SESSION = new UUID(0, 1);
   private static final Duration NO_TIMEOUT_IN_THE_TEST = Duration.ofHours(1);
   private static final Duration BOUND = Duration.ofSeconds(5);
+  // No test of these attempts reports one, so the store never writes.
+  private static final SubtitleReportTarget UNREPORTED =
+      new SubtitleReportTarget(
+          List.of(),
+          new SubtitleDocumentStore(new SubtitleProperties(null)),
+          new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID()));
 
   private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
   private final SubtitleExtractionAttempts attempts =
@@ -51,7 +60,7 @@ class SubtitleExtractionAttemptsTest {
           + " run")
   void shouldKeepTheAttemptRunningWhenItsWorkerSessionEndsAnAttemptThatItDoesNotRun() {
     attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
-    attempts.start(request(UUID.randomUUID()).build()).orElseThrow();
+    attempts.start(request(UUID.randomUUID()).build(), UNREPORTED).orElseThrow();
 
     assertThat(attempts.endWithoutReport(WORKER_SESSION_ID, UUID.randomUUID())).isFalse();
     assertThat(currentCapacity())
@@ -63,7 +72,7 @@ class SubtitleExtractionAttemptsTest {
   void shouldKeepTheAttemptRunningWhenAnotherWorkerSessionEndsIt() {
     var attemptId = UUID.randomUUID();
     attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
-    attempts.start(request(attemptId).build()).orElseThrow();
+    attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
 
     assertThat(attempts.endWithoutReport(UUID.randomUUID(), attemptId)).isFalse();
     assertThat(currentCapacity())
@@ -75,9 +84,9 @@ class SubtitleExtractionAttemptsTest {
   void shouldSendNoSecondStartCommandWhenAnAttemptWithTheSameIdStillRuns() {
     var request = request(UUID.randomUUID()).build();
     attempts.connect(WORKER_SESSION_ID, registration(2), commands::add);
-    attempts.start(request).orElseThrow();
+    attempts.start(request, UNREPORTED).orElseThrow();
 
-    assertThat(attempts.start(request)).isEmpty();
+    assertThat(attempts.start(request, UNREPORTED)).isEmpty();
     assertThat(commands).hasSize(1);
     assertThat(currentCapacity())
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
@@ -94,7 +103,8 @@ class SubtitleExtractionAttemptsTest {
         attempts.start(
             request(UUID.randomUUID())
                 .setSubtitleExtractionVersion(SubtitleExtractionVersion.CURRENT + 1)
-                .build());
+                .build(),
+            UNREPORTED);
 
     assertThat(started).isEmpty();
     assertThat(commands).isEmpty();
@@ -110,7 +120,8 @@ class SubtitleExtractionAttemptsTest {
         attempts.start(
             request(UUID.randomUUID())
                 .setSource(source().setSourceNamespaceId(toProto(UUID.randomUUID())))
-                .build());
+                .build(),
+            UNREPORTED);
 
     assertThat(started).isEmpty();
     assertThat(commands).isEmpty();
@@ -123,7 +134,7 @@ class SubtitleExtractionAttemptsTest {
       throws Exception {
     var attemptId = UUID.randomUUID();
     attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
-    var running = attempts.start(request(attemptId).build()).orElseThrow();
+    var running = attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
 
     attempts.disconnect(WORKER_SESSION_ID);
 
@@ -139,7 +150,7 @@ class SubtitleExtractionAttemptsTest {
       throws Exception {
     var timingOut = new SubtitleExtractionAttempts(Duration.ofNanos(1));
     timingOut.connect(WORKER_SESSION_ID, registration(2), commands::add);
-    var running = timingOut.start(request(UUID.randomUUID()).build()).orElseThrow();
+    var running = timingOut.start(request(UUID.randomUUID()).build(), UNREPORTED).orElseThrow();
 
     assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
     assertThat(timingOut.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT))
@@ -154,7 +165,7 @@ class SubtitleExtractionAttemptsTest {
     attempts.connect(FIRST_VISITED_SESSION, registration(1), _ -> false);
     attempts.connect(LATER_VISITED_SESSION, registration(1), commands::add);
 
-    assertThat(attempts.start(request(UUID.randomUUID()).build())).isPresent();
+    assertThat(attempts.start(request(UUID.randomUUID()).build(), UNREPORTED)).isPresent();
     assertThat(commands).hasSize(1);
     assertThat(currentCapacity())
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
@@ -174,7 +185,8 @@ class SubtitleExtractionAttemptsTest {
     registry.register(
         fromProto(registration.getWorker().getWorkerId()), registration, goneControlStream());
 
-    assertThat(registry.subtitleExtractions().start(request(UUID.randomUUID()).build())).isEmpty();
+    assertThat(registry.subtitleExtractions().start(request(UUID.randomUUID()).build(), UNREPORTED))
+        .isEmpty();
     assertThat(
             registry
                 .subtitleExtractions()
@@ -191,7 +203,8 @@ class SubtitleExtractionAttemptsTest {
     var send = new HeldSend(true);
     attempts.connect(WORKER_SESSION_ID, registration(1), send);
 
-    try (var start = BoundedTask.start(() -> attempts.start(request(UUID.randomUUID()).build()))) {
+    try (var start =
+        BoundedTask.start(() -> attempts.start(request(UUID.randomUUID()).build(), UNREPORTED))) {
       assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
 
       BoundedTask.runWithin(BOUND, () -> attempts.disconnect(WORKER_SESSION_ID));
@@ -211,7 +224,8 @@ class SubtitleExtractionAttemptsTest {
     attempts.connect(FIRST_VISITED_SESSION, registration(1), send);
     attempts.connect(LATER_VISITED_SESSION, registration(1), commands::add);
 
-    try (var start = BoundedTask.start(() -> attempts.start(request(UUID.randomUUID()).build()))) {
+    try (var start =
+        BoundedTask.start(() -> attempts.start(request(UUID.randomUUID()).build(), UNREPORTED))) {
       assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
       attempts.disconnect(LATER_VISITED_SESSION);
       send.released.countDown();
@@ -229,7 +243,7 @@ class SubtitleExtractionAttemptsTest {
       throws Exception {
     var attemptId = UUID.randomUUID();
     attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
-    var running = attempts.start(request(attemptId).build()).orElseThrow();
+    var running = attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
     attempts.endWithoutReport(WORKER_SESSION_ID, attemptId);
 
     running.stopWaiting();
@@ -247,7 +261,7 @@ class SubtitleExtractionAttemptsTest {
     var sent = new LinkedBlockingQueue<EstablishWorkerSessionResponse>();
     var timingOut = new SubtitleExtractionAttempts(Duration.ofNanos(1));
     timingOut.connect(WORKER_SESSION_ID, registration(1), sent::add);
-    var running = timingOut.start(request(UUID.randomUUID()).build()).orElseThrow();
+    var running = timingOut.start(request(UUID.randomUUID()).build(), UNREPORTED).orElseThrow();
     assertThat(sent.poll(BOUND.toNanos(), TimeUnit.NANOSECONDS))
         .matches(EstablishWorkerSessionResponse::hasStartSubtitleExtraction);
     assertThat(sent.poll(BOUND.toNanos(), TimeUnit.NANOSECONDS))

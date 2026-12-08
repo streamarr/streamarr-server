@@ -163,14 +163,14 @@ public final class WorkerSessionServer
   }
 
   /**
-   * Sends the subtitle extraction attempt to a worker that advertises its version, holds its source
-   * namespace and has a free unit. Empty when no worker does. The configured subtitle extraction
-   * timeout ends the attempt without a report and tells its worker to cancel it.
+   * Sends the attempt to a worker that runs its version, holds its source namespace and has a free
+   * unit, or answers empty. Its report goes to the target. The subtitle extraction timeout ends the
+   * attempt without a report and tells its worker to cancel it.
    */
   Optional<SubtitleExtractionAttempts.Running> startSubtitleExtraction(
-      SubtitleExtractionRequest request) {
+      SubtitleExtractionRequest request, SubtitleReportTarget target) {
     requireStarted();
-    return workerConnections.subtitleExtractions().start(request);
+    return workerConnections.subtitleExtractions().start(request, target);
   }
 
   /**
