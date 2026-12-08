@@ -108,6 +108,16 @@ public class HlsStreamingService implements StreamingService {
     return languages;
   }
 
+  // ADR 0043 ranks the default track of an HLS stream session. A track that the viewer chose
+  // plays without the ranking, and direct play keeps the language's track.
+  private MediaProbe withRankedDefaultTrack(CreateStreamSessionCommand command, MediaProbe probe) {
+    if (command.audioTrackPosition().isPresent()) {
+      return probe;
+    }
+
+    return transcodeDecisionService.withBestDefaultTrack(probe, command.capabilityDeclaration());
+  }
+
   private Outcome<StreamSession, CreateStreamSessionRejection> startSession(
       CreateStreamSessionCommand command, MediaFile mediaFile, MediaProbe probe) {
     if (MediaSegmentTimelines.of(probe, properties).mediaSegmentCount() == 0) {
@@ -131,12 +141,7 @@ public class HlsStreamingService implements StreamingService {
               .build());
     }
 
-    // ADR 0043 ranks the default track of an HLS stream session. A track that the viewer chose
-    // plays without the ranking, and direct play keeps the language's track.
-    var rankedProbe =
-        command.audioTrackPosition().isPresent()
-            ? probe
-            : transcodeDecisionService.withBestDefaultTrack(probe, command.capabilityDeclaration());
+    var rankedProbe = withRankedDefaultTrack(command, probe);
 
     // Without a connected worker no encoder is verified. That moment must not read as faulty
     // workers and admit a copy over the viewer's limits once a worker connects.
