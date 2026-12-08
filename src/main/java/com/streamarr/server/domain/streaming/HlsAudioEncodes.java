@@ -127,13 +127,12 @@ public final class HlsAudioEncodes {
       @NonNull ClientCapabilityDeclaration declaration,
       @NonNull AudioTrackChannels track,
       @NonNull StreamInfo stream) {
-    var rate = stream.sampleRate().stream().filter(WrittenSamples::holdsAFlacFrame).findFirst();
-    if (rate.isEmpty() || channelMaximum(declaration, FLAC).isEmpty()) {
+    var samples = flacSamplesOf(stream);
+    if (samples.isEmpty() || channelMaximum(declaration, FLAC).isEmpty()) {
       return Optional.empty();
     }
 
-    var samples = new WrittenSamples(rate.getAsInt(), WrittenBitDepth.of(stream));
-    var frameSamples = samples.flacFrameSamples();
+    var frameSamples = samples.get().flacFrameSamples();
     return declaration.audio().stream()
         .flatMap(
             entry ->
@@ -142,23 +141,41 @@ public final class HlsAudioEncodes {
                         layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
                     .stream())
         .max(Comparator.comparingInt(ChannelLayout::getChannels))
-        .map(
-            layout ->
-                AudioDecision.builder()
-                    .mode(AudioMode.TRANSCODE)
-                    .codec(FLAC)
-                    .channels(layout.getChannels())
-                    .channelLayout(Optional.of(layout))
-                    .writtenSamples(Optional.of(samples))
-                    .bitrate(samples.unmeasuredBitrate(layout.getChannels()))
-                    .build());
+        .map(layout -> flacDecision(layout, samples.get()));
+  }
+
+  // The samples that a FLAC encode of the stream writes, or empty when the probe knows no sample
+  // rate at which a FLAC frame holds a sample.
+  private static Optional<WrittenSamples> flacSamplesOf(@NonNull StreamInfo stream) {
+    return stream.sampleRate().stream()
+        .filter(WrittenSamples::holdsAFlacFrame)
+        .mapToObj(rate -> new WrittenSamples(rate, WrittenBitDepth.of(stream)))
+        .findFirst();
+  }
+
+  private static AudioDecision flacDecision(ChannelLayout layout, WrittenSamples samples) {
+    return AudioDecision.builder()
+        .mode(AudioMode.TRANSCODE)
+        .codec(FLAC)
+        .channels(layout.getChannels())
+        .channelLayout(Optional.of(layout))
+        .writtenSamples(Optional.of(samples))
+        .bitrate(samples.unmeasuredBitrate(layout.getChannels()))
+        .build();
   }
 
   /** The AAC encode of the track, with at most two channels. */
   public static AudioDecision aacForTrack(
       @NonNull ClientCapabilityDeclaration declaration, @NonNull AudioTrackChannels track) {
-    int aacMaximum = channelMaximum(declaration, "aac").orElse(STEREO);
-    return transcode("aac", Math.min(Math.min(channelsToEncode(track), STEREO), aacMaximum));
+    return encodeWithAtMostTwoChannels(declaration, "aac", track);
+  }
+
+  // The encode in the codec of at most two channels: an entry of fewer channels than the track
+  // keeps caps the encode at its own maximum, and a codec with no entry keeps stereo.
+  private static AudioDecision encodeWithAtMostTwoChannels(
+      ClientCapabilityDeclaration declaration, String codec, AudioTrackChannels track) {
+    var codecMaximum = channelMaximum(declaration, codec).orElse(STEREO);
+    return transcode(codec, Math.min(Math.min(channelsToEncode(track), STEREO), codecMaximum));
   }
 
   private static Map<String, Integer> channelMaximums(ClientCapabilityDeclaration declaration) {
