@@ -128,6 +128,7 @@ final class LiveWorkerConnectionRegistry {
   private final long probeCancellationTimeoutNanos;
   private final long startReportTimeoutNanos;
   private final ProbeReportLimits probeReportLimits;
+  private final SubtitleReportLimits subtitleReportLimits;
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final Counter unknownJobAttemptReports;
@@ -157,6 +158,7 @@ final class LiveWorkerConnectionRegistry {
     probeCancellationTimeoutNanos = configuration.probeCancellationTimeout().toNanos();
     startReportTimeoutNanos = configuration.startReportTimeout().toNanos();
     probeReportLimits = configuration.probeReportLimits();
+    subtitleReportLimits = configuration.subtitleReportLimits();
     initializationSegmentMismatches =
         Counter.builder(INITIALIZATION_SEGMENT_MISMATCH_METRIC)
             .description(
@@ -1181,7 +1183,15 @@ final class LiveWorkerConnectionRegistry {
               .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
               .setKeyframeLimit(probeReportLimits.keyframeLimit())
               .setMeasuredKeyframeIntervalLimit(probeReportLimits.measuredKeyframeIntervalLimit())
-              .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes());
+              .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes())
+              .setSubtitleDocumentLengthLimitBytes(subtitleReportLimits.documentLengthLimitBytes())
+              .setSubtitleFontLengthLimitBytes(subtitleReportLimits.fontLengthLimitBytes())
+              .setSubtitleExtractionTrackLimit(SubtitleReportLimits.TRACK_LIMIT)
+              .setSubtitleReportDataLengthLimitBytes(SubtitleReportLimits.DATA_LENGTH_LIMIT_BYTES)
+              .setSubtitleFontFileNameLengthLimitBytes(
+                  SubtitleReportLimits.FONT_FILE_NAME_LENGTH_LIMIT_BYTES)
+              .setSubtitleFontMediaTypeLengthLimitBytes(
+                  SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
       synchronized (outbound) {
         responseObserver.onNext(
             EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());

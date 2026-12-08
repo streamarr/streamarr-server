@@ -18,6 +18,9 @@ public record SubtitleExtractionProperties(
     Long fontLengthLimitBytes) {
 
   private static final int DEFAULT_SCHEDULER_THREADS = 4;
+  private static final Duration DEFAULT_TIMEOUT = Duration.ofHours(2);
+  private static final long DEFAULT_DOCUMENT_LENGTH_LIMIT_BYTES = 32L * 1024 * 1024;
+  private static final long DEFAULT_FONT_LENGTH_LIMIT_BYTES = 64L * 1024 * 1024;
 
   public SubtitleExtractionProperties {
     if (schedulerThreads == null) {
@@ -26,6 +29,31 @@ public record SubtitleExtractionProperties(
 
     if (schedulerThreads < 1) {
       throw new IllegalArgumentException("Subtitle extraction scheduler threads must be positive");
+    }
+
+    if (timeout == null) {
+      timeout = DEFAULT_TIMEOUT;
+    }
+
+    if (!timeout.isPositive()) {
+      throw new IllegalArgumentException("Subtitle extraction timeout must be positive");
+    }
+
+    if (documentLengthLimitBytes == null) {
+      documentLengthLimitBytes = DEFAULT_DOCUMENT_LENGTH_LIMIT_BYTES;
+    }
+
+    if (documentLengthLimitBytes < 1) {
+      throw new IllegalArgumentException(
+          "Subtitle extraction document length limit must be positive");
+    }
+
+    if (fontLengthLimitBytes == null) {
+      fontLengthLimitBytes = DEFAULT_FONT_LENGTH_LIMIT_BYTES;
+    }
+
+    if (fontLengthLimitBytes < 1) {
+      throw new IllegalArgumentException("Subtitle extraction font length limit must be positive");
     }
   }
 }
