@@ -364,6 +364,33 @@ class ProtobufOneofMoveTests(unittest.TestCase):
             "Pair.first (field 1) moved from the oneof value to the oneof choice",
             "Pair.second (field 2) moved from the oneof value to the oneof choice")
 
+    def test_shouldCompareWithTheNamedBranchWhenItsNameReadsAsABufInputOption(self):
+        other = self.checkout / "safe" / "other.proto"
+        other.parent.mkdir()
+        other.write_text(HEADER + "\nmessage Other {}\n")
+        self.start_pull_request(
+            base="""
+                message Pair {
+                  uint32 first = 1;
+                  uint32 second = 2;
+                }
+            """,
+            head="""
+                message Pair {
+                  oneof value {
+                    uint32 first = 1;
+                    uint32 second = 2;
+                  }
+                }
+            """)
+        self.git("branch", "buf-base,subdir=safe", "buf-base")
+
+        result = self.run_check("buf-base,subdir=safe")
+
+        self.assertRejected(result,
+            "Pair.first (field 1) joined the new oneof value together with second",
+            "Pair.second (field 2) joined the new oneof value together with first")
+
     def test_shouldFailWithAnAnnotationWhenBufCannotBuildTheHead(self):
         result = self.check(base="message Pair {}", head="message Pair {")
 

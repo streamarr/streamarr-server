@@ -25,13 +25,15 @@ def run(*command):
 
 
 def base_input(requested):
-    """Return the buf input for the base branch, named as this checkout lists it."""
-    listed = run("git", "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
-    # Only a name the checkout lists reaches buf's command line, never the raw argument.
-    branch = next((name for name in listed if name == requested), None)
-    if branch is None:
+    """Return the buf input for the commit of the base branch that this checkout lists."""
+    listed = run("git", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
+    branches = (line.split(" ", 1) for line in listed.splitlines())
+    # buf reads a comma in its input as the start of an option, and a branch name may hold one.
+    # So buf gets the branch's commit, and no part of the name.
+    commit = next((sha for sha, ref in branches if ref == f"refs/heads/{requested}"), None)
+    if commit is None:
         raise CheckFailed(f"this checkout has no branch named {requested}")
-    return f".git#branch={branch}"
+    return f".git#ref={commit}"
 
 
 def descriptors(buf_input):
