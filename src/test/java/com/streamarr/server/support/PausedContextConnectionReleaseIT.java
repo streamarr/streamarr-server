@@ -4,6 +4,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedB
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendState;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -12,9 +13,12 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextPausedEvent;
@@ -94,26 +98,47 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("Should close a connection still lent when the context paused once it is returned")
-  void shouldCloseAConnectionStillLentWhenTheContextPausedOnceItIsReturned() throws Exception {
+  @ParameterizedTest(name = "{0} of the pool's connections lent")
+  @ValueSource(ints = {1, POOL_SIZE})
+  @DisplayName(
+      "Should close the connections still lent when the context paused once they are returned")
+  void shouldCloseTheConnectionsStillLentWhenTheContextPausedOnceTheyAreReturned(int lentCount)
+      throws Exception {
     try (var pool = new HikariDataSource(poolConfigLike(dataSource))) {
       var release = new PausedContextConnectionRelease(pool);
-      var lent = pool.getConnection();
+      var lent = new ArrayList<Connection>();
+      for (var borrowed = 0; borrowed < lentCount; borrowed++) {
+        lent.add(pool.getConnection());
+      }
 
       BoundedTask.runWithin(
           BOUND, () -> release.onApplicationEvent(new ContextPausedEvent(context)));
-      lent.close();
+      for (var connection : lent) {
+        connection.close();
+      }
 
       assertThat(pool.getHikariPoolMXBean().getTotalConnections()).isZero();
     }
   }
 
   @Test
-  @DisplayName("Should keep the pool's maximum size when the context pauses")
-  void shouldKeepThePoolsMaximumSizeWhenTheContextPauses() throws SQLException {
+  @DisplayName("Should pause without failing when the context's pool is already closed")
+  void shouldPauseWithoutFailingWhenTheContextsPoolIsAlreadyClosed() throws SQLException {
     try (var pool = new HikariDataSource(poolConfigLike(dataSource))) {
       var release = new PausedContextConnectionRelease(pool);
+      pool.close();
+
+      assertThatNoException()
+          .isThrownBy(() -> release.onApplicationEvent(new ContextPausedEvent(context)));
+    }
+  }
+
+  @Test
+  @DisplayName("Should restore the pool's configured maximum size when a pause finds it lowered")
+  void shouldRestoreThePoolsConfiguredMaximumSizeWhenAPauseFindsItLowered() throws SQLException {
+    try (var pool = new HikariDataSource(poolConfigLike(dataSource))) {
+      var release = new PausedContextConnectionRelease(pool);
+      pool.getHikariConfigMXBean().setMaximumPoolSize(1);
 
       release.onApplicationEvent(new ContextPausedEvent(context));
 

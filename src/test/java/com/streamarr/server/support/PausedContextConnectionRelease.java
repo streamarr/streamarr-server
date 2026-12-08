@@ -13,17 +13,30 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 public class PausedContextConnectionRelease implements ApplicationListener<ContextPausedEvent> {
 
   private final HikariDataSource pool;
+  private final int maximumPoolSize;
 
   // The observability profile's JDBC instrumentation wraps the context's pool.
   public PausedContextConnectionRelease(DataSource dataSource) throws SQLException {
     this.pool = dataSource.unwrap(HikariDataSource.class);
+    this.maximumPoolSize = pool.getMaximumPoolSize();
   }
 
+  // A paused context is quiescent: nothing in it borrows a connection until it restarts.
   @Override
   public void onApplicationEvent(ContextPausedEvent event) {
+    if (pool.isClosed()) {
+      return;
+    }
+
     var connections = pool.getHikariPoolMXBean();
     connections.softEvictConnections();
-    closeTheConnectionStillOpening(connections.getActiveConnections() + 1);
+    var lent = connections.getActiveConnections();
+    // With every connection lent, Hikari cannot be opening another.
+    if (lent >= maximumPoolSize) {
+      return;
+    }
+
+    closeTheConnectionStillOpening(lent + 1);
   }
 
   // Eviction misses a connection that Hikari is still opening. Hikari opens one connection at a
@@ -31,8 +44,7 @@ public class PausedContextConnectionRelease implements ApplicationListener<Conte
   // opening, and nothing opens behind it.
   private void closeTheConnectionStillOpening(int connectionsAllowed) {
     var config = pool.getHikariConfigMXBean();
-    var maximumPoolSize = config.getMaximumPoolSize();
-    config.setMaximumPoolSize(Math.min(maximumPoolSize, connectionsAllowed));
+    config.setMaximumPoolSize(connectionsAllowed);
     try (var _ = pool.getConnection()) {
       pool.getHikariPoolMXBean().softEvictConnections();
     } catch (SQLException failure) {
