@@ -1,0 +1,352 @@
+package com.streamarr.server.services.subtitle;
+
+import static com.streamarr.server.fixtures.SubtitleAttemptFixture.everyTrackExtracted;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
+import com.streamarr.server.fakes.FakeSubtitleExtractor;
+import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.probe.PersistedProbeReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+@Tag("UnitTest")
+@DisplayName("Subtitle extraction execution")
+class SubtitleExtractionExecutionTest {
+
+  private static final SubtitleAttemptFile DOCUMENT = new SubtitleAttemptFile.WebVttDocument(0);
+  private static final SourceFileSnapshot OTHER_SNAPSHOT =
+      new SourceFileSnapshot(1, Instant.parse("2020-01-01T00:00:00Z"));
+
+  @TempDir private Path folder;
+
+  private final UUID mediaFileId = UUID.randomUUID();
+  private final FakeMediaFileContainerInfoRepository outcomes =
+      new FakeMediaFileContainerInfoRepository();
+  private final FakeSubtitleExtractionRepository extractions =
+      new FakeSubtitleExtractionRepository();
+  private final FakeSubtitleExtractor extractor = new FakeSubtitleExtractor();
+  private SubtitleDocumentStore store;
+  private SubtitleExtractionExecution execution;
+  private Path source;
+  private SubtitleExtractionTaskRequest request;
+
+  @BeforeEach
+  void setUp() throws IOException {
+    source = Files.writeString(folder.resolve("movie.mkv"), "media bytes");
+    store =
+        new SubtitleDocumentStore(new SubtitleProperties(folder.resolve("subtitles").toString()));
+    execution =
+        SubtitleExtractionExecution.builder()
+            .inputs(new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes)))
+            .extractions(new SubtitleExtractionReader(extractions, store))
+            .extractor(extractor)
+            .store(store)
+            .repository(extractions)
+            .fileSystem(FileSystems.getDefault())
+            .build();
+    request =
+        SubtitleExtractionTaskRequest.builder()
+            .mediaFileId(mediaFileId)
+            .filepathUri(FilepathCodec.encode(source))
+            .snapshot(snapshotOf(source))
+            .build();
+    storeProbeOutcome(mediaFileId, subtitleStream(2, "subrip", "eng"));
+  }
+
+  @Test
+  @DisplayName("Should store the reported extraction when the attempt reports one")
+  void shouldStoreTheReportedExtractionWhenTheAttemptReportsOne() {
+    extractor.answerWith(this::reportExtracted);
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    var attempt = extractor.attempts().getFirst();
+    assertThat(attempt.filepathUri()).isEqualTo(request.filepathUri());
+    assertThat(attempt.inputs())
+        .isEqualTo(
+            new SubtitleExtractionInputs(
+                request.snapshot(),
+                SubtitleExtractionVersion.CURRENT,
+                List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build())));
+    assertThat(extractions.findCurrent(mediaFileId, request.snapshot()))
+        .contains(extractionOf(attempt).outcome(everyTrackExtracted(attempt)).build());
+  }
+
+  @Test
+  @DisplayName("Should take no attempt when the stored extraction read the same inputs")
+  void shouldTakeNoAttemptWhenTheStoredExtractionReadTheSameInputs() {
+    extractor.answerWith(this::reportExtracted);
+    execution.execute(request);
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(extractor.attempts()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("Should take an attempt when the stored extraction read other inputs")
+  void shouldTakeAnAttemptWhenTheStoredExtractionReadOtherInputs() {
+    extractions.publish(
+        SubtitleExtraction.builder()
+            .mediaFileId(mediaFileId)
+            .attemptId(UUID.randomUUID())
+            .snapshot(request.snapshot())
+            .extractionVersion(SubtitleExtractionVersion.CURRENT)
+            .inputsDigest("0".repeat(64))
+            .outcome(
+                new SubtitleExtractionOutcome.Failed(
+                    SubtitleExtractionFailureReason.EXECUTION_FAILED))
+            .build());
+    extractor.answerWith(this::reportExtracted);
+
+    execution.execute(request);
+
+    assertThat(extractor.attempts()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should store an extraction without tracks and take no attempt when the media file has no"
+          + " text subtitle stream")
+  void
+      shouldStoreAnExtractionWithoutTracksAndTakeNoAttemptWhenTheMediaFileHasNoTextSubtitleStream() {
+    var withoutSubtitles = UUID.randomUUID();
+    storeProbeOutcome(withoutSubtitles, subtitleStream(2, "hdmv_pgs_subtitle", "eng"));
+    extractor.freeCapacity(false);
+
+    var result = execution.execute(request.toBuilder().mediaFileId(withoutSubtitles).build());
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(extractor.attempts()).isEmpty();
+    assertThat(extractions.findCurrent(withoutSubtitles, request.snapshot()))
+        .hasValueSatisfying(
+            stored -> {
+              assertThat(stored.outcome())
+                  .isEqualTo(new SubtitleExtractionOutcome.Extracted(List.of(), List.of()));
+              assertThat(stored.extractionVersion()).isEqualTo(SubtitleExtractionVersion.CURRENT);
+              assertThat(stored.inputsDigest())
+                  .isEqualTo(
+                      new SubtitleExtractionInputs(
+                              request.snapshot(), SubtitleExtractionVersion.CURRENT, List.of())
+                          .digest());
+            });
+  }
+
+  @Test
+  @DisplayName("Should defer without an attempt when no worker has free capacity")
+  void shouldDeferWithoutAnAttemptWhenNoWorkerHasFreeCapacity() {
+    extractor.freeCapacity(false);
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Deferred());
+    assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should defer and delete the attempt's files when no worker takes the attempt")
+  void shouldDeferAndDeleteTheAttemptsFilesWhenNoWorkerTakesTheAttempt() {
+    extractor.answerWith(
+        attempt -> {
+          write(attempt.folder());
+          return Optional.empty();
+        });
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Deferred());
+    assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should complete without an attempt when the source changed after the request")
+  void shouldCompleteWithoutAnAttemptWhenTheSourceChangedAfterTheRequest() throws IOException {
+    Files.writeString(source, "media bytes that changed");
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should complete without an attempt when the stored outcome is of another source snapshot")
+  void shouldCompleteWithoutAnAttemptWhenTheStoredOutcomeIsOfAnotherSourceSnapshot() {
+    var result = execution.execute(request.toBuilder().snapshot(OTHER_SNAPSHOT).build());
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should complete without an attempt when the media file has no stored outcome")
+  void shouldCompleteWithoutAnAttemptWhenTheMediaFileHasNoStoredOutcome() {
+    var result = execution.execute(request.toBuilder().mediaFileId(UUID.randomUUID()).build());
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failedAttemptEnds")
+  @DisplayName("Should fail with the attempt's reason and delete its files when the attempt fails")
+  void shouldFailWithTheAttemptsReasonAndDeleteItsFilesWhenTheAttemptFails(
+      SubtitleExtractionAttemptEnd end, SubtitleExtractionFailureReason reason) {
+    extractor.answerWith(
+        attempt -> {
+          write(attempt.folder());
+          return Optional.of(end);
+        });
+
+    var result = execution.execute(request);
+
+    var attempt = extractor.attempts().getFirst();
+    assertThat(result)
+        .isEqualTo(
+            new SubtitleExtractionResult.Failed(
+                extractionOf(attempt)
+                    .outcome(new SubtitleExtractionOutcome.Failed(reason))
+                    .build()));
+    assertThat(store.open(attempt.folder(), DOCUMENT)).isEmpty();
+    assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
+  }
+
+  private static Stream<Arguments> failedAttemptEnds() {
+    return Stream.of(
+        arguments(
+            new SubtitleExtractionAttemptEnd.Reported(
+                new SubtitleExtractionOutcome.Failed(
+                    SubtitleExtractionFailureReason.EXECUTION_FAILED)),
+            SubtitleExtractionFailureReason.EXECUTION_FAILED),
+        arguments(
+            new SubtitleExtractionAttemptEnd.EndedWithoutReport(),
+            SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
+  }
+
+  @Test
+  @DisplayName(
+      "Should complete and delete the attempt's files when the stored outcome changes during the"
+          + " attempt")
+  void shouldCompleteAndDeleteTheAttemptsFilesWhenTheStoredOutcomeChangesDuringTheAttempt() {
+    extractor.answerWith(
+        attempt -> {
+          extractions.storeProbeOutcome(mediaFileId, OTHER_SNAPSHOT);
+          return reportExtracted(attempt);
+        });
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
+    assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should complete without storing and delete the attempt's files when the source changes"
+          + " during the attempt")
+  void shouldCompleteWithoutStoringAndDeleteTheAttemptsFilesWhenTheSourceChangesDuringTheAttempt() {
+    extractor.answerWith(
+        attempt -> {
+          writeSource("media bytes that changed");
+          return reportExtracted(attempt);
+        });
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
+    assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should fail with an I/O error when the source cannot be read")
+  void shouldFailWithAnIoErrorWhenTheSourceCannotBeRead() throws IOException {
+    var notAFolder = Files.writeString(folder.resolve("not-a-folder"), "file");
+    var unreadable =
+        request.toBuilder().filepathUri(FilepathCodec.encode(notAFolder.resolve("movie.mkv")));
+
+    assertThatThrownBy(() -> execution.execute(unreadable.build()))
+        .isInstanceOf(UncheckedIOException.class);
+    assertThat(extractor.attempts()).isEmpty();
+  }
+
+  private void storeProbeOutcome(UUID id, StreamInfo... streams) {
+    outcomes.publish(probedWith(id, request.snapshot(), streams));
+    extractions.storeProbeOutcome(id, request.snapshot());
+  }
+
+  private SubtitleExtraction.SubtitleExtractionBuilder extractionOf(
+      SubtitleExtractionAttempt attempt) {
+    return SubtitleExtraction.builder()
+        .mediaFileId(attempt.mediaFileId())
+        .attemptId(attempt.attemptId())
+        .snapshot(request.snapshot())
+        .extractionVersion(SubtitleExtractionVersion.CURRENT)
+        .inputsDigest(attempt.inputs().digest());
+  }
+
+  // Writes the attempt's WebVTT document, as a worker does, and reports every track extracted.
+  private Optional<SubtitleExtractionAttemptEnd> reportExtracted(
+      SubtitleExtractionAttempt attempt) {
+    write(attempt.folder());
+    return Optional.of(new SubtitleExtractionAttemptEnd.Reported(everyTrackExtracted(attempt)));
+  }
+
+  private void write(SubtitleAttemptFolder attemptFolder) {
+    try (var document = store.create(attemptFolder, DOCUMENT)) {
+      document.write("WEBVTT\n".getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private void writeSource(String content) {
+    try {
+      Files.writeString(source, content);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static SourceFileSnapshot snapshotOf(Path path) throws IOException {
+    return SourceFileSnapshot.of(Files.readAttributes(path, BasicFileAttributes.class));
+  }
+}

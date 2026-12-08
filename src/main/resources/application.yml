@@ -138,6 +138,11 @@ image:
 subtitle:
   storage-path: ${SUBTITLE_STORAGE_PATH:}
 
+# How many subtitle extractions one server runs at once. Each holds its thread while a worker reads
+# the media file, on a scheduler of its own, so extractions never take probe threads.
+subtitle-extraction:
+  scheduler-threads: ${SUBTITLE_EXTRACTION_SCHEDULER_THREADS:4}
+
 # CPU-heavy work, such as decoding and resizing images, holds one of these permits while it runs.
 # Primary work gets a freed permit before background work. 0 means one per available processor.
 cpu:
