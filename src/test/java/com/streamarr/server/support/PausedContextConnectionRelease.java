@@ -19,20 +19,22 @@ public class PausedContextConnectionRelease implements ApplicationListener<Conte
     this.pool = dataSource.unwrap(HikariDataSource.class);
   }
 
-  // Eviction reaches only the connections the pool holds. A connection that Hikari was still
-  // opening, for a borrower that another connection has since served, joins the pool after the
-  // eviction and stays until Hikari's idle timeout. Hikari opens connections one at a time in
-  // request order, so a borrow after the eviction gets that connection or one opened after it.
-  // Allowing one connection beyond those still in use keeps Hikari from opening another behind it.
   @Override
   public void onApplicationEvent(ContextPausedEvent event) {
-    var config = pool.getHikariConfigMXBean();
     var connections = pool.getHikariPoolMXBean();
-    var maximumPoolSize = config.getMaximumPoolSize();
     connections.softEvictConnections();
-    config.setMaximumPoolSize(Math.min(maximumPoolSize, connections.getActiveConnections() + 1));
+    closeTheConnectionStillOpening(connections.getActiveConnections() + 1);
+  }
+
+  // Eviction misses a connection that Hikari is still opening. Hikari opens one connection at a
+  // time, so a borrow allowed just one more connection gets that one, or a new one when none is
+  // opening, and nothing opens behind it.
+  private void closeTheConnectionStillOpening(int connectionsAllowed) {
+    var config = pool.getHikariConfigMXBean();
+    var maximumPoolSize = config.getMaximumPoolSize();
+    config.setMaximumPoolSize(Math.min(maximumPoolSize, connectionsAllowed));
     try (var _ = pool.getConnection()) {
-      connections.softEvictConnections();
+      pool.getHikariPoolMXBean().softEvictConnections();
     } catch (SQLException failure) {
       throw new CannotGetJdbcConnectionException(
           "Could not close the paused context's pooled connections", failure);
