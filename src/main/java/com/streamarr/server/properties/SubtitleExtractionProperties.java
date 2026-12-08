@@ -18,7 +18,8 @@ public record SubtitleExtractionProperties(
     Long fontLengthLimitBytes) {
 
   private static final int DEFAULT_SCHEDULER_THREADS = 4;
-  private static final Duration DEFAULT_TIMEOUT = Duration.ofHours(2);
+  // At 8 MB/s a worker reads about 170 GB in six hours.
+  private static final Duration DEFAULT_TIMEOUT = Duration.ofHours(6);
   private static final long DEFAULT_DOCUMENT_LENGTH_LIMIT_BYTES = 32L * 1024 * 1024;
   private static final long DEFAULT_FONT_LENGTH_LIMIT_BYTES = 64L * 1024 * 1024;
 

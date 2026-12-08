@@ -12,6 +12,7 @@ import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
+import io.grpc.Status;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -20,21 +21,30 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * The subtitle extraction attempts that the connected worker sessions run (ADR 0113). An attempt
- * holds a unit of its worker's subtitle extraction capacity from its start command until the
- * worker's event ends it or its worker session ends.
+ * holds a unit of its worker's capacity from its start command until its report call ends, the
+ * worker's event ends it, or its worker session ends.
  */
 final class SubtitleExtractionAttempts {
 
   private static final Executor TIMEOUT_CALLBACKS =
       command -> Thread.ofVirtual().name("worker-subtitle-extraction-timeout").start(command);
+  private static final Status CANCELLED =
+      Status.CANCELLED.withDescription("Server cancelled the subtitle extraction attempt");
+  private static final Status ENDED_WITHOUT_REPORT =
+      Status.PERMISSION_DENIED.withDescription(
+          "Worker ended the subtitle extraction attempt without a report");
+  private static final Status WORKER_SESSION_ENDED =
+      Status.PERMISSION_DENIED.withDescription("Worker session ended");
 
   private final long timeoutNanos;
   private final Map<UUID, ExtractingSession> sessions = new ConcurrentHashMap<>();
@@ -47,13 +57,40 @@ final class SubtitleExtractionAttempts {
   interface Running {
 
     /**
-     * Waits for the attempt's end. Empty when its worker session ended first, which never counts as
-     * a failed attempt.
+     * Waits for the attempt's end. Empty when the attempt stays untaken, which never counts as a
+     * failed attempt: its session ended first, its worker had no free unit, or storing failed.
      */
     Optional<SubtitleExtractionAttemptEnd> awaitEnd() throws InterruptedException;
 
-    /** Tells the worker to cancel the attempt, whose unit stays taken until the worker ends it. */
+    /**
+     * Tells the worker to cancel the attempt, and returns once its report call can write no more.
+     * Its unit stays taken until the worker ends it, unless the attempt's report call was open,
+     * which this ends.
+     */
     void stopWaiting();
+  }
+
+  /** An attempt whose report call the server admitted. */
+  interface ReportedAttempt {
+
+    SubtitleReportTarget target();
+
+    /**
+     * Ends the attempt as its report call ends, which frees its unit. False when the attempt ended
+     * first, which ends the call too.
+     */
+    boolean end(Optional<SubtitleExtractionAttemptEnd> end);
+  }
+
+  /** The admitted report call of an attempt, as the attempt's end sees it. */
+  @FunctionalInterface
+  interface ReportCall {
+
+    /**
+     * Ends the call with the status unless it has ended, and never waits. The stage completes once
+     * the call can create and write no file of the attempt.
+     */
+    CompletionStage<Void> end(Status status);
   }
 
   /**
@@ -82,14 +119,15 @@ final class SubtitleExtractionAttempts {
   }
 
   /**
-   * Sends the attempt to a worker session that runs its version, holds its source namespace and has
-   * a free unit. Empty when none does.
+   * Sends the attempt to the first worker session that runs its version, holds its source namespace
+   * and has a free unit. Empty when none does or that session's send fails, which leaves the
+   * attempt untaken and its folder to the execution's cleanup. Reports go to the target.
    */
-  Optional<Running> start(SubtitleExtractionRequest request) {
+  Optional<Running> start(SubtitleExtractionRequest request, SubtitleReportTarget target) {
     for (var session : List.copyOf(sessions.values())) {
-      var started = session.tryStart(request);
-      if (started.isPresent()) {
-        return started;
+      var reserved = session.reserve(request, target);
+      if (reserved.isPresent()) {
+        return session.send(reserved.get(), request);
       }
     }
 
@@ -103,6 +141,17 @@ final class SubtitleExtractionAttempts {
   boolean endWithoutReport(UUID workerSessionId, UUID attemptId) {
     var session = sessions.get(workerSessionId);
     return session != null && session.endWithoutReport(attemptId);
+  }
+
+  /**
+   * Admits the report call of the worker session's attempt. The attempt ends the call when it ends
+   * without it, and never under a monitor of these attempts.
+   */
+  SubtitleReportAdmission admitReport(UUID workerSessionId, UUID attemptId, ReportCall call) {
+    var session = sessions.get(workerSessionId);
+    return session == null
+        ? new SubtitleReportAdmission.NotOwned()
+        : session.admitReport(attemptId, call);
   }
 
   private final class ExtractingSession {
@@ -135,13 +184,7 @@ final class SubtitleExtractionAttempts {
     }
 
     // Sends outside this session's monitor, so the session's end never waits behind a send.
-    private Optional<Running> tryStart(SubtitleExtractionRequest request) {
-      var reserved = reserve(request);
-      if (reserved.isEmpty()) {
-        return Optional.empty();
-      }
-
-      var attempt = reserved.get();
+    private Optional<Running> send(Attempt attempt, SubtitleExtractionRequest request) {
       // Armed before the send, so a stalled send counts against the timeout.
       attempt.timeOutAfter(timeoutNanos);
       var sent =
@@ -165,7 +208,8 @@ final class SubtitleExtractionAttempts {
       return Optional.of(attempt);
     }
 
-    private synchronized Optional<Attempt> reserve(SubtitleExtractionRequest request) {
+    private synchronized Optional<Attempt> reserve(
+        SubtitleExtractionRequest request, SubtitleReportTarget target) {
       var attemptId = fromProto(request.getSubtitleExtractionAttemptId());
       if (ended
           || !runs(
@@ -175,16 +219,22 @@ final class SubtitleExtractionAttempts {
         return Optional.empty();
       }
 
-      var attempt = new Attempt(this, attemptId);
+      var attempt = new Attempt(this, attemptId, target);
       attempts.put(attemptId, attempt);
       return Optional.of(attempt);
     }
 
     // The worker never got the start, so its unit is free and the attempt is untaken, even after
-    // the timeout passed.
-    private synchronized void release(Attempt attempt) {
-      attempts.remove(attempt.id, attempt);
-      attempt.end.complete(Optional.empty());
+    // the timeout passed. The execution then deletes the attempt's folder, so this waits, under no
+    // monitor, until a report call that came early can write no more.
+    private void release(Attempt attempt) {
+      Supplier<CompletableFuture<Void>> ending;
+      synchronized (this) {
+        attempts.remove(attempt.id, attempt);
+        ending = attempt.ending(WORKER_SESSION_ENDED, Optional.empty());
+      }
+
+      ending.get().join();
     }
 
     // Sends one cancel, and only after the start, once the server stopped waiting for the attempt.
@@ -209,20 +259,79 @@ final class SubtitleExtractionAttempts {
               .build());
     }
 
-    private synchronized boolean endWithoutReport(UUID attemptId) {
-      var attempt = attempts.remove(attemptId);
-      if (attempt == null) {
-        return false;
+    private boolean endWithoutReport(UUID attemptId) {
+      Supplier<CompletableFuture<Void>> ending;
+      synchronized (this) {
+        var attempt = attempts.remove(attemptId);
+        if (attempt == null) {
+          return false;
+        }
+
+        ending =
+            attempt.ending(
+                ENDED_WITHOUT_REPORT,
+                Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
       }
 
-      attempt.end.complete(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+      ending.get();
       return true;
     }
 
-    private synchronized void end() {
-      ended = true;
-      attempts.values().forEach(attempt -> attempt.end.complete(Optional.empty()));
-      attempts.clear();
+    private void end() {
+      List<Supplier<CompletableFuture<Void>>> endings;
+      synchronized (this) {
+        ended = true;
+        endings =
+            attempts.values().stream()
+                .map(attempt -> attempt.ending(WORKER_SESSION_ENDED, Optional.empty()))
+                .toList();
+        attempts.clear();
+      }
+
+      endings.forEach(Supplier::get);
+    }
+
+    // A worker may report before the send of the start returns here. An attempt that the server
+    // stopped waiting for keeps its unit until its worker ends it.
+    private synchronized SubtitleReportAdmission admitReport(UUID attemptId, ReportCall call) {
+      var attempt = attempts.get(attemptId);
+      if (attempt == null) {
+        return new SubtitleReportAdmission.NotOwned();
+      }
+
+      if (attempt.stopped) {
+        return new SubtitleReportAdmission.Cancelled();
+      }
+
+      if (attempt.reportCall != null) {
+        return new SubtitleReportAdmission.AlreadyReported();
+      }
+
+      attempt.reportCall = call;
+      return new SubtitleReportAdmission.Admitted(attempt.reportedBy(call));
+    }
+
+    // Completes the end under this monitor, so no other end of the attempt overtakes its report.
+    // The call has closed its last file by then.
+    private synchronized boolean endReported(
+        Attempt attempt, ReportCall call, Optional<SubtitleExtractionAttemptEnd> end) {
+      if (attempt.reportCall != call || attempt.firstEnd != null) {
+        return false;
+      }
+
+      attempts.remove(attempt.id, attempt);
+      attempt.end.complete(end);
+      return true;
+    }
+
+    private synchronized Stopping stopping(
+        Attempt attempt, Optional<SubtitleExtractionAttemptEnd> stoppedEnd) {
+      attempt.stopped = true;
+      return new Stopping(attempt.ending(CANCELLED, stoppedEnd), attempt.reportCall != null);
+    }
+
+    private synchronized void remove(Attempt attempt) {
+      attempts.remove(attempt.id, attempt);
     }
   }
 
@@ -232,19 +341,29 @@ final class SubtitleExtractionAttempts {
     CANCELLED
   }
 
+  /** How the first end of an attempt ends its open report call and the attempt itself. */
+  private record FirstEnd(Status callEnd, Optional<SubtitleExtractionAttemptEnd> attemptEnd) {}
+
+  private record Stopping(Supplier<CompletableFuture<Void>> ending, boolean hadReportCall) {}
+
   private static final class Attempt implements Running {
 
     private final ExtractingSession session;
     private final UUID id;
+    private final SubtitleReportTarget target;
     private final CompletableFuture<Optional<SubtitleExtractionAttemptEnd>> end =
         new CompletableFuture<>();
     private final CountDownLatch ended = new CountDownLatch(1);
-    // Guarded by the session's monitor.
+    // Guarded by the session's monitor, as are stopped, reportCall and firstEnd.
     private AttemptState state = AttemptState.RESERVED;
+    private boolean stopped;
+    private ReportCall reportCall;
+    private FirstEnd firstEnd;
 
-    private Attempt(ExtractingSession session, UUID id) {
+    private Attempt(ExtractingSession session, UUID id, SubtitleReportTarget target) {
       this.session = session;
       this.id = id;
+      this.target = target;
       end.thenRun(ended::countDown);
     }
 
@@ -265,8 +384,56 @@ final class SubtitleExtractionAttempts {
 
     // The worker applies no deadline of its own. A timed-out attempt counts as a failed attempt.
     private void timeOut() {
-      end.complete(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
-      session.sendCancelIfStopped(this);
+      stop(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+    }
+
+    // The end of an open report call frees the unit, after the cancel that needs the attempt.
+    private CompletableFuture<Void> stop(Optional<SubtitleExtractionAttemptEnd> stoppedEnd) {
+      var stopping = session.stopping(this, stoppedEnd);
+      return stopping
+          .ending()
+          .get()
+          .thenRun(
+              () -> {
+                session.sendCancelIfStopped(this);
+                if (stopping.hadReportCall()) {
+                  session.remove(this);
+                }
+              });
+    }
+
+    // Taken under the session's monitor and run outside it, where it never waits. The first end
+    // decides how the attempt ends, and every end completes it once its call can write no more.
+    private Supplier<CompletableFuture<Void>> ending(
+        Status callEnd, Optional<SubtitleExtractionAttemptEnd> attemptEnd) {
+      if (end.isDone()) {
+        return () -> CompletableFuture.completedFuture(null);
+      }
+
+      if (firstEnd == null) {
+        firstEnd = new FirstEnd(callEnd, attemptEnd);
+      }
+
+      var call = Optional.ofNullable(reportCall);
+      var first = firstEnd;
+      return () ->
+          call.map(open -> open.end(first.callEnd()).toCompletableFuture())
+              .orElseGet(() -> CompletableFuture.completedFuture(null))
+              .thenRun(() -> end.complete(first.attemptEnd()));
+    }
+
+    private ReportedAttempt reportedBy(ReportCall call) {
+      return new ReportedAttempt() {
+        @Override
+        public SubtitleReportTarget target() {
+          return target;
+        }
+
+        @Override
+        public boolean end(Optional<SubtitleExtractionAttemptEnd> reportedEnd) {
+          return session.endReported(Attempt.this, call, reportedEnd);
+        }
+      };
     }
 
     @Override
@@ -276,10 +443,11 @@ final class SubtitleExtractionAttempts {
       return end.resultNow();
     }
 
+    // The execution deletes the attempt's folder once this returns, so it waits, under no
+    // monitor, until the report call can write no more.
     @Override
     public void stopWaiting() {
-      end.complete(Optional.empty());
-      session.sendCancelIfStopped(this);
+      stop(Optional.empty()).join();
     }
   }
 }

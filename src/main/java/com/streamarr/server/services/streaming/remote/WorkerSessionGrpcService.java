@@ -13,6 +13,8 @@ import com.streamarr.transcode.v1.ProbeAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.ReportProbeAttemptRequest;
 import com.streamarr.transcode.v1.ReportProbeAttemptResponse;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptResponse;
 import com.streamarr.transcode.v1.SubtitleExtractionAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.TranscodeWorkerServiceGrpc;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
@@ -121,6 +123,15 @@ final class WorkerSessionGrpcService
       StreamObserver<ReportProbeAttemptResponse> responseObserver) {
     return probeReportCalls.open(
         WorkerIdentityServerInterceptor.AUTHENTICATED_WORKER_ID.get(), responseObserver);
+  }
+
+  @Override
+  public StreamObserver<ReportSubtitleExtractionAttemptRequest> reportSubtitleExtractionAttempt(
+      StreamObserver<ReportSubtitleExtractionAttemptResponse> responseObserver) {
+    return new SubtitleReportObserver(
+        WorkerIdentityServerInterceptor.AUTHENTICATED_WORKER_ID.get(),
+        workerConnections,
+        responseObserver);
   }
 
   private static final class RegistrationObserver

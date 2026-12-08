@@ -7,8 +7,10 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
+import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -31,6 +33,11 @@ class RemoteSubtitleExtractionConfigurationTest {
           .withUserConfiguration(
               WorkerSessionConfiguration.class, RemoteSubtitleExtractionConfiguration.class)
           .withBean(SegmentStore.class, FakeSegmentStore::new)
+          .withBean(
+              SubtitleDocumentStore.class,
+              () ->
+                  new SubtitleDocumentStore(
+                      new SubtitleProperties(sourceRoot.resolveSibling("subtitles").toString())))
           .withBean(MeterRegistry.class, SimpleMeterRegistry::new);
 
   @Test

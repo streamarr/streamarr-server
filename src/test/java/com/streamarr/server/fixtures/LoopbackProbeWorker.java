@@ -15,6 +15,7 @@ import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.ReportProbeAttemptResponse;
 import com.streamarr.transcode.v1.SubtitleExtractionAttemptEndedWithoutReport;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
 import com.streamarr.transcode.v1.TranscodeWorkerServiceGrpc;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.WorkerCapabilities;
@@ -48,9 +49,10 @@ public final class LoopbackProbeWorker implements AutoCloseable {
       new LinkedBlockingQueue<>();
   private final CompletableFuture<Status> terminated = new CompletableFuture<>();
   private final WorkerSessionAccepted accepted;
+  private final WorkerIdentity identity;
   private final WorkerProbeReporter reporter;
-  private final List<CompletableFuture<ReportProbeAttemptResponse>> reportCalls =
-      new CopyOnWriteArrayList<>();
+  private final List<CompletableFuture<?>> reportCalls = new CopyOnWriteArrayList<>();
+  private volatile boolean sessionEnded;
 
   /**
    * Registers a worker session that advertises the probe version, the slots and the capacities, as
@@ -86,7 +88,7 @@ public final class LoopbackProbeWorker implements AutoCloseable {
       keyframePacketScans = keyframePacketScanCapacity;
     }
 
-    var identity =
+    identity =
         WorkerIdentity.newBuilder()
             .setWorkerId(toProto(worker))
             .setBootId(toProto(UUID.randomUUID()))
@@ -216,12 +218,48 @@ public final class LoopbackProbeWorker implements AutoCloseable {
     return answer;
   }
 
+  /** The metadata that names the subtitle extraction attempt, this worker and its session. */
+  public SubtitleExtractionAttemptReportMetadata subtitleReportMetadata(
+      Uuid subtitleExtractionAttemptId) {
+    return SubtitleExtractionAttemptReportMetadata.newBuilder()
+        .setWorkerSessionId(accepted.getWorkerSessionId())
+        .setWorker(identity)
+        .setSubtitleExtractionAttemptId(subtitleExtractionAttemptId)
+        .build();
+  }
+
+  /** Opens the subtitle extraction attempt's report call, whose first request is its metadata. */
+  public WorkerSubtitleReportCall reportSubtitleExtraction(Uuid subtitleExtractionAttemptId) {
+    return reportSubtitleExtraction(subtitleReportMetadata(subtitleExtractionAttemptId));
+  }
+
+  /** Opens a subtitle extraction report call whose first request carries this metadata. */
+  public WorkerSubtitleReportCall reportSubtitleExtraction(
+      SubtitleExtractionAttemptReportMetadata metadata) {
+    var call = WorkerSubtitleReportCall.open(channel, metadata);
+    reportCalls.add(call.answer());
+    return call;
+  }
+
+  /** Opens a subtitle extraction report call and sends no request yet. */
+  public WorkerSubtitleReportCall openSubtitleReportCall() {
+    var call = WorkerSubtitleReportCall.open(channel);
+    reportCalls.add(call.answer());
+    return call;
+  }
+
   public CompletableFuture<Status> terminated() {
     return terminated;
   }
 
   public void disconnect() {
     channel.shutdownNow();
+  }
+
+  /** Ends the worker session and leaves its report calls open. */
+  public void endSession() {
+    sessionEnded = true;
+    requests.onCompleted();
   }
 
   /**
@@ -233,7 +271,9 @@ public final class LoopbackProbeWorker implements AutoCloseable {
   public void close() throws InterruptedException {
     try {
       awaitReportCalls();
-      requests.onCompleted();
+      if (!sessionEnded) {
+        requests.onCompleted();
+      }
     } finally {
       channel.shutdownNow();
       assertThat(channel.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
