@@ -5,6 +5,8 @@ import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
@@ -47,6 +49,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -56,6 +60,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -212,6 +219,80 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
     assertThat(extractor.attempts()).hasSize(3);
     assertThat(storedOutcome(file)).isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "Should remove the extraction without an attempt when the media file has no stored outcome")
+  void shouldRemoveTheExtractionWithoutAnAttemptWhenTheMediaFileHasNoStoredOutcome()
+      throws Exception {
+    var unprobed = probedFile().toBuilder().mediaFileId(UUID.randomUUID()).build();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(unprobed, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+
+    assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    assertThat(extractor.attempts()).isEmpty();
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should keep the count of failed attempts when the scheduler restarts")
+  void shouldKeepTheCountOfFailedAttemptsWhenTheSchedulerRestarts() throws Exception {
+    var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    awaitFailedAttempts(2);
+    scheduler.stop();
+
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.start();
+    retryPendingExtractionsNow();
+    awaitFailedAttempts(1);
+
+    assertThat(extractor.attempts()).hasSize(3);
+    assertThat(storedOutcome(file)).isPresent();
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("uncountedAttemptEnds")
+  @DisplayName(
+      "Should count no failed attempt when an attempt is stopped or ends with an I/O error")
+  void shouldCountNoFailedAttemptWhenAnAttemptIsStoppedOrEndsWithAnIoError(
+      Function<SubtitleExtractionAttempt, Optional<SubtitleExtractionAttemptEnd>> firstEnd)
+      throws Exception {
+    var file = probedFile();
+    extractor.answerWith(
+        attempt ->
+            extractor.attempts().size() == 1
+                ? firstEnd.apply(attempt)
+                : Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitFailedAttempts(4);
+
+    assertThat(extractor.attempts()).hasSize(4);
+    assertThat(storedOutcome(file))
+        .contains(
+            new SubtitleExtractionOutcome.Failed(
+                SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
+  }
+
+  private static Stream<Arguments> uncountedAttemptEnds() {
+    Function<SubtitleExtractionAttempt, Optional<SubtitleExtractionAttemptEnd>> stopped =
+        _ -> Optional.empty();
+    Function<SubtitleExtractionAttempt, Optional<SubtitleExtractionAttemptEnd>> ioError =
+        _ -> {
+          throw new UncheckedIOException(new IOException("The source share dropped"));
+        };
+    return Stream.of(
+        arguments(named("a cancelled or shut down attempt", stopped)),
+        arguments(named("an I/O error", ioError)));
   }
 
   @Test

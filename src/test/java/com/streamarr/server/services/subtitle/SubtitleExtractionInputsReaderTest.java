@@ -70,6 +70,27 @@ class SubtitleExtractionInputsReaderTest {
                     inFileTrack(4, 7).build())));
   }
 
+  @Test
+  @DisplayName(
+      "Should number the tracks in stream order when the stored outcome lists them unordered")
+  void shouldNumberTheTracksInStreamOrderWhenTheStoredOutcomeListsThemUnordered() {
+    outcomes.publish(
+        probedWith(
+            mediaFileId,
+            SNAPSHOT,
+            subtitleStream(5, "subrip", "eng"),
+            subtitleStream(3, "ass", "fre")));
+
+    var inputs = reader.inputsOf(mediaFileId);
+
+    assertThat(inputs)
+        .map(SubtitleExtractionInputs::tracks)
+        .contains(
+            List.of(
+                inFileTrack(0, 3).languageTag(Optional.of("fr")).build(),
+                inFileTrack(1, 5).languageTag(Optional.of("en")).build()));
+  }
+
   @ParameterizedTest(name = "{0}")
   @CsvSource({
     "ara, true",
