@@ -991,7 +991,8 @@ message StartSubtitleExtractionCommand {
 // This message asks for one subtitle extraction attempt, which extracts the
 // listed text subtitle tracks of one media file (ADR 0097). The worker extracts
 // all of the media file's listed streams in one pass over the file, and reads
-// each subtitle file by itself. The worker answers with one
+// the file again only without a stream that failed a pass. It reads each
+// subtitle file by itself, and answers with one
 // ReportSubtitleExtractionAttempt call.
 message SubtitleExtractionRequest {
   // The server sends a new, non-nil value for every attempt.
@@ -1001,8 +1002,9 @@ message SubtitleExtractionRequest {
   uint32 subtitle_extraction_version = 2;
   // This field names the media file. The server always sets it.
   MediaSourceRef source = 3;
-  // This field lists each track to extract once. It holds from 1 to 256
-  // tracks, so that the report's result fits one request.
+  // This field lists each track to extract once: no two tracks share a track
+  // number or a track source. It holds from 1 to 256 tracks, so that the
+  // report's result fits one request.
   repeated SubtitleExtractionTrack tracks = 4;
 }
 
@@ -1069,11 +1071,11 @@ enum SubtitleDocumentFormat {
   // The worker never sends this value.
   SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED = 0;
   // The track's WebVTT document, whole and without an X-TIMESTAMP-MAP header.
-  // The worker escapes each & that begins no character reference and each <
-  // that begins no WebVTT tag (c, i, b, u, ruby, rt, v, lang or a timestamp).
-  // A WebVTT track keeps its cue settings, tags and character references
-  // unchanged. From an ASS or SSA track, \h becomes a no-break space and the
-  // worker drops drawings (streamarr/streamarr-server#60).
+  // The worker escapes each & that begins no character reference, and each <
+  // that begins no timestamp tag and no start or end tag of c, i, b, u, ruby,
+  // rt, v or lang. A WebVTT track keeps its cue settings, tags and character
+  // references unchanged. From an ASS or SSA track, \h becomes a no-break
+  // space and the worker drops drawings (streamarr/streamarr-server#60).
   SUBTITLE_DOCUMENT_FORMAT_WEBVTT = 1;
   // The original document of a SubRip track, after the character set repair
   // that SubtitleExtractionTrack.language describes.
@@ -1151,8 +1153,8 @@ enum SubtitleExtractionFailure {
   SUBTITLE_EXTRACTION_FAILURE_UNSPECIFIED = 0;
   // The worker does not run the requested subtitle extraction version.
   SUBTITLE_EXTRACTION_FAILURE_UNSUPPORTED_VERSION = 1;
-  // The request names no media file, lists no track or more than 256 tracks,
-  // repeats a track number or names no source for a track.
+  // The request breaks a rule of SubtitleExtractionRequest or of one of its
+  // tracks, such as version 0 or a repeated track number.
   SUBTITLE_EXTRACTION_FAILURE_INVALID_REQUEST = 2;
   // Every unit of the capacity was busy, so the extraction never started. The
   // server keeps the extraction queued.
@@ -1170,7 +1172,8 @@ enum SubtitleTrackFailure {
   // The worker cannot read the file that holds the track: the media file or
   // the track's subtitle file.
   SUBTITLE_TRACK_FAILURE_SOURCE_UNAVAILABLE = 1;
-  // The media file has no subtitle stream at the track's stream_index.
+  // The media file has no subtitle stream at the track's stream_index, or the
+  // track's subtitle file holds no subtitle stream.
   SUBTITLE_TRACK_FAILURE_NOT_A_SUBTITLE_STREAM = 2;
   // The track's codec is an image subtitle codec, such as PGS, VobSub or DVB.
   // The worker never converts an image subtitle to text.
