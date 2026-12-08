@@ -19,6 +19,11 @@ public class PausedContextConnectionRelease implements ApplicationListener<Conte
   public PausedContextConnectionRelease(DataSource dataSource) throws SQLException {
     this.pool = dataSource.unwrap(HikariDataSource.class);
     this.maximumPoolSize = pool.getMaximumPoolSize();
+    if (pool.getKeepaliveTime() > 0) {
+      throw new IllegalArgumentException(
+          "Hikari's keepalive returns a connection it checked to the pool even when a pause"
+              + " evicted it meanwhile: set spring.datasource.hikari.keepalive-time to 0");
+    }
   }
 
   // A paused context is quiescent: nothing in it borrows a connection until it restarts.

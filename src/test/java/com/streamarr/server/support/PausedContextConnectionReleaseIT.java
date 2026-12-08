@@ -4,6 +4,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedB
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendState;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.awaitility.Awaitility.await;
 
@@ -146,6 +147,18 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
     }
   }
 
+  @Test
+  @DisplayName("Should refuse a pool that keeps its idle connections alive when built")
+  void shouldRefuseAPoolThatKeepsItsIdleConnectionsAliveWhenBuilt() {
+    var config = poolConfigLike(dataSource);
+    config.setKeepaliveTime(Duration.ofSeconds(30).toMillis());
+
+    try (var pool = new HikariDataSource(config)) {
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> new PausedContextConnectionRelease(pool));
+    }
+  }
+
   // Opening a connection first waits for the lock that the test holds, which parks the opening at
   // a point the test chooses.
   private static HikariDataSource poolOpeningConnectionsBehindTheLock(HikariDataSource pool) {
@@ -162,6 +175,7 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
     config.setPassword(pool.getPassword());
     config.setDataSourceProperties(pool.getDataSourceProperties());
     config.setMinimumIdle(pool.getMinimumIdle());
+    config.setKeepaliveTime(pool.getKeepaliveTime());
     config.setMaximumPoolSize(POOL_SIZE);
     return config;
   }
