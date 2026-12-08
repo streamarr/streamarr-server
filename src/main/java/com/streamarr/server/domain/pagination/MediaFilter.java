@@ -44,10 +44,9 @@ public class MediaFilter {
   }
 
   /**
-   * The filter naming which items the list holds, written one way for each set of items. A missing
-   * restriction keeps every item, as an empty one does, so it is written as empty. Under TITLE sort
-   * a start letter only chooses where the first page lands, so the list and its cursors leave it
-   * out; under every other sort it keeps the items whose title starts with that letter.
+   * The filter naming which items the list holds, with a missing restriction written as empty.
+   * Under TITLE sort a start letter only places the first page, so the list and its cursors leave
+   * it out.
    */
   public MediaFilter listScope() {
     var scope =

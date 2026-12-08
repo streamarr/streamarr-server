@@ -11,11 +11,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The language preferences that apply to one title for one Profile (ADR 0043). {@code
- * audioLanguages} lists the languages in the order the stream decision tries them: the episode's or
- * movie's override, the season's, the series', then the Profile's list, each language once. {@code
- * audioSource} is the level of the first of them. {@code subtitleSource} is the most specific level
- * that sets the subtitle language or the subtitle mode.
+ * {@code audioLanguages} is the order the stream decision tries (ADR 0096): the title's override,
+ * the season's, the series', then the Profile's list, each language once.
  */
 @Builder
 public record LanguagePreference(

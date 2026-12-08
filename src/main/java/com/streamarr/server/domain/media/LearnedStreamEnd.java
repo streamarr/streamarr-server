@@ -6,15 +6,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Where one stream of a media file ends, as the server learned it from the file's packets (ADR
- * 0037, early ends): from the first job attempt that read the last sample of a stream whose
- * container header states no end time, or from a keyframe packet scan, which read every packet of
- * the stream. It holds for the source file of {@code snapshot} only. {@code endTime} lies on the
- * zero-based timeline of the probe's keyframe positions, as a probed end time does. {@code
- * fromPacketScan} says that a keyframe packet scan read it. A scan fails when it cannot read the
- * source to its end, while a job attempt's FFmpeg can stop at a read error and still complete. So
- * only a scanned end time replaces an end time that the container header states, and only a scanned
- * end time moves a stream session's end.
+ * Where one stream ends, learned from its packets (ADR 0037, early ends), for the snapshot's source
+ * only. Only a scanned end replaces a header-stated end or moves a session's end: a job attempt's
+ * FFmpeg can stop at a read error and still complete.
  */
 @Builder(toBuilder = true)
 public record LearnedStreamEnd(
