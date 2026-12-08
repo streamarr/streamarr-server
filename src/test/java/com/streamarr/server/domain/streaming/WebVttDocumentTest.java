@@ -659,7 +659,20 @@ class WebVttDocumentTest {
   void shouldReadEveryBlockWhenMoreThanOneBlankLineSeparatesThem() {
     var document =
         WebVttDocument.parse(
-            "WEBVTT\n\n\n00:01.000 --> 00:02.000\nHello\n\n\n\n00:02.000 --> 00:02.500\nAgain\n\n\n");
+            """
+            WEBVTT
+
+
+            00:01.000 --> 00:02.000
+            Hello
+
+
+
+            00:02.000 --> 00:02.500
+            Again
+
+
+            """);
 
     assertThat(document.segment(interval(0, 3_000)))
         .isEqualTo(
