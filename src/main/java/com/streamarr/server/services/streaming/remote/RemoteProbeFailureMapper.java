@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.streaming.ProbeError;
-import com.streamarr.server.exceptions.ProbeCancelledException;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
@@ -17,7 +16,6 @@ final class RemoteProbeFailureMapper {
    * The error of a failure that ends the attempt for good.
    *
    * @throws ProbeWorkersBusyException when the attempt waits for a worker without a failure
-   * @throws ProbeCancelledException when the worker cancelled the attempt
    * @throws ProbeExecutionException when the attempt may succeed on a retry
    * @throws ProbeContractViolationException when the result reports no outcome
    */
@@ -31,8 +29,6 @@ final class RemoteProbeFailureMapper {
       case PROBE_FAILURE_NO_FREE_CAPACITY ->
           throw new ProbeWorkersBusyException(
               "The worker had no free unit of the probe's capacity when the probe arrived");
-      case PROBE_FAILURE_CANCELLED ->
-          throw new ProbeCancelledException("Worker cancelled the probe: " + result.getFailure());
       case PROBE_FAILURE_SOURCE_UNAVAILABLE ->
           throw retryable(ItemFailureReason.SOURCE_INACCESSIBLE, result);
       case PROBE_FAILURE_UNSUPPORTED_VERSION ->

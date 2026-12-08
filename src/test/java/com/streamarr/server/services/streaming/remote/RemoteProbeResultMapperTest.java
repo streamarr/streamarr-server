@@ -9,7 +9,6 @@ import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
-import com.streamarr.server.exceptions.ProbeCancelledException;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
@@ -236,18 +235,19 @@ class RemoteProbeResultMapperTest {
         .hasMessage("The worker had no free unit of the probe's capacity when the probe arrived");
   }
 
+  // A worker drops the report of every probe that the server cancels, so none sends value 6.
   @Test
-  @DisplayName("Should report no failure reason when the worker cancels the probe")
-  void shouldReportNoFailureReasonWhenWorkerCancelsProbe() {
+  @DisplayName(
+      "Should report a retryable temporary failure when a worker reports the retired cancelled"
+          + " failure")
+  void shouldReportARetryableTemporaryFailureWhenAWorkerReportsTheRetiredCancelledFailure() {
     var mapper = new RemoteProbeResultMapper();
-    var result =
-        ProbeAttemptResult.newBuilder().setFailure(ProbeFailure.PROBE_FAILURE_CANCELLED).build();
-    var report = reportOf(result);
+    var report = reportOf(ProbeAttemptResult.newBuilder().setFailureValue(6).build());
 
     assertThatThrownBy(() -> mapper.map(report))
-        .isInstanceOf(ProbeCancelledException.class)
-        .isNotInstanceOf(ProbeExecutionException.class)
-        .hasMessageContaining(ProbeFailure.PROBE_FAILURE_CANCELLED.name());
+        .isInstanceOfSatisfying(
+            ProbeExecutionException.class,
+            exception -> assertThat(exception.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
   }
 
   @ParameterizedTest

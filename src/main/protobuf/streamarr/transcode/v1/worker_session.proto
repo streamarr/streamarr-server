@@ -348,9 +348,11 @@ message VariantSpec {
 }
 
 message TranscodeExecution {
-  uint32 seek_position_seconds = 1;
+  reserved 1;
+  reserved "seek_position_seconds";
   uint32 target_segment_duration_seconds = 2;
-  double framerate = 3;
+  reserved 3;
+  reserved "framerate";
   uint32 start_sequence_number = 4;
   uint32 media_segment_count = 5;
   google.protobuf.Duration seek_position = 6;
@@ -834,7 +836,8 @@ enum ProbeFailure {
   PROBE_FAILURE_SOURCE_UNAVAILABLE = 3;
   PROBE_FAILURE_EXECUTION_FAILED = 4;
   PROBE_FAILURE_UNSUPPORTED_VERSION = 5;
-  PROBE_FAILURE_CANCELLED = 6;
+  reserved 6;
+  reserved "PROBE_FAILURE_CANCELLED";
   PROBE_FAILURE_RESULT_TOO_LARGE = 7;
   PROBE_FAILURE_NO_FREE_CAPACITY = 8;
 }
