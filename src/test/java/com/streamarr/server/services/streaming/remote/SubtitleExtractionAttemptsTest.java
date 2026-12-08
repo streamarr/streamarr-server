@@ -5,6 +5,8 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
@@ -23,6 +25,7 @@ import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -211,6 +214,34 @@ class SubtitleExtractionAttemptsTest {
       send.released.countDown();
 
       assertThat(start.await(BOUND).orElseThrow().awaitEnd()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the attempt with its report when the worker reports it while the start"
+          + " command's send is held")
+  void shouldEndTheAttemptWithItsReportWhenTheWorkerReportsItWhileTheStartCommandsSendIsHeld()
+      throws Exception {
+    var attemptId = UUID.randomUUID();
+    var send = new HeldSend(true);
+    attempts.connect(WORKER_SESSION_ID, registration(1), send);
+    var reported =
+        new SubtitleExtractionAttemptEnd.Reported(
+            new SubtitleExtractionOutcome.Failed(SubtitleExtractionFailureReason.EXECUTION_FAILED));
+
+    try (var start =
+        BoundedTask.start(() -> attempts.start(request(attemptId).build(), UNREPORTED))) {
+      assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
+
+      var admission = attempts.admitReport(WORKER_SESSION_ID, attemptId, _ -> {});
+      send.released.countDown();
+
+      assertThat(admission)
+          .isInstanceOfSatisfying(
+              SubtitleReportAdmission.Admitted.class,
+              admitted -> assertThat(admitted.attempt().end(Optional.of(reported))).isTrue());
+      assertThat(start.await(BOUND).orElseThrow().awaitEnd()).contains(reported);
     }
   }
 

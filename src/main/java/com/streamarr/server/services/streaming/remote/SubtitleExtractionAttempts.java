@@ -220,9 +220,14 @@ final class SubtitleExtractionAttempts {
 
     // The worker never got the start, so its unit is free and the attempt is untaken, even after
     // the timeout passed.
-    private synchronized void release(Attempt attempt) {
-      attempts.remove(attempt.id, attempt);
-      attempt.end.complete(Optional.empty());
+    private void release(Attempt attempt) {
+      Runnable ending;
+      synchronized (this) {
+        attempts.remove(attempt.id, attempt);
+        ending = attempt.endingAfterItsCall(WORKER_SESSION_ENDED, Optional.empty());
+      }
+
+      ending.run();
     }
 
     // Sends one cancel, and only after the start, once the server stopped waiting for the attempt.
@@ -279,11 +284,12 @@ final class SubtitleExtractionAttempts {
       endings.forEach(Runnable::run);
     }
 
-    // An attempt that the server stopped waiting for keeps its unit until its worker ends it.
+    // A worker may report before the send of the start returns here. An attempt that the server
+    // stopped waiting for keeps its unit until its worker ends it.
     private synchronized SubtitleReportAdmission admitReport(
         UUID attemptId, Consumer<Status> endCall) {
       var attempt = attempts.get(attemptId);
-      if (attempt == null || attempt.state == AttemptState.RESERVED) {
+      if (attempt == null) {
         return new SubtitleReportAdmission.NotOwned();
       }
 
