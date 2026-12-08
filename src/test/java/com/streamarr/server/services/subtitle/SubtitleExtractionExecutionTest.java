@@ -234,6 +234,17 @@ class SubtitleExtractionExecutionTest {
   }
 
   @Test
+  @DisplayName("Should complete without an attempt when the source is gone")
+  void shouldCompleteWithoutAnAttemptWhenTheSourceIsGone() throws IOException {
+    Files.delete(source);
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
   @DisplayName(
       "Should complete without an attempt when the stored outcome is of another source snapshot")
   void shouldCompleteWithoutAnAttemptWhenTheStoredOutcomeIsOfAnotherSourceSnapshot() {
