@@ -42,6 +42,9 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.search.Search;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -103,6 +106,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryRepository libraries;
   @Autowired private ApplicationEventPublisher events;
+  @Autowired private MeterRegistry meterRegistry;
 
   @TempDir private Path folder;
 
@@ -149,63 +153,67 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should schedule the extraction at the probed priority when the probe publication that"
-          + " stored its outcome commits")
-  void shouldScheduleTheExtractionAtTheProbedPriorityWhenTheProbePublicationCommits()
+      "Should queue the extraction at the probed priority when the probe publication that stored"
+          + " its outcome commits")
+  void shouldQueueTheExtractionAtTheProbedPriorityWhenTheProbePublicationCommits()
       throws Exception {
     var file = probedFile();
 
-    new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            _ ->
-                events.publishEvent(
-                    new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri())));
+    announceProbeOutcome(file);
 
-    assertThat(scheduledPriorityOf(file)).contains(SubtitleExtractionPriority.PROBED.value());
+    assertThat(awaitScheduledPriorityOf(file)).isEqualTo(SubtitleExtractionPriority.PROBED.value());
   }
 
   @Test
   @DisplayName(
-      "Should schedule no extraction when the probe publication that stored the outcome rolls"
-          + " back")
-  void shouldScheduleNoExtractionWhenTheProbePublicationThatStoredTheOutcomeRollsBack()
+      "Should queue no extraction when the probe publication that stored the outcome rolls back")
+  void shouldQueueNoExtractionWhenTheProbePublicationThatStoredTheOutcomeRollsBack()
       throws Exception {
-    var file = probedFile();
+    var rolledBack = probedFile();
+    var committed = probedFile();
+    var requestsBefore = probeRequestsCounted();
 
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(
             publication -> {
               events.publishEvent(
-                  new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri()));
+                  new ProbeOutcomeStoredEvent(rolledBack.mediaFileId(), rolledBack.filepathUri()));
               publication.setRollbackOnly();
             });
+    announceProbeOutcome(committed);
+    awaitScheduledPriorityOf(committed);
+    awaitProbeRequestsCounted(requestsBefore + 1);
 
-    assertThat(scheduledPriorityOf(file)).isEmpty();
+    assertThat(scheduledPriorityOf(rolledBack)).isEmpty();
+    assertThat(probeRequestsCounted()).isEqualTo(requestsBefore + 1);
   }
 
   @Test
   @DisplayName(
-      "Should commit the probe publication and keep one scheduled extraction when another request"
-          + " schedules the extraction first and commits while the publication waits")
+      "Should commit the probe publication and queue one extraction when another request schedules"
+          + " the extraction first and commits while the probe's request waits")
   void
-      shouldCommitTheProbePublicationAndKeepOneScheduledExtractionWhenAnotherRequestSchedulesTheExtractionFirst()
+      shouldCommitTheProbePublicationAndQueueOneExtractionWhenAnotherRequestSchedulesTheExtractionFirst()
           throws Exception {
     var file = probedFile();
     var reprobed = new SourceFileSnapshot(file.snapshot().size() + 1, file.snapshot().modifiedAt());
-    CompletableFuture<Void> publication;
+    var requestsBefore = probeRequestsCounted();
+    var requestedBefore = probeRequestsCounted("requested");
     try (var backfill = dataSource.getConnection();
         var observer = dataSource.getConnection()) {
       backfill.setAutoCommit(false);
       scheduleWithoutCommit(backfill, file);
-      publication =
-          CompletableFuture.runAsync(
-              () -> publishProbeOutcome(file, reprobed), Thread.ofVirtual()::start);
-      awaitBlockedBackendPid(observer, backendPid(backfill), "transactionid");
 
+      assertThat(
+              CompletableFuture.runAsync(
+                  () -> publishProbeOutcome(file, reprobed), Thread.ofVirtual()::start))
+          .succeedsWithin(COMPLETION_WAIT);
+      awaitBlockedBackendPid(observer, backendPid(backfill), "transactionid");
       backfill.commit();
     }
 
-    assertThat(publication).succeedsWithin(COMPLETION_WAIT);
+    awaitProbeRequestsCounted(requestsBefore + 1);
+    assertThat(probeRequestsCounted("requested")).isEqualTo(requestedBefore + 1);
     assertThat(outcomes.findByMediaFileId(file.mediaFileId()))
         .map(MediaFileContainerInfo::getSnapshot)
         .contains(reprobed);
@@ -561,6 +569,41 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
             DSL.field(DSL.name("priority"), Integer.class),
             SubtitleExtractionPriority.BACKFILL.value())
         .execute();
+  }
+
+  private void announceProbeOutcome(SubtitleExtractionTaskRequest file) {
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            _ ->
+                events.publishEvent(
+                    new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri())));
+  }
+
+  // The queue requests the extraction on its own thread in the shared context, which no test hook
+  // reaches, so these two poll.
+  private int awaitScheduledPriorityOf(SubtitleExtractionTaskRequest file) {
+    return await()
+        .atMost(COMPLETION_WAIT)
+        .until(() -> scheduledPriorityOf(file), Optional::isPresent)
+        .orElseThrow();
+  }
+
+  private void awaitProbeRequestsCounted(double requests) {
+    await().atMost(COMPLETION_WAIT).until(() -> probeRequestsCounted() >= requests);
+  }
+
+  private double probeRequestsCounted() {
+    return probeRequests().counters().stream().mapToDouble(Counter::count).sum();
+  }
+
+  private double probeRequestsCounted(String outcome) {
+    return probeRequests().tag("outcome", outcome).counters().stream()
+        .mapToDouble(Counter::count)
+        .sum();
+  }
+
+  private Search probeRequests() {
+    return meterRegistry.find(SubtitleExtractionQueue.REQUESTS_METRIC).tag("trigger", "probe");
   }
 
   // Stores the outcome and announces it in one transaction, as a probe publication does.

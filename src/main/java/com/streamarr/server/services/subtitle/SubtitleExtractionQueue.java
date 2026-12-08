@@ -8,6 +8,7 @@ import com.streamarr.server.repositories.media.ProbedMediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionPriorityRepository;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -22,11 +23,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Requests the subtitle extractions that no stored probe outcome requested, and moves a played
- * file's extraction ahead of the rest. The work runs on threads of its own, so neither startup nor
- * a stream session waits for it, and each run counts its outcome.
+ * Requests subtitle extractions after a probe publication commits, for every probed file at
+ * startup, and ahead of the rest for a played file. Each request runs on a thread of its own,
+ * outside any transaction, and counts its outcome; no probe, startup or stream session waits.
  */
 @Slf4j
 @Component
@@ -37,6 +40,8 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   static final String REQUESTS_METRIC = "streamarr.subtitles.extraction_requests";
   static final int PAGE_SIZE = 100;
   private static final String CANCELLED = "cancelled";
+  private static final String NOT_NEEDED = "not_needed";
+  private static final String PROBE_TRIGGER = "probe";
   private static final String BACKFILL_TRIGGER = "backfill";
   private static final String PLAYBACK_TRIGGER = "playback";
   // PostgreSQL orders every other UUID after this one.
@@ -53,6 +58,18 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   private final MeterRegistry meterRegistry;
   private final ExecutorService work =
       SystemWork.newExecutorRunningAsSystemActor("subtitle-extraction-queue-");
+
+  /**
+   * Once the probe publication that stored the outcome commits, requests the file's extraction at
+   * the probed priority when it is needed.
+   */
+  // Inline, db-scheduler's insert would run on the committed connection still bound to this
+  // thread: the publisher would wait on a concurrent schedule of the file, then fail on 25P02.
+  // The event's only publisher, the probe publication, runs in a transaction.
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void onProbeOutcomeStored(ProbeOutcomeStoredEvent event) {
+    runAside(PROBE_TRIGGER, () -> probeRequest(event.mediaFileId(), event.filepathUri()));
+  }
 
   /**
    * Once the server is ready, requests at the backfill priority the extraction of each media file
@@ -82,6 +99,17 @@ public class SubtitleExtractionQueue implements AutoCloseable {
     } catch (RejectedExecutionException _) {
       // The server is shutting down.
       count(trigger, CANCELLED);
+    }
+  }
+
+  private String probeRequest(UUID mediaFileId, String filepathUri) {
+    try {
+      return requester.requestIfNeeded(mediaFileId, filepathUri, SubtitleExtractionPriority.PROBED)
+          ? "requested"
+          : NOT_NEEDED;
+    } catch (RuntimeException failure) {
+      return failedUnlessCancelled(
+          "request the subtitle extraction of media file " + mediaFileId, failure);
     }
   }
 
@@ -121,7 +149,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
               mediaFileId,
               mediaFile.get().getFilepathUri(),
               SubtitleExtractionPriority.STREAM_SESSION)) {
-        return "not_needed";
+        return NOT_NEEDED;
       }
 
       priorities.tryRaisePriority(mediaFileId, SubtitleExtractionPriority.STREAM_SESSION);

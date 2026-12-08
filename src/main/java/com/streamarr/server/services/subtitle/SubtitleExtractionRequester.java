@@ -3,12 +3,9 @@ package com.streamarr.server.services.subtitle;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
-import com.streamarr.server.repositories.media.SubtitleExtractionScheduleRepository;
-import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 /**
@@ -22,18 +19,11 @@ public class SubtitleExtractionRequester {
 
   private final SubtitleExtractionInputsReader inputs;
   private final SubtitleExtractionRepository extractions;
-  private final SubtitleExtractionScheduleRepository schedule;
-
-  // Runs in the probe publication's transaction, not after its commit. A server that stops
-  // between the two then never leaves a stored outcome without its extraction.
-  @EventListener
-  public void onProbeOutcomeStored(ProbeOutcomeStoredEvent event) {
-    requestIfNeeded(event.mediaFileId(), event.filepathUri(), SubtitleExtractionPriority.PROBED);
-  }
+  private final SubtitleExtractionRequests requests;
 
   /**
-   * Joins the caller's transaction. Returns whether the media file needs an extraction, which is
-   * then requested, or was already.
+   * Call it outside a transaction, as {@link SubtitleExtractionRequests} requires. Returns whether
+   * the media file needs an extraction, which is then requested, or was already.
    */
   public boolean requestIfNeeded(
       UUID mediaFileId, String filepathUri, SubtitleExtractionPriority priority) {
@@ -42,7 +32,7 @@ public class SubtitleExtractionRequester {
       return false;
     }
 
-    schedule.scheduleIfAbsent(
+    requests.request(
         SubtitleExtractionTaskRequest.builder()
             .mediaFileId(mediaFileId)
             .filepathUri(filepathUri)

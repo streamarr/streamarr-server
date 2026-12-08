@@ -132,8 +132,9 @@ public class ProbeExecution {
     return new ProbeExecutionResult.Completed();
   }
 
-  // The scans are scheduled, and the stored outcome is announced, in the publication's transaction,
-  // so a stored outcome that needs a scan or a subtitle extraction always has one.
+  // The scans are scheduled in the publication's transaction, so a stored outcome that needs a scan
+  // always has one. The outcome is announced there too; its subtitle extraction is requested once
+  // the publication commits.
   private void publish(
       ProbeTaskRequest request, SourceFileSnapshot observed, ProbeOutcome outcome) {
     var publication =

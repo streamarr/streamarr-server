@@ -13,7 +13,6 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
-import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -38,18 +37,20 @@ class SubtitleExtractionRequesterTest {
       SubtitleExtractionRequester.builder()
           .inputs(inputs)
           .extractions(extractions)
-          .schedule(scheduler)
+          .requests(scheduler)
           .build();
 
   @Test
   @DisplayName(
-      "Should schedule the extraction at the probed priority when a stored outcome has no stored"
-          + " extraction")
-  void shouldScheduleTheExtractionAtTheProbedPriorityWhenAStoredOutcomeHasNoStoredExtraction() {
+      "Should schedule the extraction at the requested priority when a stored outcome has no"
+          + " stored extraction")
+  void shouldScheduleTheExtractionAtTheRequestedPriorityWhenAStoredOutcomeHasNoStoredExtraction() {
     storeOutcomeWithASubRipStream();
 
-    requester.onProbeOutcomeStored(new ProbeOutcomeStoredEvent(mediaFileId, FILEPATH_URI));
+    var needed =
+        requester.requestIfNeeded(mediaFileId, FILEPATH_URI, SubtitleExtractionPriority.PROBED);
 
+    assertThat(needed).isTrue();
     assertThat(scheduler.scheduledFor(mediaFileId))
         .contains(new Scheduled(requestOfTheStoredSnapshot(), SubtitleExtractionPriority.PROBED));
   }
@@ -62,7 +63,7 @@ class SubtitleExtractionRequesterTest {
     storeOutcomeWithASubRipStream();
     storeExtractionWithDigest("the digest of the inputs before a same-snapshot probe");
 
-    requester.onProbeOutcomeStored(new ProbeOutcomeStoredEvent(mediaFileId, FILEPATH_URI));
+    requester.requestIfNeeded(mediaFileId, FILEPATH_URI, SubtitleExtractionPriority.PROBED);
 
     assertThat(scheduler.scheduledFor(mediaFileId))
         .contains(new Scheduled(requestOfTheStoredSnapshot(), SubtitleExtractionPriority.PROBED));

@@ -3,7 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.repositories.media.SubtitleExtractionPriorityRepository;
-import com.streamarr.server.repositories.media.SubtitleExtractionScheduleRepository;
+import com.streamarr.server.services.subtitle.SubtitleExtractionRequests;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * changes only the priority.
  */
 public class FakeSubtitleExtractionScheduler
-    implements SubtitleExtractionScheduleRepository, SubtitleExtractionPriorityRepository {
+    implements SubtitleExtractionRequests, SubtitleExtractionPriorityRepository {
 
   private final Map<UUID, Scheduled> scheduled = new ConcurrentHashMap<>();
 
@@ -25,8 +25,7 @@ public class FakeSubtitleExtractionScheduler
       SubtitleExtractionTaskRequest request, SubtitleExtractionPriority priority) {}
 
   @Override
-  public void scheduleIfAbsent(
-      SubtitleExtractionTaskRequest request, SubtitleExtractionPriority priority) {
+  public void request(SubtitleExtractionTaskRequest request, SubtitleExtractionPriority priority) {
     scheduled.putIfAbsent(request.mediaFileId(), new Scheduled(request, priority));
   }
 

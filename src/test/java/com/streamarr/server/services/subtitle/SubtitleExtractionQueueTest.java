@@ -1,6 +1,7 @@
 package com.streamarr.server.services.subtitle;
 
 import static com.streamarr.server.domain.task.SubtitleExtractionPriority.BACKFILL;
+import static com.streamarr.server.domain.task.SubtitleExtractionPriority.PROBED;
 import static com.streamarr.server.domain.task.SubtitleExtractionPriority.STREAM_SESSION;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.SNAPSHOT;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
@@ -20,8 +21,8 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
-import com.streamarr.server.repositories.media.SubtitleExtractionScheduleRepository;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
 import java.time.Duration;
@@ -187,6 +188,72 @@ class SubtitleExtractionQueueTest {
   }
 
   @Nested
+  @DisplayName("Request after a probe")
+  class ProbeRequest {
+
+    @Test
+    @DisplayName(
+        "Should request the file's extraction at the probed priority and count it as requested"
+            + " when a probe stores an outcome that no stored extraction read")
+    void
+        shouldRequestTheFilesExtractionAtTheProbedPriorityAndCountItAsRequestedWhenAProbeStoresAnOutcomeThatNoStoredExtractionRead() {
+      var file = probedFile();
+
+      queue.onProbeOutcomeStored(probeOutcomeStored(file));
+      meters.awaitCounted("requested");
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId())).contains(scheduledAt(file, PROBED));
+      assertThat(countOf("probe", "requested")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should schedule nothing and count the request as not needed when the file has a current"
+            + " extraction")
+    void shouldScheduleNothingAndCountTheRequestAsNotNeededWhenTheFileHasACurrentExtraction() {
+      var file = extractedFile();
+
+      queue.onProbeOutcomeStored(probeOutcomeStored(file));
+      meters.awaitCounted("not_needed");
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId())).isEmpty();
+      assertThat(countOf("probe", "not_needed")).isOne();
+    }
+
+    @Test
+    @DisplayName("Should count the request as failed when the extraction cannot be scheduled")
+    void shouldCountTheRequestAsFailedWhenTheExtractionCannotBeScheduled() {
+      var file = probedFile();
+      replaceQueue(
+          queueBuilder()
+              .requester(
+                  requesterWith(
+                      (_, _) -> {
+                        throw new IllegalStateException("The scheduler table is unavailable");
+                      })));
+
+      queue.onProbeOutcomeStored(probeOutcomeStored(file));
+      meters.awaitCounted("failed");
+
+      assertThat(countOf("probe", "failed")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should schedule nothing and count the request as cancelled when a probe stores an outcome"
+            + " after close")
+    void shouldScheduleNothingAndCountTheRequestAsCancelledWhenAProbeStoresAnOutcomeAfterClose() {
+      var file = probedFile();
+      queue.close();
+
+      queue.onProbeOutcomeStored(probeOutcomeStored(file));
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId())).isEmpty();
+      assertThat(countOf("probe", "cancelled")).isOne();
+    }
+  }
+
+  @Nested
   @DisplayName("Move ahead for playback")
   class MoveAhead {
 
@@ -284,11 +351,11 @@ class SubtitleExtractionQueueTest {
         .meterRegistry(meters);
   }
 
-  private SubtitleExtractionRequester requesterWith(SubtitleExtractionScheduleRepository schedule) {
+  private SubtitleExtractionRequester requesterWith(SubtitleExtractionRequests requests) {
     return SubtitleExtractionRequester.builder()
         .inputs(inputs)
         .extractions(extractions)
-        .schedule(schedule)
+        .requests(requests)
         .build();
   }
 
@@ -323,6 +390,10 @@ class SubtitleExtractionQueueTest {
                     .build()))
         .isTrue();
     return file;
+  }
+
+  private static ProbeOutcomeStoredEvent probeOutcomeStored(ProbedMediaFile file) {
+    return new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri());
   }
 
   private static Scheduled scheduledAt(ProbedMediaFile file, SubtitleExtractionPriority priority) {
