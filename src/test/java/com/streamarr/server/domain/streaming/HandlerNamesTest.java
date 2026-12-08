@@ -61,17 +61,41 @@ class HandlerNamesTest {
     assertThat(HandlerNames.isGeneric(handlerName)).isTrue();
   }
 
-  // The probe stores no handler type, so a name that equals any ISO base media or QuickTime handler
-  // type counts as generic (the user's decision of 2026-12-07).
+  // The probe stores no handler type, so a name that equals any handler type counts as generic (the
+  // user's decision of 2026-12-07).
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "soun", "vide", "sbtl", "text", "subt", "subp", "clcp", "hint", "tmcd", "meta", "data",
-        "pict", "auxv", "mdir", "mdta", "odsm", "sdsm"
-      })
+  @MethodSource("handlerTypes")
   @DisplayName(
       "Should treat a handler name as generic when it equals a four-character handler type")
   void shouldTreatAHandlerNameAsGenericWhenItEqualsAFourCharacterHandlerType(String handlerName) {
+    assertThat(HandlerNames.isGeneric(handlerName)).isTrue();
+  }
+
+  static Stream<String> handlerTypes() {
+    // Every code in the MP4 Registration Authority's handler registry
+    // (https://mp4ra.org/registered-types/handlers).
+    var registered =
+        Stream.of(
+            "3gsd", "auxv", "avmd", "clcp", "cpad", "crsm", "dmbd", "dtva", "dvmd", "fdsm", "gesm",
+            "GRAP", "hint", "hpix", "ID32", "ipdc", "ipsm", "m7sm", "meta", "mjsm", "mp21", "mp7b",
+            "mp7t", "mpd ", "mpdl", "MPEG", "musi", "nrtm", "null", "ocsm", "odsm", "pict", "qd3d",
+            "sbtl", "sdsm", "skmm", "smhr", "soun", "sprt", "strm", "subt", "text", "tmcd", "twen",
+            "uri ", "vide", "volv", "hapt", "nnet");
+    // The QuickTime File Format's handler component types and its alias data handler.
+    var quickTime = Stream.of("mhlr", "dhlr", "alis");
+    // The types FFmpeg's MP4 muxer writes that neither source lists.
+    var ffmpeg = Stream.of("url ", "subp", "mdir", "mdta");
+    return Stream.of(registered, quickTime, ffmpeg).flatMap(types -> types);
+  }
+
+  // A track's written name is stripped before this rule sees it, so a handler type that ends in a
+  // space arrives without it.
+  @ParameterizedTest
+  @ValueSource(strings = {"mpd", "uri", "url"})
+  @DisplayName(
+      "Should treat a handler name as generic when it equals a handler type without its end space")
+  void shouldTreatAHandlerNameAsGenericWhenItEqualsAHandlerTypeWithoutItsEndSpace(
+      String handlerName) {
     assertThat(HandlerNames.isGeneric(handlerName)).isTrue();
   }
 

@@ -366,11 +366,12 @@ class RenditionNamesTest {
       assertThat(names).containsExactly("Stereo Mix");
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"SoundHandler", "musi", "uri "})
     @DisplayName("Should name an audio track by its language when its only handler name is generic")
-    void shouldNameAnAudioTrackByItsLanguageWhenItsOnlyHandlerNameIsGeneric() {
+    void shouldNameAnAudioTrackByItsLanguageWhenItsOnlyHandlerNameIsGeneric(String handlerName) {
       var names =
-          audioNames(copied(audio("aac", "eng").handlerName(Optional.of("SoundHandler")).build()));
+          audioNames(copied(audio("aac", "eng").handlerName(Optional.of(handlerName)).build()));
 
       assertThat(names).containsExactly("English");
     }

@@ -17,12 +17,19 @@ final class HandlerNames {
           "Core Media ",
           "ISO Media file produced by");
 
-  // The ISO base media and QuickTime handler types. The probe stores no handler type, so a name
-  // that equals one counts as generic.
+  // Every code in the MP4 Registration Authority's handler registry
+  // (https://mp4ra.org/registered-types/handlers), QuickTime's handler component types and alias
+  // data handler, and the types FFmpeg's MP4 muxer writes that neither lists. The probe stores no
+  // handler type, so a name that equals one counts as generic. The name is compared stripped, so
+  // "mpd ", "uri " and "url " are stored without their end space.
   private static final Set<String> HANDLER_TYPES =
       Set.of(
-          "soun", "vide", "sbtl", "text", "subt", "subp", "clcp", "hint", "tmcd", "meta", "data",
-          "pict", "auxv", "mdir", "mdta", "odsm", "sdsm");
+          "3gsd", "auxv", "avmd", "clcp", "cpad", "crsm", "dmbd", "dtva", "dvmd", "fdsm", "gesm",
+          "GRAP", "hint", "hpix", "ID32", "ipdc", "ipsm", "m7sm", "meta", "mjsm", "mp21", "mp7b",
+          "mp7t", "mpd", "mpdl", "MPEG", "musi", "nrtm", "null", "ocsm", "odsm", "pict", "qd3d",
+          "sbtl", "sdsm", "skmm", "smhr", "soun", "sprt", "strm", "subt", "text", "tmcd", "twen",
+          "uri", "vide", "volv", "hapt", "nnet", "mhlr", "dhlr", "alis", "url", "subp", "mdir",
+          "mdta");
 
   private HandlerNames() {}
 
@@ -32,7 +39,7 @@ final class HandlerNames {
       return true;
     }
 
-    return startsWithGenericPrefix(handlerName) || HANDLER_TYPES.contains(handlerName);
+    return startsWithGenericPrefix(handlerName) || HANDLER_TYPES.contains(handlerName.strip());
   }
 
   private static boolean startsWithGenericPrefix(String handlerName) {
