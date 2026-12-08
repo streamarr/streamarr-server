@@ -138,17 +138,22 @@ class RenditionNamesTest {
                   "English", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
     }
 
-    @Test
+    @ParameterizedTest
+    @MethodSource("subtitlesThatNothingMarksAsSdh")
     @DisplayName("Should give no characteristics when nothing marks a subtitle as SDH")
-    void shouldGiveNoCharacteristicsWhenNothingMarksASubtitleAsSdh() {
-      var names =
-          RenditionNames.forSubtitleTracks(
-              List.of(
-                  subtitle("eng").hearingImpaired(Optional.of(false)).build(),
-                  subtitle("fre").isForced(true).build(),
-                  subtitle("ger").comment(Optional.of(true)).build()));
+    void shouldGiveNoCharacteristicsWhenNothingMarksASubtitleAsSdh(StreamInfo track) {
+      var names = RenditionNames.forSubtitleTracks(List.of(track));
 
-      assertThat(names).allSatisfy(name -> assertThat(name.characteristics()).isEmpty());
+      assertThat(names).extracting(RenditionName::characteristics).containsExactly(Set.of());
+    }
+
+    static Stream<Named<StreamInfo>> subtitlesThatNothingMarksAsSdh() {
+      return Stream.of(
+          Named.of(
+              "hearing-impaired flag unset",
+              subtitle("eng").hearingImpaired(Optional.of(false)).build()),
+          Named.of("forced", subtitle("eng").isForced(true).build()),
+          Named.of("comment disposition", subtitle("eng").comment(Optional.of(true)).build()));
     }
 
     @Test
