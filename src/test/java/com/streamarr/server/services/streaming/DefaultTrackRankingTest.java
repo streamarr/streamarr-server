@@ -2,17 +2,18 @@ package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
-import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
-import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
-import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
+import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
+import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.english;
+import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.language.Language;
-import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -26,29 +27,16 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
-import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
-import com.streamarr.server.fakes.FakeMediaFileRepository;
-import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
-import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
-import com.streamarr.server.fakes.FakeSegmentStore;
-import com.streamarr.server.fakes.FakeTranscodeExecutor;
-import com.streamarr.server.fixtures.ProbeFixture;
-import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
-import com.streamarr.server.properties.StreamingProperties;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Duration;
+import com.streamarr.server.services.streaming.AudioSessionRig.TrackLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -67,68 +55,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Default Track Ranking Tests")
 class DefaultTrackRankingTest {
 
-  private static final int SAMPLE_RATE = 48_000;
-  private static final TrackLayout STEREO = new TrackLayout("stereo", 2);
-  private static final TrackLayout SURROUND = new TrackLayout("5.1(side)", 6);
-  private static final TrackLayout SEVEN_ONE = new TrackLayout("7.1", 8);
   private static final String TRUEHD_ATMOS = "Dolby TrueHD + Dolby Atmos";
   private static final String EAC3_ATMOS = "Dolby Digital Plus + Dolby Atmos";
 
-  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
-  private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
-  private final FakeMediaFileContainerInfoRepository probeResults =
-      new FakeMediaFileContainerInfoRepository();
-  private HlsStreamingService service;
-  private MediaFile file;
-
-  @BeforeEach
-  void setUp() {
-    var properties =
-        StreamingProperties.builder()
-            .maxConcurrentTranscodes(3)
-            .targetSegmentDuration(Duration.ofSeconds(6))
-            .sessionTimeout(Duration.ofSeconds(60))
-            .build();
-    var segmentStore = new FakeSegmentStore();
-    var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
-    var meters = new SimpleMeterRegistry();
-    var rig =
-        StreamingRigFixture.streamingRigBuilder()
-            .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
-            .properties(properties)
-            .runtimeRegistry(runtimeRegistry)
-            .heldRequests(transcodeExecutor.heldSegmentRequests())
-            .build();
-    service =
-        HlsStreamingService.builder()
-            .mediaFileRepository(mediaFiles)
-            .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
-            .playbackProbeService(
-                playbackProbeServiceBuilder(probeResults)
-                    .eventPublisher(new CapturingEventPublisher())
-                    .build())
-            .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
-            .qualityLadderService(new QualityLadderService())
-            .properties(properties)
-            .authorityGate(new FakePlaybackAuthorityGate())
-            .runtimeRegistry(runtimeRegistry)
-            .producerLifecycle(rig.lifecycle())
-            .deliveryCoordinator(rig.coordinator())
-            .unservedSegments(rig.unservedSegments())
-            .meterRegistry(meters)
-            .languagePreferences((_, _) -> List.of())
-            .build();
-    file =
-        mediaFiles.save(
-            MediaFile.builder()
-                .filepathUri("file:///media/movies/test.mkv")
-                .filename("test.mkv")
-                .status(MediaFileStatus.MATCHED)
-                .size(1_000_000L)
-                .build());
-  }
+  private final AudioSessionRig rig = new AudioSessionRig();
 
   // #503: the TrueHD track's best delivery is an E-AC-3 5.1 encode, which the AC-3 copy matches in
   // channels, and the flagged stereo AAC copy keeps fewer channels than that encode.
@@ -141,7 +71,7 @@ class DefaultTrackRankingTest {
   void shouldCopyTheAc3TrackInEveryStreamOrderWhenAFlaggedAacTrackAndATrueHdTrackShareItsLanguage(
       List<OrderedTrack> order) {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(order.stream().map(OrderedTrack::track).toList())
                 .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.EAC3, 6))));
 
@@ -155,7 +85,7 @@ class DefaultTrackRankingTest {
           + " be encoded to AC-3 5.1")
   void shouldCopyTheAc3TrackAsTheDefaultTrackWhenTheTrueHdDefaultTrackWouldBeEncodedToAc3() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(trueHd(SURROUND).isDefault(true), english("ac3", SURROUND))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
@@ -167,7 +97,7 @@ class DefaultTrackRankingTest {
       "Should encode the TrueHD 5.1 default track to AC-3 5.1 when the other AC-3 track is stereo")
   void shouldEncodeTheTrueHdDefaultTrackToAc3WhenTheOtherAc3TrackIsStereo() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(trueHd(SURROUND).isDefault(true), english("ac3", STEREO))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
@@ -180,7 +110,7 @@ class DefaultTrackRankingTest {
           + " beside a copyable AC-3 5.1 track")
   void shouldEncodeTheTrueHdDefaultTrackToFlacWhenAFlacEntryAccepts6Channels() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(trueHd(SURROUND).isDefault(true), english("ac3", SURROUND))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.FLAC, 6))));
 
@@ -200,7 +130,7 @@ class DefaultTrackRankingTest {
     flacCase.flacMaximum().ifPresent(maximum -> entries.add(upTo(AudioCodec.FLAC, maximum)));
 
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(trueHd(SEVEN_ONE).isDefault(true), english("ac3", SURROUND))
                 .declaration(declaring(entries.toArray(AudioCapabilityEntry[]::new))));
 
@@ -213,7 +143,7 @@ class DefaultTrackRankingTest {
           + " encoded to FLAC 7.1")
   void shouldCopyAFlacTrackAsTheDefaultTrackWhenTheTrueHdDefaultTrackWouldBeEncodedToFlac() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(trueHd(SEVEN_ONE).isDefault(true), english("flac", SURROUND))
                 .declaration(declaring(upTo(AudioCodec.FLAC, 8))));
 
@@ -228,7 +158,7 @@ class DefaultTrackRankingTest {
           + " would be encoded to FLAC")
   void shouldCopyTheAc3TrackAsTheDefaultTrackWhenTheDtsCoreDefaultTrackWouldBeEncodedToFlac() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(dts(SURROUND, "DTS").isDefault(true), english("ac3", SURROUND))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.FLAC, 6))));
 
@@ -241,7 +171,7 @@ class DefaultTrackRankingTest {
           + " its language")
   void shouldEncodeTheDtsHdMaDefaultTrackToFlacWhenACopyableAc3TrackSharesItsLanguage() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(dts(SURROUND, "DTS-HD MA").isDefault(true), english("ac3", SURROUND))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.FLAC, 6))));
 
@@ -254,7 +184,7 @@ class DefaultTrackRankingTest {
           + " stereo copy")
   void shouldEncodeTheDtsCoreDefaultTrackToFlacWhenTheOnlyOtherTrackIsAnAacStereoCopy() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(dts(SURROUND, "DTS").isDefault(true), english("aac", STEREO))
                 .declaration(declaring(upTo(AudioCodec.FLAC, 6))));
 
@@ -267,7 +197,7 @@ class DefaultTrackRankingTest {
           + " FLAC encode of TrueHD with Atmos")
   void shouldCopyTheEac3TrackWithAtmosWhenTheBestCandidateIsAFlacEncodeOfTrueHdWithAtmos() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     trueHd(SEVEN_ONE).audioProfile(Optional.of(TRUEHD_ATMOS)).isDefault(true),
                     english("eac3", SURROUND).audioProfile(Optional.of(EAC3_ATMOS)))
@@ -284,7 +214,7 @@ class DefaultTrackRankingTest {
   void shouldEncodeTheTrueHdDefaultTrackToFlacWhenNoEac3CopyWithAtmosInItsLanguageOutranksIt(
       AtmosCase atmosCase) {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(atmosCase.trueHd().get().isDefault(true), atmosCase.eac3().get())
                 .declaration(atmosCase.declaration()));
 
@@ -298,7 +228,7 @@ class DefaultTrackRankingTest {
           + " channels")
   void shouldKeepTheFlaggedDefaultTrackWhenAnotherTrackOfTheSameDeliveryHasMoreChannels() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(english("ac3", SURROUND), english("ac3", STEREO).isDefault(true))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
@@ -313,7 +243,7 @@ class DefaultTrackRankingTest {
   void shouldCopyTheFlacTrackWithMoreChannelsWhenTwoFlacCopiesTieAboveTheFlaggedDefaultTrack(
       List<OrderedTrack> order) {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(order.stream().map(OrderedTrack::track).toList())
                 .declaration(declaring(upTo(AudioCodec.FLAC, 8))));
 
@@ -327,7 +257,7 @@ class DefaultTrackRankingTest {
           + " tie above the flagged default track")
   void shouldCopyTheFirstFlacTrackInStreamOrderWhenTwoFlacCopiesWithTheSameChannelsTie() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     english("aac", STEREO).isDefault(true),
                     english("flac", SURROUND),
@@ -344,7 +274,7 @@ class DefaultTrackRankingTest {
   void
       shouldRankOnlyTheTracksInTheRequestedLanguageWhenATrackInAnotherLanguageWouldDeliverBetter() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     english("flac", SURROUND).isDefault(true),
                     english("aac", STEREO).language(Optional.of("fre")),
@@ -364,7 +294,7 @@ class DefaultTrackRankingTest {
           + " another language would deliver better")
   void shouldRankOnlyTheDefaultTracksLanguageWhenNoLanguageIsRequested() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     english("aac", STEREO).isDefault(true),
                     english("flac", SURROUND).language(Optional.of("jpn")))
@@ -381,7 +311,7 @@ class DefaultTrackRankingTest {
   void shouldKeepTheFlaggedDefaultTrackWhenAMarkedTrackInItsLanguageWouldDeliverBetter(
       MarkedTrack marked) {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(english("aac", STEREO).isDefault(true), marked.track().get())
                 .declaration(declaring(upTo(AudioCodec.FLAC, 8))));
 
@@ -395,7 +325,7 @@ class DefaultTrackRankingTest {
           + " it")
   void shouldPlayTheTrackThatTheViewerChoseWhenAnotherTrackInItsLanguageRanksAboveIt() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(english("ac3", SURROUND).isDefault(true), trueHd(SEVEN_ONE))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.EAC3, 6)))
                 .audioTrackPosition(OptionalInt.of(1)));
@@ -410,7 +340,7 @@ class DefaultTrackRankingTest {
   void shouldEncodeTheAc3TrackAsTheDefaultTrackWhenTheFlaggedDefaultTracksCodecIsUnknown() {
     var unknownCodec = english("ac3", STEREO).codec(Optional.empty()).codecString(Optional.empty());
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(english("ac3", SURROUND), unknownCodec.isDefault(true))
                 .declaration(declaring()));
 
@@ -437,7 +367,7 @@ class DefaultTrackRankingTest {
             .build();
 
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(english("aac", STEREO).isDefault(true), english("flac", SURROUND))
                 .probe(directPlayableProbeBuilder())
                 .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL))
@@ -452,7 +382,7 @@ class DefaultTrackRankingTest {
   @DisplayName("Should play the main track when a commentary track is flagged default beside it")
   void shouldPlayTheMainTrackWhenACommentaryTrackIsFlaggedDefaultBesideIt() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     english("ac3", SURROUND).isDefault(true).comment(Optional.of(true)),
                     english("ac3", SURROUND))
@@ -465,7 +395,7 @@ class DefaultTrackRankingTest {
   @DisplayName("Should play the first commentary track when the file holds only commentary tracks")
   void shouldPlayTheFirstCommentaryTrackWhenTheFileHoldsOnlyCommentaryTracks() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     english("ac3", STEREO).comment(Optional.of(true)),
                     english("ac3", SURROUND).comment(Optional.of(true)))
@@ -478,7 +408,7 @@ class DefaultTrackRankingTest {
   @DisplayName("Should pass over a track titled English (DVS) when it is flagged default")
   void shouldPassOverATrackTitledEnglishDvsWhenItIsFlaggedDefault() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     english("ac3", SURROUND).isDefault(true).title(Optional.of("English (DVS)")),
                     english("ac3", SURROUND))
@@ -491,7 +421,7 @@ class DefaultTrackRankingTest {
   @DisplayName("Should play a track titled Director's Cut when it is flagged default")
   void shouldPlayATrackTitledDirectorsCutWhenItIsFlaggedDefault() {
     var session =
-        createSession(
+        rig.createSession(
             sessionWith(
                     english("ac3", SURROUND),
                     english("ac3", SURROUND).isDefault(true).title(Optional.of("Director's Cut")))
@@ -610,55 +540,14 @@ class DefaultTrackRankingTest {
                     .audioProperties(Optional.of(surroundProperties().dependent(true).build()))));
   }
 
-  private StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
-    var request = requestBuilder.build();
-    var probe = request.probe();
-    var video = ProbeFixture.videoStreamBuilder(probe.build()).build();
-    var streams = new ArrayList<StreamInfo>(List.of(video));
-    for (var track : request.tracks()) {
-      streams.add(track.index(video.index() + streams.size()).build());
-    }
-
-    probeResults.setDefaultOutcome(ProbeFixture.completeProbe(probe.streams(streams).build()));
-    return accepted(
-        service.createSession(
-            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-                .options(request.options().build())
-                .capabilityDeclaration(request.declaration())
-                .videoFormatConstraint(request.videoFormatConstraint())
-                .audioTrackPosition(request.audioTrackPosition())
-                .build()));
-  }
-
-  private static SessionRequest.SessionRequestBuilder sessionWith(
-      StreamInfo.StreamInfoBuilder... tracks) {
-    return sessionWith(List.of(tracks));
-  }
-
-  private static SessionRequest.SessionRequestBuilder sessionWith(
-      List<StreamInfo.StreamInfoBuilder> tracks) {
-    return SessionRequest.builder().tracks(tracks);
-  }
-
   private void assertDefaultTrack(StreamSession session, int streamIndex, Delivery delivery) {
     var decision = session.getTranscodeDecision();
     assertThat(decision.audioStreamIndex()).hasValue(streamIndex);
     var audio =
-        transcodeExecutor.getStartedRequests().getFirst().transcodeDecision().audioDecision();
+        rig.transcodeExecutor().getStartedRequests().getFirst().transcodeDecision().audioDecision();
     assertThat(audio)
         .extracting(AudioDecision::mode, AudioDecision::codec, AudioDecision::channels)
         .containsExactly(delivery.mode(), delivery.codec(), delivery.channels());
-  }
-
-  // A 48 kHz English track, its layout as probe version 7 stores it.
-  private static StreamInfo.StreamInfoBuilder english(String codec, TrackLayout layout) {
-    return ProbeFixture.audioStreamBuilder(codec)
-        .language(Optional.of("eng"))
-        .channels(OptionalInt.of(layout.channels()))
-        .sampleRate(OptionalInt.of(SAMPLE_RATE))
-        .audioProperties(
-            Optional.of(
-                AudioStreamProperties.builder().channelLayout(Optional.of(layout.name())).build()));
   }
 
   private static MediaProbe.MediaProbeBuilder directPlayableProbeBuilder() {
@@ -684,18 +573,6 @@ class DefaultTrackRankingTest {
   private static AudioStreamProperties.AudioStreamPropertiesBuilder surroundProperties() {
     return AudioStreamProperties.builder().channelLayout(Optional.of(SURROUND.name()));
   }
-
-  private static ClientCapabilityDeclaration declaring(AudioCapabilityEntry... entries) {
-    return defaultDeclarationBuilder()
-        .audio(Stream.concat(Stream.of(aacEntryBuilder().build()), Stream.of(entries)).toList())
-        .build();
-  }
-
-  private static AudioCapabilityEntry upTo(AudioCodec codec, int maxChannels) {
-    return audioEntryBuilder(codec).maxChannels(maxChannels).build();
-  }
-
-  private record TrackLayout(@NonNull String name, int channels) {}
 
   private record Delivery(@NonNull AudioMode mode, @NonNull String codec, int channels) {
 
@@ -723,26 +600,6 @@ class DefaultTrackRankingTest {
         case FLAC_STEREO -> english("flac", STEREO);
         case FLAC_SURROUND -> english("flac", SURROUND);
       };
-    }
-  }
-
-  @Builder
-  private record SessionRequest(
-      @NonNull MediaProbe.MediaProbeBuilder probe,
-      @NonNull List<StreamInfo.StreamInfoBuilder> tracks,
-      @NonNull ClientCapabilityDeclaration declaration,
-      @NonNull StreamingOptions.StreamingOptionsBuilder options,
-      @NonNull VideoFormatConstraint videoFormatConstraint,
-      @NonNull OptionalInt audioTrackPosition) {
-
-    // Lombok builder defaults — its generated setters assign them
-    @SuppressWarnings("java:S1068")
-    private static class SessionRequestBuilder {
-      private MediaProbe.MediaProbeBuilder probe = defaultProbeBuilder();
-      private StreamingOptions.StreamingOptionsBuilder options =
-          StreamingOptions.builder().quality(VideoQuality.AUTO);
-      private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
-      private OptionalInt audioTrackPosition = OptionalInt.empty();
     }
   }
 
