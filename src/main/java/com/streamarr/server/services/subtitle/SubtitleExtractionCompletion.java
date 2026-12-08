@@ -64,6 +64,7 @@ public class SubtitleExtractionCompletion {
       case SubtitleExtractionResult.Completed _ -> operations.remove();
       case SubtitleExtractionResult.Deferred _ ->
           retryAfter(complete, request, properties.busyWorkerRetryDelay());
+      case SubtitleExtractionResult.InputsChanged _ -> retryAfter(complete, request, Duration.ZERO);
       case SubtitleExtractionResult.Failed(var failure)
           when request.failedAttempts() + 1 >= MAX_FAILED_ATTEMPTS -> {
         repository.publish(failure);

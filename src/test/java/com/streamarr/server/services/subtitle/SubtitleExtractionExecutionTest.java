@@ -2,10 +2,12 @@ package com.streamarr.server.services.subtitle;
 
 import static com.streamarr.server.fixtures.SubtitleAttemptFixture.everyTrackExtracted;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.probeFailed;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -304,6 +306,68 @@ class SubtitleExtractionExecutionTest {
     assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("probeChangesDuringTheAttempt")
+  @DisplayName(
+      "Should store nothing and delete the attempt's files when the stored probe outcome changes"
+          + " during the attempt")
+  void shouldStoreNothingAndDeleteTheAttemptsFilesWhenTheStoredProbeOutcomeChangesDuringTheAttempt(
+      ProbeChange change, SubtitleExtractionResult expected) {
+    extractor.answerWith(
+        attempt -> {
+          change.apply(outcomes, request);
+          return reportExtracted(attempt);
+        });
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(expected);
+    assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
+    assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
+  }
+
+  private static Stream<Arguments> probeChangesDuringTheAttempt() {
+    return Stream.of(
+        arguments(
+            named(
+                "the media file is deleted",
+                (ProbeChange) (outcomes, file) -> outcomes.deleteMediaFile(file.mediaFileId())),
+            new SubtitleExtractionResult.Completed()),
+        arguments(
+            named(
+                "the probe fails",
+                (ProbeChange)
+                    (outcomes, file) ->
+                        outcomes.publish(probeFailed(file.mediaFileId(), file.snapshot()))),
+            new SubtitleExtractionResult.Completed()),
+        arguments(
+            named("the stream's language changes", (ProbeChange) relabelTheStreamFrench()),
+            new SubtitleExtractionResult.InputsChanged()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should report the inputs changed instead of a failure when the stored probe outcome changes"
+          + " during a failed attempt")
+  void
+      shouldReportTheInputsChangedInsteadOfAFailureWhenTheStoredProbeOutcomeChangesDuringAFailedAttempt() {
+    extractor.answerWith(
+        attempt -> {
+          relabelTheStreamFrench().apply(outcomes, request);
+          return Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+        });
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.InputsChanged());
+  }
+
+  private static ProbeChange relabelTheStreamFrench() {
+    return (outcomes, file) ->
+        outcomes.publish(
+            probedWith(file.mediaFileId(), file.snapshot(), subtitleStream(2, "subrip", "fre")));
+  }
+
   @Test
   @DisplayName(
       "Should complete without storing and delete the attempt's files when the source changes"
@@ -436,6 +500,13 @@ class SubtitleExtractionExecutionTest {
 
   private static SourceFileSnapshot snapshotOf(Path path) throws IOException {
     return SourceFileSnapshot.of(Files.readAttributes(path, BasicFileAttributes.class));
+  }
+
+  /** Changes the media file's stored probe outcome while an attempt runs. */
+  @FunctionalInterface
+  private interface ProbeChange {
+
+    void apply(FakeMediaFileContainerInfoRepository outcomes, SubtitleExtractionTaskRequest file);
   }
 
   /** Fails the test on any file access, so a test shows that a path reads no stored file. */

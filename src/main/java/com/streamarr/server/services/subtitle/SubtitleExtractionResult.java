@@ -12,6 +12,11 @@ public sealed interface SubtitleExtractionResult {
   /** No worker took the attempt; it runs again after the busy retry delay and never counts. */
   record Deferred() implements SubtitleExtractionResult {}
 
+  /**
+   * The stored probe outcome changed during the attempt; it runs again at once and never counts.
+   */
+  record InputsChanged() implements SubtitleExtractionResult {}
+
   /** The attempt failed; {@code failure} is the extraction to store once attempts run out. */
   record Failed(@NonNull SubtitleExtraction failure) implements SubtitleExtractionResult {}
 }

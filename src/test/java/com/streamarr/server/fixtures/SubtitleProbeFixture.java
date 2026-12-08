@@ -5,6 +5,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.ProbeContainer;
+import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.ProbePublication;
@@ -40,6 +41,16 @@ public class SubtitleProbeFixture {
                 ProbeContainer.builder().build(),
                 Stream.concat(Stream.of(VIDEO), Stream.of(streams)).toList(),
                 new KeyframeKnowledge.Unavailable(KeyframesUnavailableReason.NO_KEYFRAMES)))
+        .build();
+  }
+
+  /** A current probe outcome of the snapshot that failed. */
+  public static ProbePublication probeFailed(UUID mediaFileId, SourceFileSnapshot snapshot) {
+    return ProbePublication.builder()
+        .mediaFileId(mediaFileId)
+        .snapshot(snapshot)
+        .probeVersion(ProbeVersion.CURRENT)
+        .outcome(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA))
         .build();
   }
 }

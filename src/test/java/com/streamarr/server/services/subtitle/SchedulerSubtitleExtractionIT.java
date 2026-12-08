@@ -223,6 +223,44 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should extract the new inputs at once when the stored outcome's streams change during an"
+          + " attempt")
+  void shouldExtractTheNewInputsAtOnceWhenTheStoredOutcomesStreamsChangeDuringAnAttempt()
+      throws Exception {
+    var file = probedFile();
+    var secondAttemptStart = new AtomicReference<Instant>();
+    extractor.answerWith(
+        attempt -> {
+          if (extractor.attempts().size() == 1) {
+            outcomes.publish(
+                probedWith(
+                    file.mediaFileId(), file.snapshot(), subtitleStream(2, "subrip", "fre")));
+          } else {
+            secondAttemptStart.set(Instant.now());
+          }
+
+          return Optional.of(reportingEveryTrackExtracted(attempt));
+        });
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    var changed = completions.poll(30, TimeUnit.SECONDS);
+
+    assertThat(changed).isNotNull();
+    await().atMost(COMPLETION_WAIT).until(() -> scheduledExtractions() == 0);
+    var newInputs = extractor.attempts().getLast().inputs();
+    assertThat(newInputs).isNotEqualTo(extractor.attempts().getFirst().inputs());
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::inputsDigest)
+        .contains(newInputs.digest());
+    // A busy worker's delay and a failure's backoff are both longer.
+    assertThat(secondAttemptStart.get())
+        .isBefore(changed.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
+  }
+
+  @Test
   @DisplayName("Should run the extraction of higher priority first when one thread runs them")
   void shouldRunTheExtractionOfHigherPriorityFirstWhenOneThreadRunsThem() throws Exception {
     var backfilled = probedFile();

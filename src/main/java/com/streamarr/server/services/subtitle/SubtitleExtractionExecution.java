@@ -81,6 +81,15 @@ public class SubtitleExtractionExecution {
         return new SubtitleExtractionResult.Deferred();
       }
 
+      var current = inputs.inputsOf(attempt.mediaFileId());
+      if (current.isEmpty()) {
+        return new SubtitleExtractionResult.Completed();
+      }
+
+      if (!current.get().digest().equals(attempt.inputs().digest())) {
+        return new SubtitleExtractionResult.InputsChanged();
+      }
+
       return switch (end.get()) {
         case SubtitleExtractionAttemptEnd.Reported(SubtitleExtractionOutcome.Extracted outcome) ->
             publish(attempt, outcome, files);
