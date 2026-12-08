@@ -486,6 +486,34 @@ class WebVttDocumentTest {
   }
 
   @Test
+  @DisplayName("Should leave a block out when its timing line follows two other lines")
+  void shouldLeaveABlockOutWhenItsTimingLineFollowsTwoOtherLines() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            intro
+            part one
+            00:00.500 --> 00:01.000
+            Too far down
+
+            00:01.000 --> 00:02.000
+            Hello
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Hello
+            """);
+  }
+
+  @Test
   @DisplayName(
       "Should write only the identity timestamp map when the document's header holds more than the"
           + " signature")
