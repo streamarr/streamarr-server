@@ -35,6 +35,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -106,7 +107,9 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
   @Transactional
   public boolean publish(SubtitleExtraction extraction) {
     var mediaFileId = extraction.mediaFileId();
-    if (!lockMediaFile(mediaFileId) || !storedOutcomeHolds(mediaFileId, extraction.snapshot())) {
+    if (!lockMediaFile(mediaFileId)
+        || !storedOutcomeHolds(mediaFileId, extraction.snapshot())
+        || newerVersionIsStored(extraction)) {
       return false;
     }
 
@@ -138,6 +141,25 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
             .from(MEDIA_FILE_CONTAINER_INFO)
             .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
             .and(snapshotMatches(snapshot)));
+  }
+
+  private boolean newerVersionIsStored(SubtitleExtraction extraction) {
+    return dsl.fetchExists(
+        dsl.selectOne()
+            .from(SUBTITLE_EXTRACTION)
+            .where(SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(extraction.mediaFileId()))
+            .and(extractionOf(extraction.snapshot()))
+            .and(SUBTITLE_EXTRACTION.EXTRACTION_VERSION.gt(extraction.extractionVersion())));
+  }
+
+  private static Condition extractionOf(SourceFileSnapshot snapshot) {
+    return SUBTITLE_EXTRACTION
+        .SOURCE_SIZE
+        .eq(snapshot.size())
+        .and(
+            SUBTITLE_EXTRACTION.SOURCE_MODIFIED_EPOCH_SECOND.eq(
+                snapshot.modifiedAt().getEpochSecond()))
+        .and(SUBTITLE_EXTRACTION.SOURCE_MODIFIED_NANOS.eq(snapshot.modifiedAt().getNano()));
   }
 
   private void insertExtraction(SubtitleExtraction extraction) {
@@ -238,11 +260,7 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
         .select(TRACKS, FONTS)
         .from(SUBTITLE_EXTRACTION)
         .where(SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(mediaFileId))
-        .and(SUBTITLE_EXTRACTION.SOURCE_SIZE.eq(snapshot.size()))
-        .and(
-            SUBTITLE_EXTRACTION.SOURCE_MODIFIED_EPOCH_SECOND.eq(
-                snapshot.modifiedAt().getEpochSecond()))
-        .and(SUBTITLE_EXTRACTION.SOURCE_MODIFIED_NANOS.eq(snapshot.modifiedAt().getNano()))
+        .and(extractionOf(snapshot))
         .fetchOptional(JooqSubtitleExtractionRepository::toExtraction);
   }
 

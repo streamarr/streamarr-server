@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories.media;
 
+import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
 import static com.streamarr.server.jooq.generated.tables.SubtitleExtraction.SUBTITLE_EXTRACTION;
 import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionFont.SUBTITLE_EXTRACTION_FONT;
@@ -280,6 +281,45 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     }
 
     assertThat(extractionRows(file.getId())).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse an older extraction version when a newer one of the same snapshot commits while"
+          + " it waits for the media file")
+  void shouldRefuseAnOlderExtractionVersionWhenANewerOneCommitsWhileItWaits() throws Exception {
+    var file = probedMediaFile(SNAPSHOT);
+    var older = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+    var newer =
+        SubtitleExtractionFixture.failedBuilder(file.getId())
+            .attemptId(UUID.randomUUID())
+            .extractionVersion(older.extractionVersion() + 1)
+            .build();
+
+    try (var publishers = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection()) {
+      var publication =
+          transactionTemplate.execute(
+              _ -> {
+                dsl.select(MEDIA_FILE.ID)
+                    .from(MEDIA_FILE)
+                    .where(MEDIA_FILE.ID.eq(file.getId()))
+                    .forUpdate()
+                    .fetchSingle();
+                var holder =
+                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+                var pending = publishers.submit(() -> repository.publish(older));
+                await()
+                    .atMost(Duration.ofSeconds(10))
+                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+                assertThat(repository.publish(newer)).isTrue();
+                return pending;
+              });
+
+      assertThat(publication.get(10, TimeUnit.SECONDS)).isFalse();
+    }
+
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(newer);
   }
 
   @Test
