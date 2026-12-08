@@ -36,7 +36,6 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
-import com.streamarr.server.repositories.media.SubtitleExtractionScheduleRepository;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -101,7 +100,6 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private SubtitleExtractionExecution execution;
   @Autowired private PlaybackProbeClaims playbackProbeClaims;
   @Autowired private SubtitleExtractionRepository extractions;
-  @Autowired private SubtitleExtractionScheduleRepository schedule;
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryRepository libraries;
@@ -138,7 +136,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var file = probedFile();
     extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
     scheduler.start();
 
@@ -224,9 +222,10 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @DisplayName("Should keep one scheduled extraction when a media file is requested twice")
   void shouldKeepOneScheduledExtractionWhenAMediaFileIsRequestedTwice() throws Exception {
     var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
 
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.BACKFILL);
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.STREAM_SESSION);
+    scheduler.request(file, SubtitleExtractionPriority.BACKFILL);
+    scheduler.request(file, SubtitleExtractionPriority.STREAM_SESSION);
 
     assertThat(scheduledExtractions()).isEqualTo(1);
   }
@@ -236,7 +235,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   void shouldStoreTheFailureAndTakeNoFurtherAttemptWhenThreeAttemptsFail() throws Exception {
     var file = probedFile();
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
     scheduler.start();
     awaitFailedAttempts(3);
@@ -257,7 +256,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       throws Exception {
     var file = probedFile();
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
     scheduler.start();
     awaitFailedAttempts(2);
 
@@ -282,7 +281,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         new MutableClock(
             new AtomicReference<>(Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)));
     scheduler = newScheduler(frozen);
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
     scheduler.start();
     var deferred = completions.poll(30, TimeUnit.SECONDS);
@@ -300,7 +299,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var file = probedFile();
     extractor.freeCapacity(false);
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
     scheduler.start();
     assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
 
@@ -319,7 +318,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       throws Exception {
     var unprobed = probedFile().toBuilder().mediaFileId(UUID.randomUUID()).build();
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(unprobed, SubtitleExtractionPriority.PROBED);
+    scheduler.request(unprobed, SubtitleExtractionPriority.PROBED);
 
     scheduler.start();
 
@@ -333,7 +332,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   void shouldKeepTheCountOfFailedAttemptsWhenTheSchedulerRestarts() throws Exception {
     var file = probedFile();
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
     scheduler.start();
     awaitFailedAttempts(2);
     scheduler.stop();
@@ -362,7 +361,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                 ? firstEnd.apply(attempt)
                 : Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
     scheduler.start();
     awaitFailedAttempts(4);
@@ -402,7 +401,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
           return Optional.of(reportingEveryTrackExtracted(attempt));
         });
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
     scheduler.start();
 
@@ -432,7 +431,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
           return Optional.of(reportingEveryTrackExtracted(attempt));
         });
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(file, SubtitleExtractionPriority.PROBED);
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
 
     scheduler.start();
     var changed = completions.poll(30, TimeUnit.SECONDS);
@@ -456,8 +455,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var played = probedFile();
     extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
     scheduler = newScheduler(Clock.systemUTC());
-    schedule.scheduleIfAbsent(backfilled, SubtitleExtractionPriority.BACKFILL);
-    schedule.scheduleIfAbsent(played, SubtitleExtractionPriority.STREAM_SESSION);
+    scheduler.request(backfilled, SubtitleExtractionPriority.BACKFILL);
+    scheduler.request(played, SubtitleExtractionPriority.STREAM_SESSION);
 
     scheduler.start();
 

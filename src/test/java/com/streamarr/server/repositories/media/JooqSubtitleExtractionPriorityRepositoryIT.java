@@ -7,6 +7,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
+import com.streamarr.server.services.subtitle.SubtitleExtractionRequests;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -42,7 +43,7 @@ class JooqSubtitleExtractionPriorityRepositoryIT extends AbstractIntegrationTest
   private static final Field<byte[]> TASK_DATA = DSL.field(DSL.name("task_data"), byte[].class);
 
   @Autowired private SubtitleExtractionPriorityRepository repository;
-  @Autowired private SubtitleExtractionScheduleRepository schedule;
+  @Autowired private SubtitleExtractionRequests requests;
   @Autowired private DSLContext dsl;
 
   private final List<String> requestedFiles = new ArrayList<>();
@@ -114,7 +115,7 @@ class JooqSubtitleExtractionPriorityRepositoryIT extends AbstractIntegrationTest
   private UUID request(SubtitleExtractionPriority priority) {
     var mediaFileId = UUID.randomUUID();
     requestedFiles.add(mediaFileId.toString());
-    schedule.scheduleIfAbsent(
+    requests.request(
         SubtitleExtractionTaskRequest.builder()
             .mediaFileId(mediaFileId)
             .filepathUri("file:///media/movies/" + mediaFileId + ".mkv")
