@@ -175,12 +175,18 @@ final class CommentLimit {
       }
 
       var escapes = quote == '\'' && opensAnEscapeString();
+      var doubledQuote = String.valueOf(quote).repeat(2);
       var end = index + 1;
-      while (end < source.length() && source.charAt(end) != quote) {
-        end += escapes && source.charAt(end) == '\\' ? 2 : 1;
+      while (end < source.length()) {
+        if (source.charAt(end) == quote && !source.startsWith(doubledQuote, end)) {
+          return end + 1;
+        }
+
+        var pair = source.startsWith(doubledQuote, end) || (escapes && source.charAt(end) == '\\');
+        end += pair ? 2 : 1;
       }
 
-      return Math.min(end + 1, source.length());
+      return source.length();
     }
 
     private boolean opensAnEscapeString() {

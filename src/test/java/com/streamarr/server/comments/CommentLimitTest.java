@@ -573,6 +573,16 @@ class CommentLimitTest {
             """,
             new LongComment(2, 4)),
         Arguments.of(
+            "line comment run after an escape string literal that holds a doubled quote",
+            """
+            SELECT E'it''s\\'ok';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
             "line comment run after an ordinary literal that ends in a backslash",
             """
             SELECT 'C:\\';
