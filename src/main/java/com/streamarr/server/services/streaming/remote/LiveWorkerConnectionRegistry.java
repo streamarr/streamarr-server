@@ -31,11 +31,13 @@ import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HoldBackCommand;
+import com.streamarr.transcode.v1.HoldBackJobAttempts;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.PauseJobAttempts;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptReportMetadata;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
@@ -43,6 +45,8 @@ import com.streamarr.transcode.v1.ProbeCancelReason;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeRequest;
+import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
+import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
@@ -1866,32 +1870,49 @@ final class LiveWorkerConnectionRegistry {
     }
 
     private void yieldToSeek(Set<UUID> jobAttemptIds, Duration holdLimit) {
-      var command =
-          YieldToSeekCommand.newBuilder()
-              .setTarget(worker)
-              .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
-      command
-          .getHoldLimitBuilder()
-          .setSeconds(holdLimit.getSeconds())
-          .setNanos(holdLimit.getNano());
+      var command = yieldCommand(jobAttemptIds, holdLimit).setTarget(worker);
       if (trySend(EstablishWorkerSessionResponse.newBuilder().setYieldToSeek(command).build())) {
         yieldCommands.increment();
       }
     }
 
+    private static YieldToSeekCommand.Builder yieldCommand(
+        Set<UUID> jobAttemptIds, Duration holdLimit) {
+      if (jobAttemptIds.isEmpty()) {
+        return YieldToSeekCommand.newBuilder()
+            .setResume(ResumePausedJobAttempts.getDefaultInstance());
+      }
+
+      var pause =
+          PauseJobAttempts.newBuilder()
+              .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
+      pause.getHoldLimitBuilder().setSeconds(holdLimit.getSeconds()).setNanos(holdLimit.getNano());
+      return YieldToSeekCommand.newBuilder().setPause(pause);
+    }
+
     private void holdBack(Map<UUID, Duration> releaseAfterByJobAttempt) {
-      var command = HoldBackCommand.newBuilder().setTarget(worker);
+      var command = holdBackCommand(releaseAfterByJobAttempt).setTarget(worker);
+      if (trySend(EstablishWorkerSessionResponse.newBuilder().setHoldBack(command).build())) {
+        holdBackCommands.increment();
+      }
+    }
+
+    private static HoldBackCommand.Builder holdBackCommand(
+        Map<UUID, Duration> releaseAfterByJobAttempt) {
+      if (releaseAfterByJobAttempt.isEmpty()) {
+        return HoldBackCommand.newBuilder()
+            .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance());
+      }
+
+      var hold = HoldBackJobAttempts.newBuilder();
       releaseAfterByJobAttempt.forEach(
           (jobAttemptId, releaseAfter) ->
-              command
-                  .addJobAttemptsBuilder()
+              hold.addJobAttemptsBuilder()
                   .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
                   .getReleaseAfterBuilder()
                   .setSeconds(releaseAfter.getSeconds())
                   .setNanos(releaseAfter.getNano()));
-      if (trySend(EstablishWorkerSessionResponse.newBuilder().setHoldBack(command).build())) {
-        holdBackCommands.increment();
-      }
+      return HoldBackCommand.newBuilder().setHold(hold);
     }
 
     private synchronized void stopStreamSession(UUID streamSessionId) {
