@@ -28,8 +28,8 @@ import org.jooq.impl.DSL;
 
 /**
  * Claims no more probes, scans and subtitle extractions than the connected workers' free capacities
- * (ADR 0074); an unclaimed execution stays pending. db-scheduler asks for its limit minus the
- * executions it runs, so the difference counts those in progress, including any not yet on a worker.
+ * (ADR 0074), leaving the rest pending. db-scheduler asks for its limit minus the executions it
+ * runs, so the difference counts those in progress, including any not yet on a worker.
  */
 public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomization {
 
