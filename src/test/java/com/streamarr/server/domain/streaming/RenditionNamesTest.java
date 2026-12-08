@@ -189,6 +189,57 @@ class RenditionNamesTest {
                   "English", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
     }
 
+    @Test
+    @DisplayName(
+        "Should give the SDH characteristics when a titled subtitle's handler name says SDH")
+    void shouldGiveTheSdhCharacteristicsWhenATitledSubtitlesHandlerNameSaysSdh() {
+      var names =
+          RenditionNames.forSubtitleTracks(
+              List.of(
+                  subtitle("eng")
+                      .title(Optional.of("Signs"))
+                      .handlerName(Optional.of("English SDH"))
+                      .hearingImpaired(Optional.of(false))
+                      .build()));
+
+      assertThat(names)
+          .containsExactly(
+              new RenditionName(
+                  "Signs", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
+    }
+
+    @Test
+    @DisplayName(
+        "Should give no characteristics when only a titled subtitle's generic handler says SDH")
+    void shouldGiveNoCharacteristicsWhenOnlyATitledSubtitlesGenericHandlerSaysSdh() {
+      var names =
+          RenditionNames.forSubtitleTracks(
+              List.of(
+                  subtitle("eng")
+                      .title(Optional.of("Signs"))
+                      .handlerName(Optional.of("Gestionnaire de sous-titres SDH"))
+                      .build()));
+
+      assertThat(names).containsExactly(new RenditionName("Signs", Set.of()));
+    }
+
+    // Commentary words mark a subtitle the same way as audio (the user's decision of 2026-12-07):
+    // by the written name alone, so a title hides the handler name's words.
+    @Test
+    @DisplayName(
+        "Should mark no commentary when only a titled subtitle's handler name holds the word")
+    void shouldMarkNoCommentaryWhenOnlyATitledSubtitlesHandlerNameHoldsTheWord() {
+      var names =
+          subtitleNames(
+              subtitle("eng")
+                  .title(Optional.of("Full"))
+                  .handlerName(Optional.of("Commentary"))
+                  .build(),
+              subtitle("fre").title(Optional.of("Full")).build());
+
+      assertThat(names).containsExactly("English", "French");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"Success", "Hohner", "SDHC card"})
     @DisplayName("Should give no characteristics when SDH, CC or HoH is only part of a word")

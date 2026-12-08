@@ -2,6 +2,7 @@ package com.streamarr.server.domain.streaming;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.NonNull;
 
 /**
@@ -29,16 +30,20 @@ final class WrittenNames {
     return writtenTitle(stream).or(() -> writtenHandlerName(stream));
   }
 
+  // Unlike the other marks, an SDH word in the handler name counts even when a title names the
+  // track.
+  static boolean hasSdhWord(@NonNull StreamInfo stream) {
+    return Stream.of(writtenTitle(stream), writtenHandlerName(stream))
+        .flatMap(Optional::stream)
+        .anyMatch(name -> SDH.matcher(name).find());
+  }
+
   static boolean isCommentary(@NonNull String name) {
     return COMMENTARY.matcher(name).find();
   }
 
   static boolean isAudioDescription(@NonNull String name) {
     return AUDIO_DESCRIPTION.matcher(name).find();
-  }
-
-  static boolean isSdh(@NonNull String name) {
-    return SDH.matcher(name).find();
   }
 
   private static Optional<String> writtenTitle(StreamInfo stream) {

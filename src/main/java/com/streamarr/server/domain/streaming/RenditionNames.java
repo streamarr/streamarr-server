@@ -61,8 +61,7 @@ public final class RenditionNames {
 
   private static Track subtitleTrack(StreamInfo stream) {
     var written = WrittenNames.writtenName(stream);
-    var sdh =
-        stream.hearingImpaired().orElse(false) || written.filter(WrittenNames::isSdh).isPresent();
+    var sdh = stream.hearingImpaired().orElse(false) || WrittenNames.hasSdhWord(stream);
     var commentary =
         stream.comment().orElse(false) || written.filter(WrittenNames::isCommentary).isPresent();
 
