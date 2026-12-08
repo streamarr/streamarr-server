@@ -907,16 +907,31 @@ class RenditionNamesTest {
       assertThat(names).containsExactly(word);
     }
 
+    // ADR 0096: the language table "holds the regional variants that viewers need, such as
+    // Brazilian Portuguese". A tag that the table knows is named by its table entry, so en-US is
+    // English. A language outside the table keeps its tag's region or script.
     static Stream<Arguments> languageWordsByTag() {
       return Stream.of(
           Arguments.of("en", "English"),
           Arguments.of("eng", "English"),
+          Arguments.of("en-US", "English"),
           Arguments.of("fre", "French"),
           Arguments.of("ger", "German"),
           Arguments.of("pt-BR", "Portuguese (Brazil)"),
+          Arguments.of("pt-PT", "Portuguese"),
+          Arguments.of("sr-Latn", "Serbian"),
           Arguments.of("fil", "Filipino"),
           Arguments.of("fil-PH", "Filipino (Philippines)"),
           Arguments.of("yue-Hant", "Cantonese (Traditional)"));
+    }
+
+    @Test
+    @DisplayName(
+        "Should number untitled tracks when their tags name one table language in two regions")
+    void shouldNumberUntitledTracksWhenTheirTagsNameOneTableLanguageInTwoRegions() {
+      var names = subtitleNames(subtitle("en-US").build(), subtitle("en-GB").build());
+
+      assertThat(names).containsExactly("English", "English 2");
     }
 
     // Whether the language has a name decides Unknown. A region or a script names no language.
