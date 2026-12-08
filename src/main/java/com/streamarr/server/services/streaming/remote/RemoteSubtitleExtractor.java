@@ -7,6 +7,7 @@ import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.server.services.subtitle.SubtitleExtractor;
@@ -27,13 +28,16 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
   private final WorkerSessionServer server;
   private final UUID sourceNamespaceId;
   private final RemoteMediaSourceMapper sourceMapper;
+  private final SubtitleDocumentStore documentStore;
 
   @Builder
   private RemoteSubtitleExtractor(
       @NonNull WorkerSessionServer server,
       @NonNull UUID sourceNamespaceId,
-      @NonNull Path sourceRoot) {
+      @NonNull Path sourceRoot,
+      @NonNull SubtitleDocumentStore documentStore) {
     this.server = server;
+    this.documentStore = documentStore;
     this.sourceNamespaceId = sourceNamespaceId;
     sourceMapper = new RemoteMediaSourceMapper(sourceNamespaceId, sourceRoot);
   }

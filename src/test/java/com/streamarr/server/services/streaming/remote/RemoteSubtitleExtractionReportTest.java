@@ -1,0 +1,967 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.DATA_LENGTH_LIMIT_BYTES;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.attemptFailure;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.documentHeader;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.extractedTrack;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.failedTrack;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.fontHeader;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.trackResults;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_ASS;
+import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_SUBRIP;
+import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED;
+import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT;
+import static com.streamarr.transcode.v1.SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+import com.google.protobuf.ByteString;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.subtitle.LostLineReason;
+import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.domain.subtitle.SubtitleFont;
+import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.LoopbackProbeWorker;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.fixtures.WorkerSubtitleReportCall;
+import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
+import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.transcode.v1.ExtractedSubtitleTrack;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptResponse;
+import com.streamarr.transcode.v1.SubtitleDocumentMetadata;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptResult;
+import com.streamarr.transcode.v1.SubtitleExtractionFailure;
+import com.streamarr.transcode.v1.SubtitleFontFailure;
+import com.streamarr.transcode.v1.SubtitleTrackFailure;
+import com.streamarr.transcode.v1.Uuid;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+@Tag("UnitTest")
+@DisplayName("Remote subtitle extraction report")
+class RemoteSubtitleExtractionReportTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(5);
+  private static final int DOCUMENT_LENGTH_LIMIT_BYTES = 150_000;
+  private static final int FONT_LENGTH_LIMIT_BYTES = 70_000;
+  // The server's limit of encoded bytes for one request of any call (ADR 0062).
+  private static final int MESSAGE_LENGTH_LIMIT_BYTES = 131_072;
+  // 257 characters, but 514 bytes of UTF-8: over the limit of 512 bytes.
+  private static final String OVER_512_BYTES_OF_UTF8 = "é".repeat(257);
+  // Tracks at positions 0, 1 and 2 of the request, whose track numbers differ from them.
+  private static final List<SubtitleExtractionTrack> TRACKS =
+      List.of(
+          inFileTrack(3, 2).languageTag(Optional.of("en")).build(),
+          inFileTrack(8, 4).build(),
+          inFileTrack(11, 6).build());
+
+  // The files of the full report. The first WebVTT document and the font are at their limits.
+  private static final ByteString ASS_TRACK_WEBVTT =
+      content("WEBVTT track 3 ", DOCUMENT_LENGTH_LIMIT_BYTES);
+  private static final ByteString ASS_TRACK_ORIGINAL = content("[Script Info] ", 900);
+  private static final ByteString SUBRIP_TRACK_WEBVTT = content("WEBVTT track 8 ", 700);
+  private static final ByteString SUBRIP_TRACK_ORIGINAL = content("1 00:00:01,000 ", 500);
+  private static final ByteString FONT = content("OTTO ", FONT_LENGTH_LIMIT_BYTES);
+
+  @TempDir Path tempDir;
+
+  @Test
+  @DisplayName(
+      "Should end the attempt with each track's outcome and each font when the worker reports"
+          + " them")
+  void shouldEndTheAttemptWithEachTracksOutcomeAndEachFontWhenTheWorkerReportsThem()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      sendFullReport(running.report());
+
+      assertThat(running.end())
+          .contains(
+              new SubtitleExtractionAttemptEnd.Reported(
+                  new SubtitleExtractionOutcome.Extracted(
+                      List.of(
+                          new SubtitleTrackResult(
+                              TRACKS.get(0),
+                              SubtitleTrackOutcome.Extracted.builder()
+                                  .cueCount(812)
+                                  .lostLines(
+                                      Map.of(
+                                          LostLineReason.NOT_UTF8, 3L,
+                                          LostLineReason.ASS_DRAWING, 12L))
+                                  .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
+                                  .build()),
+                          new SubtitleTrackResult(
+                              TRACKS.get(1),
+                              SubtitleTrackOutcome.Extracted.builder()
+                                  .cueCount(640)
+                                  .lostLines(Map.of(LostLineReason.OTHER, 2L))
+                                  .originalDocument(Optional.of(OriginalDocumentFormat.SUBRIP))
+                                  .build()),
+                          new SubtitleTrackResult(
+                              TRACKS.get(2),
+                              new SubtitleTrackOutcome.Failed(
+                                  SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC))),
+                      List.of(
+                          SubtitleFont.builder()
+                              .streamIndex(7)
+                              .fileName(Optional.of("Gandhi Sans Bold.otf"))
+                              .mediaType(Optional.of("font/otf"))
+                              .outcome(new SubtitleFontOutcome.Delivered(FONT_LENGTH_LIMIT_BYTES))
+                              .build(),
+                          SubtitleFont.builder()
+                              .streamIndex(9)
+                              .mediaType(Optional.of("font/ttf"))
+                              .outcome(
+                                  new SubtitleFontOutcome.Failed(
+                                      SubtitleFontFailureReason.TOO_LARGE))
+                              .build()))));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should store each document under its track's number and each delivered font under its"
+          + " stream index when the worker reports them")
+  void shouldStoreEachDocumentUnderItsTracksNumberAndEachDeliveredFontUnderItsStreamIndex()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      assertThat(sendFullReport(running.report())).succeedsWithin(BOUND);
+
+      assertThat(running.stored(new SubtitleAttemptFile.WebVttDocument(3)))
+          .isEqualTo(ASS_TRACK_WEBVTT);
+      assertThat(
+              running.stored(
+                  new SubtitleAttemptFile.OriginalDocument(3, OriginalDocumentFormat.ASS)))
+          .isEqualTo(ASS_TRACK_ORIGINAL);
+      assertThat(running.stored(new SubtitleAttemptFile.WebVttDocument(8)))
+          .isEqualTo(SUBRIP_TRACK_WEBVTT);
+      assertThat(
+              running.stored(
+                  new SubtitleAttemptFile.OriginalDocument(8, OriginalDocumentFormat.SUBRIP)))
+          .isEqualTo(SUBRIP_TRACK_ORIGINAL);
+      assertThat(running.stored(new SubtitleAttemptFile.Font(7))).isEqualTo(FONT);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer with the attempt and the bytes of the documents and fonts that the server"
+          + " accepted when the worker reports them")
+  void shouldAnswerWithTheAttemptAndTheBytesOfTheDocumentsAndFontsThatTheServerAccepted()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var answer = sendFullReport(running.report());
+
+      assertThat(answer)
+          .succeedsWithin(BOUND)
+          .isEqualTo(
+              ReportSubtitleExtractionAttemptResponse.newBuilder()
+                  .setSubtitleExtractionAttemptId(running.attemptId())
+                  .setAcceptedLengthBytes(
+                      (long) ASS_TRACK_WEBVTT.size()
+                          + ASS_TRACK_ORIGINAL.size()
+                          + SUBRIP_TRACK_WEBVTT.size()
+                          + SUBRIP_TRACK_ORIGINAL.size()
+                          + FONT.size())
+                  .build());
+    }
+  }
+
+  @Test
+  @DisplayName("Should free the worker's unit when the server answers the report")
+  void shouldFreeTheWorkersUnitWhenTheServerAnswersTheReport() throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      assertThat(running.extractor.hasFreeCapacity()).isFalse();
+
+      var answer = running.report().finish(everyTrackFailed());
+
+      assertThat(answer).succeedsWithin(BOUND);
+      assertThat(running.extractor.hasFreeCapacity()).isTrue();
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("attemptFailures")
+  @DisplayName(
+      "Should end the attempt with the failure's reason when the worker reports a failure of the"
+          + " whole attempt")
+  void shouldEndTheAttemptWithTheFailuresReasonWhenTheWorkerReportsAFailureOfTheWholeAttempt(
+      SubtitleExtractionFailure reported, SubtitleExtractionFailureReason reason) throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      running.report().finish(attemptFailure(reported));
+
+      assertThat(running.end())
+          .contains(
+              new SubtitleExtractionAttemptEnd.Reported(
+                  new SubtitleExtractionOutcome.Failed(reason)));
+    }
+  }
+
+  static Stream<Arguments> attemptFailures() {
+    return Stream.of(
+        arguments(
+            SubtitleExtractionFailure.SUBTITLE_EXTRACTION_FAILURE_UNSUPPORTED_VERSION,
+            SubtitleExtractionFailureReason.UNSUPPORTED_VERSION),
+        arguments(
+            SubtitleExtractionFailure.SUBTITLE_EXTRACTION_FAILURE_INVALID_REQUEST,
+            SubtitleExtractionFailureReason.INVALID_REQUEST),
+        arguments(
+            SubtitleExtractionFailure.SUBTITLE_EXTRACTION_FAILURE_EXECUTION_FAILED,
+            SubtitleExtractionFailureReason.EXECUTION_FAILED),
+        arguments(
+            SubtitleExtractionFailure.SUBTITLE_EXTRACTION_FAILURE_UNSPECIFIED,
+            SubtitleExtractionFailureReason.EXECUTION_FAILED));
+  }
+
+  @Test
+  @DisplayName("Should leave the attempt untaken when the worker reports that it had no free unit")
+  void shouldLeaveTheAttemptUntakenWhenTheWorkerReportsThatItHadNoFreeUnit() throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      running
+          .report()
+          .finish(
+              attemptFailure(
+                  SubtitleExtractionFailure.SUBTITLE_EXTRACTION_FAILURE_NO_FREE_CAPACITY));
+
+      assertThat(running.end()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end each failed track with its failure's reason, reading an unspecified failure as"
+          + " an extraction failure, when the worker reports failed tracks")
+  void shouldEndEachFailedTrackWithItsFailuresReasonWhenTheWorkerReportsFailedTracks()
+      throws Exception {
+    var reported =
+        List.of(
+            SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_UNSPECIFIED,
+            SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_SOURCE_UNAVAILABLE,
+            SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_NOT_A_SUBTITLE_STREAM,
+            SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC,
+            SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_UNSUPPORTED_CODEC,
+            SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_EXTRACTION_FAILED,
+            SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE);
+    var reasons =
+        List.of(
+            SubtitleTrackFailureReason.EXTRACTION_FAILED,
+            SubtitleTrackFailureReason.SOURCE_UNAVAILABLE,
+            SubtitleTrackFailureReason.NOT_A_SUBTITLE_STREAM,
+            SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC,
+            SubtitleTrackFailureReason.UNSUPPORTED_CODEC,
+            SubtitleTrackFailureReason.EXTRACTION_FAILED,
+            SubtitleTrackFailureReason.DOCUMENT_TOO_LARGE);
+    var tracks =
+        IntStream.range(0, reported.size())
+            .mapToObj(position -> inFileTrack(position * 2 + 1, position + 2).build())
+            .toList();
+    try (var running = runningAttempt(tracks)) {
+      running
+          .report()
+          .finish(
+              trackResults(reported.stream().map(WorkerSubtitleReportCall::failedTrack).toList()));
+
+      assertThat(running.end())
+          .contains(
+              new SubtitleExtractionAttemptEnd.Reported(
+                  new SubtitleExtractionOutcome.Extracted(
+                      IntStream.range(0, tracks.size())
+                          .mapToObj(
+                              position ->
+                                  new SubtitleTrackResult(
+                                      tracks.get(position),
+                                      new SubtitleTrackOutcome.Failed(reasons.get(position))))
+                          .toList(),
+                      List.of())));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end each failed font with its failure's reason, reading an unspecified failure as"
+          + " unreadable, when the worker reports failed fonts")
+  void shouldEndEachFailedFontWithItsFailuresReasonWhenTheWorkerReportsFailedFonts()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      running
+          .report()
+          .header(fontHeader(5).setFailure(SubtitleFontFailure.SUBTITLE_FONT_FAILURE_TOO_LARGE))
+          .header(fontHeader(6).setFailure(SubtitleFontFailure.SUBTITLE_FONT_FAILURE_UNREADABLE))
+          .header(fontHeader(7).setFailure(SubtitleFontFailure.SUBTITLE_FONT_FAILURE_UNSPECIFIED))
+          .finish(everyTrackFailed());
+
+      assertThat(running.end())
+          .contains(
+              new SubtitleExtractionAttemptEnd.Reported(
+                  new SubtitleExtractionOutcome.Extracted(
+                      everyTrackFailedResults(),
+                      List.of(
+                          failedFont(5, SubtitleFontFailureReason.TOO_LARGE),
+                          failedFont(6, SubtitleFontFailureReason.UNREADABLE),
+                          failedFont(7, SubtitleFontFailureReason.UNREADABLE)))));
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource({
+    "emptyDocumentsAndFonts",
+    "negativeCounts",
+    "brokenHeaders",
+    "brokenChunks",
+    "brokenResults",
+    "requestsOutOfOrder"
+  })
+  @DisplayName(
+      "Should end the call with INVALID_ARGUMENT and the attempt without a report when the report"
+          + " breaks a rule")
+  void shouldEndTheCallWithInvalidArgumentAndTheAttemptWithoutAReportWhenTheReportBreaksARule(
+      BrokenReport report) throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var call = running.report();
+
+      report.sendAfterTheMetadata(call);
+
+      assertEndedWith(call.halfClose(), Status.Code.INVALID_ARGUMENT);
+      assertThat(running.end()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+    }
+  }
+
+  static Stream<Arguments> emptyDocumentsAndFonts() {
+    return Stream.of(
+        broken(
+            "a document of 0 bytes",
+            call ->
+                extractEveryTrack(
+                    call.document(0, SUBTITLE_DOCUMENT_FORMAT_ASS, ByteString.EMPTY))),
+        broken(
+            "a delivered font of 0 bytes",
+            call -> extractEveryTrack(call.font(fontHeader(7), ByteString.EMPTY))));
+  }
+
+  static Stream<Arguments> negativeCounts() {
+    return Stream.of(
+        firstTrackBroken(
+            "a negative cue count", ExtractedSubtitleTrack.newBuilder().setCueCount(-1)),
+        firstTrackBroken(
+            "a negative count of lines that are not UTF-8",
+            extractedTrackWithACue().setLostNotUtf8LineCount(-1)),
+        firstTrackBroken(
+            "a negative count of ASS drawing lines",
+            extractedTrackWithACue().setLostAssDrawingLineCount(-1)),
+        firstTrackBroken(
+            "a negative count of lines lost for another reason",
+            extractedTrackWithACue().setLostOtherLineCount(-1)));
+  }
+
+  static Stream<Arguments> brokenHeaders() {
+    return Stream.of(
+        broken(
+            "a document of a track that the request does not hold",
+            call -> extractEveryTrack(call.document(3, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, cue()))),
+        broken(
+            "a document without a format",
+            call ->
+                extractEveryTrack(call.document(0, SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED, cue()))),
+        broken(
+            "a document over the document length limit",
+            call ->
+                extractEveryTrack(
+                    call.document(
+                        0,
+                        SUBTITLE_DOCUMENT_FORMAT_SUBRIP,
+                        content("1 ", DOCUMENT_LENGTH_LIMIT_BYTES + 1)))),
+        broken(
+            "a delivered font over the font length limit",
+            call ->
+                extractEveryTrack(
+                    call.font(fontHeader(7), content("OTTO ", FONT_LENGTH_LIMIT_BYTES + 1)))),
+        broken(
+            "two WebVTT documents of one track",
+            call -> webVtts(call, 0, 0, 1, 2).result(everyTrackExtracted())),
+        broken(
+            "two original documents of one track",
+            call ->
+                extractEveryTrack(
+                    call.document(0, SUBTITLE_DOCUMENT_FORMAT_SUBRIP, cue())
+                        .document(0, SUBTITLE_DOCUMENT_FORMAT_ASS, cue()))),
+        broken(
+            "two fonts of one attachment stream",
+            call -> extractEveryTrack(call.font(fontHeader(7), cue()).font(fontHeader(7), cue()))),
+        broken(
+            "a font file name over 512 bytes of UTF-8",
+            call ->
+                extractEveryTrack(
+                    call.font(fontHeader(7).setFileName(OVER_512_BYTES_OF_UTF8), cue()))),
+        broken(
+            "a font media type over 512 bytes of UTF-8",
+            call ->
+                extractEveryTrack(
+                    call.font(fontHeader(7).setMediaType(OVER_512_BYTES_OF_UTF8), cue()))),
+        broken("a font without an outcome", call -> extractEveryTrack(call.header(fontHeader(7)))));
+  }
+
+  static Stream<Arguments> brokenChunks() {
+    var overTheDataLimit = DATA_LENGTH_LIMIT_BYTES + 1;
+    return Stream.of(
+        broken(
+            "a chunk over the data length limit",
+            call ->
+                extractEveryTrack(
+                    call.header(originalHeader(overTheDataLimit))
+                        .data(content("x", overTheDataLimit)))),
+        broken(
+            "a chunk of 0 bytes",
+            call ->
+                extractEveryTrack(
+                    call.header(originalHeader(2)).data(ByteString.EMPTY).data(content("x", 2)))),
+        broken(
+            "more bytes than the header states",
+            call -> extractEveryTrack(call.header(originalHeader(2)).data(content("x", 3)))),
+        broken(
+            "fewer bytes than the header states before the next header",
+            call -> extractEveryTrack(call.header(originalHeader(2)).data(content("x", 1)))),
+        broken(
+            "fewer bytes than the header states before the result",
+            call ->
+                webVtts(call, 0, 1, 2)
+                    .header(originalHeader(2))
+                    .data(content("x", 1))
+                    .result(everyTrackExtracted())),
+        broken(
+            "a chunk of a failed font",
+            call ->
+                extractEveryTrack(
+                    call.header(
+                            fontHeader(9)
+                                .setFailure(SubtitleFontFailure.SUBTITLE_FONT_FAILURE_TOO_LARGE))
+                        .data(cue()))),
+        broken("a chunk without a header", call -> extractEveryTrack(call.data(cue()))));
+  }
+
+  static Stream<Arguments> brokenResults() {
+    return Stream.of(
+        broken(
+            "fewer track results than the request has tracks",
+            call ->
+                webVtts(call, 0, 1, 2)
+                    .result(trackResults(extractedTrackResult(), extractedTrackResult()))),
+        broken(
+            "more track results than the request has tracks",
+            call ->
+                webVtts(call, 0, 1, 2)
+                    .result(
+                        trackResults(
+                            extractedTrackResult(),
+                            extractedTrackResult(),
+                            extractedTrackResult(),
+                            failedTrack(SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC)))),
+        broken(
+            "an extracted track without its WebVTT document",
+            call -> webVtts(call, 0, 1).result(everyTrackExtracted())),
+        broken(
+            "a failed track with a document",
+            call ->
+                webVtts(call, 0, 1, 2)
+                    .result(
+                        trackResults(
+                            extractedTrackResult(),
+                            extractedTrackResult(),
+                            failedTrack(SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC)))),
+        broken(
+            "a failed attempt with a document", call -> webVtts(call, 0).result(executionFailed())),
+        broken(
+            "a failed attempt with a font",
+            call -> call.font(fontHeader(7), cue()).result(executionFailed())),
+        broken(
+            "a track result without an outcome",
+            call ->
+                webVtts(call, 0, 1, 2)
+                    .result(
+                        trackResults(
+                            extractedTrackResult(),
+                            extractedTrackResult(),
+                            extractedTrackResult().clearOutcome()))),
+        broken(
+            "a result without an outcome",
+            call -> webVtts(call, 0, 1, 2).result(everyTrackExtracted().clearOutcome())));
+  }
+
+  static Stream<Arguments> requestsOutOfOrder() {
+    return Stream.of(
+        broken(
+            "a second metadata",
+            call ->
+                extractEveryTrack(
+                    call.send(
+                        ReportSubtitleExtractionAttemptRequest.newBuilder()
+                            .setMetadata(
+                                SubtitleExtractionAttemptReportMetadata.getDefaultInstance())
+                            .build()))),
+        broken(
+            "a request without a frame",
+            call ->
+                extractEveryTrack(
+                    call.send(ReportSubtitleExtractionAttemptRequest.getDefaultInstance()))),
+        broken("a request after the result", call -> extractEveryTrack(call).data(cue())),
+        broken("a second result", call -> extractEveryTrack(call).result(everyTrackExtracted())),
+        broken("no result", call -> webVtts(call, 0, 1, 2)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the call with RESOURCE_EXHAUSTED and the attempt without a report when a request"
+          + " is over the message limit")
+  void shouldEndTheCallWithResourceExhaustedAndTheAttemptWithoutAReportWhenARequestIsOverTheLimit()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var call =
+          running
+              .report()
+              .header(
+                  documentHeader(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT)
+                      .setContentLengthBytes(MESSAGE_LENGTH_LIMIT_BYTES))
+              .data(content("WEBVTT ", MESSAGE_LENGTH_LIMIT_BYTES));
+
+      assertEndedWith(call.halfClose(), Status.Code.RESOURCE_EXHAUSTED);
+      assertThat(running.end()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the call with INVALID_ARGUMENT and keep the attempt when the call's first"
+          + " request is not the metadata")
+  void shouldRefuseTheCallWithInvalidArgumentAndKeepTheAttemptWhenItsFirstRequestIsNotMetadata()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var refused = running.worker.openSubtitleReportCall().data(cue()).halfClose();
+
+      assertEndedWith(refused, Status.Code.INVALID_ARGUMENT);
+      assertThat(running.report().finish(everyTrackFailed())).succeedsWithin(BOUND);
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("metadataOfAnotherAttempt")
+  @DisplayName(
+      "Should refuse the call with PERMISSION_DENIED when its metadata names an attempt that the"
+          + " worker session does not run")
+  void shouldRefuseTheCallWithPermissionDeniedWhenItsMetadataNamesAnAttemptTheSessionDoesNotRun(
+      UnaryOperator<SubtitleExtractionAttemptReportMetadata.Builder> change) throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var metadata =
+          change
+              .apply(running.worker.subtitleReportMetadata(running.attemptId()).toBuilder())
+              .build();
+
+      var answer = running.worker.reportSubtitleExtraction(metadata).finish(everyTrackFailed());
+
+      assertEndedWith(answer, Status.Code.PERMISSION_DENIED);
+    }
+  }
+
+  static Stream<Arguments> metadataOfAnotherAttempt() {
+    return Stream.of(
+        changed(
+            "an attempt that the session does not run",
+            metadata -> metadata.setSubtitleExtractionAttemptId(randomId())),
+        changed("another worker session", metadata -> metadata.setWorkerSessionId(randomId())),
+        changed(
+            "another worker",
+            metadata ->
+                metadata.setWorker(metadata.getWorker().toBuilder().setWorkerId(randomId()))),
+        changed(
+            "another boot of the worker",
+            metadata ->
+                metadata.setWorker(metadata.getWorker().toBuilder().setBootId(randomId()))));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a second report call with ALREADY_EXISTS when a report call of the attempt is"
+          + " open")
+  void shouldRefuseASecondReportCallWithAlreadyExistsWhenAReportCallOfTheAttemptIsOpen()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var calls = running.twoReportCalls();
+
+      assertEndedWith(calls.refused().answer(), Status.Code.ALREADY_EXISTS);
+      calls.open().cancel();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the report with PERMISSION_DENIED when the worker has ended the attempt"
+          + " without a report")
+  void shouldRefuseTheReportWithPermissionDeniedWhenTheWorkerHasEndedTheAttemptWithoutAReport()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      running.worker.endSubtitleExtractionWithoutReport(running.attemptId());
+      assertThat(running.end()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+
+      var answer = running.report().finish(everyTrackFailed());
+
+      assertEndedWith(answer, Status.Code.PERMISSION_DENIED);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the open report call with PERMISSION_DENIED when the worker ends the attempt"
+          + " without a report")
+  void shouldEndTheOpenReportCallWithPermissionDeniedWhenTheWorkerEndsTheAttemptWithoutAReport()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var call = running.twoReportCalls().open();
+
+      running.worker.endSubtitleExtractionWithoutReport(running.attemptId());
+
+      assertEndedWith(call.answer(), Status.Code.PERMISSION_DENIED);
+      assertThat(running.end()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+    }
+  }
+
+  @Test
+  @DisplayName("Should end the attempt without a report when the worker cancels its report call")
+  void shouldEndTheAttemptWithoutAReportWhenTheWorkerCancelsItsReportCall() throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var call = running.twoReportCalls().open();
+
+      call.cancel();
+
+      assertThat(running.end()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell the worker to cancel and end the open report call with CANCELLED when the"
+          + " server stops waiting for the attempt")
+  void shouldTellTheWorkerToCancelAndEndTheOpenReportCallWithCancelledWhenTheServerStopsWaiting()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var call = running.twoReportCalls().open();
+
+      running.extraction.interrupt();
+
+      assertThat(running.end()).isEmpty();
+      assertThat(running.worker.nextResponse().hasCancelSubtitleExtraction()).isTrue();
+      assertEndedWith(call.answer(), Status.Code.CANCELLED);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the call with CANCELLED when the server has cancelled the attempt after its"
+          + " timeout")
+  void shouldRefuseTheCallWithCancelledWhenTheServerHasCancelledTheAttemptAfterItsTimeout()
+      throws Exception {
+    var configuration = configuration().subtitleExtractionTimeout(Duration.ofNanos(1)).build();
+    try (var running = runningAttempt(configuration, TRACKS)) {
+      assertThat(running.end()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+      assertThat(running.worker.nextResponse().hasCancelSubtitleExtraction()).isTrue();
+
+      var answer = running.report().finish(everyTrackFailed());
+
+      assertEndedWith(answer, Status.Code.CANCELLED);
+    }
+  }
+
+  // Both extracted tracks' documents, a WebVTT document and a font over several chunks each, a
+  // font that failed, and a result whose last track failed.
+  private static CompletableFuture<ReportSubtitleExtractionAttemptResponse> sendFullReport(
+      WorkerSubtitleReportCall call) {
+    return call.document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, ASS_TRACK_WEBVTT)
+        .document(0, SUBTITLE_DOCUMENT_FORMAT_ASS, ASS_TRACK_ORIGINAL)
+        .font(fontHeader(7).setFileName("Gandhi Sans Bold.otf").setMediaType("font/otf"), FONT)
+        .document(1, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, SUBRIP_TRACK_WEBVTT)
+        .document(1, SUBTITLE_DOCUMENT_FORMAT_SUBRIP, SUBRIP_TRACK_ORIGINAL)
+        .header(
+            fontHeader(9)
+                .setMediaType("font/ttf")
+                .setFailure(SubtitleFontFailure.SUBTITLE_FONT_FAILURE_TOO_LARGE))
+        .finish(
+            trackResults(
+                extractedTrack(
+                    ExtractedSubtitleTrack.newBuilder()
+                        .setCueCount(812)
+                        .setLostNotUtf8LineCount(3)
+                        .setLostAssDrawingLineCount(12)),
+                extractedTrack(
+                    ExtractedSubtitleTrack.newBuilder().setCueCount(640).setLostOtherLineCount(2)),
+                failedTrack(SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC)));
+  }
+
+  // What the worker sends after the metadata of a report that breaks one rule.
+  @FunctionalInterface
+  interface BrokenReport {
+
+    void sendAfterTheMetadata(WorkerSubtitleReportCall call);
+  }
+
+  // Gives each lambda its type, which named() cannot infer.
+  private static Arguments broken(String rule, BrokenReport report) {
+    return arguments(named(rule, report));
+  }
+
+  // A report that breaks no rule but the first track's counts.
+  private static Arguments firstTrackBroken(String rule, ExtractedSubtitleTrack.Builder track) {
+    return broken(
+        rule,
+        call ->
+            webVtts(call, 0, 1, 2)
+                .result(
+                    trackResults(
+                        extractedTrack(track), extractedTrackResult(), extractedTrackResult())));
+  }
+
+  private static Arguments changed(
+      String name, UnaryOperator<SubtitleExtractionAttemptReportMetadata.Builder> change) {
+    return arguments(named(name, change));
+  }
+
+  // Ends a report that extracts every track, so the rest of the report breaks no rule.
+  private static WorkerSubtitleReportCall extractEveryTrack(WorkerSubtitleReportCall call) {
+    return webVtts(call, 0, 1, 2).result(everyTrackExtracted());
+  }
+
+  private static WorkerSubtitleReportCall webVtts(WorkerSubtitleReportCall call, int... positions) {
+    for (var position : positions) {
+      call.document(position, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, content("WEBVTT ", 100));
+    }
+
+    return call;
+  }
+
+  private static SubtitleExtractionAttemptResult.Builder everyTrackExtracted() {
+    return trackResults(extractedTrackResult(), extractedTrackResult(), extractedTrackResult());
+  }
+
+  // The domain and the worker contract both name a track's result SubtitleTrackResult.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.SubtitleTrackResult.Builder extractedTrackResult() {
+    return extractedTrack(extractedTrackWithACue());
+  }
+
+  private static ExtractedSubtitleTrack.Builder extractedTrackWithACue() {
+    return ExtractedSubtitleTrack.newBuilder().setCueCount(1);
+  }
+
+  // Every track failed as an image subtitle track, so the report holds no document.
+  private static SubtitleExtractionAttemptResult.Builder everyTrackFailed() {
+    return trackResults(
+        TRACKS.stream()
+            .map(_ -> failedTrack(SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC))
+            .toList());
+  }
+
+  private static List<SubtitleTrackResult> everyTrackFailedResults() {
+    return TRACKS.stream()
+        .map(
+            track ->
+                new SubtitleTrackResult(
+                    track,
+                    new SubtitleTrackOutcome.Failed(
+                        SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC)))
+        .toList();
+  }
+
+  private static SubtitleExtractionAttemptResult.Builder executionFailed() {
+    return attemptFailure(SubtitleExtractionFailure.SUBTITLE_EXTRACTION_FAILURE_EXECUTION_FAILED);
+  }
+
+  private static SubtitleFont failedFont(int streamIndex, SubtitleFontFailureReason reason) {
+    return SubtitleFont.builder()
+        .streamIndex(streamIndex)
+        .outcome(new SubtitleFontOutcome.Failed(reason))
+        .build();
+  }
+
+  private static SubtitleDocumentMetadata.Builder originalHeader(int lengthBytes) {
+    return documentHeader(0, SUBTITLE_DOCUMENT_FORMAT_ASS).setContentLengthBytes(lengthBytes);
+  }
+
+  private static ByteString cue() {
+    return content("cue ", 40);
+  }
+
+  private static ByteString content(String text, int lengthBytes) {
+    return ByteString.copyFromUtf8(text.repeat(lengthBytes / text.length() + 1))
+        .substring(0, lengthBytes);
+  }
+
+  private static Uuid randomId() {
+    return toProto(UUID.randomUUID());
+  }
+
+  private static void assertEndedWith(CompletableFuture<?> answer, Status.Code code) {
+    assertThat(answer)
+        .failsWithin(BOUND)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOfSatisfying(
+            StatusRuntimeException.class,
+            failure -> assertThat(failure.getStatus().getCode()).isEqualTo(code));
+  }
+
+  private static WorkerSessionServerConfiguration.WorkerSessionServerConfigurationBuilder
+      configuration() {
+    return serverConfigurationBuilder()
+        .subtitleReportLimits(
+            SubtitleReportLimits.builder()
+                .documentLengthLimitBytes(DOCUMENT_LENGTH_LIMIT_BYTES)
+                .fontLengthLimitBytes(FONT_LENGTH_LIMIT_BYTES)
+                .build());
+  }
+
+  private RunningAttempt runningAttempt(List<SubtitleExtractionTrack> tracks) throws Exception {
+    return runningAttempt(configuration().build(), tracks);
+  }
+
+  private RunningAttempt runningAttempt(
+      WorkerSessionServerConfiguration configuration, List<SubtitleExtractionTrack> tracks)
+      throws Exception {
+    var server =
+        WorkerSessionServer.builder()
+            .eventPublisher(new CapturingEventPublisher())
+            .configuration(configuration)
+            .segmentStore(new FakeSegmentStore())
+            .meterRegistry(new SimpleMeterRegistry())
+            .build();
+    server.start();
+    return new RunningAttempt(server, tracks);
+  }
+
+  private record ReportCalls(WorkerSubtitleReportCall open, WorkerSubtitleReportCall refused) {}
+
+  // A worker with one unit, which runs the attempt that the extractor sent it.
+  private final class RunningAttempt implements AutoCloseable {
+
+    private final WorkerSessionServer server;
+    private final LoopbackProbeWorker worker;
+    private final SubtitleDocumentStore documents;
+    private final RemoteSubtitleExtractor extractor;
+    private final SubtitleExtractionAttempt attempt;
+    private final BoundedTask<Optional<SubtitleExtractionAttemptEnd>> extraction;
+
+    private RunningAttempt(WorkerSessionServer server, List<SubtitleExtractionTrack> tracks)
+        throws Exception {
+      this.server = server;
+      worker =
+          LoopbackProbeWorker.builder()
+              .port(server.port())
+              .probeVersion(ProbeVersion.CURRENT)
+              .backgroundProbeCapacity(1)
+              .subtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+              .subtitleExtractionCapacity(1)
+              .build();
+      documents =
+          new SubtitleDocumentStore(
+              new SubtitleProperties(tempDir.resolve("subtitles").toString()));
+      var sourceRoot = Files.createDirectories(tempDir.resolve("movies"));
+      extractor =
+          RemoteSubtitleExtractor.builder()
+              .server(server)
+              .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+              .sourceRoot(sourceRoot)
+              .documentStore(documents)
+              .build();
+      attempt =
+          SubtitleExtractionAttempt.builder()
+              .attemptId(UUID.randomUUID())
+              .mediaFileId(UUID.randomUUID())
+              .filepathUri(FilepathCodec.encode(Files.createFile(sourceRoot.resolve("film.mkv"))))
+              .inputs(
+                  new SubtitleExtractionInputs(
+                      SubtitleExtractionFixture.SNAPSHOT,
+                      SubtitleExtractionVersion.CURRENT,
+                      tracks))
+              .build();
+      extraction = BoundedTask.start(() -> extractor.extract(attempt));
+      assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+    }
+
+    private Uuid attemptId() {
+      return toProto(attempt.attemptId());
+    }
+
+    private WorkerSubtitleReportCall report() {
+      return worker.reportSubtitleExtraction(attemptId());
+    }
+
+    // The server refuses the second call of an attempt only once it has admitted the first, so
+    // the call that it refuses shows which call is open.
+    private ReportCalls twoReportCalls() throws Exception {
+      var first = report();
+      var second = report();
+      CompletableFuture.anyOf(first.answer(), second.answer())
+          .exceptionally(_ -> null)
+          .get(BOUND.toSeconds(), TimeUnit.SECONDS);
+      return first.answer().isDone()
+          ? new ReportCalls(second, first)
+          : new ReportCalls(first, second);
+    }
+
+    private Optional<SubtitleExtractionAttemptEnd> end() throws Exception {
+      return extraction.await(BOUND);
+    }
+
+    private ByteString stored(SubtitleAttemptFile file) throws IOException {
+      try (var stream = documents.open(attempt.folder(), file).orElseThrow()) {
+        return ByteString.readFrom(stream);
+      }
+    }
+
+    @Override
+    public void close() throws Exception {
+      try (server;
+          worker) {
+        extraction.close();
+      }
+    }
+  }
+}

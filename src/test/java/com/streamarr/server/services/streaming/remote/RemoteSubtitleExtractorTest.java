@@ -20,7 +20,9 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.server.support.BoundedTask;
@@ -62,9 +64,9 @@ class RemoteSubtitleExtractorTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("extractorsWithoutARequiredPart")
   @DisplayName(
-      "Should refuse to build the extractor when it is given no server, source namespace or"
-          + " source root")
-  void shouldRefuseToBuildTheExtractorWhenItIsGivenNoServerSourceNamespaceOrSourceRoot(
+      "Should refuse to build the extractor when it is given no server, source namespace, source"
+          + " root or document store")
+  void shouldRefuseToBuildTheExtractorWhenItIsGivenNoServerSourceNamespaceSourceRootOrStore(
       BiFunction<WorkerSessionServer, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
           builderWithoutThePart,
       String parameter)
@@ -87,24 +89,39 @@ class RemoteSubtitleExtractorTest {
                     (_, root) ->
                         RemoteSubtitleExtractor.builder()
                             .sourceNamespaceId(SOURCE_NAMESPACE_ID)
-                            .sourceRoot(root))),
+                            .sourceRoot(root)
+                            .documentStore(documentsBeside(root)))),
             "server"),
         arguments(
             named(
                 "no source namespace",
                 without(
                     (server, root) ->
-                        RemoteSubtitleExtractor.builder().server(server).sourceRoot(root))),
+                        RemoteSubtitleExtractor.builder()
+                            .server(server)
+                            .sourceRoot(root)
+                            .documentStore(documentsBeside(root)))),
             "sourceNamespaceId"),
         arguments(
             named(
                 "no source root",
                 without(
-                    (server, _) ->
+                    (server, root) ->
                         RemoteSubtitleExtractor.builder()
                             .server(server)
-                            .sourceNamespaceId(SOURCE_NAMESPACE_ID))),
-            "sourceRoot"));
+                            .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+                            .documentStore(documentsBeside(root)))),
+            "sourceRoot"),
+        arguments(
+            named(
+                "no document store",
+                without(
+                    (server, root) ->
+                        RemoteSubtitleExtractor.builder()
+                            .server(server)
+                            .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+                            .sourceRoot(root))),
+            "documentStore"));
   }
 
   // Gives each lambda its type, which named() cannot infer.
@@ -500,7 +517,13 @@ class RemoteSubtitleExtractorTest {
         .server(server)
         .sourceNamespaceId(SOURCE_NAMESPACE_ID)
         .sourceRoot(sourceRoot())
+        .documentStore(documentsBeside(sourceRoot()))
         .build();
+  }
+
+  private static SubtitleDocumentStore documentsBeside(Path sourceRoot) {
+    return new SubtitleDocumentStore(
+        new SubtitleProperties(sourceRoot.resolveSibling("subtitles").toString()));
   }
 
   private Path sourceRoot() throws IOException {
