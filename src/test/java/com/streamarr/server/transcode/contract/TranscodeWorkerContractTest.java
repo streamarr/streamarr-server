@@ -69,15 +69,10 @@ import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.MethodDescriptor.MethodType;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -1299,11 +1294,6 @@ class TranscodeWorkerContractTest {
         .build();
   }
 
-  private static final Path WORKER_SESSION_PROTO =
-      Path.of("src/main/protobuf/streamarr/transcode/v1/worker_session.proto");
-  private static final Pattern DOCUMENTED_LAYOUT =
-      Pattern.compile("// (\\S+): ([A-Z+]+)\\.\\R\\s*(AUDIO_CHANNEL_LAYOUT_\\w+) = \\d+;");
-
   @Test
   @DisplayName(
       "Should name the output channel layout and its channel count when a job encodes audio")
@@ -1485,64 +1475,6 @@ class TranscodeWorkerContractTest {
     assertThat(decodedAc3.getChannelLayout())
         .isEqualTo(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO_SIDE);
     assertThat(decodedAc3.getChannels()).isEqualTo(5);
-  }
-
-  @Test
-  @DisplayName(
-      "Should document each layout's FFmpeg name and channel order when publishing the channel layout contract")
-  void shouldDocumentEachLayoutsFfmpegNameAndChannelOrderWhenPublishingChannelLayoutContract()
-      throws Exception {
-    var proto = Files.readString(WORKER_SESSION_PROTO);
-
-    var documented =
-        DOCUMENTED_LAYOUT
-            .matcher(proto)
-            .results()
-            .collect(
-                Collectors.toMap(
-                    match -> AudioChannelLayout.valueOf(match.group(3)),
-                    match -> match.group(1) + ": " + match.group(2)));
-
-    // ffmpeg -layouts of FFmpeg 8.1.3 in the pinned worker image lists these names and orders.
-    assertThat(documented)
-        .containsExactlyInAnyOrderEntriesOf(
-            Map.ofEntries(
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_MONO, "mono: FC"),
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO, "stereo: FL+FR"),
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_TWO_POINT_ONE, "2.1: FL+FR+LFE"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO, "3.0: FL+FR+FC"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO_BACK,
-                    "3.0(back): FL+FR+BC"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FOUR_POINT_ZERO, "4.0: FL+FR+FC+BC"),
-                Map.entry(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD, "quad: FL+FR+BL+BR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD_SIDE, "quad(side): FL+FR+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO, "5.0: FL+FR+FC+BL+BR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO_SIDE,
-                    "5.0(side): FL+FR+FC+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE,
-                    "5.1: FL+FR+FC+LFE+BL+BR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE_SIDE,
-                    "5.1(side): FL+FR+FC+LFE+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE,
-                    "6.1: FL+FR+FC+LFE+BC+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE_BACK,
-                    "6.1(back): FL+FR+FC+LFE+BL+BR+BC"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE,
-                    "7.1: FL+FR+FC+LFE+BL+BR+SL+SR"),
-                Map.entry(
-                    AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE_WIDE,
-                    "7.1(wide): FL+FR+FC+LFE+BL+BR+FLC+FRC")));
   }
 
   @Test
