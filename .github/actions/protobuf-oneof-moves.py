@@ -2,10 +2,13 @@
 """Reject a Protobuf field that a pull request moves into, out of or between oneofs.
 
 buf.yaml leaves FIELD_SAME_ONEOF out of buf's breaking-change check, because that rule also
-rejects the one move that loses no data: a field that was in no oneof joins a new oneof whose
-other members are all new. Any other move lets a peer on the base contract and a peer on this
-contract disagree about which fields exclude each other, and the peer that excludes more drops a
-field that the other sent.
+rejects a move that drops no field: a field that was in no oneof joins a new oneof whose other
+members are all new. This check admits that move and rejects every other one. Most other moves
+let a peer on the base contract and a peer on this contract disagree about which fields exclude
+each other, and the peer that excludes more drops a field that the other sent.
+
+The admitted move gives a field without presence explicit presence, as `optional` does: a peer on
+the base contract leaves the field's zero off the wire, and this contract reads the oneof as unset.
 """
 
 import json
@@ -73,7 +76,7 @@ def members(message):
 
 
 def refusal(number, before, after):
-    """Say why the field's move loses data, or return None when it joins a new oneof alone."""
+    """Say why the check refuses the move, or return None when the field joins a new oneof alone."""
     old, new = before[number][1], after[number][1]
     if new is None:
         return (f"left the oneof {old}. A message that sets it beside another member of {old} "

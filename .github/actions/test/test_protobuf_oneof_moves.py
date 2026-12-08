@@ -1,4 +1,4 @@
-"""Admit a field's move into a oneof only when no peer of the base contract loses data."""
+"""Admit a field's move into a oneof only when no peer drops a field that another peer sent."""
 
 import os
 from pathlib import Path

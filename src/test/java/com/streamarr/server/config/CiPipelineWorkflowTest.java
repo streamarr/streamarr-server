@@ -646,11 +646,10 @@ class CiPipelineWorkflowTest {
 
   @Test
   @DisplayName(
-      "Should check oneof moves against the same base right after buf's check when a pull request"
-          + " changes the Protobuf contract")
-  void
-      shouldCheckOneofMovesAgainstTheSameBaseRightAfterBufsCheckWhenAPullRequestChangesTheProtobufContract()
-          throws Exception {
+      "Should check oneof moves against the same base right after buf's check when a pull request's"
+          + " checks run")
+  void shouldCheckOneofMovesAgainstTheSameBaseRightAfterBufsCheckWhenAPullRequestsChecksRun()
+      throws Exception {
     var comparison = step("contracts", "Detect breaking Protobuf changes");
 
     assertThat(comparison).containsEntry("if", "github.event_name == 'pull_request'");
