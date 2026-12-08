@@ -989,10 +989,8 @@ message StartSubtitleExtractionCommand {
 }
 
 // This message asks for one subtitle extraction attempt, which extracts the
-// listed text subtitle tracks of one media file (ADR 0097). The worker extracts
-// all of the media file's listed streams in one pass over the file, and reads
-// the file again only without a stream that failed a pass. It reads each
-// subtitle file by itself, and answers with one
+// listed text subtitle tracks of one media file (ADR 0097). The worker reads
+// each subtitle file by itself, and answers with one
 // ReportSubtitleExtractionAttempt call.
 message SubtitleExtractionRequest {
   // The server sends a new, non-nil value for every attempt.
@@ -1000,7 +998,12 @@ message SubtitleExtractionRequest {
   // This field names the requested subtitle extraction version. Zero is
   // invalid.
   uint32 subtitle_extraction_version = 2;
-  // This field names the media file. The server always sets it.
+  // This field names the media file. The server always sets it. The worker
+  // extracts all of the file's listed streams in one pass over the file. It
+  // makes a further pass only after a pass in which a stream failed, and
+  // leaves out of it every stream that failed an earlier pass of the attempt.
+  // An attempt therefore makes at most one more pass than it has failed
+  // streams. Each track's result states the outcome of its own stream.
   MediaSourceRef source = 3;
   // This field lists each track to extract once: no two tracks share a track
   // number or a track source. It holds from 1 to 256 tracks, so that the
