@@ -47,6 +47,7 @@ import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.TranscodeMode;
 import com.streamarr.transcode.v1.Uuid;
@@ -433,6 +434,30 @@ final class LiveWorkerConnectionRegistry {
   /** The subtitle extraction attempts of the worker sessions that this registry connects. */
   SubtitleExtractionAttempts subtitleExtractions() {
     return subtitleExtractions;
+  }
+
+  SubtitleReportLimits subtitleReportLimits() {
+    return subtitleReportLimits;
+  }
+
+  /**
+   * Decides whether a report call may report the subtitle extraction attempt that its metadata
+   * names: an attempt of the authenticated worker's live session that no other call reports.
+   */
+  SubtitleReportAdmission admitSubtitleReport(
+      UUID authenticatedWorkerId,
+      SubtitleExtractionAttemptReportMetadata metadata,
+      Consumer<Status> endReportCall) {
+    var connection = connections.get(authenticatedWorkerId);
+    if (connection == null
+        || !connection.isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker())) {
+      return new SubtitleReportAdmission.NotOwned();
+    }
+
+    return subtitleExtractions.admitReport(
+        connection.workerSessionId(),
+        fromProto(metadata.getSubtitleExtractionAttemptId()),
+        endReportCall);
   }
 
   /**

@@ -1,8 +1,10 @@
 package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import java.io.OutputStream;
 import java.util.List;
 
 /**
@@ -12,4 +14,10 @@ import java.util.List;
 record SubtitleReportTarget(
     List<SubtitleExtractionTrack> tracks,
     SubtitleDocumentStore store,
-    SubtitleAttemptFolder folder) {}
+    SubtitleAttemptFolder folder) {
+
+  /** Creates the file in the attempt's folder. The caller closes the stream. */
+  OutputStream create(SubtitleAttemptFile file) {
+    return store.create(folder, file);
+  }
+}

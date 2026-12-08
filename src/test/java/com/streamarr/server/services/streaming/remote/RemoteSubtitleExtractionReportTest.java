@@ -711,6 +711,22 @@ class RemoteSubtitleExtractionReportTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should end the call with INTERNAL and leave the attempt untaken when the server cannot store"
+          + " a document")
+  void shouldEndTheCallWithInternalAndLeaveTheAttemptUntakenWhenTheServerCannotStoreADocument()
+      throws Exception {
+    // A file where the store keeps its folders.
+    Files.createFile(tempDir.resolve("subtitles"));
+    try (var running = runningAttempt(TRACKS)) {
+      var answer = webVtts(running.report(), 0).halfClose();
+
+      assertEndedWith(answer, Status.Code.INTERNAL);
+      assertThat(running.end()).isEmpty();
+    }
+  }
+
   // Both extracted tracks' documents, a WebVTT document and a font over several chunks each, a
   // font that failed, and a result whose last track failed.
   private static CompletableFuture<ReportSubtitleExtractionAttemptResponse> sendFullReport(
