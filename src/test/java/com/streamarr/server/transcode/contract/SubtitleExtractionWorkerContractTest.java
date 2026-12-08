@@ -105,8 +105,8 @@ class SubtitleExtractionWorkerContractTest {
     assertThat(List.of(documentLimit, fontLimit))
         .extracting(SubtitleExtractionWorkerContractTest::wireShape)
         .containsExactly(
-            tuple("subtitle_document_length_limit_bytes", 8, "UINT64", "singular"),
-            tuple("subtitle_font_length_limit_bytes", 9, "UINT64", "singular"));
+            tuple("subtitle_document_length_limit_bytes", 8, "UINT64", "optional"),
+            tuple("subtitle_font_length_limit_bytes", 9, "UINT64", "optional"));
   }
 
   @Test

@@ -480,8 +480,8 @@ message WorkerSessionAccepted {
   uint32 keyframe_limit = 5;
   uint32 measured_keyframe_interval_limit = 6;
   uint64 probe_result_length_limit_bytes = 7;
-  uint64 subtitle_document_length_limit_bytes = 8;
-  uint64 subtitle_font_length_limit_bytes = 9;
+  optional uint64 subtitle_document_length_limit_bytes = 8;
+  optional uint64 subtitle_font_length_limit_bytes = 9;
 }
 
 message StartVariantCommand {
