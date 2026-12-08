@@ -569,7 +569,8 @@ class DefaultTrackRankingTest {
     return Stream.of(
         new LanguageTags(Optional.of("sco"), Optional.of("gsw")),
         new LanguageTags(Optional.empty(), Optional.of("gsw")),
-        new LanguageTags(Optional.of("und"), Optional.of("gsw")));
+        new LanguageTags(Optional.of("und"), Optional.of("gsw")),
+        new LanguageTags(Optional.of("pt-BR"), Optional.of("pt-PT")));
   }
 
   static Stream<LanguageTags> tagsOfOneLanguage() {
@@ -577,6 +578,7 @@ class DefaultTrackRankingTest {
         new LanguageTags(Optional.of("en"), Optional.of("eng")),
         new LanguageTags(Optional.of("fre"), Optional.of("fra")),
         new LanguageTags(Optional.of("gsw"), Optional.of("GSW")),
+        new LanguageTags(Optional.of("pt-BR"), Optional.of("pt_br")),
         new LanguageTags(Optional.empty(), Optional.of("und")),
         new LanguageTags(Optional.empty(), Optional.empty()));
   }
