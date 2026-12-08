@@ -148,6 +148,8 @@ subtitle-extraction:
   timeout: ${SUBTITLE_EXTRACTION_TIMEOUT:6h}
   document-length-limit-bytes: ${SUBTITLE_DOCUMENT_LENGTH_LIMIT_BYTES:33554432}
   font-length-limit-bytes: ${SUBTITLE_FONT_LENGTH_LIMIT_BYTES:67108864}
+  # Once ready, the server requests the extraction of every probed file without a current one.
+  backfill-at-startup: ${SUBTITLE_EXTRACTION_BACKFILL_AT_STARTUP:true}
 
 # CPU-heavy work, such as decoding and resizing images, holds one of these permits while it runs.
 # Primary work gets a freed permit before background work. 0 means one per available processor.

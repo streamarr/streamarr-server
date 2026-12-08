@@ -1,0 +1,162 @@
+package com.streamarr.server.services.subtitle;
+
+import com.streamarr.server.domain.media.ProbedMediaFile;
+import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.properties.SubtitleExtractionProperties;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.ProbedMediaFileRepository;
+import com.streamarr.server.repositories.media.SubtitleExtractionPriorityRepository;
+import com.streamarr.server.services.audit.SystemWork;
+import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import lombok.Builder;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+/**
+ * Requests the subtitle extractions that no stored probe outcome requested, and moves a played
+ * file's extraction ahead of the rest. The work runs on threads of its own, so neither startup nor
+ * a stream session waits for it, and each run counts its outcome.
+ */
+@Slf4j
+@Component
+@Builder
+@RequiredArgsConstructor
+public class SubtitleExtractionQueue implements AutoCloseable {
+
+  static final String BACKFILLS_METRIC = "streamarr.subtitles.extraction_backfills";
+  static final String MOVES_METRIC = "streamarr.subtitles.extraction_moves";
+  static final int PAGE_SIZE = 100;
+  // PostgreSQL orders every other UUID after this one.
+  private static final UUID BEFORE_EVERY_ID = new UUID(0, 0);
+  // A cancelled run ends within milliseconds and then counts its outcome. Without this wait the
+  // meter registry, which closes after the queue, could close before the count.
+  private static final Duration CLOSE_BOUND = Duration.ofSeconds(1);
+
+  private final SubtitleExtractionRequester requester;
+  private final ProbedMediaFileRepository probedFiles;
+  private final MediaFileRepository mediaFiles;
+  private final SubtitleExtractionPriorityRepository priorities;
+  private final SubtitleExtractionProperties properties;
+  private final MeterRegistry meterRegistry;
+  private final ExecutorService work =
+      SystemWork.newExecutorRunningAsSystemActor("subtitle-extraction-queue-");
+
+  /**
+   * Once the server is ready, requests at the backfill priority the extraction of each media file
+   * whose successful stored probe outcome no stored extraction read, unless the settings turn the
+   * backfill off.
+   */
+  @EventListener(ApplicationReadyEvent.class)
+  public void backfill() {
+    if (properties.backfillAtStartup()) {
+      runAside(BACKFILLS_METRIC, this::backfillOutcome);
+    }
+  }
+
+  /**
+   * Requests the played file's extraction when it is needed and moves it ahead of every other
+   * extraction.
+   */
+  @EventListener
+  public void onPlayableMediaFileRequested(PlayableMediaFileRequestedEvent event) {
+    var mediaFileId = event.mediaFileId();
+    runAside(MOVES_METRIC, () -> moveAhead(mediaFileId));
+  }
+
+  private void runAside(String metric, Supplier<String> run) {
+    try {
+      work.execute(() -> count(metric, run.get()));
+    } catch (RejectedExecutionException _) {
+      // The server is shutting down.
+      count(metric, "cancelled");
+    }
+  }
+
+  // Each page starts after the last file of the page before it. A failure ends the backfill: a file
+  // it did not reach gets its extraction at its next probe, when a stream session requests it, or
+  // at the next startup.
+  private String backfillOutcome() {
+    try {
+      var after = BEFORE_EVERY_ID;
+      List<ProbedMediaFile> page;
+      do {
+        page = probedFiles.findPageAfter(after, PAGE_SIZE);
+        for (var file : page) {
+          if (work.isShutdown()) {
+            return "cancelled";
+          }
+
+          requester.requestIfNeeded(
+              file.mediaFileId(), file.filepathUri(), SubtitleExtractionPriority.BACKFILL);
+          after = file.mediaFileId();
+        }
+      } while (page.size() == PAGE_SIZE);
+      return "completed";
+    } catch (RuntimeException failure) {
+      return failedUnlessCancelled("finish the subtitle extraction backfill", failure);
+    }
+  }
+
+  // A scheduled extraction keeps the priority of its first request, so a needed extraction is
+  // raised after its request.
+  private String moveAhead(UUID mediaFileId) {
+    try {
+      var mediaFile = mediaFiles.findById(mediaFileId);
+      if (mediaFile.isEmpty()
+          || !requester.requestIfNeeded(
+              mediaFileId,
+              mediaFile.get().getFilepathUri(),
+              SubtitleExtractionPriority.STREAM_SESSION)) {
+        return "not_needed";
+      }
+
+      priorities.tryRaisePriority(mediaFileId, SubtitleExtractionPriority.STREAM_SESSION);
+      return "moved";
+    } catch (RuntimeException failure) {
+      return failedUnlessCancelled(
+          "move the subtitle extraction of media file " + mediaFileId + " ahead", failure);
+    }
+  }
+
+  // A run that fails after close shut the executor down counts as cancelled, because close ends a
+  // run by interrupting it.
+  private String failedUnlessCancelled(String run, RuntimeException failure) {
+    if (work.isShutdown()) {
+      return "cancelled";
+    }
+
+    log.warn("Could not {}", run, failure);
+    return "failed";
+  }
+
+  private void count(String metric, String outcome) {
+    meterRegistry.counter(metric, "outcome", outcome).increment();
+  }
+
+  /**
+   * Interrupts every run already started, so a shutdown never waits for a database call, and
+   * returns once they have ended or after one second. Later requests start no run.
+   */
+  @Override
+  public void close() {
+    work.shutdownNow();
+    try {
+      if (!work.awaitTermination(CLOSE_BOUND.toMillis(), TimeUnit.MILLISECONDS)) {
+        log.warn("A subtitle extraction queue run still ran {} after its interrupt", CLOSE_BOUND);
+      }
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+}

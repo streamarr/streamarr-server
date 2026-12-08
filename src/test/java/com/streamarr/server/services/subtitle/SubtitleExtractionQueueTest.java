@@ -1,0 +1,360 @@
+package com.streamarr.server.services.subtitle;
+
+import static com.streamarr.server.domain.task.SubtitleExtractionPriority.BACKFILL;
+import static com.streamarr.server.domain.task.SubtitleExtractionPriority.STREAM_SESSION;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.SNAPSHOT;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
+import static com.streamarr.server.services.subtitle.SubtitleExtractionQueue.BACKFILLS_METRIC;
+import static com.streamarr.server.services.subtitle.SubtitleExtractionQueue.MOVES_METRIC;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.ProbedMediaFile;
+import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakeProbedMediaFileRepository;
+import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
+import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
+import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.properties.SubtitleExtractionProperties;
+import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
+import com.streamarr.server.services.probe.PersistedProbeReader;
+import com.streamarr.server.support.SignallingMeterRegistry;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Subtitle extraction queue")
+class SubtitleExtractionQueueTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(10);
+
+  private final FakeMediaFileContainerInfoRepository outcomes =
+      new FakeMediaFileContainerInfoRepository();
+  private final FakeSubtitleExtractionRepository extractions =
+      new FakeSubtitleExtractionRepository();
+  private final FakeSubtitleExtractionScheduler scheduler = new FakeSubtitleExtractionScheduler();
+  private final FakeProbedMediaFileRepository probedFiles = new FakeProbedMediaFileRepository();
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final SignallingMeterRegistry meters = new SignallingMeterRegistry();
+  private final SubtitleExtractionInputsReader inputs =
+      new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes));
+  private SubtitleExtractionQueue queue = queueBuilder().build();
+
+  @AfterEach
+  void closeQueue() {
+    queue.close();
+  }
+
+  @Nested
+  @DisplayName("Startup backfill")
+  class Backfill {
+
+    @Test
+    @DisplayName(
+        "Should request each probed file's extraction at the backfill priority when the file has"
+            + " no current extraction")
+    void
+        shouldRequestEachProbedFilesExtractionAtTheBackfillPriorityWhenTheFileHasNoCurrentExtraction() {
+      var unextracted = probedFile();
+      var otherUnextracted = probedFile();
+      var extracted = extractedFile();
+
+      queue.backfill();
+      meters.awaitCounted("completed");
+
+      assertThat(scheduler.scheduledFor(unextracted.mediaFileId()))
+          .contains(scheduledAt(unextracted, BACKFILL));
+      assertThat(scheduler.scheduledFor(otherUnextracted.mediaFileId()))
+          .contains(scheduledAt(otherUnextracted, BACKFILL));
+      assertThat(scheduler.scheduledFor(extracted.mediaFileId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should request the extraction of every probed file when the probed files fill more than"
+            + " one page")
+    void shouldRequestTheExtractionOfEveryProbedFileWhenTheProbedFilesFillMoreThanOnePage() {
+      var files =
+          IntStream.rangeClosed(0, SubtitleExtractionQueue.PAGE_SIZE)
+              .mapToObj(_ -> probedFile())
+              .toList();
+
+      queue.backfill();
+      meters.awaitCounted("completed");
+
+      assertThat(files)
+          .hasSize(SubtitleExtractionQueue.PAGE_SIZE + 1)
+          .allSatisfy(file -> assertThat(priorityOf(file)).contains(BACKFILL));
+    }
+
+    @Test
+    @DisplayName("Should request no extraction when the setting turns the startup backfill off")
+    void shouldRequestNoExtractionWhenTheSettingTurnsTheStartupBackfillOff() {
+      var unextracted = probedFile();
+      replaceQueue(
+          queueBuilder()
+              .properties(SubtitleExtractionProperties.builder().backfillAtStartup(false).build()));
+
+      queue.backfill();
+      queue.close();
+
+      assertThat(scheduler.scheduledFor(unextracted.mediaFileId())).isEmpty();
+      assertThat(meters.find(BACKFILLS_METRIC).counters()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should end the backfill as failed when a page of probed files cannot be read")
+    void shouldEndTheBackfillAsFailedWhenAPageOfProbedFilesCannotBeRead() {
+      replaceQueue(
+          queueBuilder()
+              .probedFiles(
+                  (_, _) -> {
+                    throw new IllegalStateException("The database refused the read");
+                  }));
+
+      queue.backfill();
+      meters.awaitCounted("failed");
+
+      assertThat(countOf(BACKFILLS_METRIC, "failed")).isOne();
+    }
+
+    @Test
+    @DisplayName("Should request no further extraction when the queue closes during the backfill")
+    void shouldRequestNoFurtherExtractionWhenTheQueueClosesDuringTheBackfill()
+        throws InterruptedException {
+      probedFile();
+      probedFile();
+      var requested = new CopyOnWriteArrayList<UUID>();
+      var requesting = new CountDownLatch(1);
+      replaceQueue(
+          queueBuilder()
+              .requester(
+                  requesterWith(
+                      (request, _) -> {
+                        requested.add(request.mediaFileId());
+                        requesting.countDown();
+                        awaitInterrupt();
+                      })));
+
+      queue.backfill();
+      await(requesting);
+      queue.close();
+      meters.awaitCounted("cancelled");
+
+      assertThat(requested).hasSize(1);
+      assertThat(countOf(BACKFILLS_METRIC, "cancelled")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should end the backfill as cancelled when the queue closes while a page of probed files"
+            + " is read")
+    void shouldEndTheBackfillAsCancelledWhenTheQueueClosesWhileAPageOfProbedFilesIsRead()
+        throws InterruptedException {
+      var reading = new CountDownLatch(1);
+      replaceQueue(
+          queueBuilder()
+              .probedFiles(
+                  (_, _) -> {
+                    reading.countDown();
+                    awaitInterrupt();
+                    throw new IllegalStateException("The read ended at the interrupt");
+                  }));
+
+      queue.backfill();
+      await(reading);
+      queue.close();
+      meters.awaitCounted("cancelled");
+
+      assertThat(countOf(BACKFILLS_METRIC, "cancelled")).isOne();
+      assertThat(countOf(BACKFILLS_METRIC, "failed")).isZero();
+    }
+  }
+
+  @Nested
+  @DisplayName("Move ahead for playback")
+  class MoveAhead {
+
+    @Test
+    @DisplayName(
+        "Should raise the file's queued extraction to the stream session priority when a stream"
+            + " session requests the file")
+    void
+        shouldRaiseTheFilesQueuedExtractionToTheStreamSessionPriorityWhenAStreamSessionRequestsTheFile() {
+      var file = probedFile();
+      queue.backfill();
+      meters.awaitCounted("completed");
+
+      queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
+      meters.awaitCounted("moved");
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId()))
+          .contains(scheduledAt(file, STREAM_SESSION));
+    }
+
+    @Test
+    @DisplayName(
+        "Should schedule the file's extraction at the stream session priority when none is"
+            + " scheduled")
+    void shouldScheduleTheFilesExtractionAtTheStreamSessionPriorityWhenNoneIsScheduled() {
+      var file = probedFile();
+
+      queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
+      meters.awaitCounted("moved");
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId()))
+          .contains(scheduledAt(file, STREAM_SESSION));
+    }
+
+    @Test
+    @DisplayName("Should schedule nothing when the file has a current extraction")
+    void shouldScheduleNothingWhenTheFileHasACurrentExtraction() {
+      var file = extractedFile();
+
+      queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
+      meters.awaitCounted("not_needed");
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should schedule nothing when the media file was removed")
+    void shouldScheduleNothingWhenTheMediaFileWasRemoved() {
+      var file = probedFile();
+      mediaFiles.deleteById(file.mediaFileId());
+
+      queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
+      meters.awaitCounted("not_needed");
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should count the move as failed when the extraction cannot be raised")
+    void shouldCountTheMoveAsFailedWhenTheExtractionCannotBeRaised() {
+      var file = probedFile();
+      replaceQueue(
+          queueBuilder()
+              .priorities(
+                  (_, _) -> {
+                    throw new IllegalStateException("The scheduler table is unavailable");
+                  }));
+
+      queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
+      meters.awaitCounted("failed");
+
+      assertThat(countOf(MOVES_METRIC, "failed")).isOne();
+    }
+
+    @Test
+    @DisplayName("Should schedule nothing when a stream session requests the file after close")
+    void shouldScheduleNothingWhenAStreamSessionRequestsTheFileAfterClose() {
+      var file = probedFile();
+      queue.close();
+
+      queue.onPlayableMediaFileRequested(new PlayableMediaFileRequestedEvent(file.mediaFileId()));
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId())).isEmpty();
+      assertThat(countOf(MOVES_METRIC, "cancelled")).isOne();
+    }
+  }
+
+  private SubtitleExtractionQueue.SubtitleExtractionQueueBuilder queueBuilder() {
+    return SubtitleExtractionQueue.builder()
+        .requester(requesterWith(scheduler))
+        .probedFiles(probedFiles)
+        .mediaFiles(mediaFiles)
+        .priorities(scheduler)
+        .properties(SubtitleExtractionProperties.builder().build())
+        .meterRegistry(meters);
+  }
+
+  private SubtitleExtractionRequester requesterWith(SubtitleExtractionRequests requests) {
+    return SubtitleExtractionRequester.builder()
+        .inputs(inputs)
+        .extractions(extractions)
+        .requests(requests)
+        .build();
+  }
+
+  private void replaceQueue(SubtitleExtractionQueue.SubtitleExtractionQueueBuilder builder) {
+    queue.close();
+    queue = builder.build();
+  }
+
+  /** A media file whose stored outcome lists one SubRip stream and that has no extraction. */
+  private ProbedMediaFile probedFile() {
+    var mediaFile =
+        MediaFile.builder().filepathUri("file:///library/" + UUID.randomUUID() + ".mkv").build();
+    mediaFile.setId(UUID.randomUUID());
+    mediaFiles.save(mediaFile);
+    assertThat(
+            outcomes.publish(
+                probedWith(mediaFile.getId(), SNAPSHOT, subtitleStream(2, "subrip", "eng"))))
+        .isTrue();
+    extractions.storeProbeOutcome(mediaFile.getId(), SNAPSHOT);
+    var file = new ProbedMediaFile(mediaFile.getId(), mediaFile.getFilepathUri());
+    probedFiles.add(file);
+    return file;
+  }
+
+  private ProbedMediaFile extractedFile() {
+    var file = probedFile();
+    var current = inputs.inputsOf(file.mediaFileId()).orElseThrow();
+    assertThat(
+            extractions.publish(
+                SubtitleExtractionFixture.withoutTracksBuilder(file.mediaFileId())
+                    .inputsDigest(current.digest())
+                    .build()))
+        .isTrue();
+    return file;
+  }
+
+  private static Scheduled scheduledAt(ProbedMediaFile file, SubtitleExtractionPriority priority) {
+    return new Scheduled(
+        SubtitleExtractionTaskRequest.builder()
+            .mediaFileId(file.mediaFileId())
+            .filepathUri(file.filepathUri())
+            .snapshot(SNAPSHOT)
+            .build(),
+        priority);
+  }
+
+  private Optional<SubtitleExtractionPriority> priorityOf(ProbedMediaFile file) {
+    return scheduler.scheduledFor(file.mediaFileId()).map(Scheduled::priority);
+  }
+
+  private double countOf(String metric, String outcome) {
+    return meters.counter(metric, "outcome", outcome).count();
+  }
+
+  private static void await(CountDownLatch latch) throws InterruptedException {
+    assertThat(latch.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+  }
+
+  // Holds the queue's thread until close interrupts it, and keeps the thread's interrupt.
+  private static void awaitInterrupt() {
+    try {
+      if (!new CountDownLatch(1).await(BOUND.toSeconds(), TimeUnit.SECONDS)) {
+        throw new IllegalStateException("Close never interrupted the queue's thread");
+      }
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+}
