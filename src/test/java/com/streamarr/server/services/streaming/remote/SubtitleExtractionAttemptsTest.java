@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
@@ -21,6 +22,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -34,6 +38,7 @@ class SubtitleExtractionAttemptsTest {
   private static final UUID FIRST_VISITED_SESSION = new UUID(0, 0);
   private static final UUID LATER_VISITED_SESSION = new UUID(0, 1);
   private static final Duration NO_TIMEOUT_IN_THE_TEST = Duration.ofHours(1);
+  private static final Duration BOUND = Duration.ofSeconds(5);
 
   private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
   private final SubtitleExtractionAttempts attempts =
@@ -176,6 +181,46 @@ class SubtitleExtractionAttemptsTest {
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
   }
 
+  @Test
+  @DisplayName(
+      "Should end the worker session's attempts without waiting when a start command's send is"
+          + " held")
+  void shouldEndTheWorkerSessionsAttemptsWithoutWaitingWhenAStartCommandsSendIsHeld()
+      throws Exception {
+    var send = new HeldSend(true);
+    attempts.connect(WORKER_SESSION_ID, registration(1), send);
+
+    try (var start = BoundedTask.start(() -> attempts.start(request(UUID.randomUUID()).build()))) {
+      assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
+
+      BoundedTask.runWithin(BOUND, () -> attempts.disconnect(WORKER_SESSION_ID));
+      send.released.countDown();
+
+      assertThat(start.await(BOUND).orElseThrow().awaitEnd()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should start no attempt on a worker session that ended while another session's start"
+          + " command was held")
+  void shouldStartNoAttemptOnAWorkerSessionThatEndedWhileAnotherSessionsStartCommandWasHeld()
+      throws Exception {
+    var send = new HeldSend(false);
+    attempts.connect(FIRST_VISITED_SESSION, registration(1), send);
+    attempts.connect(LATER_VISITED_SESSION, registration(1), commands::add);
+
+    try (var start = BoundedTask.start(() -> attempts.start(request(UUID.randomUUID()).build()))) {
+      assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
+      attempts.disconnect(LATER_VISITED_SESSION);
+      send.released.countDown();
+
+      assertThat(start.await(BOUND)).isEmpty();
+    }
+
+    assertThat(commands).isEmpty();
+  }
+
   private SubtitleExtractionCapacity currentCapacity() {
     return attempts.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT);
   }
@@ -192,6 +237,30 @@ class SubtitleExtractionAttemptsTest {
                 .addSourceNamespaceIds(toProto(SOURCE_NAMESPACE_ID))
                 .addSubtitleExtractionVersions(SubtitleExtractionVersion.CURRENT))
         .build();
+  }
+
+  // Holds the first command's send until the test releases it, then reports it sent or not.
+  private static final class HeldSend implements Predicate<EstablishWorkerSessionResponse> {
+
+    private final CountDownLatch entered = new CountDownLatch(1);
+    private final CountDownLatch released = new CountDownLatch(1);
+    private final boolean sent;
+
+    private HeldSend(boolean sent) {
+      this.sent = sent;
+    }
+
+    @Override
+    public boolean test(EstablishWorkerSessionResponse command) {
+      entered.countDown();
+      try {
+        released.await();
+        return sent;
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+        return false;
+      }
+    }
   }
 
   // A worker call that died, before the registry processes its disconnect: every send fails.

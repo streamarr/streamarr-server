@@ -138,7 +138,38 @@ final class SubtitleExtractionAttempts {
       return new SubtitleExtractionCapacity(capacity - attempts.size(), (int) waited);
     }
 
-    private synchronized Optional<Running> tryStart(SubtitleExtractionRequest request) {
+    // Sends outside this session's monitor, so the session's end never waits behind a send.
+    private Optional<Running> tryStart(SubtitleExtractionRequest request) {
+      var reserved = reserve(request);
+      if (reserved.isEmpty()) {
+        return Optional.empty();
+      }
+
+      var attempt = reserved.get();
+      // Armed before the send, so a stalled send counts against the timeout.
+      attempt.timeOutAfter(timeoutNanos);
+      var sent =
+          commands.test(
+              EstablishWorkerSessionResponse.newBuilder()
+                  .setStartSubtitleExtraction(
+                      StartSubtitleExtractionCommand.newBuilder()
+                          .setTarget(worker)
+                          .setRequest(request))
+                  .build());
+      if (!sent) {
+        release(attempt);
+        return Optional.empty();
+      }
+
+      synchronized (this) {
+        attempt.delivered = true;
+      }
+
+      sendCancelIfStopped(attempt);
+      return Optional.of(attempt);
+    }
+
+    private synchronized Optional<Attempt> reserve(SubtitleExtractionRequest request) {
       var attemptId = fromProto(request.getSubtitleExtractionAttemptId());
       if (ended
           || !runs(
@@ -150,30 +181,31 @@ final class SubtitleExtractionAttempts {
 
       var attempt = new Attempt(this, attemptId);
       attempts.put(attemptId, attempt);
-      var sent =
-          commands.test(
-              EstablishWorkerSessionResponse.newBuilder()
-                  .setStartSubtitleExtraction(
-                      StartSubtitleExtractionCommand.newBuilder()
-                          .setTarget(worker)
-                          .setRequest(request))
-                  .build());
-      // The worker never got the start, so its unit is free and the attempt is untaken.
-      if (!sent) {
-        attempts.remove(attemptId);
-        return Optional.empty();
-      }
-
-      attempt.timeOutAfter(timeoutNanos);
       return Optional.of(attempt);
     }
 
-    private synchronized void cancel(Attempt attempt) {
-      if (attempts.get(attempt.id) != attempt) {
-        return;
+    // The worker never got the start, so its unit is free and the attempt is untaken, even after
+    // the timeout passed.
+    private synchronized void release(Attempt attempt) {
+      attempts.remove(attempt.id, attempt);
+      attempt.end.complete(Optional.empty());
+    }
+
+    // Sends one cancel, and only after the start, once the server stopped waiting for the attempt.
+    private void sendCancelIfStopped(Attempt attempt) {
+      cancelCommand(attempt).ifPresent(commands::test);
+    }
+
+    private synchronized Optional<EstablishWorkerSessionResponse> cancelCommand(Attempt attempt) {
+      if (!attempt.delivered
+          || attempt.cancelled
+          || !attempt.end.isDone()
+          || attempts.get(attempt.id) != attempt) {
+        return Optional.empty();
       }
 
-      commands.test(
+      attempt.cancelled = true;
+      return Optional.of(
           EstablishWorkerSessionResponse.newBuilder()
               .setCancelSubtitleExtraction(
                   CancelSubtitleExtractionCommand.newBuilder()
@@ -205,6 +237,9 @@ final class SubtitleExtractionAttempts {
     private final UUID id;
     private final CompletableFuture<Optional<SubtitleExtractionAttemptEnd>> end =
         new CompletableFuture<>();
+    // Guarded by the session's monitor.
+    private boolean delivered;
+    private boolean cancelled;
 
     private Attempt(ExtractingSession session, UUID id) {
       this.session = session;
@@ -228,9 +263,8 @@ final class SubtitleExtractionAttempts {
 
     // The worker applies no deadline of its own. A timed-out attempt counts as a failed attempt.
     private void timeOut() {
-      if (end.complete(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()))) {
-        session.cancel(this);
-      }
+      end.complete(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+      session.sendCancelIfStopped(this);
     }
 
     @Override
@@ -244,9 +278,8 @@ final class SubtitleExtractionAttempts {
 
     @Override
     public void stopWaiting() {
-      if (end.complete(Optional.empty())) {
-        session.cancel(this);
-      }
+      end.complete(Optional.empty());
+      session.sendCancelIfStopped(this);
     }
   }
 }
