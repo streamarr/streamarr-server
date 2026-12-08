@@ -235,12 +235,12 @@ class SubtitleExtractionAttemptsTest {
       assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
 
       var admission = attempts.admitReport(WORKER_SESSION_ID, attemptId, _ -> {});
-      send.released.countDown();
 
       assertThat(admission)
           .isInstanceOfSatisfying(
               SubtitleReportAdmission.Admitted.class,
               admitted -> assertThat(admitted.attempt().end(Optional.of(reported))).isTrue());
+      send.released.countDown();
       assertThat(start.await(BOUND).orElseThrow().awaitEnd()).contains(reported);
     }
   }
