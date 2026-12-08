@@ -16,7 +16,8 @@ public record SubtitleExtractionTrack(
     @NonNull Optional<String> languageTag,
     boolean rightToLeft) {
 
-  public static class SubtitleExtractionTrackBuilder {
-    private Optional<String> languageTag = Optional.empty();
+  // Lombok skips its own builder() because this one exists.
+  public static SubtitleExtractionTrackBuilder builder() {
+    return new SubtitleExtractionTrackBuilder().languageTag(Optional.empty());
   }
 }

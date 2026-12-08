@@ -15,8 +15,8 @@ public record SubtitleFont(
     @NonNull Optional<String> mediaType,
     @NonNull SubtitleFontOutcome outcome) {
 
-  public static class SubtitleFontBuilder {
-    private Optional<String> fileName = Optional.empty();
-    private Optional<String> mediaType = Optional.empty();
+  // Lombok skips its own builder() because this one exists.
+  public static SubtitleFontBuilder builder() {
+    return new SubtitleFontBuilder().fileName(Optional.empty()).mediaType(Optional.empty());
   }
 }

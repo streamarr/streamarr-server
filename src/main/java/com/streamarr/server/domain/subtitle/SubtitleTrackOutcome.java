@@ -35,9 +35,9 @@ public sealed interface SubtitleTrackOutcome {
       }
     }
 
-    public static class ExtractedBuilder {
-      private Map<LostLineReason, Long> lostLines = Map.of();
-      private Optional<OriginalDocumentFormat> originalDocument = Optional.empty();
+    // Lombok skips its own builder() because this one exists.
+    public static ExtractedBuilder builder() {
+      return new ExtractedBuilder().lostLines(Map.of()).originalDocument(Optional.empty());
     }
   }
 
