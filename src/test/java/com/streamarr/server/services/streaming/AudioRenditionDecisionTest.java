@@ -95,6 +95,21 @@ class AudioRenditionDecisionTest {
 
   @Test
   @DisplayName(
+      "Should multiplex the video alone when the probe names no codec for the file's only audio"
+          + " track")
+  void shouldMultiplexTheVideoAloneWhenTheProbeNamesNoCodecForTheFilesOnlyAudioTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", SURROUND).isDefault(true).codec(Optional.empty()))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(session.getTranscodeDecision().audioDecision().mode()).isEqualTo(AudioMode.NONE);
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+  }
+
+  @Test
+  @DisplayName(
       "Should copy each track in the copied default track's codec and encode every other track to"
           + " it when the declaration covers the other codecs too")
   void
@@ -198,7 +213,6 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.encoded(1, "eac3", 6), Delivered.encoded(2, "eac3", 2));
   }
 
-  // ADR 0105: AAC carries 4.0 exactly and writes no quad, so the quad track's encode is stereo.
   @Test
   @DisplayName(
       "Should encode a 4.0 track as AAC 4.0 and a quad track as AAC stereo when the session's codec"
@@ -215,7 +229,6 @@ class AudioRenditionDecisionTest {
     assertThat(encodedLayouts(renditionsOf(session))).isEqualTo(Map.of(2, "4.0", 3, "stereo"));
   }
 
-  // ADR 0105: under a stereo FLAC entry, the 5.1 track's FLAC encode is a stereo downmix.
   @Test
   @DisplayName(
       "Should encode a 5.1 track to FLAC stereo when the FLAC entry of a FLAC session accepts two"
@@ -361,10 +374,10 @@ class AudioRenditionDecisionTest {
 
   @Test
   @DisplayName(
-      "Should mark the track that the viewer chose as the default rendition and encode the flagged"
-          + " track to its codec")
+      "Should mark the chosen track as the default rendition and encode the flagged track to its"
+          + " codec when the viewer chooses a track")
   void
-      shouldMarkTheTrackThatTheViewerChoseAsTheDefaultRenditionAndEncodeTheFlaggedTrackToItsCodec() {
+      shouldMarkTheChosenTrackAsTheDefaultRenditionAndEncodeTheFlaggedTrackToItsCodecWhenTheViewerChoosesATrack() {
     var session =
         rig.createSession(
             sessionWith(english("ac3", SURROUND).isDefault(true), track("fre", "eac3", SURROUND))
@@ -508,9 +521,10 @@ class AudioRenditionDecisionTest {
 
   @Test
   @DisplayName(
-      "Should plan a rendition for a track that ends less than a segment after both the video and"
-          + " the default track")
-  void shouldPlanARenditionForATrackThatEndsLessThanASegmentAfterBothTheVideoAndTheDefaultTrack() {
+      "Should plan a rendition for a track when it ends less than a segment after both the video"
+          + " and the default track")
+  void
+      shouldPlanARenditionForATrackWhenItEndsLessThanASegmentAfterBothTheVideoAndTheDefaultTrack() {
     var justUnderASegmentBefore = A_SEGMENT_BEFORE_THE_END.plusMillis(1);
 
     var session =
@@ -646,21 +660,36 @@ class AudioRenditionDecisionTest {
                         .orElseThrow()));
   }
 
+  @Builder
   private record Delivered(
       int streamIndex, @NonNull AudioMode mode, @NonNull String codec, int channels) {
 
     static Delivered copied(int streamIndex, String codec, int channels) {
-      return new Delivered(streamIndex, AudioMode.COPY, codec, channels);
+      return builder()
+          .streamIndex(streamIndex)
+          .mode(AudioMode.COPY)
+          .codec(codec)
+          .channels(channels)
+          .build();
     }
 
     static Delivered encoded(int streamIndex, String codec, int channels) {
-      return new Delivered(streamIndex, AudioMode.TRANSCODE, codec, channels);
+      return builder()
+          .streamIndex(streamIndex)
+          .mode(AudioMode.TRANSCODE)
+          .codec(codec)
+          .channels(channels)
+          .build();
     }
 
     static Delivered of(AudioRendition rendition) {
       var decision = rendition.decision();
-      return new Delivered(
-          rendition.streamIndex(), decision.mode(), decision.codec(), decision.channels());
+      return builder()
+          .streamIndex(rendition.streamIndex())
+          .mode(decision.mode())
+          .codec(decision.codec())
+          .channels(decision.channels())
+          .build();
     }
   }
 
