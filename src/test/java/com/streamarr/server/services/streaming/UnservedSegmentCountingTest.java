@@ -34,6 +34,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -104,6 +105,7 @@ class UnservedSegmentCountingTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(unservedSegments)
             .meterRegistry(meters)
+            .subtitleRenditions((_, _) -> List.of())
             .build();
   }
 

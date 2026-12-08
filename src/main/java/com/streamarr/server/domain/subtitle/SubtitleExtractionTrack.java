@@ -5,9 +5,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One text subtitle track that a subtitle extraction reads. Its number is unique within the
- * extraction. The language tag picks the code page that repairs the track's character set, and a
- * right-to-left track has each line wrapped for right-to-left layout.
+ * One text subtitle track that a subtitle extraction reads, numbered from 0 over the media file's
+ * text subtitle streams in stream order, then its subtitle files by name; the subtitles routes use
+ * the number. The language tag picks the code page and right-to-left wrapping of the track's lines.
  */
 @Builder(toBuilder = true)
 public record SubtitleExtractionTrack(

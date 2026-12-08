@@ -1,0 +1,251 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.MediaTimeRange;
+import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.WebVttDocument;
+import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import lombok.Builder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * The WebVTT segments of a stream session's subtitle renditions: each cut from the stored WebVTT
+ * document over the interval of one media segment of the session (ADR 0097).
+ */
+@Tag("UnitTest")
+@DisplayName("Subtitle Segments Tests")
+class SubtitleSegmentsTest {
+
+  private static final StreamingProperties PROPERTIES =
+      StreamingProperties.builder()
+          .targetSegmentDuration(Duration.ofSeconds(6))
+          .sessionTimeout(Duration.ofSeconds(60))
+          .build();
+  private static final Duration MEDIA_DURATION = Duration.ofSeconds(20);
+  private static final int TRACK = 2;
+
+  // Cues inside a segment, across each copy boundary, across the grid's last boundary at 18 s, and
+  // after the media's end at 20 s.
+  private static final String DOCUMENT =
+      """
+      WEBVTT
+
+      00:00:01.000 --> 00:00:02.000
+      Inside the first segment
+
+      00:00:06.500 --> 00:00:07.500
+      Across 7 s
+
+      00:00:12.500 --> 00:00:13.500
+      Across 13 s
+
+      00:00:17.500 --> 00:00:18.500
+      Across 18 s
+
+      00:00:21.000 --> 00:00:22.000
+      After the end
+      """;
+
+  @TempDir private Path storagePath;
+
+  private SubtitleDocumentStore documents;
+  private SubtitleSegments segments;
+
+  @BeforeEach
+  void setUp() {
+    documents = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    segments = new SubtitleSegments(documents, PROPERTIES);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sessionsAndTheirMediaSegments")
+  @DisplayName(
+      "Should cut each WebVTT segment over its media segment's interval when the player reads it")
+  void shouldCutEachWebVttSegmentOverItsMediaSegmentsIntervalWhenThePlayerReadsIt(
+      SegmentCase segmentCase) {
+    var attemptId = UUID.randomUUID();
+    var session = segmentCase.session().subtitleRenditions(List.of(rendition(attemptId))).build();
+    writeDocument(session, attemptId, DOCUMENT);
+    var intervals = segmentCase.intervals();
+
+    assertThat(extinfSeconds(session))
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactlyElementsOf(lengthsOf(intervals));
+    assertThat(
+            IntStream.range(0, intervals.size()).mapToObj(i -> segments.segment(session, TRACK, i)))
+        .containsExactlyElementsOf(
+            intervals.stream()
+                .map(interval -> Optional.of(WebVttDocument.parse(DOCUMENT).segment(interval)))
+                .toList());
+  }
+
+  // A copy's segments open at its keyframes at 0, 7 and 13 s; an encode cuts the 6 s grid, and
+  // each last segment ends at the media's end.
+  static Stream<Arguments> sessionsAndTheirMediaSegments() {
+    return Stream.of(
+        segmentCase(
+            "a copy whose keyframes stray from the grid",
+            SegmentCase.builder()
+                .session(copyOfUnevenKeyframes())
+                .intervals(intervals(0, 7, 13, 20))),
+        segmentCase(
+            "an encoded ladder",
+            SegmentCase.builder()
+                .session(
+                    defaultLadderSessionBuilder()
+                        .mediaProbe(defaultProbeBuilder().duration(MEDIA_DURATION).build()))
+                .intervals(intervals(0, 6, 12, 18, 20))));
+  }
+
+  @Test
+  @DisplayName("Should cut no segment when the session has no rendition of the track")
+  void shouldCutNoSegmentWhenTheSessionHasNoRenditionOfTheTrack() {
+    var attemptId = UUID.randomUUID();
+    var session = copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(attemptId))).build();
+    writeDocument(session, attemptId, DOCUMENT);
+
+    assertThat(segments.segment(session, TRACK + 1, 0)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should cut no segment when the index lies past the session's last media segment")
+  void shouldCutNoSegmentWhenTheIndexLiesPastTheSessionsLastMediaSegment() {
+    var attemptId = UUID.randomUUID();
+    var session = copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(attemptId))).build();
+    writeDocument(session, attemptId, DOCUMENT);
+
+    assertThat(segments.segment(session, TRACK, 2)).isPresent();
+    assertThat(segments.segment(session, TRACK, 3)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should cut no segment when the rendition's WebVTT document is missing")
+  void shouldCutNoSegmentWhenTheRenditionsWebVttDocumentIsMissing() {
+    var session =
+        copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(UUID.randomUUID()))).build();
+
+    assertThat(segments.segment(session, TRACK, 0)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should cut the segment from the session's attempt when a later attempt stored another"
+          + " document")
+  void shouldCutTheSegmentFromTheSessionsAttemptWhenALaterAttemptStoredAnotherDocument() {
+    var sessionAttempt = UUID.randomUUID();
+    var laterAttempt = UUID.randomUUID();
+    var session =
+        copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(sessionAttempt))).build();
+    writeDocument(session, sessionAttempt, cueSaying("Read by the session's attempt"));
+    writeDocument(session, laterAttempt, cueSaying("Read by a later attempt"));
+
+    assertThat(segments.segment(session, TRACK, 0))
+        .hasValueSatisfying(
+            segment ->
+                assertThat(segment)
+                    .contains("Read by the session's attempt")
+                    .doesNotContain("Read by a later attempt"));
+  }
+
+  // A copy of 20 s of video whose keyframes sit at 0, 7 and 13 s.
+  private static StreamSession.StreamSessionBuilder copyOfUnevenKeyframes() {
+    return copySessionBuilder(
+        defaultProbeBuilder()
+            .duration(MEDIA_DURATION)
+            .keyframes(
+                ProbeFixture.keyframesAt(
+                    Duration.ZERO, Duration.ofSeconds(7), Duration.ofSeconds(13)))
+            .build());
+  }
+
+  private static SubtitleRendition rendition(UUID attemptId) {
+    return SubtitleRendition.builder()
+        .trackNumber(TRACK)
+        .name(new RenditionName("English", Set.of()))
+        .languageTag(Optional.of("en"))
+        .attemptId(attemptId)
+        .build();
+  }
+
+  private static String cueSaying(String text) {
+    return "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n" + text + "\n";
+  }
+
+  private void writeDocument(StreamSession session, UUID attemptId, String document) {
+    var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
+    try (var output = documents.create(folder, new SubtitleAttemptFile.WebVttDocument(TRACK))) {
+      output.write(document.getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private List<BigDecimal> extinfSeconds(StreamSession session) {
+    var variant =
+        session.getVariants().isEmpty()
+            ? StreamSession.defaultVariant()
+            : session.getVariants().getFirst().label();
+    return new HlsPlaylistService(PROPERTIES)
+        .generateMediaPlaylist(session, variant, "test-token")
+        .lines()
+        .filter(line -> line.startsWith("#EXTINF:"))
+        .map(line -> new BigDecimal(line.substring("#EXTINF:".length(), line.indexOf(','))))
+        .toList();
+  }
+
+  // Consecutive intervals between these times, in seconds.
+  private static List<MediaTimeRange> intervals(int... boundaries) {
+    return IntStream.range(1, boundaries.length)
+        .mapToObj(
+            i ->
+                new MediaTimeRange(
+                    Duration.ofSeconds(boundaries[i - 1]), Duration.ofSeconds(boundaries[i])))
+        .toList();
+  }
+
+  private static List<BigDecimal> lengthsOf(List<MediaTimeRange> intervals) {
+    return intervals.stream()
+        .map(interval -> BigDecimal.valueOf(interval.end().minus(interval.start()).toSeconds()))
+        .toList();
+  }
+
+  private static Arguments segmentCase(String name, SegmentCase.SegmentCaseBuilder segmentCase) {
+    return Arguments.of(Named.of(name, segmentCase.build()));
+  }
+
+  /** A session and the intervals of its media segments, in order. */
+  @Builder
+  private record SegmentCase(
+      StreamSession.StreamSessionBuilder session, List<MediaTimeRange> intervals) {}
+}

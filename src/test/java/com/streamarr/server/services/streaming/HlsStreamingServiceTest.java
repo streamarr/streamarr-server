@@ -3662,6 +3662,7 @@ class HlsStreamingServiceTest {
         .meterRegistry(meters)
         .languagePreferences(
             (profileId, file) -> languagePreferences.audioLanguagesFor(profileId, file))
+        .subtitleRenditions((_, _) -> List.of())
         .build();
   }
 

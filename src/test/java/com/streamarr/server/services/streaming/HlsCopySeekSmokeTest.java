@@ -242,6 +242,7 @@ class HlsCopySeekSmokeTest {
             .producerLifecycle(producerLifecycle)
             .deliveryCoordinator(coordinator)
             .unservedSegments(unservedSegments)
+            .subtitleRenditions((_, _) -> List.of())
             .build();
     playlistService = new HlsPlaylistService(properties);
   }

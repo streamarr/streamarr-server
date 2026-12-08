@@ -157,6 +157,7 @@ class RemoteFormatFailureIT {
               .deliveryCoordinator(rig.streaming.coordinator())
               .unservedSegments(rig.streaming.unservedSegments())
               .segmentStore(rig.segments)
+              .subtitleRenditions((_, _) -> List.of())
               .build();
 
       service.destroySession(rig.session.getSessionId());

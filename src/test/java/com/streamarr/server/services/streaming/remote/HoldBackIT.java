@@ -150,6 +150,7 @@ class HoldBackIT {
             .producerLifecycle(lifecycle)
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
   }
 

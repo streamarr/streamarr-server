@@ -195,6 +195,7 @@ class HdrStreamCopySmokeTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .languagePreferences(noLanguagePreferences())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
     playlistService = new HlsPlaylistService(properties);
   }

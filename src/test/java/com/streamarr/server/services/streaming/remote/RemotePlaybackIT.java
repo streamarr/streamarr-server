@@ -41,6 +41,7 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerContainerFixture;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.DirectPlayMetrics;
 import com.streamarr.server.services.streaming.DirectPlaySourceService;
@@ -49,9 +50,11 @@ import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
 import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.SegmentPublication;
+import com.streamarr.server.services.streaming.SubtitleSegments;
 import com.streamarr.server.services.streaming.TranscodeDecisionRequest;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.Closeable;
 import java.io.IOException;
@@ -717,7 +720,11 @@ class RemotePlaybackIT {
                 streamingService,
                 new RemoteTranscodeProperties(UUID.randomUUID(), "/media"),
                 directPlayMetrics),
-            directPlayMetrics);
+            directPlayMetrics,
+            new SubtitleSegments(
+                new SubtitleDocumentStore(
+                    new SubtitleProperties(tempDir.resolve("subtitles").toString())),
+                properties));
     return new PlaybackRig(controller, session);
   }
 

@@ -135,6 +135,7 @@ class OnDemandVariantsIT {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
   }
 

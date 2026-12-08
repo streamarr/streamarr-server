@@ -33,6 +33,7 @@ import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -48,6 +49,7 @@ import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegist
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -215,6 +217,7 @@ class HlsCopyPlaylistApiSmokeTest {
             .producerLifecycle(producerLifecycle)
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
     playbackSessions = PlaybackSessionFixture.playbackServiceBuilder(streamingService).build();
     var directPlayMetrics = new DirectPlayMetrics(new SimpleMeterRegistry());
@@ -229,7 +232,12 @@ class HlsCopyPlaylistApiSmokeTest {
                         streamingService,
                         new RemoteTranscodeProperties(namespaceId, sourceRoot.toString()),
                         directPlayMetrics),
-                    directPlayMetrics))
+                    directPlayMetrics,
+                    new SubtitleSegments(
+                        new SubtitleDocumentStore(
+                            new SubtitleProperties(
+                                temporaryDirectory.resolve("subtitles").toString())),
+                        properties)))
             .build();
   }
 

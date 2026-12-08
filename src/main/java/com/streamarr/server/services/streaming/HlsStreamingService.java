@@ -60,6 +60,7 @@ public class HlsStreamingService implements StreamingService {
   private final MeterRegistry meterRegistry;
   private final PlaybackLanguagePreferences languagePreferences;
   @NonNull private final UnservedSegments unservedSegments;
+  @NonNull private final SubtitleRenditionSource subtitleRenditions;
 
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
@@ -228,6 +229,7 @@ public class HlsStreamingService implements StreamingService {
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
+            .subtitleRenditions(subtitleRenditions.renditionsOf(mediaFileId, probe))
             .startPosition(command.startPosition().orElse(null))
             .createdAt(now)
             .build();

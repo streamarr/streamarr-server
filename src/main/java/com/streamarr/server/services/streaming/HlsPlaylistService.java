@@ -285,6 +285,14 @@ public class HlsPlaylistService {
   }
 
   /**
+   * A subtitle rendition's media playlist: one WebVTT segment for each media segment of the stream
+   * session, with the same {@code EXTINF} durations as its video, and no initialization segment.
+   */
+  public String generateSubtitlePlaylist(StreamSession session, String token) {
+    throw new UnsupportedOperationException("Not implemented yet");
+  }
+
+  /**
    * The playlist covers the full media duration on an absolute timeline from zero, so player
    * position and duration match real media time.
    */

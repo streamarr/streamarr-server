@@ -226,6 +226,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
     return streamingService.createSession(

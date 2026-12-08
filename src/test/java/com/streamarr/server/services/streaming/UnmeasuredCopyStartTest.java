@@ -82,6 +82,7 @@ class UnmeasuredCopyStartTest {
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .languagePreferences((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
     probeResults.setDefaultProbe(defaultProbeBuilder().build());
     file =

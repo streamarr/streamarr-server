@@ -187,6 +187,7 @@ class HlsStreamingSmokeTest {
                     .unservedSegments(unservedSegments)
                     .build())
             .unservedSegments(unservedSegments)
+            .subtitleRenditions((_, _) -> List.of())
             .build();
 
     playlistService = new HlsPlaylistService(properties);

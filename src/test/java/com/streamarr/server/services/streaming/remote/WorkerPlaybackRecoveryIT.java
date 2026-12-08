@@ -568,6 +568,7 @@ class WorkerPlaybackRecoveryIT {
               .producerLifecycle(lifecycle.lifecycle())
               .deliveryCoordinator(delivery)
               .unservedSegments(lifecycle.unservedSegments())
+              .subtitleRenditions((_, _) -> List.of())
               .build();
       sessions =
           PlaybackSessionService.builder()

@@ -1146,6 +1146,7 @@ class HdrFormatRecoveryTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
+        .subtitleRenditions((_, _) -> List.of())
         .build();
   }
 

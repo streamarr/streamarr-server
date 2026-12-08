@@ -386,6 +386,7 @@ class AdversarialPlaybackTest {
           .producerLifecycle(rig.lifecycle())
           .deliveryCoordinator(rig.coordinator())
           .unservedSegments(rig.unservedSegments())
+          .subtitleRenditions((_, _) -> List.of())
           .build();
     }
   }

@@ -176,6 +176,7 @@ class SegmentDeliveryCoordinatorTest {
         .producerLifecycle(lifecycle)
         .deliveryCoordinator(coordinator)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
+        .subtitleRenditions((_, _) -> List.of())
         .build()
         .destroySession(sessionId);
   }
@@ -1268,6 +1269,7 @@ class SegmentDeliveryCoordinatorTest {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
 
     gatingExecutor.holdTargetedStarts();
