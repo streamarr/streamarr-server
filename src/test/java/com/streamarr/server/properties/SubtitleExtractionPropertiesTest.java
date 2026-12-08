@@ -35,10 +35,10 @@ class SubtitleExtractionPropertiesTest {
   }
 
   @Test
-  @DisplayName("Should give an attempt two hours when no timeout is set")
-  void shouldGiveAnAttemptTwoHoursWhenNoTimeoutIsSet() {
+  @DisplayName("Should give an attempt six hours when no timeout is set")
+  void shouldGiveAnAttemptSixHoursWhenNoTimeoutIsSet() {
     assertThat(SubtitleExtractionProperties.builder().build().timeout())
-        .isEqualTo(Duration.ofHours(2));
+        .isEqualTo(Duration.ofHours(6));
   }
 
   @Test

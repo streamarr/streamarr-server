@@ -143,8 +143,9 @@ subtitle:
 subtitle-extraction:
   scheduler-threads: ${SUBTITLE_EXTRACTION_SCHEDULER_THREADS:4}
   # The worker applies no deadline of its own: the server cancels an attempt that runs past its
-  # timeout, and a timed-out attempt counts as a failed attempt.
-  timeout: ${SUBTITLE_EXTRACTION_TIMEOUT:2h}
+  # timeout, and a timed-out attempt counts as a failed attempt. Six hours reads about 170 GB at
+  # 8 MB/s.
+  timeout: ${SUBTITLE_EXTRACTION_TIMEOUT:6h}
   document-length-limit-bytes: ${SUBTITLE_DOCUMENT_LENGTH_LIMIT_BYTES:33554432}
   font-length-limit-bytes: ${SUBTITLE_FONT_LENGTH_LIMIT_BYTES:67108864}
 

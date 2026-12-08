@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.properties.Argon2Properties;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.properties.SubtitleExtractionProperties;
 import io.swagger.v3.oas.models.OpenAPI;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -104,6 +106,22 @@ class PackagedConfigurationTest {
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({WebMvcProperties.class, StreamingProperties.class})
   static class RequestTimeoutConfiguration {}
+
+  @Test
+  @DisplayName(
+      "Should give each subtitle extraction attempt six hours when packaged configuration loads")
+  void shouldGiveEachSubtitleExtractionAttemptSixHoursWhenPackagedConfigurationLoads() {
+    CONTEXT_RUNNER
+        .withUserConfiguration(SubtitleExtractionConfiguration.class)
+        .run(
+            context ->
+                assertThat(context.getBean(SubtitleExtractionProperties.class).timeout())
+                    .isEqualTo(Duration.ofHours(6)));
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableConfigurationProperties(SubtitleExtractionProperties.class)
+  static class SubtitleExtractionConfiguration {}
 
   @Test
   @DisplayName("Should ship Argon2 defaults that meet the OWASP floor")

@@ -28,7 +28,7 @@ public record WorkerSessionServerConfiguration(
     startReportTimeout = requireNonNullElse(startReportTimeout, Duration.ofSeconds(10));
     keepalive = requireNonNullElse(keepalive, WorkerSessionKeepalive.DEFAULT);
     probeReportLimits = requireNonNullElse(probeReportLimits, ProbeReportLimits.DEFAULT);
-    subtitleExtractionTimeout = requireNonNullElse(subtitleExtractionTimeout, Duration.ofHours(2));
+    subtitleExtractionTimeout = requireNonNullElse(subtitleExtractionTimeout, Duration.ofHours(6));
     subtitleReportLimits = requireNonNullElse(subtitleReportLimits, SubtitleReportLimits.DEFAULT);
 
     if (probeTimeout.isZero() || probeTimeout.isNegative()) {
