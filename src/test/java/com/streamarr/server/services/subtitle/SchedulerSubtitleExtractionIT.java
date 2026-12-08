@@ -233,9 +233,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     extractor.answerWith(
         attempt -> {
           if (extractor.attempts().size() == 1) {
-            outcomes.publish(
-                probedWith(
-                    file.mediaFileId(), file.snapshot(), subtitleStream(2, "subrip", "fre")));
+            relabelTheStreamFrench(file);
           } else {
             secondAttemptStart.set(Instant.now());
           }
@@ -380,6 +378,14 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  private void relabelTheStreamFrench(SubtitleExtractionTaskRequest file) {
+    assertThat(
+            outcomes.publish(
+                probedWith(
+                    file.mediaFileId(), file.snapshot(), subtitleStream(2, "subrip", "fre"))))
+        .isTrue();
   }
 
   private static SourceFileSnapshot snapshotOf(Path source) throws IOException {
