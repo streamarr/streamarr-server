@@ -1064,11 +1064,12 @@ message SubtitleExtractionAttemptReportMetadata {
 enum SubtitleDocumentFormat {
   // The worker never sends this value.
   SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED = 0;
-  // The track's WebVTT document. It holds the whole track and carries no
-  // X-TIMESTAMP-MAP header. The worker copies the cues of a WebVTT track and
-  // never re-encodes them. In every other track's cue text, the worker escapes
-  // & and <, turns ASS \h into a no-break space and drops ASS drawings
-  // (streamarr/streamarr-server#60).
+  // The track's WebVTT document, whole and without an X-TIMESTAMP-MAP header.
+  // The worker escapes each & that begins no character reference and each <
+  // that begins no WebVTT tag (c, i, b, u, ruby, rt, v, lang or a timestamp).
+  // A WebVTT track keeps its cue settings, tags and character references
+  // unchanged. From an ASS or SSA track, \h becomes a no-break space and the
+  // worker drops drawings (streamarr/streamarr-server#60).
   SUBTITLE_DOCUMENT_FORMAT_WEBVTT = 1;
   // The original document of a SubRip track, after the character set repair
   // that SubtitleExtractionTrack.language describes.
