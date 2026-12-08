@@ -11,7 +11,6 @@ import com.streamarr.transcode.v1.CancelSubtitleExtractionCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.ExtractedSubtitleTrack;
-import com.streamarr.transcode.v1.LostSubtitleLines;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
 import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptResponse;
@@ -26,7 +25,6 @@ import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import com.streamarr.transcode.v1.SubtitleExtractionTrack;
 import com.streamarr.transcode.v1.SubtitleFont;
 import com.streamarr.transcode.v1.SubtitleFontFailure;
-import com.streamarr.transcode.v1.SubtitleLineLossReason;
 import com.streamarr.transcode.v1.SubtitleTrackFailure;
 import com.streamarr.transcode.v1.SubtitleTrackResult;
 import com.streamarr.transcode.v1.SubtitleTrackResults;
@@ -254,23 +252,15 @@ class SubtitleExtractionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should keep the field numbers, types and reasons that workers build against when a worker"
-          + " reports an extracted track's cues and lost lines")
-  void shouldKeepTheFieldNumbersTypesAndReasonsThatWorkersBuildAgainstWhenWorkerReportsLostLines() {
+      "Should keep the field numbers and types that workers build against when a worker reports"
+          + " an extracted track's cues and its lost lines by reason")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenWorkerReportsLostLines() {
     assertThat(wireShapes(ExtractedSubtitleTrack.getDescriptor()))
         .containsExactly(
             tuple("cue_count", 1, "UINT64", "singular"),
-            tuple("lost_lines", 2, LostSubtitleLines.getDescriptor().getFullName(), "repeated"));
-    assertThat(wireShapes(LostSubtitleLines.getDescriptor()))
-        .containsExactly(
-            tuple("reason", 1, SubtitleLineLossReason.getDescriptor().getFullName(), "singular"),
-            tuple("line_count", 2, "UINT64", "singular"));
-    assertThat(values(SubtitleLineLossReason.getDescriptor()))
-        .containsExactly(
-            tuple("SUBTITLE_LINE_LOSS_REASON_UNSPECIFIED", 0),
-            tuple("SUBTITLE_LINE_LOSS_REASON_NOT_UTF8", 1),
-            tuple("SUBTITLE_LINE_LOSS_REASON_ASS_DRAWING", 2),
-            tuple("SUBTITLE_LINE_LOSS_REASON_OTHER", 3));
+            tuple("lost_not_utf8_line_count", 2, "UINT64", "singular"),
+            tuple("lost_ass_drawing_line_count", 3, "UINT64", "singular"),
+            tuple("lost_other_line_count", 4, "UINT64", "singular"));
   }
 
   @Test
@@ -353,7 +343,9 @@ class SubtitleExtractionWorkerContractTest {
             .setExtracted(
                 ExtractedSubtitleTrack.newBuilder()
                     .setCueCount(LARGEST_UINT64)
-                    .addAllLostLines(everyReasonAtItsLargestCount()))
+                    .setLostNotUtf8LineCount(LARGEST_UINT64)
+                    .setLostAssDrawingLineCount(LARGEST_UINT64)
+                    .setLostOtherLineCount(LARGEST_UINT64))
             .build();
     var result =
         SubtitleExtractionAttemptResult.newBuilder()
@@ -364,17 +356,6 @@ class SubtitleExtractionWorkerContractTest {
     var request = ReportSubtitleExtractionAttemptRequest.newBuilder().setResult(result).build();
 
     assertThat(request.getSerializedSize()).isLessThanOrEqualTo(REQUEST_LIMIT_BYTES);
-  }
-
-  private static List<LostSubtitleLines> everyReasonAtItsLargestCount() {
-    return SubtitleLineLossReason.getDescriptor().getValues().stream()
-        .map(
-            reason ->
-                LostSubtitleLines.newBuilder()
-                    .setReasonValue(reason.getNumber())
-                    .setLineCount(LARGEST_UINT64)
-                    .build())
-        .toList();
   }
 
   private static List<Tuple> wireShapes(Descriptor message) {

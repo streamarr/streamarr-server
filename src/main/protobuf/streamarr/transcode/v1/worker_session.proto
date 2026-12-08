@@ -1048,21 +1048,11 @@ enum SubtitleTrackFailure {
   SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE = 6;
 }
 
-enum SubtitleLineLossReason {
-  SUBTITLE_LINE_LOSS_REASON_UNSPECIFIED = 0;
-  SUBTITLE_LINE_LOSS_REASON_NOT_UTF8 = 1;
-  SUBTITLE_LINE_LOSS_REASON_ASS_DRAWING = 2;
-  SUBTITLE_LINE_LOSS_REASON_OTHER = 3;
-}
-
-message LostSubtitleLines {
-  SubtitleLineLossReason reason = 1;
-  uint64 line_count = 2;
-}
-
 message ExtractedSubtitleTrack {
   uint64 cue_count = 1;
-  repeated LostSubtitleLines lost_lines = 2;
+  uint64 lost_not_utf8_line_count = 2;
+  uint64 lost_ass_drawing_line_count = 3;
+  uint64 lost_other_line_count = 4;
 }
 
 message SubtitleTrackResult {
