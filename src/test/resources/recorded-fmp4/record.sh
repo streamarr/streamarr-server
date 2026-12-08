@@ -1,33 +1,7 @@
 #!/usr/bin/env bash
-# Records the fragmented MP4 streams that the scripted FFmpeg in WorkerContainerFixture writes to
-# standard output in place of a real encode. Run from the repository root:
-#
-#   src/test/resources/recorded-fmp4/record.sh
-#
-# Each stream is FFmpeg's own output from the pinned worker image (worker-image.env), made with the
-# command that the worker builds for a libx264 encode of the committed BigBuckBunny_320x180_10s.mp4
-# clip (ADR 0037). The clip is 10.005 s at 24 fps, so the server advertises two 6 s media segments
-# for it. The command:
-# - writes fMP4 to pipe:1 with cmaf+delay_moov+skip_trailer+frag_keyframe+frag_discont and a 1 s
-#   fragmentation target, under -copyts -start_at_zero;
-# - encodes at the probed frame rate, -r:v:0 24.0;
-# - forces keyframes at a list of whole-second media times: every 6 s boundary from the job
-#   attempt's start sequence number up to, not including, the media segment count of 2;
-# - sets a GOP of ceil(6 x 24) + 1 = 145 frames, the backstop for an encoder verified to honour
-#   forced keyframes.
-# The encoder settings scale the clip down and use a low bitrate so that each stream stays small.
-# Two arguments belong to the recording, not to the worker: -v error, and the -to 8 that ends each
-# stream at media time 8 s (under -copyts it compares against the absolute timeline).
-#
-# - start-0s.fmp4: the initial job attempt, with keyframes forced at 0 and 6 s. Its media segments
-#   are 0 and 1.
-# - An encoded replacement attempt for media segment 1 seeks one period early, to 0 s, so FFmpeg
-#   gets no -ss, and it forces a keyframe at 6 s only. The worker discards its media segment 0 as
-#   preroll. Its output is byte-identical to start-0s.fmp4, which this script checks, so the tests
-#   replay start-0s.fmp4 for it.
-# - replacement-differing-initialization.fmp4: that replacement attempt with -refs 2. Its
-#   initialization segment differs while retaining the same profile and level, so it passes
-#   codec validation and reaches the server's initialization-segment identity check.
+# Records the fMP4 that WorkerContainerFixture's scripted FFmpeg writes in place of an encode, with
+# the pinned worker image and the command the worker builds for a libx264 encode of the committed
+# clip (ADR 0037). Only -v error and -to 8 are the recording's; RecordedStream describes each file.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -57,6 +31,9 @@ record() {
 }
 
 record start-0s.fmp4 0,6
+# A replacement attempt for media segment 1 starts at 0 s and forces a keyframe at 6 s only. With
+# -refs 2 its initialization segment differs but keeps the profile and level, so it passes codec
+# validation and reaches the server's initialization-segment identity check.
 record replacement.fmp4 6
 record replacement-differing-initialization.fmp4 6 -refs 2
 

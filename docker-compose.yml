@@ -29,10 +29,9 @@ services:
       # Only this server uses the folder, so at its start the server deletes what a server process
       # that ended without stopping left there.
       STREAMING_SEGMENT_BASE_PATH: /tmp/streamarr-server/segments
-      # Spring Boot's OTLP meter registry sends every Micrometer meter to Prometheus every 10 s, at
-      # the OTLP endpoint followed by /v1/metrics. The OpenTelemetry SDK stays disabled, so the
-      # server produces no spans or log records: Compose runs no backend for them. The metrics'
-      # service.name, which Prometheus stores as the job label, is the Spring application name.
+      # Every meter goes to Prometheus over OTLP at the endpoint plus /v1/metrics. The OpenTelemetry
+      # SDK stays off, since Compose runs no backend for spans or logs. Prometheus stores the
+      # metrics' service.name, the Spring application name, as the job label.
       SPRING_APPLICATION_NAME: streamarr-server
       MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"
       MANAGEMENT_OTLP_METRICS_EXPORT_STEP: 10s
