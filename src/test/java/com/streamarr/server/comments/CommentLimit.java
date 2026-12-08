@@ -15,7 +15,7 @@ final class CommentLimit {
   static List<LongComment> longCommentsIn(String source) {
     return blocksOf(new Scanner(source).comments()).stream()
         .filter(block -> block.textLines() > MAX_TEXT_LINES && !block.licenseNotice())
-        .map(block -> new LongComment(block.firstLine(), block.textLines()))
+        .map(block -> new LongComment(block.first().line(), block.textLines()))
         .toList();
   }
 
@@ -36,12 +36,20 @@ final class CommentLimit {
   record LongComment(int line, int textLines) {}
 
   private record Comment(
-      int line, int textLines, boolean standaloneLineComment, boolean licenseNotice) {}
+      int line,
+      int textLines,
+      boolean standaloneLineComment,
+      boolean opensTheSource,
+      boolean namesALicense) {}
 
-  private record Block(int firstLine, Comment last, int textLines, boolean licenseNotice) {
+  private record Block(Comment first, Comment last, int textLines, boolean namesALicense) {
 
     static Block of(Comment comment) {
-      return new Block(comment.line(), comment, comment.textLines(), comment.licenseNotice());
+      return new Block(comment, comment, comment.textLines(), comment.namesALicense());
+    }
+
+    boolean licenseNotice() {
+      return first.opensTheSource() && namesALicense;
     }
 
     boolean continuesWith(Comment comment) {
@@ -52,10 +60,10 @@ final class CommentLimit {
 
     Block join(Comment comment) {
       return new Block(
-          firstLine,
+          first,
           comment,
           textLines + comment.textLines(),
-          licenseNotice || comment.licenseNotice());
+          namesALicense || comment.namesALicense());
     }
   }
 
@@ -163,6 +171,7 @@ final class CommentLimit {
               lineAt(index),
               textLines,
               standaloneLineComment,
+              comments.isEmpty() && source.substring(0, index).isBlank(),
               LICENSE_NOTICE.matcher(text).find()));
     }
 

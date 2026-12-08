@@ -82,6 +82,24 @@ class CommentLimitTest {
     assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
   }
 
+  @Test
+  @DisplayName("Should exempt a license notice when only blank lines precede it")
+  void shouldExemptALicenseNoticeWhenOnlyBlankLinesPrecedeIt() {
+    var source =
+        """
+
+        \s\s
+        /*
+         * Copyright 2026 one
+         * two
+         * three
+         * four
+         */
+        """;
+
+    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("lineCommentRunsNamingALicense")
   @DisplayName("Should exempt a line comment run when one of its comments names a license")
@@ -363,6 +381,38 @@ class CommentLimitTest {
             // four
             """,
             new LongComment(1, 4)),
+        Arguments.of(
+            "license notice below the package declaration",
+            """
+            package com.example;
+            /*
+             * Copyright 2026 one
+             * two
+             * three
+             * four
+             */
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "license notice after code on its first line",
+            """
+            int a = 1; /* Copyright 2026 one
+               two
+               three
+               four */
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "license notice after another comment",
+            """
+            // one
+
+            // Copyright 2026 two
+            // three
+            // four
+            // five
+            """,
+            new LongComment(3, 4)),
         Arguments.of(
             "line comment run that ends the source without a line break",
             """
