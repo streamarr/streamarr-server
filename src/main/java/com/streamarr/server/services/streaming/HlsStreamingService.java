@@ -131,6 +131,13 @@ public class HlsStreamingService implements StreamingService {
               .build());
     }
 
+    // ADR 0043 ranks the default track of an HLS stream session. A track that the viewer chose
+    // plays without the ranking, and direct play keeps the language's track.
+    var rankedProbe =
+        command.audioTrackPosition().isPresent()
+            ? probe
+            : transcodeDecisionService.withBestDefaultTrack(probe, command.capabilityDeclaration());
+
     // Without a connected worker no encoder is verified. That moment must not read as faulty
     // workers and admit a copy over the viewer's limits once a worker connects.
     var verifiedWorkers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
@@ -143,7 +150,7 @@ public class HlsStreamingService implements StreamingService {
     var options = command.options();
     var request =
         TranscodeDecisionRequest.builder()
-            .source(probe)
+            .source(rankedProbe)
             .capabilityDeclaration(command.capabilityDeclaration())
             .videoFormatConstraint(command.videoFormatConstraint())
             .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
@@ -181,7 +188,7 @@ public class HlsStreamingService implements StreamingService {
     var admission = admission(request, decisionWithSessionAudio);
     var sessionId = command.streamSessionId();
     var refusal =
-        resumesPastMediaEnd(command, probe, admission.decision())
+        resumesPastMediaEnd(command, rankedProbe, admission.decision())
             ? Optional.<CapacityRefusal>empty()
             : capacityRefusalFor(admission.decision());
     // A left variant only serves its own player's switch back, so it never keeps a new stream
@@ -206,8 +213,8 @@ public class HlsStreamingService implements StreamingService {
             .mediaFileId(mediaFileId)
             .authority(authority)
             .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
-            .mediaProbe(probe)
-            .fixedMediaEnd(fixedMediaEndFor(command, probe, decision))
+            .mediaProbe(rankedProbe)
+            .fixedMediaEnd(fixedMediaEndFor(command, rankedProbe, decision))
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
