@@ -1625,16 +1625,22 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should tell a resume of every paused job attempt apart from a command without an action"
-          + " when the seek's first segment is delivered")
-  void shouldTellAResumeOfEveryPausedJobAttemptApartFromNoActionWhenSeeksFirstSegmentIsDelivered()
-      throws Exception {
+      "Should tell a resume of every paused job attempt apart from a command that carries only the"
+          + " list and the hold limit when the seek's first segment is delivered")
+  void
+      shouldTellAResumeOfEveryPausedJobAttemptApartFromOnlyTheListWhenSeeksFirstSegmentIsDelivered()
+          throws Exception {
     var resume =
         YieldToSeekCommand.newBuilder()
             .setTarget(workerIdentity())
             .setResume(ResumePausedJobAttempts.getDefaultInstance())
             .build();
-    var withoutAction = YieldToSeekCommand.newBuilder().setTarget(workerIdentity()).build();
+    var withoutAction =
+        YieldToSeekCommand.newBuilder()
+            .setTarget(workerIdentity())
+            .addJobAttemptIds(uuid(UUID.randomUUID()))
+            .setHoldLimit(Duration.newBuilder().setSeconds(3))
+            .build();
 
     var parsedResume = YieldToSeekCommand.parseFrom(resume.toByteArray());
     var parsedWithoutAction = YieldToSeekCommand.parseFrom(withoutAction.toByteArray());
@@ -1845,16 +1851,20 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should tell a release of every held-back job attempt apart from a command without an action"
-          + " when the server holds nothing back")
-  void shouldTellAReleaseOfEveryHeldBackJobAttemptApartFromNoActionWhenServerHoldsNothingBack()
+      "Should tell a release of every held-back job attempt apart from a command that carries only"
+          + " the list when the server holds nothing back")
+  void shouldTellAReleaseOfEveryHeldBackJobAttemptApartFromOnlyTheListWhenServerHoldsNothingBack()
       throws Exception {
     var release =
         HoldBackCommand.newBuilder()
             .setTarget(workerIdentity())
             .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance())
             .build();
-    var withoutAction = HoldBackCommand.newBuilder().setTarget(workerIdentity()).build();
+    var withoutAction =
+        HoldBackCommand.newBuilder()
+            .setTarget(workerIdentity())
+            .addJobAttempts(heldBack(uuid(UUID.randomUUID()), 12))
+            .build();
 
     var parsedRelease = HoldBackCommand.parseFrom(release.toByteArray());
     var parsedWithoutAction = HoldBackCommand.parseFrom(withoutAction.toByteArray());
