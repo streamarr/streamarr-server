@@ -33,7 +33,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -327,15 +326,14 @@ class SubtitleExtractionAttemptsTest {
     attempts.admitReport(WORKER_SESSION_ID, attemptId, call);
     BoundedTask.runWithin(
         BOUND, () -> assertThat(attempts.endWithoutReport(WORKER_SESSION_ID, attemptId)).isTrue());
-    var closedFirst = new AtomicBoolean();
 
     try (var stopping =
         BoundedTask.start(
             () -> {
               running.stopWaiting();
-              return closedFirst.get();
+              return call.closed.isDone();
             })) {
-      closedFirst.set(true);
+      assertThat(call.awaitWaiter()).isTrue();
       call.closed.complete(null);
 
       assertThat(stopping.await(BOUND)).isTrue();
@@ -464,12 +462,38 @@ class SubtitleExtractionAttemptsTest {
   private static final class ClosingReportCall implements SubtitleExtractionAttempts.ReportCall {
 
     private final CompletableFuture<Status> ended = new CompletableFuture<>();
-    private final CompletableFuture<Void> closed = new CompletableFuture<>();
+    private final CountDownLatch waited = new CountDownLatch(1);
+    private final CompletableFuture<Void> closed = new ClosingStage<>(waited);
 
     @Override
     public CompletionStage<Void> end(Status status) {
       ended.complete(status);
       return closed;
+    }
+
+    private boolean awaitWaiter() throws InterruptedException {
+      return waited.await(BOUND.toNanos(), TimeUnit.NANOSECONDS);
+    }
+  }
+
+  // Counts down the latch as a thread joins this stage or a stage that depends on it.
+  private static final class ClosingStage<T> extends CompletableFuture<T> {
+
+    private final CountDownLatch waited;
+
+    private ClosingStage(CountDownLatch waited) {
+      this.waited = waited;
+    }
+
+    @Override
+    public <U> CompletableFuture<U> newIncompleteFuture() {
+      return new ClosingStage<>(waited);
+    }
+
+    @Override
+    public T join() {
+      waited.countDown();
+      return super.join();
     }
   }
 
