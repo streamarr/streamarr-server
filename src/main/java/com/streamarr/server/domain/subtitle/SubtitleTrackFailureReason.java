@@ -4,8 +4,8 @@ package com.streamarr.server.domain.subtitle;
 public enum SubtitleTrackFailureReason {
   SOURCE_UNAVAILABLE,
   NOT_A_SUBTITLE_STREAM,
-  IMAGE_SUBTITLE,
+  IMAGE_SUBTITLE_CODEC,
   UNSUPPORTED_CODEC,
   EXTRACTION_FAILED,
-  DOCUMENT_TOO_LONG
+  DOCUMENT_TOO_LARGE
 }

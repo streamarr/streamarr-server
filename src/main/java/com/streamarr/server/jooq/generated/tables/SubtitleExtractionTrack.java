@@ -236,7 +236,7 @@ public class SubtitleExtractionTrack extends TableImpl<SubtitleExtractionTrackRe
             Internal.createCheck(this, DSL.name("failed_track_has_no_original_document"), "(((status = 'EXTRACTED'::text) OR (original_document_format IS NULL)))", true),
             Internal.createCheck(this, DSL.name("failed_track_names_its_reason"), "(((status = 'FAILED'::text) = (failure_reason IS NOT NULL)))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_cue_count_check"), "((cue_count >= 0))", true),
-            Internal.createCheck(this, DSL.name("subtitle_extraction_track_failure_reason_check"), "((failure_reason = ANY (ARRAY['SOURCE_UNAVAILABLE'::text, 'NOT_A_SUBTITLE_STREAM'::text, 'IMAGE_SUBTITLE'::text, 'UNSUPPORTED_CODEC'::text, 'EXTRACTION_FAILED'::text, 'DOCUMENT_TOO_LONG'::text])))", true),
+            Internal.createCheck(this, DSL.name("subtitle_extraction_track_failure_reason_check"), "((failure_reason = ANY (ARRAY['SOURCE_UNAVAILABLE'::text, 'NOT_A_SUBTITLE_STREAM'::text, 'IMAGE_SUBTITLE_CODEC'::text, 'UNSUPPORTED_CODEC'::text, 'EXTRACTION_FAILED'::text, 'DOCUMENT_TOO_LARGE'::text])))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_original_document_format_check"), "((original_document_format = ANY (ARRAY['SUBRIP'::text, 'ASS'::text])))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_status_check"), "((status = ANY (ARRAY['EXTRACTED'::text, 'FAILED'::text])))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_stream_index_check"), "((stream_index >= 0))", true),

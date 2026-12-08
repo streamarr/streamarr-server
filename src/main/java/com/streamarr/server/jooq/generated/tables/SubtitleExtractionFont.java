@@ -192,7 +192,7 @@ public class SubtitleExtractionFont extends TableImpl<SubtitleExtractionFontReco
     public List<Check<SubtitleExtractionFontRecord>> getChecks() {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("font_is_delivered_or_failed"), "(((length_bytes IS NULL) <> (failure_reason IS NULL)))", true),
-            Internal.createCheck(this, DSL.name("subtitle_extraction_font_failure_reason_check"), "((failure_reason = ANY (ARRAY['TOO_LONG'::text, 'UNREADABLE'::text])))", true),
+            Internal.createCheck(this, DSL.name("subtitle_extraction_font_failure_reason_check"), "((failure_reason = ANY (ARRAY['TOO_LARGE'::text, 'UNREADABLE'::text])))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_font_length_bytes_check"), "((length_bytes > 0))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_font_stream_index_check"), "((stream_index >= 0))", true)
         );

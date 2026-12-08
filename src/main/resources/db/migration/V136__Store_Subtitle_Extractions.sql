@@ -37,8 +37,8 @@ CREATE TABLE subtitle_extraction_track
     cue_count                BIGINT CHECK (cue_count >= 0),
     original_document_format TEXT CHECK (original_document_format IN ('SUBRIP', 'ASS')),
     failure_reason           TEXT CHECK (failure_reason IN (
-        'SOURCE_UNAVAILABLE', 'NOT_A_SUBTITLE_STREAM', 'IMAGE_SUBTITLE', 'UNSUPPORTED_CODEC',
-        'EXTRACTION_FAILED', 'DOCUMENT_TOO_LONG')),
+        'SOURCE_UNAVAILABLE', 'NOT_A_SUBTITLE_STREAM', 'IMAGE_SUBTITLE_CODEC', 'UNSUPPORTED_CODEC',
+        'EXTRACTION_FAILED', 'DOCUMENT_TOO_LARGE')),
     PRIMARY KEY (media_file_id, track_number),
     CONSTRAINT track_names_one_source
         CHECK ((stream_index IS NULL) <> (subtitle_file_uri IS NULL)),
@@ -83,7 +83,7 @@ CREATE TABLE subtitle_extraction_font
     file_name         TEXT,
     media_type        TEXT,
     length_bytes      BIGINT CHECK (length_bytes > 0),
-    failure_reason    TEXT CHECK (failure_reason IN ('TOO_LONG', 'UNREADABLE')),
+    failure_reason    TEXT CHECK (failure_reason IN ('TOO_LARGE', 'UNREADABLE')),
     PRIMARY KEY (media_file_id, stream_index),
     CONSTRAINT font_is_delivered_or_failed
         CHECK ((length_bytes IS NULL) <> (failure_reason IS NULL)),

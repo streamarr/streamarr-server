@@ -80,7 +80,7 @@ public final class SubtitleExtractionFixture {
                     .build()),
             new SubtitleTrackResult(
                 inFileTrack(IMAGE_TRACK, 5).languageTag(Optional.of("de")).build(),
-                new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.IMAGE_SUBTITLE)));
+                new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC)));
     var fonts =
         List.of(
             SubtitleFont.builder()
