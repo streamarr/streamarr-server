@@ -1,9 +1,6 @@
--- A media file's subtitle extraction (ADR 0112, ADR 0113). It references the media file, never the
--- stored probe outcome, whose row every new probe replaces; the server uses it only while the stored
--- probe outcome holds its source snapshot. attempt_id names the accepted attempt, whose folder under
--- subtitle.storage-path holds the subtitle documents and fonts. inputs_digest identifies the
--- requested inputs. A FAILED extraction holds one failure for the whole extraction and no track or
--- font.
+-- A media file's subtitle extraction (ADR 0112, ADR 0113), tied to the media file, never to the
+-- stored probe outcome that every new probe replaces. attempt_id names the accepted attempt's
+-- folder of documents and fonts. A FAILED extraction holds one failure and no track or font.
 CREATE TABLE subtitle_extraction
 (
     media_file_id                UUID PRIMARY KEY REFERENCES media_file (id) ON DELETE CASCADE,
