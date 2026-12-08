@@ -1,0 +1,589 @@
+package com.streamarr.server.domain.streaming;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+@Tag("UnitTest")
+@DisplayName("WebVTT Document Tests")
+class WebVttDocumentTest {
+
+  private static final String SEGMENT_HEADER =
+      """
+      WEBVTT
+      X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+      """;
+
+  private static final char BYTE_ORDER_MARK = 0xFEFF;
+
+  @ParameterizedTest
+  @ValueSource(strings = {"WEBVTT", "WEBVTT\n", "WEBVTT title\n", "WEBVTT\ttitle\n\n"})
+  @DisplayName(
+      "Should write only the signature and the identity timestamp map when the document holds no"
+          + " cue")
+  void shouldWriteOnlyTheSignatureAndTheIdentityTimestampMapWhenTheDocumentHoldsNoCue(String text) {
+    var document = WebVttDocument.parse(text);
+
+    assertThat(document.segment(interval(0, 3_000))).isEqualTo(SEGMENT_HEADER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold only the cue that overlaps the interval when others lie before and after it")
+  void shouldHoldOnlyTheCueThatOverlapsTheIntervalWhenOthersLieBeforeAndAfterIt() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:01.000 --> 00:02.000
+            Before
+
+            00:04.000 --> 00:05.000
+            Inside
+
+            00:07.000 --> 00:08.000
+            After
+            """);
+
+    assertThat(document.segment(interval(3_000, 6_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:04.000 --> 00:05.000
+            Inside
+            """);
+  }
+
+  @Test
+  @DisplayName("Should repeat a cue in both segments when it spans their boundary")
+  void shouldRepeatACueInBothSegmentsWhenItSpansTheirBoundary() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:02.500 --> 00:03.500
+            Across
+            """);
+    var expected =
+        """
+        WEBVTT
+        X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+        00:02.500 --> 00:03.500
+        Across
+        """;
+
+    assertThat(document.segment(interval(0, 3_000))).isEqualTo(expected);
+    assertThat(document.segment(interval(3_000, 6_000))).isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName("Should repeat a cue in every segment when it spans two boundaries")
+  void shouldRepeatACueInEverySegmentWhenItSpansTwoBoundaries() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:02.000 --> 00:07.000
+            Long
+            """);
+    var expected =
+        """
+        WEBVTT
+        X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+        00:02.000 --> 00:07.000
+        Long
+        """;
+
+    var segments =
+        List.of(
+            document.segment(interval(0, 3_000)),
+            document.segment(interval(3_000, 6_000)),
+            document.segment(interval(6_000, 9_000)));
+
+    assertThat(segments).containsExactly(expected, expected, expected);
+  }
+
+  @Test
+  @DisplayName("Should leave a cue out of the later segment when it ends at the boundary")
+  void shouldLeaveACueOutOfTheLaterSegmentWhenItEndsAtTheBoundary() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:02.000 --> 00:03.000
+            Ends at the boundary
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:02.000 --> 00:03.000
+            Ends at the boundary
+            """);
+    assertThat(document.segment(interval(3_000, 6_000))).isEqualTo(SEGMENT_HEADER);
+  }
+
+  @Test
+  @DisplayName("Should leave a cue out of the earlier segment when it starts at the boundary")
+  void shouldLeaveACueOutOfTheEarlierSegmentWhenItStartsAtTheBoundary() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:03.000 --> 00:04.000
+            Starts at the boundary
+            """);
+
+    assertThat(document.segment(interval(0, 3_000))).isEqualTo(SEGMENT_HEADER);
+    assertThat(document.segment(interval(3_000, 6_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:03.000 --> 00:04.000
+            Starts at the boundary
+            """);
+  }
+
+  @Test
+  @DisplayName("Should keep a cue unchanged when the segment holds it")
+  void shouldKeepACueUnchangedWhenTheSegmentHoldsIt() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            intro
+            00:01.000 --> 00:02.000 align:start position:10% line:0
+            <v Tom>Hello &amp; welcome</v>
+            <i>second line</i>
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            intro
+            00:01.000 --> 00:02.000 align:start position:10% line:0
+            <v Tom>Hello &amp; welcome</v>
+            <i>second line</i>
+            """);
+  }
+
+  @Test
+  @DisplayName("Should keep a cue's own times when the interval starts far from zero")
+  void shouldKeepACuesOwnTimesWhenTheIntervalStartsFarFromZero() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            10:01.000 --> 10:02.400
+            Ten minutes in
+            """);
+
+    assertThat(document.segment(interval(0, 3_000))).isEqualTo(SEGMENT_HEADER);
+    assertThat(document.segment(interval(600_000, 603_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            10:01.000 --> 10:02.400
+            Ten minutes in
+            """);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "'01:00:01.000 --> 01:00:02.000', 3600000, 3603000",
+    "'59:59.000 --> 01:00:00.500', 3597000, 3600000",
+    "'100:00:01.000 --> 100:00:02.000', 360000000, 360003000"
+  })
+  @DisplayName("Should read a cue time with hours when the cue lies past an hour")
+  void shouldReadACueTimeWithHoursWhenTheCueLiesPastAnHour(
+      String timing, long startMillis, long endMillis) {
+    var document = WebVttDocument.parse("WEBVTT\n\n" + timing + "\nText\n");
+
+    assertThat(document.segment(interval(0, 3_000))).isEqualTo(SEGMENT_HEADER);
+    assertThat(document.segment(interval(startMillis, endMillis)))
+        .isEqualTo(SEGMENT_HEADER + "\n" + timing + "\nText\n");
+  }
+
+  @Test
+  @DisplayName(
+      "Should compare cue times exactly with the interval when it starts between two milliseconds")
+  void shouldCompareCueTimesExactlyWithTheIntervalWhenItStartsBetweenTwoMilliseconds() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:02.000 --> 00:03.003
+            Ends before
+
+            00:02.500 --> 00:03.004
+            Ends after
+
+            00:03.003 --> 00:04.000
+            Starts before
+            """);
+    var keyframeStart = new MediaTimeRange(Duration.ofNanos(3_003_336_000L), Duration.ofSeconds(6));
+
+    assertThat(document.segment(keyframeStart))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:02.500 --> 00:03.004
+            Ends after
+
+            00:03.003 --> 00:04.000
+            Starts before
+            """);
+  }
+
+  @Test
+  @DisplayName("Should keep cues in document order when they start together")
+  void shouldKeepCuesInDocumentOrderWhenTheyStartTogether() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:01.000 --> 00:02.500
+            Top
+
+            00:01.000 --> 00:02.000
+            Bottom
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.500
+            Top
+
+            00:01.000 --> 00:02.000
+            Bottom
+            """);
+  }
+
+  @Test
+  @DisplayName("Should keep a cue without text when its block holds only the timing line")
+  void shouldKeepACueWithoutTextWhenItsBlockHoldsOnlyTheTimingLine() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:01.000 --> 00:02.000
+
+            00:02.500 --> 00:03.000
+            Next
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+
+            00:02.500 --> 00:03.000
+            Next
+            """);
+  }
+
+  @Test
+  @DisplayName(
+      "Should repeat each region and style block in every segment when they come before the first"
+          + " cue")
+  void shouldRepeatEachRegionAndStyleBlockInEverySegmentWhenTheyComeBeforeTheFirstCue() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            REGION
+            id:bottom
+            width:40%
+
+            STYLE
+            ::cue(v[voice="Tom"]) { color: yellow }
+
+            00:01.000 --> 00:02.000 region:bottom
+            Hello
+
+            00:04.000 --> 00:05.000
+            World
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            REGION
+            id:bottom
+            width:40%
+
+            STYLE
+            ::cue(v[voice="Tom"]) { color: yellow }
+
+            00:01.000 --> 00:02.000 region:bottom
+            Hello
+            """);
+    assertThat(document.segment(interval(3_000, 6_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            REGION
+            id:bottom
+            width:40%
+
+            STYLE
+            ::cue(v[voice="Tom"]) { color: yellow }
+
+            00:04.000 --> 00:05.000
+            World
+            """);
+  }
+
+  @Test
+  @DisplayName("Should leave a style block out when it follows the first cue")
+  void shouldLeaveAStyleBlockOutWhenItFollowsTheFirstCue() {
+    // A WebVTT parser reads a region or style block only in the header, before the first cue.
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:01.000 --> 00:02.000
+            Hello
+
+            STYLE
+            ::cue { color: red }
+
+            00:02.000 --> 00:02.500
+            Again
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Hello
+
+            00:02.000 --> 00:02.500
+            Again
+            """);
+  }
+
+  @Test
+  @DisplayName("Should leave a note out when the document holds one")
+  void shouldLeaveANoteOutWhenTheDocumentHoldsOne() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            NOTE written by hand
+
+            NOTE
+            a note
+            across lines
+
+            00:01.000 --> 00:02.000
+            Hello
+
+            NOTE between cues
+
+            00:02.000 --> 00:02.500
+            Again
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Hello
+
+            00:02.000 --> 00:02.500
+            Again
+            """);
+  }
+
+  @Test
+  @DisplayName("Should leave a block out when it holds no timing line of two WebVTT timestamps")
+  void shouldLeaveABlockOutWhenItHoldsNoTimingLineOfTwoWebVttTimestamps() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            an identifier without a timing
+
+            00:00.500 --> 00:01
+            No milliseconds
+
+            00:01.000 --> 00:02.000
+            Hello
+
+            0:02.000 --> 0:02.500
+            One-digit minutes
+
+            00:02.500 --> soon
+            No end time
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Hello
+            """);
+  }
+
+  @Test
+  @DisplayName(
+      "Should write only the identity timestamp map when the document's header holds more than the"
+          + " signature")
+  void shouldWriteOnlyTheIdentityTimestampMapWhenTheDocumentsHeaderHoldsMoreThanTheSignature() {
+    var document =
+        WebVttDocument.parse(
+            BYTE_ORDER_MARK
+                + """
+                WEBVTT - Movie
+                X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000
+
+                00:01.000 --> 00:02.000
+                Hello
+                """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Hello
+            """);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\r\n", "\r"})
+  @DisplayName("Should read the document when its lines end in carriage returns")
+  void shouldReadTheDocumentWhenItsLinesEndInCarriageReturns(String lineEnd) {
+    var text =
+        """
+        WEBVTT
+
+        STYLE
+        ::cue { color: yellow }
+
+        intro
+        00:01.000 --> 00:02.000
+        Line one
+        Line two
+        """;
+
+    var document = WebVttDocument.parse(text.replace("\n", lineEnd));
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            STYLE
+            ::cue { color: yellow }
+
+            intro
+            00:01.000 --> 00:02.000
+            Line one
+            Line two
+            """);
+  }
+
+  @Test
+  @DisplayName("Should read every block when more than one blank line separates them")
+  void shouldReadEveryBlockWhenMoreThanOneBlankLineSeparatesThem() {
+    var document =
+        WebVttDocument.parse(
+            "WEBVTT\n\n\n00:01.000 --> 00:02.000\nHello\n\n\n\n00:02.000 --> 00:02.500\nAgain\n\n\n");
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Hello
+
+            00:02.000 --> 00:02.500
+            Again
+            """);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        "WEBVTTX\n",
+        "webvtt\n",
+        " WEBVTT\n",
+        "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
+      })
+  @DisplayName("Should reject a text when it does not open with the WebVTT signature")
+  void shouldRejectATextWhenItDoesNotOpenWithTheWebVttSignature(String text) {
+    assertThatThrownBy(() -> WebVttDocument.parse(text))
+        .isInstanceOf(NotAWebVttDocumentException.class);
+  }
+
+  private static MediaTimeRange interval(long startMillis, long endMillis) {
+    return new MediaTimeRange(Duration.ofMillis(startMillis), Duration.ofMillis(endMillis));
+  }
+}
