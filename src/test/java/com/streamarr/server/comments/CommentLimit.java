@@ -100,8 +100,9 @@ final class CommentLimit {
 
     private static final String TEXT_BLOCK_QUOTES = "\"\"\"";
     private static final Set<String> BLOCK_COMMENT_DELIMITERS = Set.of("*", "/*", "/**", "*/");
+    // PostgreSQL's dollar-quote tag characters: any non-ASCII character counts as a letter.
     private static final Pattern DOLLAR_QUOTE_TAG =
-        Pattern.compile("\\$(?:[A-Za-z_][A-Za-z_0-9]*)?\\$");
+        Pattern.compile("\\$(?:[A-Za-z_\\x{80}-\\x{10FFFF}][A-Za-z_0-9\\x{80}-\\x{10FFFF}]*)?\\$");
 
     private final String source;
     private final Syntax syntax;

@@ -663,6 +663,16 @@ class CommentLimitTest {
             """,
             new LongComment(2, 4)),
         Arguments.of(
+            "line comment run after a dollar quote whose tag holds a non-ASCII letter",
+            """
+            SELECT $é$it's fine$é$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
             "line comment run inside a dollar-quoted function body",
             """
             CREATE FUNCTION example() RETURNS trigger AS $body$
