@@ -431,7 +431,7 @@ class RenditionNamesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SoundHandler", "musi", "uri "})
+    @ValueSource(strings = {"SoundHandler", "musi", "uri ", "qtvr"})
     @DisplayName("Should name an audio track by its language when its only handler name is generic")
     void shouldNameAnAudioTrackByItsLanguageWhenItsOnlyHandlerNameIsGeneric(String handlerName) {
       var names =

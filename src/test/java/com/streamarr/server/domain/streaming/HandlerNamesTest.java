@@ -81,17 +81,25 @@ class HandlerNamesTest {
             "mp7t", "mpd ", "mpdl", "MPEG", "musi", "nrtm", "null", "ocsm", "odsm", "pict", "qd3d",
             "sbtl", "sdsm", "skmm", "smhr", "soun", "sprt", "strm", "subt", "text", "tmcd", "twen",
             "uri ", "vide", "volv", "hapt", "nnet");
-    // The QuickTime File Format's handler component types and its alias data handler.
-    var quickTime = Stream.of("mhlr", "dhlr", "alis");
+    // The QuickTime handler and media types that the registry leaves out. Apple's QuickTime File
+    // Format documentation (https://developer.apple.com/documentation/quicktime-file-format) names
+    // the handler component types, the alias data handler, the metadata handler and the QuickTime
+    // VR
+    // tracks. The QuickTime 7 headers of the Mac OS X 10.6 SDK list the legacy types: the handler
+    // and media type enums of Movies.h and the track types of QuickTimeVR.h.
+    var quickTime =
+        Stream.of(
+            "mhlr", "dhlr", "alis", "mdta", "qtvr", "pano", "obje", "gnrc", "flsh", "moov", "skin",
+            "hndl", "ptr ", "rsrc", "url ", "wire", "qtz ", "tc64", "STpn", "stna");
     // The types FFmpeg's MP4 muxer writes that neither source lists.
-    var ffmpeg = Stream.of("url ", "subp", "mdir", "mdta");
+    var ffmpeg = Stream.of("subp", "mdir");
     return Stream.of(registered, quickTime, ffmpeg).flatMap(types -> types);
   }
 
   // A track's written name is stripped before this rule sees it, so a handler type that ends in a
   // space arrives without it.
   @ParameterizedTest
-  @ValueSource(strings = {"mpd", "uri", "url"})
+  @ValueSource(strings = {"mpd", "uri", "url", "ptr", "qtz"})
   @DisplayName(
       "Should treat a handler name as generic when it equals a handler type without its end space")
   void shouldTreatAHandlerNameAsGenericWhenItEqualsAHandlerTypeWithoutItsEndSpace(
