@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
@@ -35,6 +36,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -56,6 +58,64 @@ class RemoteSubtitleExtractorTest {
   private static final Duration ELAPSED_TIMEOUT = Duration.ofNanos(1);
 
   @TempDir Path tempDir;
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("extractorsWithoutARequiredPart")
+  @DisplayName(
+      "Should refuse to build the extractor when it is given no server, source namespace or"
+          + " source root")
+  void shouldRefuseToBuildTheExtractorWhenItIsGivenNoServerSourceNamespaceOrSourceRoot(
+      BiFunction<WorkerSessionServer, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
+          builderWithoutThePart,
+      String parameter)
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      var extractor = builderWithoutThePart.apply(server, sourceRoot());
+
+      assertThatNullPointerException()
+          .isThrownBy(extractor::build)
+          .withMessage(parameter + " is marked non-null but is null");
+    }
+  }
+
+  static Stream<Arguments> extractorsWithoutARequiredPart() {
+    return Stream.of(
+        arguments(
+            named(
+                "no server",
+                without(
+                    (_, root) ->
+                        RemoteSubtitleExtractor.builder()
+                            .sourceNamespaceId(SOURCE_NAMESPACE_ID)
+                            .sourceRoot(root))),
+            "server"),
+        arguments(
+            named(
+                "no source namespace",
+                without(
+                    (server, root) ->
+                        RemoteSubtitleExtractor.builder().server(server).sourceRoot(root))),
+            "sourceNamespaceId"),
+        arguments(
+            named(
+                "no source root",
+                without(
+                    (server, _) ->
+                        RemoteSubtitleExtractor.builder()
+                            .server(server)
+                            .sourceNamespaceId(SOURCE_NAMESPACE_ID))),
+            "sourceRoot"));
+  }
+
+  // Gives each lambda its type, which named() cannot infer.
+  private static BiFunction<
+          WorkerSessionServer, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
+      without(
+          BiFunction<
+                  WorkerSessionServer, Path, RemoteSubtitleExtractor.RemoteSubtitleExtractorBuilder>
+              builder) {
+    return builder;
+  }
 
   @Test
   @DisplayName("Should have no free capacity when no worker is connected")

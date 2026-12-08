@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
+import lombok.NonNull;
 
 /**
  * Sends subtitle extraction attempts to the workers that advertise the current subtitle extraction
@@ -29,7 +30,9 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
 
   @Builder
   private RemoteSubtitleExtractor(
-      WorkerSessionServer server, UUID sourceNamespaceId, Path sourceRoot) {
+      @NonNull WorkerSessionServer server,
+      @NonNull UUID sourceNamespaceId,
+      @NonNull Path sourceRoot) {
     this.server = server;
     this.sourceNamespaceId = sourceNamespaceId;
     sourceMapper = new RemoteMediaSourceMapper(sourceNamespaceId, sourceRoot);
