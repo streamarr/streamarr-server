@@ -36,8 +36,12 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.Record;
+import org.jooq.Record2;
+import org.jooq.Result;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
@@ -46,6 +50,52 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
 
   private static final String EXTRACTED = "EXTRACTED";
   private static final String FAILED = "FAILED";
+  private static final Field<Map<LostLineReason, Long>> LOST_LINES =
+      DSL.multiset(
+              DSL.select(
+                      SUBTITLE_EXTRACTION_LOST_LINES.REASON,
+                      SUBTITLE_EXTRACTION_LOST_LINES.LINE_COUNT)
+                  .from(SUBTITLE_EXTRACTION_LOST_LINES)
+                  .where(
+                      SUBTITLE_EXTRACTION_LOST_LINES.MEDIA_FILE_ID.eq(
+                          SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID))
+                  .and(
+                      SUBTITLE_EXTRACTION_LOST_LINES.TRACK_NUMBER.eq(
+                          SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER)))
+          .as("lost_lines")
+          .convertFrom(JooqSubtitleExtractionRepository::lostLines);
+  private static final Field<List<SubtitleTrackResult>> TRACKS =
+      DSL.multiset(
+              DSL.select(
+                      SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER,
+                      SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX,
+                      SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI,
+                      SUBTITLE_EXTRACTION_TRACK.LANGUAGE_TAG,
+                      SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT,
+                      SUBTITLE_EXTRACTION_TRACK.STATUS,
+                      SUBTITLE_EXTRACTION_TRACK.CUE_COUNT,
+                      SUBTITLE_EXTRACTION_TRACK.ORIGINAL_DOCUMENT_FORMAT,
+                      SUBTITLE_EXTRACTION_TRACK.FAILURE_REASON,
+                      LOST_LINES)
+                  .from(SUBTITLE_EXTRACTION_TRACK)
+                  .where(
+                      SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID.eq(
+                          SUBTITLE_EXTRACTION.MEDIA_FILE_ID)))
+          .as("tracks")
+          .convertFrom(rows -> rows.map(JooqSubtitleExtractionRepository::trackResult));
+  private static final Field<List<SubtitleFont>> FONTS =
+      DSL.multiset(
+              DSL.select(
+                      SUBTITLE_EXTRACTION_FONT.STREAM_INDEX,
+                      SUBTITLE_EXTRACTION_FONT.FILE_NAME,
+                      SUBTITLE_EXTRACTION_FONT.MEDIA_TYPE,
+                      SUBTITLE_EXTRACTION_FONT.LENGTH_BYTES,
+                      SUBTITLE_EXTRACTION_FONT.FAILURE_REASON)
+                  .from(SUBTITLE_EXTRACTION_FONT)
+                  .where(
+                      SUBTITLE_EXTRACTION_FONT.MEDIA_FILE_ID.eq(SUBTITLE_EXTRACTION.MEDIA_FILE_ID)))
+          .as("fonts")
+          .convertFrom(rows -> rows.map(JooqSubtitleExtractionRepository::font));
 
   private final DSLContext dsl;
 
@@ -180,131 +230,102 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
     return row;
   }
 
-  // Repeatable read gives the extraction row, its tracks, their lost lines and its fonts one
-  // snapshot, so a publication between the reads cannot pair one extraction with another's tracks.
+  // One statement reads the extraction with its tracks, their lost lines and its fonts, so it sees
+  // one snapshot under any isolation level of the caller's transaction.
   @Override
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<SubtitleExtraction> findCurrent(UUID mediaFileId, SourceFileSnapshot snapshot) {
-    return dsl.selectFrom(SUBTITLE_EXTRACTION)
+    return dsl.select(SUBTITLE_EXTRACTION.fields())
+        .select(TRACKS, FONTS)
+        .from(SUBTITLE_EXTRACTION)
         .where(SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(mediaFileId))
         .and(SUBTITLE_EXTRACTION.SOURCE_SIZE.eq(snapshot.size()))
         .and(
             SUBTITLE_EXTRACTION.SOURCE_MODIFIED_EPOCH_SECOND.eq(
                 snapshot.modifiedAt().getEpochSecond()))
         .and(SUBTITLE_EXTRACTION.SOURCE_MODIFIED_NANOS.eq(snapshot.modifiedAt().getNano()))
-        .fetchOptional()
-        .map(this::toExtraction);
+        .fetchOptional(JooqSubtitleExtractionRepository::toExtraction);
   }
 
-  private SubtitleExtraction toExtraction(SubtitleExtractionRecord row) {
+  private static SubtitleExtraction toExtraction(Record row) {
+    var extraction = row.into(SUBTITLE_EXTRACTION);
     return SubtitleExtraction.builder()
-        .mediaFileId(row.getMediaFileId())
-        .attemptId(row.getAttemptId())
+        .mediaFileId(extraction.getMediaFileId())
+        .attemptId(extraction.getAttemptId())
         .snapshot(
             new SourceFileSnapshot(
-                row.getSourceSize(),
+                extraction.getSourceSize(),
                 Instant.ofEpochSecond(
-                    row.getSourceModifiedEpochSecond(), row.getSourceModifiedNanos())))
-        .extractionVersion(row.getExtractionVersion())
-        .inputsDigest(row.getInputsDigest())
-        .outcome(outcomeOf(row))
+                    extraction.getSourceModifiedEpochSecond(),
+                    extraction.getSourceModifiedNanos())))
+        .extractionVersion(extraction.getExtractionVersion())
+        .inputsDigest(extraction.getInputsDigest())
+        .outcome(outcomeOf(extraction, row))
         .build();
   }
 
-  private SubtitleExtractionOutcome outcomeOf(SubtitleExtractionRecord row) {
-    if (FAILED.equals(row.getStatus())) {
+  private static SubtitleExtractionOutcome outcomeOf(
+      SubtitleExtractionRecord extraction, Record row) {
+    if (FAILED.equals(extraction.getStatus())) {
       return new SubtitleExtractionOutcome.Failed(
-          SubtitleExtractionFailureReason.valueOf(row.getFailureReason()));
+          SubtitleExtractionFailureReason.valueOf(extraction.getFailureReason()));
     }
 
-    return new SubtitleExtractionOutcome.Extracted(
-        tracksOf(row.getMediaFileId()), fontsOf(row.getMediaFileId()));
+    return new SubtitleExtractionOutcome.Extracted(row.get(TRACKS), row.get(FONTS));
   }
 
-  private List<SubtitleTrackResult> tracksOf(UUID mediaFileId) {
-    var lostLinesByTrack = lostLinesByTrack(mediaFileId);
-    return dsl
-        .selectFrom(SUBTITLE_EXTRACTION_TRACK)
-        .where(SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID.eq(mediaFileId))
-        .orderBy(SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER)
-        .fetch()
-        .stream()
-        .map(track -> trackResult(track, lostLinesByTrack))
-        .toList();
+  private static Map<LostLineReason, Long> lostLines(Result<Record2<String, Long>> rows) {
+    return rows.stream()
+        .collect(Collectors.toMap(lost -> LostLineReason.valueOf(lost.value1()), Record2::value2));
   }
 
-  private SubtitleTrackResult trackResult(
-      SubtitleExtractionTrackRecord row, Map<Integer, Map<LostLineReason, Long>> lostLinesByTrack) {
+  private static SubtitleTrackResult trackResult(Record row) {
     return new SubtitleTrackResult(
         SubtitleExtractionTrack.builder()
-            .trackNumber(row.getTrackNumber())
+            .trackNumber(row.get(SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER))
             .source(sourceOf(row))
-            .languageTag(Optional.ofNullable(row.getLanguageTag()))
-            .rightToLeft(row.getRightToLeft())
+            .languageTag(Optional.ofNullable(row.get(SUBTITLE_EXTRACTION_TRACK.LANGUAGE_TAG)))
+            .rightToLeft(row.get(SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT))
             .build(),
-        trackOutcome(row, lostLinesByTrack));
+        trackOutcome(row));
   }
 
-  private SubtitleTrackSource sourceOf(SubtitleExtractionTrackRecord row) {
-    return row.getStreamIndex() == null
-        ? new SubtitleTrackSource.SubtitleFile(URI.create(row.getSubtitleFileUri()))
-        : new SubtitleTrackSource.InFileStream(row.getStreamIndex());
+  private static SubtitleTrackSource sourceOf(Record row) {
+    var streamIndex = row.get(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX);
+    return streamIndex == null
+        ? new SubtitleTrackSource.SubtitleFile(
+            URI.create(row.get(SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI)))
+        : new SubtitleTrackSource.InFileStream(streamIndex);
   }
 
-  private SubtitleTrackOutcome trackOutcome(
-      SubtitleExtractionTrackRecord row, Map<Integer, Map<LostLineReason, Long>> lostLinesByTrack) {
-    if (FAILED.equals(row.getStatus())) {
+  private static SubtitleTrackOutcome trackOutcome(Record row) {
+    if (FAILED.equals(row.get(SUBTITLE_EXTRACTION_TRACK.STATUS))) {
       return new SubtitleTrackOutcome.Failed(
-          SubtitleTrackFailureReason.valueOf(row.getFailureReason()));
+          SubtitleTrackFailureReason.valueOf(row.get(SUBTITLE_EXTRACTION_TRACK.FAILURE_REASON)));
     }
 
     return SubtitleTrackOutcome.Extracted.builder()
-        .cueCount(row.getCueCount())
-        .lostLines(lostLinesByTrack.getOrDefault(row.getTrackNumber(), Map.of()))
+        .cueCount(row.get(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT))
+        .lostLines(row.get(LOST_LINES))
         .originalDocument(
-            Optional.ofNullable(row.getOriginalDocumentFormat())
+            Optional.ofNullable(row.get(SUBTITLE_EXTRACTION_TRACK.ORIGINAL_DOCUMENT_FORMAT))
                 .map(OriginalDocumentFormat::valueOf))
         .build();
   }
 
-  // One query reads every lost line of the media file, so a track never queries on its own.
-  private Map<Integer, Map<LostLineReason, Long>> lostLinesByTrack(UUID mediaFileId) {
-    return dsl
-        .selectFrom(SUBTITLE_EXTRACTION_LOST_LINES)
-        .where(SUBTITLE_EXTRACTION_LOST_LINES.MEDIA_FILE_ID.eq(mediaFileId))
-        .fetch()
-        .stream()
-        .collect(
-            Collectors.groupingBy(
-                SubtitleExtractionLostLinesRecord::getTrackNumber,
-                Collectors.toMap(
-                    row -> LostLineReason.valueOf(row.getReason()),
-                    SubtitleExtractionLostLinesRecord::getLineCount)));
-  }
-
-  private List<SubtitleFont> fontsOf(UUID mediaFileId) {
-    return dsl
-        .selectFrom(SUBTITLE_EXTRACTION_FONT)
-        .where(SUBTITLE_EXTRACTION_FONT.MEDIA_FILE_ID.eq(mediaFileId))
-        .orderBy(SUBTITLE_EXTRACTION_FONT.STREAM_INDEX)
-        .fetch()
-        .stream()
-        .map(this::font)
-        .toList();
-  }
-
-  private SubtitleFont font(SubtitleExtractionFontRecord row) {
+  private static SubtitleFont font(Record row) {
     return SubtitleFont.builder()
-        .streamIndex(row.getStreamIndex())
-        .fileName(Optional.ofNullable(row.getFileName()))
-        .mediaType(Optional.ofNullable(row.getMediaType()))
+        .streamIndex(row.get(SUBTITLE_EXTRACTION_FONT.STREAM_INDEX))
+        .fileName(Optional.ofNullable(row.get(SUBTITLE_EXTRACTION_FONT.FILE_NAME)))
+        .mediaType(Optional.ofNullable(row.get(SUBTITLE_EXTRACTION_FONT.MEDIA_TYPE)))
         .outcome(fontOutcome(row))
         .build();
   }
 
-  private SubtitleFontOutcome fontOutcome(SubtitleExtractionFontRecord row) {
-    return row.getLengthBytes() == null
-        ? new SubtitleFontOutcome.Failed(SubtitleFontFailureReason.valueOf(row.getFailureReason()))
-        : new SubtitleFontOutcome.Delivered(row.getLengthBytes());
+  private static SubtitleFontOutcome fontOutcome(Record row) {
+    var lengthBytes = row.get(SUBTITLE_EXTRACTION_FONT.LENGTH_BYTES);
+    return lengthBytes == null
+        ? new SubtitleFontOutcome.Failed(
+            SubtitleFontFailureReason.valueOf(row.get(SUBTITLE_EXTRACTION_FONT.FAILURE_REASON)))
+        : new SubtitleFontOutcome.Delivered(lengthBytes);
   }
 }

@@ -51,6 +51,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
@@ -68,6 +70,7 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
   @Autowired private DSLContext dsl;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TransactionTemplate transactionTemplate;
+  @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private DataSource dataSource;
 
   private final List<MediaFile> createdFiles = new ArrayList<>();
@@ -277,6 +280,51 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     }
 
     assertThat(extractionRows(file.getId())).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should read one whole extraction when a replacement commits while a read in a read-committed"
+          + " transaction waits")
+  void
+      shouldReadOneWholeExtractionWhenAReplacementCommitsWhileAReadInAReadCommittedTransactionWaits()
+          throws Exception {
+    var file = probedMediaFile(SNAPSHOT);
+    var first = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+    var firstOutcome = (SubtitleExtractionOutcome.Extracted) first.outcome();
+    repository.publish(first);
+    var replacement =
+        SubtitleExtractionFixture.extractedBuilder(file.getId())
+            .attemptId(UUID.randomUUID())
+            .outcome(
+                new SubtitleExtractionOutcome.Extracted(
+                    List.of(firstOutcome.tracks().getFirst()), List.of()))
+            .build();
+    var readCommitted = new TransactionTemplate(transactionManager);
+    readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+
+    try (var readers = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection()) {
+      var read =
+          transactionTemplate.execute(
+              _ -> {
+                dsl.execute("LOCK TABLE subtitle_extraction_track IN ACCESS EXCLUSIVE MODE");
+                var holder =
+                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+                var pending =
+                    readers.submit(
+                        () ->
+                            readCommitted.execute(
+                                _ -> repository.findCurrent(file.getId(), SNAPSHOT)));
+                await()
+                    .atMost(Duration.ofSeconds(10))
+                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+                assertThat(repository.publish(replacement)).isTrue();
+                return pending;
+              });
+
+      assertThat(read.get(10, TimeUnit.SECONDS)).contains(replacement);
+    }
   }
 
   @Test
