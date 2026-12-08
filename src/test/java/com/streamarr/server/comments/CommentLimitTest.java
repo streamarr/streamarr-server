@@ -498,6 +498,24 @@ class CommentLimitTest {
             -- five';
             """),
         Arguments.of(
+            "comment markers that a quoted identifier spanning lines holds",
+            """
+            CREATE TABLE "one
+            -- two
+            -- three
+            -- four
+            -- five" (id INT);
+            """),
+        Arguments.of(
+            "license notice that is the migration's first comment",
+            """
+            -- SPDX-License-Identifier: MIT
+            -- one
+            -- two
+            -- three
+            CREATE TABLE example (id INT);
+            """),
+        Arguments.of(
             "Java line comment markers, which SQL does not have",
             """
             // one
@@ -603,6 +621,16 @@ class CommentLimitTest {
             """,
             new LongComment(2, 4)),
         Arguments.of(
+            "line comment run after literals that names ending in _E and $E type",
+            """
+            SELECT type_e'\\', type$e'\\';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
             "line comment run after a string literal that spans lines",
             """
             INSERT INTO example VALUES ('one
@@ -650,6 +678,15 @@ class CommentLimitTest {
             # two
             # three
             other: value */
+            """),
+        Arguments.of(
+            "license notice that is the file's first comment",
+            """
+            # Copyright 2026 Example
+            # one
+            # two
+            # three
+            key: value
             """));
   }
 
