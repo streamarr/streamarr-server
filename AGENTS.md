@@ -168,7 +168,8 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
 - A comment, Javadoc included, holds at most three lines of text. Its tags count. A line does not
   count when it holds nothing but whitespace and at most one delimiter: `/*`, `/**`, `*/` or a lone
   `*` in a block comment, `//` or `///` in a line comment. The lint check fails the build past the
-  limit; generated code and license notices are exempt
+  limit; generated code is exempt, and so is a license notice that is a file's first comment, before
+  any code
 - Answer a review finding, or a comment that defends fragile code, with a change to the code, a
   test, an ADR or an issue — never with a new or longer comment. Prefer tests and static
   enforcement over prose that can drift
