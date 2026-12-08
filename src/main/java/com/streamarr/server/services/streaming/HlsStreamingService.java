@@ -109,12 +109,15 @@ public class HlsStreamingService implements StreamingService {
   }
 
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
-  private MediaProbe withRankedDefaultTrack(CreateStreamSessionCommand command, MediaProbe probe) {
+  private TranscodeDecisionRequest withRankedDefaultTrack(
+      CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
     if (command.audioTrackPosition().isPresent()) {
-      return probe;
+      return request;
     }
 
-    return transcodeDecisionService.withBestDefaultTrack(probe, command.capabilityDeclaration());
+    return request.toBuilder()
+        .source(transcodeDecisionService.withBestDefaultTrack(request))
+        .build();
   }
 
   private Outcome<StreamSession, CreateStreamSessionRejection> startSession(
@@ -140,8 +143,6 @@ public class HlsStreamingService implements StreamingService {
               .build());
     }
 
-    var rankedProbe = withRankedDefaultTrack(command, probe);
-
     // Without a connected worker no encoder is verified. That moment must not read as faulty
     // workers and admit a copy over the viewer's limits once a worker connects.
     var verifiedWorkers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
@@ -152,9 +153,9 @@ public class HlsStreamingService implements StreamingService {
     var authority = command.identity().playbackAuthority();
     var mediaFileId = command.mediaFileId();
     var options = command.options();
-    var request =
+    var unranked =
         TranscodeDecisionRequest.builder()
-            .source(rankedProbe)
+            .source(probe)
             .capabilityDeclaration(command.capabilityDeclaration())
             .videoFormatConstraint(command.videoFormatConstraint())
             .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
@@ -171,6 +172,8 @@ public class HlsStreamingService implements StreamingService {
             .directPlayRefusals(directPlay.refusals())
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
             .build();
+    var request = withRankedDefaultTrack(command, unranked);
+    var rankedProbe = request.source();
     var candidate =
         transcodeDecisionService
             .decide(request)

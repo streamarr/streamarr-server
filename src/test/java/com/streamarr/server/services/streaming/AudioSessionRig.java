@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -115,7 +116,11 @@ final class AudioSessionRig {
   StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
     var probe = request.probe();
-    var video = ProbeFixture.videoStreamBuilder(probe.build()).endTime(request.videoEnd()).build();
+    var video =
+        ProbeFixture.videoStreamBuilder(probe.build())
+            .endTime(request.videoEnd())
+            .bitrate(request.videoBitrate())
+            .build();
     var streams = new ArrayList<StreamInfo>(List.of(video));
     for (var track : request.tracks()) {
       streams.add(track.index(video.index() + streams.size()).build());
@@ -168,6 +173,7 @@ final class AudioSessionRig {
   record SessionRequest(
       @NonNull MediaProbe.MediaProbeBuilder probe,
       @NonNull Optional<Duration> videoEnd,
+      @NonNull OptionalLong videoBitrate,
       @NonNull List<StreamInfo.StreamInfoBuilder> tracks,
       @NonNull ClientCapabilityDeclaration declaration,
       @NonNull StreamingOptions.StreamingOptionsBuilder options,
@@ -179,6 +185,7 @@ final class AudioSessionRig {
     static class SessionRequestBuilder {
       private MediaProbe.MediaProbeBuilder probe = defaultProbeBuilder();
       private Optional<Duration> videoEnd = Optional.empty();
+      private OptionalLong videoBitrate = OptionalLong.empty();
       private StreamingOptions.StreamingOptionsBuilder options =
           StreamingOptions.builder().quality(VideoQuality.AUTO);
       private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;

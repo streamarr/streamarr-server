@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -323,6 +324,27 @@ class DefaultTrackRankingTest {
     assertDefaultTrack(session, 1, Delivery.copied("aac", 2));
   }
 
+  // Video at 4 Mb/s plus the FLAC copy's 1.5 Mb/s passes a 4.5 Mb/s maximum, so the FLAC track
+  // would step down to AAC stereo, while video plus the AC-3 copy's 448 kb/s fits (ADR 0050).
+  @Test
+  @DisplayName(
+      "Should copy the flagged AC-3 track when the viewer's maximum bitrate would step a FLAC copy"
+          + " down to AAC stereo")
+  void shouldCopyTheFlaggedAc3TrackWhenTheViewersMaximumBitrateWouldStepAFlacCopyDownToAacStereo() {
+    var session = rig.createSession(ac3AndFlacUnderAMaximumBitrateOf(4_500_000));
+
+    assertDefaultTrack(session, 1, Delivery.copied("ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the FLAC track when the viewer's maximum bitrate leaves room for the FLAC copy")
+  void shouldCopyTheFlacTrackWhenTheViewersMaximumBitrateLeavesRoomForTheFlacCopy() {
+    var session = rig.createSession(ac3AndFlacUnderAMaximumBitrateOf(6_000_000));
+
+    assertDefaultTrack(session, 2, Delivery.copied("flac", 2));
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("tagsOfTwoLanguages")
   @DisplayName(
@@ -609,6 +631,16 @@ class DefaultTrackRankingTest {
             () ->
                 english("flac", SURROUND)
                     .audioProperties(Optional.of(surroundProperties().dependent(true).build()))));
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder
+      ac3AndFlacUnderAMaximumBitrateOf(int maxBitrate) {
+    return sessionWith(
+            english("ac3", SURROUND).isDefault(true).bitrate(OptionalLong.of(448_000)),
+            english("flac", STEREO).bitrate(OptionalLong.of(1_500_000)))
+        .videoBitrate(OptionalLong.of(4_000_000))
+        .options(StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(maxBitrate))
+        .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.FLAC, 2)));
   }
 
   private static AudioSessionRig.SessionRequest.SessionRequestBuilder tracksTagged(
