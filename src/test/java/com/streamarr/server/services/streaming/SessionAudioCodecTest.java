@@ -109,6 +109,7 @@ class SessionAudioCodecTest {
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .languagePreferences((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> List.of())
             .build();
     file =
         mediaFiles.save(
