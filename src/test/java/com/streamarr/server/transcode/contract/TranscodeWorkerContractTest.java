@@ -73,6 +73,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -1033,20 +1034,21 @@ class TranscodeWorkerContractTest {
   }
 
   @Test
-  @DisplayName("Should distinguish short copied audio from failed video when an attempt fails")
-  void shouldDistinguishShortCopiedAudioFromFailedVideoWhenAnAttemptFails() throws Exception {
-    var failure =
-        JobAttemptFailed.newBuilder()
-            .setJobAttemptId(uuid(UUID.randomUUID()))
-            .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT)
-            .build();
+  @DisplayName(
+      "Should reserve the number and name of the copied audio failure when the contract retires it")
+  void shouldReserveTheNumberAndNameOfTheCopiedAudioFailureWhenTheContractRetiresIt() {
+    var failures = JobAttemptFailure.getDescriptor();
+    var declared = failures.toProto();
 
-    var parsed = JobAttemptFailed.parseFrom(failure.toByteArray());
-
-    assertThat(parsed.getFailure())
-        .isEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT)
-        .isNotEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
-    assertThat(parsed.getFailureValue()).isEqualTo(11);
+    assertThat(failures.findValueByNumber(11)).isNull();
+    assertThat(failures.findValueByName("JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT")).isNull();
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.rangeClosed(range.getStart(), range.getEnd()))
+                .boxed())
+        .containsExactly(11);
+    assertThat(declared.getReservedNameList())
+        .containsExactly("JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT");
   }
 
   @Test

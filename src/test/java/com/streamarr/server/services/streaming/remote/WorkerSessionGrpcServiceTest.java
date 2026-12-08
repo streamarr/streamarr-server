@@ -679,6 +679,29 @@ class WorkerSessionGrpcServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep ordinary recovery when an older worker reports the retired copied audio failure")
+  void shouldKeepOrdinaryRecoveryWhenAnOlderWorkerReportsTheRetiredCopiedAudioFailure()
+      throws Exception {
+    var started = startedJob(streamCopyDecision());
+    var job = started.job();
+    var retiredCopiedAudioFailure = 11;
+
+    started
+        .session()
+        .onNext(
+            EstablishWorkerSessionRequest.newBuilder()
+                .setJobAttemptFailed(
+                    JobAttemptFailed.newBuilder()
+                        .setJobAttemptId(job.getJobAttemptId())
+                        .setFailureValue(retiredCopiedAudioFailure))
+                .build());
+
+    assertThat(started.isRunning()).isFalse();
+    assertThat(started.registry().terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should forget the worker that refused a copy when its stream session is destroyed")
   void shouldForgetTheWorkerThatRefusedACopyWhenItsStreamSessionIsDestroyed() throws Exception {
     var started = startedJob(streamCopyDecision());
