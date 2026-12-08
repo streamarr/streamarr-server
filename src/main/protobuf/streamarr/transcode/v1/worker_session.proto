@@ -981,8 +981,8 @@ message ReportProbeAttemptResponse {
 }
 
 // The server sends this command only to a worker that lists the request's
-// subtitle extraction version, and only within the worker's
-// subtitle_extraction_capacity (ADR 0097).
+// subtitle extraction version (ADR 0097), and only within the worker's
+// subtitle_extraction_capacity.
 message StartSubtitleExtractionCommand {
   WorkerIdentity target = 1;
   SubtitleExtractionRequest request = 2;
@@ -1156,7 +1156,7 @@ enum SubtitleExtractionFailure {
 }
 
 // This value states why a track has no document in the report. One track's
-// failure never fails another track (ADR 0097).
+// failure never fails another track (streamarr/streamarr-server#60).
 enum SubtitleTrackFailure {
   // A current worker never sends this value. The server reads it as
   // EXTRACTION_FAILED.
@@ -1203,7 +1203,7 @@ message LostSubtitleLines {
 // The report holds this track's WebVTT document. It also holds the track's
 // original document when the source track is SubRip, ASS or SSA. A WebVTT or
 // mov_text track has no original document: its WebVTT document is the only
-// form that the worker returns (ADR 0097).
+// form that the worker returns (streamarr/streamarr-server#60).
 message ExtractedSubtitleTrack {
   // This field counts the cues in the track's WebVTT document. It can be 0.
   uint64 cue_count = 1;
@@ -1213,7 +1213,8 @@ message ExtractedSubtitleTrack {
   repeated LostSubtitleLines lost_lines = 2;
 }
 
-// The worker judges each track on the track's own output (ADR 0097).
+// The worker judges each track on the track's own output
+// (streamarr/streamarr-server#60).
 message SubtitleTrackResult {
   // This field holds the track's SubtitleExtractionTrack.track_number.
   uint32 track_number = 1;
