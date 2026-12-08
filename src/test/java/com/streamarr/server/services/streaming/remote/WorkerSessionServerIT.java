@@ -123,7 +123,7 @@ class WorkerSessionServerIT {
   // Every entry takes the widest sint64 encoding, 10 bytes, so the test covers the largest
   // keyframe positions a worker can report for this many keyframes.
   private static final long WIDEST_KEYFRAME_TIME_DELTA = Long.MIN_VALUE;
-  // worker_session.proto states the largest session message the server accepts.
+  // ADR 0062 states the largest message that the server accepts on every call.
   private static final int SESSION_MESSAGE_LIMIT_BYTES = 131_072;
 
   @ParameterizedTest

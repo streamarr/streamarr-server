@@ -1685,11 +1685,11 @@ final class LiveWorkerConnectionRegistry {
           new RefusedCopyStart(fromProto(job.getStreamSessionId()), executionTargetId()));
     }
 
-    // The worker contract says that a replacement attempt with the same decision repeats an output
-    // mismatch on the same encoder backend, an invalid specification on every worker, a Dolby
-    // Vision conversion failure on the same picture, and a first segment that opened late on the
-    // same read of the source. Every attempt of a copy cuts the same keyframe-merged segments, so
-    // it repeats a segment over the cap too (ADR 0037).
+    // A replacement attempt with the same decision repeats an output mismatch on the same encoder
+    // backend, an invalid specification on every worker, a Dolby Vision conversion failure on the
+    // same picture, and a first segment that opened late on the same read of the source. Every
+    // attempt of a copy cuts the same keyframe-merged segments, so it repeats a segment over the
+    // cap too (ADR 0037).
     private static Optional<TranscodeFailure> terminalFailure(
         VariantJob job, JobAttemptFailed failed) {
       return switch (failed.getFailure()) {
