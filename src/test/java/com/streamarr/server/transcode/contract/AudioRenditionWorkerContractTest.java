@@ -7,9 +7,12 @@ import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.EnumDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor.Type;
+import com.google.protobuf.UnknownFieldSet;
 import com.streamarr.transcode.v1.AudioDecision;
 import com.streamarr.transcode.v1.AudioFeature;
+import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.AudioRendition;
+import com.streamarr.transcode.v1.AudioRenditions;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
@@ -27,23 +30,65 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Audio Rendition Worker Contract Tests")
 class AudioRenditionWorkerContractTest {
 
+  private static final int MULTIPLEXED_AUDIO_FIELD = 3;
+
   @Test
   @DisplayName(
-      "Should give each audio rendition a label, its own audio decision and the default track"
-          + " mark when a job lists its audio renditions")
-  void
-      shouldGiveEachAudioRenditionALabelItsOwnAudioDecisionAndTheDefaultTrackMarkWhenAJobListsItsAudioRenditions() {
-    var renditions = TranscodeDecision.getDescriptor().findFieldByName("audio_renditions");
+      "Should carry either the multiplexed audio decision or the audio renditions when a job"
+          + " describes its audio")
+  void shouldCarryEitherTheMultiplexedAudioDecisionOrTheAudioRenditionsWhenAJobDescribesItsAudio() {
+    var audioDelivery = membersOfOneof(TranscodeDecision.getDescriptor(), "audio_delivery");
 
-    assertThat(renditions).isNotNull();
-    assertThat(field(renditions)).isEqualTo(tuple("audio_renditions", 8, Type.MESSAGE, true));
-    assertThat(renditions.getMessageType().getFullName())
+    assertThat(audioDelivery)
+        .containsExactly(
+            tuple("audio", MULTIPLEXED_AUDIO_FIELD, AudioDecision.getDescriptor().getFullName()),
+            tuple("audio_renditions", 8, AudioRenditions.getDescriptor().getFullName()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should exchange the multiplexed audio decision with a peer that knows no audio renditions"
+          + " when a job multiplexes its audio")
+  void
+      shouldExchangeTheMultiplexedAudioDecisionWithAPeerThatKnowsNoAudioRenditionsWhenAJobMultiplexesItsAudio()
+          throws Exception {
+    var audio = AudioDecision.newBuilder().setMode(AudioMode.AUDIO_MODE_COPY).setStreamIndex(1);
+    var bytesOfAPeerWithoutAudioRenditions =
+        UnknownFieldSet.newBuilder()
+            .addField(
+                MULTIPLEXED_AUDIO_FIELD,
+                UnknownFieldSet.Field.newBuilder()
+                    .addLengthDelimited(audio.build().toByteString())
+                    .build())
+            .build()
+            .toByteString();
+
+    var decoded = TranscodeDecision.parseFrom(bytesOfAPeerWithoutAudioRenditions);
+    var encoded = TranscodeDecision.newBuilder().setAudio(audio).build().toByteString();
+
+    assertThat(decoded.getAudioDeliveryCase()).isEqualTo(TranscodeDecision.AudioDeliveryCase.AUDIO);
+    assertThat(decoded.getAudio()).isEqualTo(audio.build());
+    assertThat(encoded).isEqualTo(bytesOfAPeerWithoutAudioRenditions);
+  }
+
+  @Test
+  @DisplayName(
+      "Should key each audio rendition by its source stream index and name the default track's"
+          + " stream when a job lists its audio renditions")
+  void
+      shouldKeyEachAudioRenditionByItsSourceStreamIndexAndNameTheDefaultTracksStreamWhenAJobListsItsAudioRenditions() {
+    var renditions = AudioRenditions.getDescriptor().findFieldByName("renditions_by_stream_index");
+
+    assertThat(fields(AudioRenditions.getDescriptor()))
+        .containsExactly(
+            tuple("renditions_by_stream_index", 1, Type.MESSAGE, true),
+            tuple("default_track_stream_index", 2, Type.UINT32, false));
+    assertThat(renditions.isMapField()).isTrue();
+    assertThat(renditions.getMessageType().findFieldByName("key").getType()).isEqualTo(Type.UINT32);
+    assertThat(renditions.getMessageType().findFieldByName("value").getMessageType().getFullName())
         .isEqualTo(AudioRendition.getDescriptor().getFullName());
     assertThat(fields(AudioRendition.getDescriptor()))
-        .containsExactly(
-            tuple("rendition_label", 1, Type.STRING, false),
-            tuple("decision", 2, Type.MESSAGE, false),
-            tuple("default_track", 3, Type.BOOL, false));
+        .containsExactly(tuple("decision", 1, Type.MESSAGE, false));
     assertThat(
             AudioRendition.getDescriptor()
                 .findFieldByName("decision")
@@ -83,6 +128,22 @@ class AudioRenditionWorkerContractTest {
     assertThat(values(AudioFeature.getDescriptor()))
         .containsExactly(
             tuple("AUDIO_FEATURE_UNSPECIFIED", 0), tuple("AUDIO_FEATURE_RENDITIONS", 1));
+  }
+
+  private static List<Tuple> membersOfOneof(Descriptor message, String oneofName) {
+    return message.getRealOneofs().stream()
+        .filter(oneof -> oneof.getName().equals(oneofName))
+        .flatMap(oneof -> oneof.getFields().stream())
+        .map(member -> tuple(member.getName(), member.getNumber(), typeName(member)))
+        .toList();
+  }
+
+  private static String typeName(FieldDescriptor field) {
+    return switch (field.getType()) {
+      case MESSAGE -> field.getMessageType().getFullName();
+      case ENUM -> field.getEnumType().getFullName();
+      default -> field.getType().name();
+    };
   }
 
   private static List<Tuple> fields(Descriptor message) {

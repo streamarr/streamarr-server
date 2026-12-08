@@ -122,9 +122,12 @@ enum AudioFeature {
 }
 
 message AudioRendition {
-  string rendition_label = 1;
-  AudioDecision decision = 2;
-  bool default_track = 3;
+  AudioDecision decision = 1;
+}
+
+message AudioRenditions {
+  map<uint32, AudioRendition> renditions_by_stream_index = 1;
+  uint32 default_track_stream_index = 2;
 }
 
 enum AudioChannelLayout {
@@ -327,13 +330,15 @@ enum DeinterlaceOutput {
 message TranscodeDecision {
   TranscodeMode mode = 1;
   string video_codec_family = 2;
-  AudioDecision audio = 3;
+  oneof audio_delivery {
+    AudioDecision audio = 3;
+    AudioRenditions audio_renditions = 8;
+  }
   SubtitleDecision subtitle = 4;
   ContainerFormat container = 5;
   reserved 6;
   reserved "align_keyframes_to_segments";
   VideoDecision video = 7;
-  repeated AudioRendition audio_renditions = 8;
 }
 
 message MediaSourceRef {
