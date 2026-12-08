@@ -102,6 +102,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
           after = file.mediaFileId();
         }
       } while (page.size() == PAGE_SIZE);
+
       return "completed";
     } catch (RuntimeException failure) {
       return failedUnlessCancelled("finish the subtitle extraction backfill", failure);
