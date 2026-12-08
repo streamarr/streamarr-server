@@ -36,6 +36,13 @@ public interface SubtitleExtractionRepository {
   }
 
   /**
+   * Deletes the media file's stored subtitle extraction, with its tracks, lost lines and fonts,
+   * while its accepted attempt is this one. Returns whether it deleted it. Locks the media file
+   * first, as {@link #publish} does.
+   */
+  boolean drop(UUID mediaFileId, UUID attemptId);
+
+  /**
    * Locks the media file and reads its stored probe outcome's source snapshot, as {@link #publish}
    * does. Empty when the media file is gone or has no stored outcome. Requires a transaction.
    */

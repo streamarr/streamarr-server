@@ -426,6 +426,85 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should delete the extraction with its tracks, lost lines and fonts when its accepted attempt"
+          + " is dropped")
+  void shouldDeleteTheExtractionWithItsTracksLostLinesAndFontsWhenItsAcceptedAttemptIsDropped() {
+    var file = probedMediaFile(SNAPSHOT);
+    var extraction = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+    repository.publish(extraction);
+
+    var dropped = repository.drop(file.getId(), extraction.attemptId());
+
+    assertThat(dropped).isTrue();
+    assertThat(extractionRows(file.getId())).isZero();
+    assertThat(dsl.fetchCount(SUBTITLE_EXTRACTION_TRACK, trackOf(file.getId()))).isZero();
+    assertThat(dsl.fetchCount(SUBTITLE_EXTRACTION_LOST_LINES, lostLinesOf(file.getId()))).isZero();
+    assertThat(dsl.fetchCount(SUBTITLE_EXTRACTION_FONT, fontOf(file.getId()))).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the stored extraction when another attempt of the media file is dropped")
+  void shouldKeepTheStoredExtractionWhenAnotherAttemptOfTheMediaFileIsDropped() {
+    var file = probedMediaFile(SNAPSHOT);
+    var extraction = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+    repository.publish(extraction);
+
+    var dropped = repository.drop(file.getId(), UUID.randomUUID());
+
+    assertThat(dropped).isFalse();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  // The drop waits for the media file, so the replacement commits before the drop reads the row.
+  @Test
+  @DisplayName(
+      "Should keep a later attempt's extraction when it commits while a drop of the earlier attempt"
+          + " waits for the media file")
+  void shouldKeepALaterAttemptsExtractionWhenItCommitsWhileADropOfTheEarlierAttemptWaits()
+      throws Exception {
+    var file = probedMediaFile(SNAPSHOT);
+    var earlier = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+    var later = SubtitleExtractionFixture.failedBuilder(file.getId()).build();
+    repository.publish(earlier);
+
+    try (var droppers = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection()) {
+      var drop =
+          transactionTemplate.execute(
+              _ -> {
+                dsl.select(MEDIA_FILE.ID)
+                    .from(MEDIA_FILE)
+                    .where(MEDIA_FILE.ID.eq(file.getId()))
+                    .forUpdate()
+                    .fetchSingle();
+                var holder =
+                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+                var pending =
+                    droppers.submit(() -> repository.drop(file.getId(), earlier.attemptId()));
+                await()
+                    .atMost(Duration.ofSeconds(10))
+                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+                assertThat(repository.publish(later)).isTrue();
+                return pending;
+              });
+
+      assertThat(drop.get(10, TimeUnit.SECONDS)).isFalse();
+    }
+
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(later);
+  }
+
+  @Test
+  @DisplayName("Should drop nothing when the media file no longer exists")
+  void shouldDropNothingWhenTheMediaFileNoLongerExists() {
+    var dropped = repository.drop(UUID.randomUUID(), UUID.randomUUID());
+
+    assertThat(dropped).isFalse();
+  }
+
+  @Test
   @DisplayName("Should store lost lines of a reason that no migration lists when a reason is new")
   void shouldStoreLostLinesOfAReasonThatNoMigrationListsWhenAReasonIsNew() {
     var file = probedMediaFile(SNAPSHOT);

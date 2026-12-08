@@ -2,7 +2,6 @@ package com.streamarr.server.services.subtitle;
 
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
-import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -10,7 +9,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Requests a media file's subtitle extraction when no stored extraction read the inputs of its
- * stored probe outcome: when it has none, or when its stored extraction read other inputs.
+ * stored probe outcome: when it has none, its stored one read other inputs, or a file of it is
+ * gone.
  */
 @Service
 @Builder
@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 public class SubtitleExtractionRequester {
 
   private final SubtitleExtractionInputsReader inputs;
-  private final SubtitleExtractionRepository extractions;
+  private final SubtitleExtractionReader extractions;
   private final SubtitleExtractionRequests requests;
 
   /**
