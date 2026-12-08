@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 import lombok.NonNull;
 
 /**
@@ -59,12 +59,13 @@ final class SubtitleExtractionAttempts {
 
   /**
    * Lets the worker session take attempts at the versions, in the source namespaces and up to the
-   * capacity that its registration advertises. {@code commands} sends to the worker session.
+   * capacity that its registration advertises. {@code commands} sends to the worker session and
+   * returns whether the command was sent.
    */
   void connect(
       UUID workerSessionId,
       WorkerRegistration registration,
-      Consumer<EstablishWorkerSessionResponse> commands) {
+      Predicate<EstablishWorkerSessionResponse> commands) {
     sessions.put(workerSessionId, new ExtractingSession(registration, commands));
   }
 
@@ -114,13 +115,13 @@ final class SubtitleExtractionAttempts {
     private final Set<Uuid> sourceNamespaceIds;
     private final Set<Integer> versions;
     private final int capacity;
-    private final Consumer<EstablishWorkerSessionResponse> commands;
+    private final Predicate<EstablishWorkerSessionResponse> commands;
     // Guarded by this session's monitor, as is ended.
     private final Map<UUID, Attempt> attempts = new HashMap<>();
     private boolean ended;
 
     private ExtractingSession(
-        WorkerRegistration registration, Consumer<EstablishWorkerSessionResponse> commands) {
+        WorkerRegistration registration, Predicate<EstablishWorkerSessionResponse> commands) {
       worker = registration.getWorker();
       sourceNamespaceIds = Set.copyOf(registration.getCapabilities().getSourceNamespaceIdsList());
       versions = Set.copyOf(registration.getCapabilities().getSubtitleExtractionVersionsList());
@@ -149,12 +150,20 @@ final class SubtitleExtractionAttempts {
 
       var attempt = new Attempt(this, attemptId);
       attempts.put(attemptId, attempt);
-      // A command that fails to send leaves the attempt to the end of its worker session.
-      commands.accept(
-          EstablishWorkerSessionResponse.newBuilder()
-              .setStartSubtitleExtraction(
-                  StartSubtitleExtractionCommand.newBuilder().setTarget(worker).setRequest(request))
-              .build());
+      var sent =
+          commands.test(
+              EstablishWorkerSessionResponse.newBuilder()
+                  .setStartSubtitleExtraction(
+                      StartSubtitleExtractionCommand.newBuilder()
+                          .setTarget(worker)
+                          .setRequest(request))
+                  .build());
+      // The worker never got the start, so its unit is free and the attempt is untaken.
+      if (!sent) {
+        attempts.remove(attemptId);
+        return Optional.empty();
+      }
+
       attempt.timeOutAfter(timeoutNanos);
       return Optional.of(attempt);
     }
@@ -164,7 +173,7 @@ final class SubtitleExtractionAttempts {
         return;
       }
 
-      commands.accept(
+      commands.test(
           EstablishWorkerSessionResponse.newBuilder()
               .setCancelSubtitleExtraction(
                   CancelSubtitleExtractionCommand.newBuilder()
