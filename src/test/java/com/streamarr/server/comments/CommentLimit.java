@@ -238,7 +238,10 @@ final class CommentLimit {
     }
 
     private static boolean isIdentifierPart(char character) {
-      return Character.isLetterOrDigit(character) || character == '_' || character == '$';
+      return character >= 0x80
+          || Character.isLetterOrDigit(character)
+          || character == '_'
+          || character == '$';
     }
 
     private void lineComment() {

@@ -664,6 +664,18 @@ class CommentLimitTest {
             """,
             new LongComment(2, 4)),
         Arguments.of(
+            "block comment holding $$ after a name whose $$ follows a combining mark",
+            """
+            CREATE TABLE á$$ (id int);
+            /*
+            one
+            two
+            $$ three
+            four
+            */
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
             "line comment run after a dollar-quoted string that holds an apostrophe",
             """
             SELECT $$it's fine$$;
