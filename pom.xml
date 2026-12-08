@@ -71,6 +71,7 @@
         <jacoco.aggregate.skip>${jacoco.skip}</jacoco.aggregate.skip>
         <integration.coverage.file>${project.build.directory}/jacoco-output/jacoco-integration-tests.exec</integration.coverage.file>
         <jacoco.version>0.8.16</jacoco.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
         <flyway.version>12.11.0</flyway.version>
         <surefire-failsafe-plugin.version>3.6.1</surefire-failsafe-plugin.version>
         <surefire.excludedGroups>SmokeTest</surefire.excludedGroups>
@@ -428,6 +429,15 @@
                 </includes>
             </resource>
         </resources>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
