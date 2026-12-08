@@ -13,18 +13,31 @@ import subprocess
 import sys
 
 
-class UnreadableContract(Exception):
+class CheckFailed(Exception):
     pass
+
+
+def run(*command):
+    finished = subprocess.run(command, capture_output=True, text=True)
+    if finished.returncode != 0:
+        raise CheckFailed(f"{' '.join(command)} failed: {finished.stderr.strip()}")
+    return finished.stdout
+
+
+def base_input(requested):
+    """Return the buf input for the base branch, named as this checkout lists it."""
+    listed = run("git", "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
+    # Only a name the checkout lists reaches buf's command line, never the raw argument.
+    branch = next((name for name in listed if name == requested), None)
+    if branch is None:
+        raise CheckFailed(f"this checkout has no branch named {requested}")
+    return f".git#branch={branch}"
 
 
 def descriptors(buf_input):
     """Build one buf input and return its file descriptor set."""
-    build = subprocess.run(
-        ["buf", "build", buf_input, "--as-file-descriptor-set", "--exclude-source-info",
-         "--output", "-#format=json"], capture_output=True, text=True)
-    if build.returncode != 0:
-        raise UnreadableContract(f"buf build {buf_input} failed: {build.stderr.strip()}")
-    return json.loads(build.stdout)
+    return json.loads(run("buf", "build", buf_input, "--as-file-descriptor-set",
+                          "--exclude-source-info", "--output", "-#format=json"))
 
 
 def nested(prefix, declared):
@@ -97,10 +110,11 @@ def escape(value):
 
 
 def main(arguments):
-    if len(arguments) != 2:
-        print(f"Usage: {sys.argv[0]} <base-buf-input> <head-buf-input>", file=sys.stderr)
+    if len(arguments) != 1:
+        print(f"Usage: {sys.argv[0]} <base-branch>", file=sys.stderr)
         return 2
-    base, head = (messages(descriptors(buf_input)) for buf_input in arguments)
+    base = messages(descriptors(base_input(arguments[0])))
+    head = messages(descriptors("."))
 
     failed = False
     for name in sorted(base.keys() & head.keys()):
@@ -121,6 +135,6 @@ def main(arguments):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except UnreadableContract as failure:
+    except CheckFailed as failure:
         print(f"::error title=Protobuf oneof move check::{escape(str(failure))}")
         sys.exit(2)

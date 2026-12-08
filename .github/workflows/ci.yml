@@ -85,7 +85,7 @@ jobs:
           if git ls-tree -r --name-only "${{ github.event.pull_request.base.sha }}" -- src/main/protobuf | grep -q '\.proto$'; then
             git branch --force buf-base "${{ github.event.pull_request.base.sha }}"
             buf breaking --against '.git#branch=buf-base'
-            python3 .github/actions/protobuf-oneof-moves.py '.git#branch=buf-base' .
+            python3 .github/actions/protobuf-oneof-moves.py buf-base
           fi
 
       - name: Verify deployment image configuration

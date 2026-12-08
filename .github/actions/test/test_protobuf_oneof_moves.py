@@ -1,5 +1,6 @@
 """Admit a field's move into a oneof only when no peer of the base contract loses data."""
 
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,19 +16,35 @@ class ProtobufOneofMoveTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.root = Path(self.directory.name)
+        self.checkout = Path(self.directory.name)
+        self.environment = dict(os.environ,
+            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null",
+            GIT_AUTHOR_NAME="Contract fixture", GIT_AUTHOR_EMAIL="fixture@example.test",
+            GIT_COMMITTER_NAME="Contract fixture", GIT_COMMITTER_EMAIL="fixture@example.test",
+        )
+        self.git("init", "--quiet", "--initial-branch=buf-base")
 
-    def contract(self, messages):
-        directory = Path(tempfile.mkdtemp(dir=self.root))
-        (directory / "contract.proto").write_text(HEADER + textwrap.dedent(messages))
-        return directory.name
+    def git(self, *arguments):
+        subprocess.run(["git", "-c", "commit.gpgsign=false", *arguments], cwd=self.checkout,
+            env=self.environment, capture_output=True, text=True, check=True)
+
+    def write(self, messages):
+        (self.checkout / "contract.proto").write_text(HEADER + textwrap.dedent(messages))
+
+    def start_pull_request(self, base, head):
+        self.write(base)
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", "base")
+        self.git("switch", "--quiet", "--create", "pull-request")
+        self.write(head)
 
     def run_check(self, *arguments):
-        return subprocess.run(["python3", str(SCRIPT), *arguments], cwd=self.root,
-            capture_output=True, text=True, timeout=30)
+        return subprocess.run(["python3", str(SCRIPT), *arguments], cwd=self.checkout,
+            env=self.environment, capture_output=True, text=True, timeout=30)
 
     def check(self, base, head):
-        return self.run_check(self.contract(base), self.contract(head))
+        self.start_pull_request(base, head)
+        return self.run_check("buf-base")
 
     def assertAdmitted(self, result, field, oneof):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -347,15 +364,23 @@ class ProtobufOneofMoveTests(unittest.TestCase):
             "Pair.first (field 1) moved from the oneof value to the oneof choice",
             "Pair.second (field 2) moved from the oneof value to the oneof choice")
 
-    def test_shouldFailWithAnAnnotationWhenBufCannotBuildAContract(self):
-        result = self.run_check("missing", self.contract("message Pair {}"))
+    def test_shouldFailWithAnAnnotationWhenBufCannotBuildTheHead(self):
+        result = self.check(base="message Pair {}", head="message Pair {")
 
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("::error title=Protobuf oneof move check::buf build missing failed",
-            result.stdout)
+        self.assertIn("::error title=Protobuf oneof move check::buf build . ", result.stdout)
 
-    def test_shouldFailWhenTheBaseAndTheHeadAreNotBothNamed(self):
-        result = self.run_check(self.contract("message Pair {}"))
+    def test_shouldFailWithAnAnnotationWhenTheCheckoutHasNoSuchBaseBranch(self):
+        self.start_pull_request(base="message Pair {}", head="message Pair {}")
+
+        result = self.run_check("buf-base,subdir=injected")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("::error title=Protobuf oneof move check::this checkout has no branch named "
+            "buf-base,subdir=injected", result.stdout)
+
+    def test_shouldFailWhenTheBaseBranchIsNotNamed(self):
+        result = self.run_check()
 
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("Usage:", result.stderr)

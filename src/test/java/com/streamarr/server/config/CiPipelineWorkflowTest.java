@@ -657,7 +657,7 @@ class CiPipelineWorkflowTest {
     assertThat(comparison.get("run").toString().lines().map(String::strip))
         .containsSequence(
             "buf breaking --against '.git#branch=buf-base'",
-            "python3 .github/actions/protobuf-oneof-moves.py '.git#branch=buf-base' .");
+            "python3 .github/actions/protobuf-oneof-moves.py buf-base");
   }
 
   @Test
