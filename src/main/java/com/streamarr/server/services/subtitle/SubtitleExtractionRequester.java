@@ -3,6 +3,7 @@ package com.streamarr.server.services.subtitle;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.repositories.media.SubtitleExtractionScheduleRepository;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import java.util.UUID;
 import lombok.Builder;
@@ -21,7 +22,7 @@ public class SubtitleExtractionRequester {
 
   private final SubtitleExtractionInputsReader inputs;
   private final SubtitleExtractionRepository extractions;
-  private final SubtitleExtractionRequests requests;
+  private final SubtitleExtractionScheduleRepository schedule;
 
   // Runs in the probe publication's transaction, not after its commit. A server that stops
   // between the two then never leaves a stored outcome without its extraction.
@@ -41,7 +42,7 @@ public class SubtitleExtractionRequester {
       return false;
     }
 
-    requests.request(
+    schedule.scheduleIfAbsent(
         SubtitleExtractionTaskRequest.builder()
             .mediaFileId(mediaFileId)
             .filepathUri(filepathUri)

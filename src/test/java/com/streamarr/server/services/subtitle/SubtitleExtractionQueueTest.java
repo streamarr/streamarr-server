@@ -21,6 +21,7 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
+import com.streamarr.server.repositories.media.SubtitleExtractionScheduleRepository;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
@@ -284,11 +285,11 @@ class SubtitleExtractionQueueTest {
         .meterRegistry(meters);
   }
 
-  private SubtitleExtractionRequester requesterWith(SubtitleExtractionRequests requests) {
+  private SubtitleExtractionRequester requesterWith(SubtitleExtractionScheduleRepository schedule) {
     return SubtitleExtractionRequester.builder()
         .inputs(inputs)
         .extractions(extractions)
-        .requests(requests)
+        .schedule(schedule)
         .build();
   }
 

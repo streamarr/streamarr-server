@@ -38,7 +38,7 @@ class SubtitleExtractionRequesterTest {
       SubtitleExtractionRequester.builder()
           .inputs(inputs)
           .extractions(extractions)
-          .requests(scheduler)
+          .schedule(scheduler)
           .build();
 
   @Test
