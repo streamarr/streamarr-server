@@ -1,9 +1,8 @@
 package com.streamarr.server.repositories.media;
 
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
-import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.domain.task.BitrateScanPriority;
-import com.streamarr.server.services.library.BitrateScanTask;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
@@ -14,12 +13,14 @@ public class JooqBitrateScanPriorityRepository implements BitrateScanPriorityRep
   private final ScheduledExecutionPriority priorities;
 
   public JooqBitrateScanPriorityRepository(DSLContext dsl) {
-    priorities = new ScheduledExecutionPriority(dsl, KeyframePacketScanScheduler.TABLE_NAME);
+    priorities = new ScheduledExecutionPriority(dsl, KeyframeScanScheduledTasks.TABLE_NAME);
   }
 
   @Override
   public boolean tryRaisePriority(UUID mediaFileId, BitrateScanPriority priority) {
     return priorities.tryRaise(
-        TaskInstanceId.of(BitrateScanTask.NAME, mediaFileId.toString()), priority.value());
+        TaskInstanceId.of(
+            KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME, mediaFileId.toString()),
+        priority.value());
   }
 }

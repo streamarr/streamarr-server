@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeInputs;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeFfprobeService;
@@ -171,7 +172,7 @@ class ProbeVersion9KeyframePacketScanUpgradeIT extends AbstractProbeUpgradeInteg
     return new AbstractSchedulerListener() {
       @Override
       public void onExecutionComplete(ExecutionComplete executionComplete) {
-        if (KeyframePacketScanTask.NAME.equals(
+        if (KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME.equals(
             executionComplete.getExecution().taskInstance.getTaskName())) {
           keyframePacketScansEnded.release();
         }

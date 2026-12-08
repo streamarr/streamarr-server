@@ -16,6 +16,7 @@ import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.BitrateScanPriority;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.domain.task.KeyframePacketScanTaskRequest;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -48,8 +49,6 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 public final class KeyframePacketScanScheduler extends OnDemandScheduler
     implements KeyframePacketScanRequests, BitrateScanRequests {
-
-  public static final String TABLE_NAME = "keyframe_scan_scheduled_tasks";
 
   private final Task<KeyframePacketScanTaskRequest> task;
   private final Task<BitrateScanTaskRequest> bitrateScanTask;
@@ -96,7 +95,7 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
             transactionalDataSource,
             false,
             new AutodetectJdbcCustomization(dataSource),
-            TABLE_NAME,
+            KeyframeScanScheduledTasks.TABLE_NAME,
             new TaskResolver(SchedulerListeners.NOOP, clock::instant, List.of()),
             new SchedulerName.Fixed("keyframe-scan-completion"),
             serializer,
@@ -124,11 +123,11 @@ public final class KeyframePacketScanScheduler extends OnDemandScheduler
         BitrateScanTask.create(bitrateScanExecution, bitrateScanCompletion, clock);
     var client =
         SchedulerClient.Builder.create(transactionalDataSource, task, bitrateScanTask)
-            .tableName(TABLE_NAME)
+            .tableName(KeyframeScanScheduledTasks.TABLE_NAME)
             .serializer(serializer)
             .enablePriority()
             .build();
-    schedulerProperties.setTableName(TABLE_NAME);
+    schedulerProperties.setTableName(KeyframeScanScheduledTasks.TABLE_NAME);
     schedulerProperties.setThreads(properties.keyframePacketScanSchedulerThreads());
     var schedulerListeners = listenersOrNone(listeners);
     Supplier<Scheduler> newScheduler =

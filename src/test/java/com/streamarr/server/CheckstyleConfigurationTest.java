@@ -76,6 +76,44 @@ class CheckstyleConfigurationTest {
     assertThat(violations).isZero();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("forbiddenLayerImports")
+  @DisplayName(
+      "Should report one violation when production source imports across a forbidden layer"
+          + " boundary")
+  void shouldReportOneViolationWhenProductionSourceImportsAcrossForbiddenLayerBoundary(
+      String scenario, String source) throws Exception {
+    assertThat(productionViolationsOf(source)).as(scenario).isOne();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("permittedLayerImports")
+  @DisplayName("Should allow production source import when the layer rules permit it")
+  void shouldAllowProductionSourceImportWhenLayerRulesPermitIt(String scenario, String source)
+      throws Exception {
+    assertThat(productionViolationsOf(source)).as(scenario).isZero();
+  }
+
+  @Test
+  @DisplayName("Should allow cross-layer imports when the source is a test")
+  void shouldAllowCrossLayerImportsWhenSourceIsTest() throws Exception {
+    var violations =
+        testSourceViolationsOf(
+            """
+            package com.streamarr.server.repositories.media;
+
+            import com.streamarr.server.config.ScanScheduler;
+            import com.streamarr.server.services.library.ScanService;
+
+            final class ScanRepositoryIT {
+              private ScanScheduler scheduler;
+              private ScanService service;
+            }
+            """);
+
+    assertThat(violations).isZero();
+  }
+
   @Test
   @DisplayName("Should reject missing blank line after completed conditional block")
   void shouldRejectMissingBlankLineAfterCompletedConditionalBlock() throws Exception {
@@ -235,6 +273,105 @@ class CheckstyleConfigurationTest {
               }
 
               private void start() {}
+            }
+            """));
+  }
+
+  private static Stream<Arguments> forbiddenLayerImports() {
+    return Stream.of(
+        Arguments.of(
+            "repository importing a service type",
+            """
+            package com.streamarr.server.repositories.media;
+
+            import com.streamarr.server.services.library.ScanService;
+
+            final class ScanRepository {
+              private ScanService service;
+            }
+            """),
+        Arguments.of(
+            "repository statically importing a service constant",
+            """
+            package com.streamarr.server.repositories.media;
+
+            import static com.streamarr.server.services.library.ScanTask.NAME;
+
+            final class ScanRepository {
+              private final String taskName = NAME;
+            }
+            """),
+        Arguments.of(
+            "service importing a config type",
+            """
+            package com.streamarr.server.services.library;
+
+            import com.streamarr.server.config.ScanScheduler;
+
+            final class ScanService {
+              private ScanScheduler scheduler;
+            }
+            """),
+        Arguments.of(
+            "repository statically importing a config constant",
+            """
+            package com.streamarr.server.repositories.media;
+
+            import static com.streamarr.server.config.ScanScheduler.TABLE_NAME;
+
+            final class ScanRepository {
+              private final String tableName = TABLE_NAME;
+            }
+            """));
+  }
+
+  private static Stream<Arguments> permittedLayerImports() {
+    return Stream.of(
+        Arguments.of(
+            "config importing a type from another config package",
+            """
+            package com.streamarr.server.config.security;
+
+            import com.streamarr.server.config.ScanScheduler;
+
+            final class SecurityConfiguration {
+              private ScanScheduler scheduler;
+            }
+            """),
+        Arguments.of(
+            "config importing a service type",
+            """
+            package com.streamarr.server.config;
+
+            import com.streamarr.server.services.library.ScanService;
+
+            final class ScanConfiguration {
+              private ScanService service;
+            }
+            """),
+        Arguments.of(
+            "repository importing a domain type",
+            """
+            package com.streamarr.server.repositories.media;
+
+            import static com.streamarr.server.domain.task.ScanTasks.TABLE_NAME;
+
+            import com.streamarr.server.domain.task.ScanTasks;
+
+            final class ScanRepository {
+              private final String tableName = TABLE_NAME;
+              private ScanTasks tasks;
+            }
+            """),
+        Arguments.of(
+            "service importing a repository type",
+            """
+            package com.streamarr.server.services.library;
+
+            import com.streamarr.server.repositories.media.ScanRepository;
+
+            final class ScanService {
+              private ScanRepository repository;
             }
             """));
   }
@@ -471,6 +608,21 @@ class CheckstyleConfigurationTest {
         .toList();
   }
 
+  private int productionViolationsOf(String source) throws Exception {
+    return violationsOfSourceIn(Path.of("src/main/java/com/streamarr/server"), source);
+  }
+
+  private int testSourceViolationsOf(String source) throws Exception {
+    return violationsOfSourceIn(Path.of("src/test/java/com/streamarr/server"), source);
+  }
+
+  private int violationsOfSourceIn(Path sourceDirectory, String source) throws Exception {
+    var sourceFile = tempDirectory.resolve(sourceDirectory).resolve("Example.java");
+    Files.createDirectories(sourceFile.getParent());
+    Files.writeString(sourceFile, source);
+    return violationsOf(List.of(sourceFile.toFile()), Path.of("checkstyle.xml"));
+  }
+
   private int violationsOf(String source, Path configurationPath) throws Exception {
     var sourceFile = tempDirectory.resolve("InlineFullyQualifiedName.java");
     Files.writeString(sourceFile, source);
@@ -496,10 +648,12 @@ class CheckstyleConfigurationTest {
   }
 
   private Checker checkerFor(Path configurationPath) throws Exception {
+    var configurationFile = configurationPath.toAbsolutePath();
+    var properties = new Properties();
+    properties.setProperty("config_loc", configurationFile.getParent().toString());
     var configuration =
         ConfigurationLoader.loadConfiguration(
-            configurationPath.toAbsolutePath().toString(),
-            new PropertiesExpander(new Properties()));
+            configurationFile.toString(), new PropertiesExpander(properties));
     var checker = new Checker();
     checker.setModuleClassLoader(CheckstyleConfigurationTest.class.getClassLoader());
     checker.configure(configuration);

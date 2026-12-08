@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.services.concurrency.CappedExponentialBackoff;
 import java.time.Clock;
 import lombok.AccessLevel;
@@ -15,11 +16,10 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class BitrateScanTask {
 
-  public static final String NAME = "media-file-bitrate-scan";
-
   public static Task<BitrateScanTaskRequest> create(
       BitrateScanExecution execution, BitrateScanCompletion completion, Clock clock) {
-    return Tasks.custom(NAME, BitrateScanTaskRequest.class)
+    return Tasks.custom(
+            KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME, BitrateScanTaskRequest.class)
         .onFailure(new CappedExponentialBackoff<>(clock))
         .execute(
             (instance, _) ->

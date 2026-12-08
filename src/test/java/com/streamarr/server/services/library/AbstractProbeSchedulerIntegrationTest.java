@@ -13,6 +13,7 @@ import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -104,7 +105,7 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
 
   private void deleteScheduledTasks() {
     dsl.deleteFrom(DSL.table("scheduled_tasks")).execute();
-    dsl.deleteFrom(DSL.table(KeyframePacketScanScheduler.TABLE_NAME)).execute();
+    dsl.deleteFrom(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME)).execute();
   }
 
   List<ProbeTaskRequest> requestUnchangedFiles(int count) throws IOException {

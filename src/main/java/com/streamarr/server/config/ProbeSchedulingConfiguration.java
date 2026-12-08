@@ -13,6 +13,7 @@ import com.github.kagkarlsson.scheduler.jdbc.JdbcCustomization;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.Task;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
@@ -20,7 +21,6 @@ import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.library.BitrateScanExecution;
-import com.streamarr.server.services.library.BitrateScanTask;
 import com.streamarr.server.services.library.KeyframePacketScanExecution;
 import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.services.library.ProbeExecution;
@@ -156,9 +156,9 @@ public class ProbeSchedulingConfiguration {
                 dsl,
                 context ->
                     context.fetchCount(
-                        DSL.table(DSL.name(KeyframePacketScanScheduler.TABLE_NAME)),
+                        DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME)),
                         DSL.field(DSL.name("task_name"), String.class)
-                            .eq(BitrateScanTask.NAME)
+                            .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
                             .and(DSL.field(DSL.name("picked"), Boolean.class).isFalse())))
             .description("Bitrate scans that wait in the scan table for their next chunk")
             .register(registry);
