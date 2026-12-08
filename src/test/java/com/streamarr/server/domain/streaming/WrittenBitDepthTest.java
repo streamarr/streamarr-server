@@ -13,7 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The bit depth at which a FLAC encode writes a stream (ADR 0043): a lossless integer stream keeps
+ * The bit depth at which a FLAC encode writes a stream (#503): a lossless integer stream keeps
  * every sample at 16 or 24 bits, floating-point or 32-bit samples are cut to 24 bits, and decoded
  * lossy audio writes 16 bits. Without a probed depth, the codec decides.
  */
@@ -66,7 +66,7 @@ class WrittenBitDepthTest {
             .build());
   }
 
-  // ADR 0043: float or 32-bit PCM is cut to 24 bits and is not lossless.
+  // Float or 32-bit PCM is cut to 24 bits and is not lossless (#503).
   @ParameterizedTest(name = "{0}")
   @MethodSource("floatingPointAnd32BitStreams")
   @DisplayName("Should write 24 bits when a lossless stream holds floating-point or 32-bit samples")
@@ -128,7 +128,7 @@ class WrittenBitDepthTest {
             .build());
   }
 
-  // ADR 0043: decoded lossy audio writes 16 bits with TPDF dither, whatever depth the probe gives.
+  // Decoded lossy audio writes 16 bits with TPDF dither, whatever depth the probe gives (#503).
   @ParameterizedTest(name = "{0}")
   @MethodSource("lossyStreams")
   @DisplayName("Should write 16 bits when the stream is lossy")

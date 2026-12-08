@@ -98,7 +98,7 @@ class AudioDecisionTest {
         .hasMessageContaining("layout");
   }
 
-  // ADR 0054 counts a FLAC encode from the samples that it writes.
+  // A FLAC encode counts from the samples that it writes (#503).
   @Test
   @DisplayName("Should refuse a FLAC encode when it names no written samples")
   void shouldRefuseAFlacEncodeWhenItNamesNoWrittenSamples() {

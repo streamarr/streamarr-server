@@ -18,8 +18,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Written Samples Tests")
 class WrittenSamplesTest {
 
-  // ADR 0054: at 48 kHz, stereo 16-bit PCM is 1,536 kb/s, which an unmeasured FLAC encode counts
-  // at 65 %, and 7.1 24-bit PCM is 9,216 kb/s.
+  // At 48 kHz, stereo 16-bit PCM is 1,536 kb/s, which an unmeasured FLAC encode counts at 65 %
+  // (#503), and 7.1 24-bit PCM is 9,216 kb/s.
   @ParameterizedTest(name = "{0}")
   @MethodSource("pcmBitratesAndTheirCounts")
   @DisplayName(
@@ -61,8 +61,8 @@ class WrittenSamplesTest {
     assertThat(new WrittenSamples(44_101, 16).unmeasuredBitrate(2)).isEqualTo(917_301L);
   }
 
-  // ADR 0043: the worker's FLAC frames hold the sample rate ÷ 20, rounded down. At 20 Hz, the
-  // lowest rate that the server counts, a frame holds one sample.
+  // The worker's FLAC frames hold the sample rate ÷ 20, rounded down (#503). At 20 Hz, the lowest
+  // rate that the server counts, a frame holds one sample.
   @ParameterizedTest(name = "{0} Hz")
   @CsvSource({"48000, 2400", "44100, 2205", "22050, 1102", "96000, 4800", "20, 1"})
   @DisplayName(

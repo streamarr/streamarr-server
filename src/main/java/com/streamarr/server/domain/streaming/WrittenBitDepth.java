@@ -4,8 +4,8 @@ import java.util.Set;
 import lombok.NonNull;
 
 /**
- * The bit depth, 16 or 24, at which a FLAC encode writes an audio stream (ADR 0043), from probe
- * version 7's bit depth and sample format (ADR 0032).
+ * The bit depth, 16 or 24, at which a FLAC encode writes an audio stream (#503), from probe version
+ * 7's bit depth and sample format (ADR 0032).
  *
  * <p>A lossless stream is TrueHD, MLP, FLAC, ALAC, any PCM codec ({@code pcm_*}), or DTS whose
  * profile starts with "DTS-HD MA". Decoded lossy audio writes 16 bits. A lossless stream with

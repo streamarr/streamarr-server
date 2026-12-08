@@ -155,7 +155,7 @@ class TranscodeDecisionFlacBlockSizeTest {
         Arguments.of("an unknown block size", flacTrack(OptionalInt.empty())));
   }
 
-  // ADR 0043: a FLAC encode keeps every sample of the track at its own depth.
+  // A FLAC encode keeps every sample of the track at its own depth (#503).
   @ParameterizedTest(name = "a {0}-bit track")
   @ValueSource(ints = {16, 24})
   @DisplayName(

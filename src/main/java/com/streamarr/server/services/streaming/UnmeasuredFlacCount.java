@@ -10,7 +10,7 @@ import java.util.Optional;
 import lombok.NonNull;
 
 /**
- * ADR 0054's count of a FLAC encode that the server holds no measurement of, over media segments of
+ * The count of a FLAC encode that the server holds no measurement of (#503), over media segments of
  * the target duration, in bits per second rounded up. The average is the encode's bitrate, 65 % of
  * its PCM bitrate, plus its framing. The peak is a segment that holds the full PCM bitrate over its
  * frames widened by one frame that the snap can move across an edge, plus that segment's framing.

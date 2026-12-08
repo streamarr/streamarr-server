@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * What a FLAC encode of the session's audio counts in the multivariant playlist (ADR 0054). A FLAC
+ * What a FLAC encode of the session's audio counts in the multivariant playlist (#503). A FLAC
  * encode has no target bitrate, so without a measurement it counts 65 % of its PCM bitrate plus its
  * framing in AVERAGE-BANDWIDTH. Its peak is the full PCM bitrate over a segment's frames widened by
  * one frame, plus that segment's framing. An encoded variant, or a copy without a measured peak,

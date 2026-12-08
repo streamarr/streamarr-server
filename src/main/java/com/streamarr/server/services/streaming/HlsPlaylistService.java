@@ -93,8 +93,8 @@ public class HlsPlaylistService {
                     .append(",PRECISE=YES\n"));
   }
 
-  // An encoded variant adds headroom to its average, or beside a FLAC encode to its video alone
-  // (ADR 0054).
+  // An encoded variant adds headroom to its average (ADR 0054), or beside a FLAC encode to its
+  // video alone (#503).
   private Bandwidth encodedBandwidth(QualityVariant variant, AudioDecision audio) {
     return unmeasuredFlacCount(audio)
         .map(flac -> Bandwidth.besideFlac(variant.videoBitrate(), flac))
@@ -102,7 +102,7 @@ public class HlsPlaylistService {
   }
 
   // A measured copy advertises its measured peak. An unmeasured copy, like an encoded variant, adds
-  // headroom to its average, or beside a FLAC encode to the copy without its audio (ADR 0054).
+  // headroom to its average, or beside a FLAC encode to the copy without its audio (#503).
   private Bandwidth copyBandwidth(MediaProbe probe, AudioDecision audio) {
     var playlist = CopyMediaPlaylist.of(probe, properties);
     var average = VideoCopyBandwidth.averageBandwidth(probe, audio, playlist);
@@ -195,8 +195,8 @@ public class HlsPlaylistService {
       return new Bandwidth(average + average * PEAK_HEADROOM_PERCENT / 100, average);
     }
 
-    // A FLAC encode has no target bitrate, so ADR 0054 adds the headroom to the average without
-    // the audio and then the FLAC encode's own peak.
+    // A FLAC encode has no target bitrate, so the variant adds the headroom to the average without
+    // the audio and then the FLAC encode's own peak (#503).
     static Bandwidth besideFlac(long averageWithoutAudio, UnmeasuredFlacCount flac) {
       return new Bandwidth(
           withHeadroom(averageWithoutAudio).peak() + flac.peak(),

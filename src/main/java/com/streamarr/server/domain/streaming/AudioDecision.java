@@ -10,8 +10,8 @@ import lombok.NonNull;
 /**
  * {@code channelLayout} names an encode's output layout (ADR 0050). A copy keeps the source's own
  * layout, so it names none. {@code writtenSamples} gives the rate and depth that a FLAC encode
- * writes, and only a FLAC encode gives them (ADR 0043); its {@code bitrate} is ADR 0054's count of
- * those samples.
+ * writes, and only a FLAC encode gives them; its {@code bitrate} is the count of those samples
+ * (#503).
  */
 @Builder(toBuilder = true)
 public record AudioDecision(
@@ -90,7 +90,7 @@ public record AudioDecision(
   }
 
   /**
-   * A FLAC encode's PCM bitrate, which bounds every frame that it writes (ADR 0043); empty for any
+   * A FLAC encode's PCM bitrate, which bounds every frame that it writes (#503); empty for any
    * other decision.
    */
   public OptionalLong pcmBitrate() {

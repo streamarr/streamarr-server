@@ -61,7 +61,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * starts carries the decision.
  *
  * <p>Each file holds H.264 video, which the client copies, and one 48 kHz audio track. A FLAC
- * encode counts 65 % of its PCM bitrate (ADR 0054).
+ * encode counts 65 % of its PCM bitrate (#503).
  */
 @Tag("UnitTest")
 @DisplayName("Session Audio Codec Tests")
@@ -170,8 +170,8 @@ class SessionAudioCodecTest {
                 .bitDepth(OptionalInt.of(24))));
   }
 
-  // ADR 0043's bit depth: a 16-bit lossless 7.1 track counts 48 kHz × 16 bits × 8 channels, 6,144
-  // kb/s of PCM, at 3,993.6 kb/s.
+  // The written bit depth (#503): a 16-bit lossless 7.1 track counts 48 kHz × 16 bits × 8
+  // channels, 6,144 kb/s of PCM, at 3,993.6 kb/s.
   @Test
   @DisplayName("Should write and count FLAC at 16 bits when a lossless 7.1 track has 16 bits")
   void shouldWriteAndCountFlacAt16BitsWhenALossless71TrackHas16Bits() {
@@ -291,7 +291,7 @@ class SessionAudioCodecTest {
             .build());
   }
 
-  // The server cannot count a FLAC encode without the rate that the encode keeps (ADR 0054).
+  // The server cannot count a FLAC encode without the rate that the encode keeps.
   @Test
   @DisplayName("Should take ADR 0050's encode when the probe knows no sample rate for the track")
   void shouldTakeAdr0050sEncodeWhenTheProbeKnowsNoSampleRateForTheTrack() {

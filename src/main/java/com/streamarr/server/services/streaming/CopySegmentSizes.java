@@ -83,7 +83,7 @@ final class CopySegmentSizes {
    * one's, as it does copied audio. The segment holds the frames that the encoder writes over that
    * audio, with its priming samples in segment 0, plus one frame that the snap can move across an
    * edge. Each frame carries 1.2 × the encoded audio's bitrate over its length (ADR 0054), or a
-   * FLAC encode's full PCM bitrate, which bounds every FLAC frame (ADR 0043), and its share of the
+   * FLAC encode's full PCM bitrate, which bounds every FLAC frame (#503), and its share of the
    * audio track's framing.
    */
   static List<SegmentSize> encodedAudio(

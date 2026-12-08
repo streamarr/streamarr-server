@@ -235,8 +235,8 @@ class RemoteVariantJobMapperTest {
 
   record OutputLayout(ChannelLayout layout, AudioChannelLayout contractLayout) {}
 
-  // ADR 0043: FLAC and ALAC encodes write 6.1, 7.1 and their variants, which AAC, AC-3 and E-AC-3
-  // never write. The contract names each layout by its FFmpeg name.
+  // FLAC and ALAC encodes write 6.1, 7.1 and their variants, which AAC, AC-3 and E-AC-3 never
+  // write (#503). The contract names each layout by its FFmpeg name.
   @ParameterizedTest(name = "{0}")
   @CsvSource({
     "3.0(back), 3, AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO_BACK",
@@ -269,7 +269,7 @@ class RemoteVariantJobMapperTest {
     assertThat(job.getDecision().getAudio().getChannelLayout()).isEqualTo(contractLayout);
   }
 
-  // ADR 0043: the server sends the depth that it counted, so the encode and the count agree. The
+  // The server sends the depth that it counted, so the encode and the count agree. The
   // rate stays the source's, which the job leaves out.
   @ParameterizedTest(name = "{0} bits")
   @ValueSource(ints = {16, 24})

@@ -120,9 +120,9 @@ public final class HlsAudioEncodes {
   /**
    * The FLAC encode of the track's stream: the smallest FLAC layout that keeps every speaker, or
    * otherwise FLAC's layout for the track's channel count ({@link FlacLayouts}), at the stream's
-   * sample rate and its written bit depth, counted at 65 % of its PCM bitrate (ADR 0043, ADR 0054).
-   * Empty when no audio capability entry for HLS accepts that layout's channel count and the
-   * encode's frames, or when the probe knows no sample rate to count the encode by.
+   * sample rate and its written bit depth, counted at 65 % of its PCM bitrate (#503). Empty when no
+   * audio capability entry for HLS accepts that layout's channel count and the encode's frames, or
+   * when the probe knows no sample rate to count the encode by.
    */
   public static Optional<AudioDecision> flacEncode(
       @NonNull ClientCapabilityDeclaration declaration,

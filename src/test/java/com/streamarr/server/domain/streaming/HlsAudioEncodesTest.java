@@ -395,8 +395,8 @@ class HlsAudioEncodesTest {
     assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
   }
 
-  // ADR 0054: a FLAC encode has no target bitrate, so it counts 65 % of its PCM bitrate, at the
-  // source's rate and the written depth.
+  // A FLAC encode has no target bitrate, so it counts 65 % of its PCM bitrate, at the source's
+  // rate and the written depth (#503).
   @ParameterizedTest(name = "{0}")
   @MethodSource("flacEncodesAndTheirCounts")
   @DisplayName(
