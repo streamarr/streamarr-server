@@ -471,6 +471,15 @@ class CommentLimitTest {
             CREATE TABLE example (id INT);
             """),
         Arguments.of(
+            "line comment run taken past three lines only by bare -- lines",
+            """
+            -- one
+            --
+            -- two
+            --\t
+            -- three
+            """),
+        Arguments.of(
             "comment markers that a string literal spanning lines holds",
             """
             COMMENT ON TABLE example IS 'one
@@ -502,10 +511,10 @@ class CommentLimitTest {
             """,
             new LongComment(2, 4)),
         Arguments.of(
-            "line comment run that a bare -- line takes past three lines",
+            "line comment run with a decorative --- line",
             """
             -- one
-            --
+            ---
             -- two
             -- three
             """,
@@ -545,6 +554,15 @@ class CommentLimitTest {
             key: value
             """),
         Arguments.of(
+            "comment run taken past three lines only by bare # lines",
+            """
+            # one
+            #
+            # two
+              #\t
+            # three
+            """),
+        Arguments.of(
             "trailing comment followed by a comment run",
             """
             key: value # one
@@ -576,10 +594,10 @@ class CommentLimitTest {
             """,
             new LongComment(2, 4)),
         Arguments.of(
-            "comment run that a bare # line takes past three lines",
+            "comment run with a decorative ## line",
             """
             # one
-            #
+            ##
             # two
             # three
             """,

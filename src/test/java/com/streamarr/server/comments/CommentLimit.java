@@ -15,8 +15,8 @@ final class CommentLimit {
 
   enum Syntax {
     JAVA("//", Set.of("//", "///"), true),
-    SQL("--", Set.of(), true),
-    YAML("#", Set.of(), false);
+    SQL("--", Set.of("--"), true),
+    YAML("#", Set.of("#"), false);
 
     private final String lineComment;
     private final Set<String> lineCommentDelimiters;
