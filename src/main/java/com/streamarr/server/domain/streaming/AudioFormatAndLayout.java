@@ -77,7 +77,7 @@ final class AudioFormatAndLayout {
   private static String objects(StreamInfo stream) {
     var profile = stream.audioProfile().orElse("");
     var objects = "";
-    if (profile.contains("Dolby Atmos")) {
+    if (AudioTrackFormat.carriesDolbyAtmos(stream)) {
       objects += " Atmos";
     }
 
