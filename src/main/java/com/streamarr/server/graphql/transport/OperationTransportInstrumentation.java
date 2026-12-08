@@ -13,10 +13,9 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 /**
- * Subscriptions run only over the WebSocket; queries and mutations run only over HTTP. A refused
- * operation ends before any data fetcher runs, so it registers nothing and changes nothing. Queries
- * and mutations sent over the socket would skip the HTTP CSRF filter and keep using the authority
- * captured at the handshake.
+ * Subscriptions run only over the WebSocket, queries and mutations only over HTTP: over the socket
+ * they would skip the CSRF filter and keep the handshake's authority. A refused operation changes
+ * nothing.
  */
 @Component
 class OperationTransportInstrumentation extends SimplePerformantInstrumentation {

@@ -21,10 +21,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
 /**
- * Parks a subscription delivery's database read behind a table lock held on another connection, so
- * the subscriber's operation can end, or the read can fail, while the read is in flight. Each test
- * gets a ServerAdmin and a library. The sockets it opens close, and their operations end, before
- * both are deleted.
+ * Parks a subscription delivery's read behind a table lock held on another connection, so the
+ * operation can end, or the read fail, mid-read. Sockets close before the fixtures are deleted.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 abstract class AbstractSubscriptionDeliveryLockIntegrationTest extends AbstractIntegrationTest {

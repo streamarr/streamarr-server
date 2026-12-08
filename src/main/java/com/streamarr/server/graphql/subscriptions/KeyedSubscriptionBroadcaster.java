@@ -13,10 +13,7 @@ import reactor.core.scheduler.Scheduler;
 
 /**
  * Routes one subscription field's values to the operations registered for one key, such as a
- * Profile id. Each registration receives every value broadcast to its key while it is registered,
- * in broadcast order, and never a value broadcast to another key. Delivery and overflow behave as
- * in {@link SubscriptionBroadcaster}. The field's gauge counts registrations of every key and is
- * never tagged by key.
+ * Profile id, as {@link SubscriptionBroadcaster} does. The field's gauge is never tagged by key.
  */
 public final class KeyedSubscriptionBroadcaster<K, T> {
 
