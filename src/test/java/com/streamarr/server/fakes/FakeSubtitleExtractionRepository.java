@@ -10,7 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Holds each media file's subtitle extraction. Like PostgreSQL, it publishes an extraction only
- * while the media file's stored probe outcome holds the extraction's source snapshot.
+ * while the media file's stored probe outcome holds its snapshot, and never over a higher version
+ * of that snapshot.
  */
 public class FakeSubtitleExtractionRepository implements SubtitleExtractionRepository {
 
@@ -28,8 +29,18 @@ public class FakeSubtitleExtractionRepository implements SubtitleExtractionRepos
       return false;
     }
 
+    if (holdsAHigherVersion(extraction)) {
+      return false;
+    }
+
     extractions.put(extraction.mediaFileId(), extraction);
     return true;
+  }
+
+  private boolean holdsAHigherVersion(SubtitleExtraction extraction) {
+    return findCurrent(extraction.mediaFileId(), extraction.snapshot())
+        .filter(stored -> stored.extractionVersion() > extraction.extractionVersion())
+        .isPresent();
   }
 
   @Override
