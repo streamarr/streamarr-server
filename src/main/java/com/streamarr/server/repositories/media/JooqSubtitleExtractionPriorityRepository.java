@@ -1,6 +1,9 @@
 package com.streamarr.server.repositories.media;
 
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
+import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.services.subtitle.SubtitleExtractionTask;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
@@ -9,14 +12,15 @@ import org.springframework.stereotype.Repository;
 public class JooqSubtitleExtractionPriorityRepository
     implements SubtitleExtractionPriorityRepository {
 
-  private final DSLContext dsl;
+  private final ScheduledExecutionPriority priorities;
 
   public JooqSubtitleExtractionPriorityRepository(DSLContext dsl) {
-    this.dsl = dsl;
+    priorities = new ScheduledExecutionPriority(dsl, SubtitleExtractionScheduler.TABLE_NAME);
   }
 
   @Override
   public boolean tryRaisePriority(UUID mediaFileId, SubtitleExtractionPriority priority) {
-    return false;
+    return priorities.tryRaise(
+        TaskInstanceId.of(SubtitleExtractionTask.NAME, mediaFileId.toString()), priority.value());
   }
 }
