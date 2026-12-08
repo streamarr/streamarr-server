@@ -97,6 +97,7 @@ final class CommentLimit {
   private static final class Scanner {
 
     private static final String TEXT_BLOCK_QUOTES = "\"\"\"";
+    private static final Set<String> BLOCK_COMMENT_DELIMITERS = Set.of("*", "/*", "/**", "*/");
     private static final Pattern DOLLAR_QUOTE_TAG =
         Pattern.compile("\\$(?:[A-Za-z_][A-Za-z_0-9]*)?\\$");
 
@@ -278,7 +279,7 @@ final class CommentLimit {
     }
 
     private static boolean holdsText(String strippedLine) {
-      return !strippedLine.isEmpty() && !strippedLine.equals("*");
+      return !strippedLine.isEmpty() && !BLOCK_COMMENT_DELIMITERS.contains(strippedLine);
     }
 
     private boolean standsAlone(int commentStart) {

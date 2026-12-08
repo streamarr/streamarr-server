@@ -516,6 +516,18 @@ class CommentLimitTest {
             CREATE TABLE example (id INT);
             """),
         Arguments.of(
+            "nested block comment whose delimiters stand on their own lines",
+            """
+            /*
+            one
+            /*
+            two
+            */
+            three
+            */
+            SELECT 1;
+            """),
+        Arguments.of(
             "Java line comment markers, which SQL does not have",
             """
             // one
