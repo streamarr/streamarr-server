@@ -201,50 +201,95 @@ class SessionAudioCodecTest {
   // pair as the side pair. No FLAC layout holds 7.1(wide)'s front-of-centre pair, which ADR 0105
   // folds into the front pair of 5.1(side). Each 24-bit track counts 65 % of 48 kHz × 24 bits ×
   // the FLAC layout's channels.
-  @ParameterizedTest(name = "{0} as {2}")
-  @CsvSource({
-    "4.0, 4, 6.1, 7, 5241600",
-    "2.1, 3, 5.1(side), 6, 4492800",
-    "7.0, 7, 7.1, 8, 5990400",
-    "6.1(back), 7, 6.1, 7, 5241600",
-    "hexagonal, 6, 6.1, 7, 5241600",
-    "7.1(wide), 8, 5.1(side), 6, 4492800"
-  })
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("losslessTracksInLayoutsThatFlacLacks")
   @DisplayName(
       "Should encode a lossless track in the smallest FLAC layout that keeps the most of its"
           + " speakers when FLAC lacks the track's layout")
   void shouldEncodeALosslessTrackInTheSmallestFlacLayoutThatKeepsTheMostOfItsSpeakers(
-      String trackLayout, int trackChannels, String flacLayout, int flacChannels, long bitrate) {
-    createSession(
-        sessionFor(
-            track("pcm_s24le", trackLayout, trackChannels).bitDepth(OptionalInt.of(24)),
-            flacIn71()));
+      FlacLayoutCase flacLayoutCase) {
+    createSession(sessionFor(lossless24Bit(flacLayoutCase.track()), flacIn71()));
 
     var audio = jobAudio();
-    assertFlacEncode(audio, flacLayout, flacChannels);
-    assertThat(audio.bitrate()).isEqualTo(bitrate);
+    assertFlacEncode(audio, flacLayoutCase.flacLayout(), flacLayoutCase.flacChannels());
+    assertThat(audio.bitrate()).isEqualTo(flacLayoutCase.bitrate());
+  }
+
+  static Stream<FlacLayoutCase> losslessTracksInLayoutsThatFlacLacks() {
+    return Stream.of(
+        FlacLayoutCase.builder()
+            .track(new TrackLayout("4.0", 4))
+            .flacLayout("6.1")
+            .flacChannels(7)
+            .bitrate(5_241_600L)
+            .build(),
+        FlacLayoutCase.builder()
+            .track(new TrackLayout("2.1", 3))
+            .flacLayout("5.1(side)")
+            .flacChannels(6)
+            .bitrate(4_492_800L)
+            .build(),
+        FlacLayoutCase.builder()
+            .track(new TrackLayout("7.0", 7))
+            .flacLayout("7.1")
+            .flacChannels(8)
+            .bitrate(5_990_400L)
+            .build(),
+        FlacLayoutCase.builder()
+            .track(new TrackLayout("6.1(back)", 7))
+            .flacLayout("6.1")
+            .flacChannels(7)
+            .bitrate(5_241_600L)
+            .build(),
+        FlacLayoutCase.builder()
+            .track(new TrackLayout("hexagonal", 6))
+            .flacLayout("6.1")
+            .flacChannels(7)
+            .bitrate(5_241_600L)
+            .build(),
+        FlacLayoutCase.builder()
+            .track(new TrackLayout("7.1(wide)", 8))
+            .flacLayout("5.1(side)")
+            .flacChannels(6)
+            .bitrate(4_492_800L)
+            .build());
   }
 
   // ADR 0043 encodes to FLAC only when a FLAC entry accepts the padded layout's channels: 8 for
   // 7.0 and 7 for hexagonal. ADR 0105: wherever a 7.0 track cannot keep its seven channels, it
   // encodes in 5.0, and E-AC-3 writes 6 channels in 5.1(side).
-  @ParameterizedTest(name = "{0} under a FLAC maximum of {2}")
-  @CsvSource({"7.0, 7, 7, 5.0(side)", "hexagonal, 6, 6, 5.1(side)"})
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("paddedTracksOverTheFlacMaximum")
   @DisplayName(
       "Should take ADR 0050's encode when the padded FLAC layout holds more channels than the FLAC"
           + " entry accepts")
   void shouldTakeAdr0050sEncodeWhenThePaddedFlacLayoutHoldsMoreChannelsThanTheFlacEntryAccepts(
-      String trackLayout, int trackChannels, int flacMaximum, String eac3Layout) {
+      Eac3FallbackCase fallbackCase) {
     createSession(
         sessionFor(
-            track("pcm_s24le", trackLayout, trackChannels).bitDepth(OptionalInt.of(24)),
-            declaringFlacUpTo(flacMaximum)));
+            lossless24Bit(fallbackCase.track()), declaringFlacUpTo(fallbackCase.flacMaximum())));
 
     var audio = jobAudio();
     assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
     assertThat(audio.codec()).isEqualTo("eac3");
-    assertThat(audio.channelLayout()).map(ChannelLayout::getFfmpegName).contains(eac3Layout);
+    assertThat(audio.channelLayout())
+        .map(ChannelLayout::getFfmpegName)
+        .contains(fallbackCase.eac3Layout());
     assertThat(audio.writtenSamples()).isEmpty();
+  }
+
+  static Stream<Eac3FallbackCase> paddedTracksOverTheFlacMaximum() {
+    return Stream.of(
+        Eac3FallbackCase.builder()
+            .track(new TrackLayout("7.0", 7))
+            .flacMaximum(7)
+            .eac3Layout("5.0(side)")
+            .build(),
+        Eac3FallbackCase.builder()
+            .track(new TrackLayout("hexagonal", 6))
+            .flacMaximum(6)
+            .eac3Layout("5.1(side)")
+            .build());
   }
 
   // The server cannot count a FLAC encode without the rate that the encode keeps (ADR 0054).
@@ -365,6 +410,32 @@ class SessionAudioCodecTest {
     assertThat(audio.channelLayout()).map(ChannelLayout::getFfmpegName).contains(layout);
     assertThat(audio.channels()).isEqualTo(channels);
     assertThat(audio.hlsCodecString()).isEqualTo("fLaC");
+  }
+
+  private record TrackLayout(@NonNull String name, int channels) {}
+
+  @Builder
+  private record FlacLayoutCase(
+      @NonNull TrackLayout track, @NonNull String flacLayout, int flacChannels, long bitrate) {
+
+    @Override
+    public String toString() {
+      return track.name() + " as " + flacLayout;
+    }
+  }
+
+  @Builder
+  private record Eac3FallbackCase(
+      @NonNull TrackLayout track, int flacMaximum, @NonNull String eac3Layout) {
+
+    @Override
+    public String toString() {
+      return track.name() + " under a FLAC maximum of " + flacMaximum;
+    }
+  }
+
+  private static StreamInfo.StreamInfoBuilder lossless24Bit(TrackLayout layout) {
+    return track("pcm_s24le", layout.name(), layout.channels()).bitDepth(OptionalInt.of(24));
   }
 
   // A 48 kHz audio track, its layout as probe version 7 stores it.
