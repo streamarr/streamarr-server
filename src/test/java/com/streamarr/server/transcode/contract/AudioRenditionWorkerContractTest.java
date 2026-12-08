@@ -12,6 +12,7 @@ import com.streamarr.transcode.v1.AudioDecision;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.AudioRendition;
+import com.streamarr.transcode.v1.AudioRenditionSegment;
 import com.streamarr.transcode.v1.AudioRenditions;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 class AudioRenditionWorkerContractTest {
 
   private static final int MULTIPLEXED_AUDIO_FIELD = 3;
+  private static final int CONTENT_TYPE_FIELD = 8;
 
   @Test
   @DisplayName(
@@ -99,19 +101,59 @@ class AudioRenditionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should name the audio rendition and the audio content type when a worker uploads a"
-          + " rendition's segment")
-  void shouldNameTheAudioRenditionAndTheAudioContentTypeWhenAWorkerUploadsARenditionsSegment() {
-    var label = SegmentUploadMetadata.getDescriptor().findFieldByName("audio_rendition_label");
+      "Should name either the variant segment's content type or the audio rendition's stream when"
+          + " a worker uploads a segment")
+  void
+      shouldNameEitherTheVariantSegmentsContentTypeOrTheAudioRenditionsStreamWhenAWorkerUploadsASegment() {
+    var content = membersOfOneof(SegmentUploadMetadata.getDescriptor(), "content");
 
-    assertThat(label).isNotNull();
-    assertThat(field(label)).isEqualTo(tuple("audio_rendition_label", 12, Type.STRING, false));
+    assertThat(content)
+        .containsExactly(
+            tuple(
+                "content_type",
+                CONTENT_TYPE_FIELD,
+                SegmentContentType.getDescriptor().getFullName()),
+            tuple(
+                "audio_rendition_segment",
+                12,
+                AudioRenditionSegment.getDescriptor().getFullName()));
+    assertThat(fields(AudioRenditionSegment.getDescriptor()))
+        .containsExactly(tuple("stream_index", 1, Type.UINT32, false));
     assertThat(values(SegmentContentType.getDescriptor()))
         .containsExactly(
             tuple("SEGMENT_CONTENT_TYPE_UNSPECIFIED", 0),
             tuple("SEGMENT_CONTENT_TYPE_VIDEO_MP2T", 1),
-            tuple("SEGMENT_CONTENT_TYPE_VIDEO_MP4", 2),
-            tuple("SEGMENT_CONTENT_TYPE_AUDIO_MP4", 3));
+            tuple("SEGMENT_CONTENT_TYPE_VIDEO_MP4", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should exchange a variant segment's content type with a peer that knows no audio"
+          + " renditions when a worker uploads the variant's segment")
+  void
+      shouldExchangeAVariantSegmentsContentTypeWithAPeerThatKnowsNoAudioRenditionsWhenAWorkerUploadsTheVariantsSegment()
+          throws Exception {
+    var bytesOfAPeerWithoutAudioRenditions =
+        UnknownFieldSet.newBuilder()
+            .addField(
+                CONTENT_TYPE_FIELD,
+                UnknownFieldSet.Field.newBuilder()
+                    .addVarint(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4_VALUE)
+                    .build())
+            .build()
+            .toByteString();
+
+    var decoded = SegmentUploadMetadata.parseFrom(bytesOfAPeerWithoutAudioRenditions);
+    var encoded =
+        SegmentUploadMetadata.newBuilder()
+            .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4)
+            .build()
+            .toByteString();
+
+    assertThat(decoded.getContentCase()).isEqualTo(SegmentUploadMetadata.ContentCase.CONTENT_TYPE);
+    assertThat(decoded.getContentType())
+        .isEqualTo(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4);
+    assertThat(encoded).isEqualTo(bytesOfAPeerWithoutAudioRenditions);
   }
 
   @Test

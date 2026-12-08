@@ -192,14 +192,17 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
     return isValidLength(metadata.getContentLengthBytes())
         && isValidName(metadata.getVariantLabel())
         && isValidName(metadata.getSegmentName())
-        && isVariantSegment(metadata)
-        && contentTypeMatchesName(metadata.getContentType(), metadata.getSegmentName());
+        && isStorableContent(metadata);
   }
 
-  // The server stores no audio rendition yet (#503). Its segment would otherwise be stored under
-  // the variant's segment name.
-  private static boolean isVariantSegment(SegmentUploadMetadata metadata) {
-    return metadata.getAudioRenditionLabel().isEmpty();
+  private static boolean isStorableContent(SegmentUploadMetadata metadata) {
+    return switch (metadata.getContentCase()) {
+      case CONTENT_TYPE ->
+          contentTypeMatchesName(metadata.getContentType(), metadata.getSegmentName());
+      // The server stores no audio rendition yet (#503). Its segment would otherwise be stored
+      // under the variant's segment name.
+      case AUDIO_RENDITION_SEGMENT, CONTENT_NOT_SET -> false;
+    };
   }
 
   private static boolean isValidLength(long contentLength) {
@@ -217,13 +220,8 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
       SegmentContentType contentType, String segmentName) {
     return switch (contentType) {
       case SEGMENT_CONTENT_TYPE_VIDEO_MP4 -> SegmentNames.hasFmp4Extension(segmentName);
-      // HLS delivery is fMP4 only (ADR 0037); the additive contract keeps the MPEG-TS value. The
-      // server stores no audio rendition yet (#503).
-      case SEGMENT_CONTENT_TYPE_VIDEO_MP2T,
-          SEGMENT_CONTENT_TYPE_AUDIO_MP4,
-          SEGMENT_CONTENT_TYPE_UNSPECIFIED,
-          UNRECOGNIZED ->
-          false;
+      // HLS delivery is fMP4 only (ADR 0037); the additive contract keeps the MPEG-TS value.
+      case SEGMENT_CONTENT_TYPE_VIDEO_MP2T, SEGMENT_CONTENT_TYPE_UNSPECIFIED, UNRECOGNIZED -> false;
     };
   }
 
