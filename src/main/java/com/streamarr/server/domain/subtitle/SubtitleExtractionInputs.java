@@ -1,15 +1,10 @@
 package com.streamarr.server.domain.subtitle;
 
+import com.google.common.hash.Hasher;
+import com.google.common.hash.Hashing;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
-import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.List;
 import lombok.Builder;
 import lombok.NonNull;
@@ -36,58 +31,36 @@ public record SubtitleExtractionInputs(
    * digest, and a change to any input gives another.
    */
   public String digest() {
-    var bytes = new ByteArrayOutputStream();
-    try (var data = new DataOutputStream(bytes)) {
-      data.writeInt(extractionVersion);
-      data.writeLong(snapshot.size());
-      data.writeLong(snapshot.modifiedAt().getEpochSecond());
-      data.writeInt(snapshot.modifiedAt().getNano());
-      data.writeInt(tracks.size());
-      for (var track : tracks) {
-        writeTrack(data, track);
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-
-    return HexFormat.of().formatHex(sha256().digest(bytes.toByteArray()));
+    var hasher =
+        Hashing.sha256()
+            .newHasher()
+            .putInt(extractionVersion)
+            .putLong(snapshot.size())
+            .putLong(snapshot.modifiedAt().getEpochSecond())
+            .putInt(snapshot.modifiedAt().getNano())
+            .putInt(tracks.size());
+    tracks.forEach(track -> putTrack(hasher, track));
+    return hasher.hash().toString();
   }
 
-  // Each variable-length value carries its length, so no two different inputs write the same
+  // Each variable-length value carries its length, so no two different inputs give the same
   // bytes.
-  private static void writeTrack(DataOutputStream data, SubtitleExtractionTrack track)
-      throws IOException {
-    data.writeInt(track.trackNumber());
+  private static void putTrack(Hasher hasher, SubtitleExtractionTrack track) {
+    hasher.putInt(track.trackNumber());
     switch (track.source()) {
-      case SubtitleTrackSource.InFileStream(var streamIndex) -> {
-        data.writeByte(0);
-        data.writeInt(streamIndex);
-      }
-      case SubtitleTrackSource.SubtitleFile(var uri) -> {
-        data.writeByte(1);
-        writeString(data, uri.toString());
-      }
+      case SubtitleTrackSource.InFileStream(var streamIndex) ->
+          hasher.putByte((byte) 0).putInt(streamIndex);
+      case SubtitleTrackSource.SubtitleFile(var uri) ->
+          putString(hasher.putByte((byte) 1), uri.toString());
     }
 
-    data.writeBoolean(track.languageTag().isPresent());
-    if (track.languageTag().isPresent()) {
-      writeString(data, track.languageTag().get());
-    }
-
-    data.writeBoolean(track.rightToLeft());
+    hasher.putBoolean(track.languageTag().isPresent());
+    track.languageTag().ifPresent(tag -> putString(hasher, tag));
+    hasher.putBoolean(track.rightToLeft());
   }
 
-  private static void writeString(DataOutputStream data, String value) throws IOException {
+  private static void putString(Hasher hasher, String value) {
     var encoded = value.getBytes(StandardCharsets.UTF_8);
-    data.writeInt(encoded.length);
-    data.write(encoded);
-  }
-
-  private static MessageDigest sha256() {
-    try {
-      return MessageDigest.getInstance("SHA-256");
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException("Every Java platform provides SHA-256", e);
-    }
+    hasher.putInt(encoded.length).putBytes(encoded);
   }
 }
