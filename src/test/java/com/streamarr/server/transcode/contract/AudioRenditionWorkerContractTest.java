@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 // ADR 0043 decides that every running job attempt writes every audio rendition and that the
-// server keeps the first delivery of each audio segment. ADR 0033 decides that a worker
-// advertises each addition to the contract.
+// server keeps the first delivery of each audio segment. ADR 0075 decides that a worker
+// advertises each new operation of the contract.
 @Tag("UnitTest")
 @DisplayName("Audio Rendition Worker Contract Tests")
 class AudioRenditionWorkerContractTest {
@@ -31,7 +31,8 @@ class AudioRenditionWorkerContractTest {
   @DisplayName(
       "Should give each audio rendition a label, its own audio decision and the default track"
           + " mark when a job lists its audio renditions")
-  void shouldGiveEachAudioRenditionALabelItsOwnDecisionAndTheDefaultTrackMarkWhenAJobListsThem() {
+  void
+      shouldGiveEachAudioRenditionALabelItsOwnAudioDecisionAndTheDefaultTrackMarkWhenAJobListsItsAudioRenditions() {
     var renditions = TranscodeDecision.getDescriptor().findFieldByName("audio_renditions");
 
     assertThat(renditions).isNotNull();
