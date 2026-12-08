@@ -699,6 +699,7 @@ class WorkerSessionGrpcServiceTest {
 
     assertThat(started.isRunning()).isFalse();
     assertThat(started.registry().terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(started.registry().refusedCopyStart(fromProto(job.getJobAttemptId()))).isEmpty();
   }
 
   @Test

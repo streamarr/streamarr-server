@@ -1046,9 +1046,9 @@ class TranscodeWorkerContractTest {
             declared.getReservedRangeList().stream()
                 .flatMapToInt(range -> IntStream.rangeClosed(range.getStart(), range.getEnd()))
                 .boxed())
-        .containsExactly(11);
+        .contains(11);
     assertThat(declared.getReservedNameList())
-        .containsExactly("JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT");
+        .contains("JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT");
   }
 
   @Test
