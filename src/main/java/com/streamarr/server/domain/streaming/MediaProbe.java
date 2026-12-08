@@ -265,21 +265,32 @@ public record MediaProbe(
    */
   public MediaProbe withSessionAudio(@NonNull List<Language> languages) {
     var eligible = audioStreams().stream().filter(MediaProbe::isEligibleSessionAudio).toList();
-    var complete = audioStreams().stream().filter(stream -> !isDependent(stream)).toList();
     return languages.stream()
         .flatMap(language -> matchingAudio(eligible, language).stream())
         .findFirst()
-        .or(() -> fileDefault(eligible))
-        .or(() -> fileDefault(complete))
+        .or(this::defaultAudioTrack)
         .map(this::withSessionAudioStream)
         .orElse(this);
   }
 
   /**
+   * The file's default track (ADR 0043): the first eligible stream in stream order whose default
+   * flag is set, else the first eligible stream. When no stream is eligible, the same rule picks
+   * among the streams that are not dependent. Empty when the file has no audio.
+   */
+  public Optional<StreamInfo> defaultAudioTrack() {
+    var inStreamOrder = audioStreamsInStreamOrder();
+    var eligible = inStreamOrder.stream().filter(MediaProbe::isEligibleSessionAudio).toList();
+    var complete = inStreamOrder.stream().filter(stream -> !isDependent(stream)).toList();
+    return fileDefault(eligible).or(() -> fileDefault(complete));
+  }
+
+  /**
    * The stream session's default track candidates (ADR 0043): the session's audio track, then every
    * other eligible audio stream of the file in the session track's language, in stream order. The
-   * session's track is a candidate even when it is not eligible itself, and two untagged tracks
-   * share a language. Empty when the file has no audio.
+   * session's track is a candidate even when it is not eligible itself, and two tracks share a
+   * language only when their tags name the same one, or when none names one. Empty when the file
+   * has no audio.
    */
   public List<StreamInfo> defaultTrackCandidates() {
     var tracks = audioStreams();
@@ -288,12 +299,12 @@ public record MediaProbe(
     }
 
     var sessionTrack = tracks.getFirst();
-    var sessionLanguage = languageOf(sessionTrack);
+    var sessionLanguage = canonicalLanguageOf(sessionTrack);
     var others =
         tracks.stream()
             .skip(1)
             .filter(MediaProbe::isEligibleSessionAudio)
-            .filter(stream -> languageOf(stream).equals(sessionLanguage))
+            .filter(stream -> canonicalLanguageOf(stream).equals(sessionLanguage))
             .sorted(Comparator.comparingInt(StreamInfo::index))
             .toList();
     return Stream.concat(Stream.of(sessionTrack), others.stream()).toList();
@@ -329,9 +340,19 @@ public record MediaProbe(
     return stream.language().flatMap(Language::ofFileCode);
   }
 
+  // An absent tag, a blank tag and "und" name one unspecified language, which matches only another
+  // unspecified track.
+  private static Optional<String> canonicalLanguageOf(StreamInfo stream) {
+    return stream
+        .language()
+        .map(LanguageCodes::canonical)
+        .filter(tag -> !tag.isEmpty() && !tag.equals("und"));
+  }
+
   private static boolean isEligibleSessionAudio(StreamInfo stream) {
     if (stream.comment().orElse(false)
-        || AudioTrackMarks.isNamedCommentaryOrAudioDescription(stream)) {
+        || AudioTrackMarks.isNamedCommentaryOrAudioDescription(stream)
+        || AudioTrackMarks.isNamedMusicAndEffects(stream)) {
       return false;
     }
 

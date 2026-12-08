@@ -260,6 +260,38 @@ class DefaultTrackRankingTest {
 
   @Test
   @DisplayName(
+      "Should keep the file's flagged default track on a tie when the requested language's first"
+          + " track comes before it")
+  void
+      shouldKeepTheFilesFlaggedDefaultTrackOnATieWhenTheRequestedLanguagesFirstTrackComesBeforeIt() {
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", STEREO), english("ac3", SURROUND).isDefault(true))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .options(requesting(Language.EN)));
+
+    assertDefaultTrack(session, 2, Delivery.copied("ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the track with more channels on a tie when the requested language holds no file"
+          + " default track")
+  void shouldCopyTheTrackWithMoreChannelsOnATieWhenTheRequestedLanguageHoldsNoFileDefaultTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true),
+                    english("ac3", STEREO).language(Optional.of("fre")),
+                    english("ac3", SURROUND).language(Optional.of("fre")))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .options(requesting(Language.FR)));
+
+    assertDefaultTrack(session, 3, Delivery.copied("ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
       "Should rank only the tracks in the requested language when a track in another language"
           + " would deliver better")
   void
@@ -289,6 +321,26 @@ class DefaultTrackRankingTest {
                 .declaration(declaring(upTo(AudioCodec.FLAC, 8))));
 
     assertDefaultTrack(session, 1, Delivery.copied("aac", 2));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tagsOfTwoLanguages")
+  @DisplayName(
+      "Should keep the flagged default track when the other track's tag names another language")
+  void shouldKeepTheFlaggedDefaultTrackWhenTheOtherTracksTagNamesAnotherLanguage(
+      LanguageTags tags) {
+    var session = rig.createSession(tracksTagged(tags));
+
+    assertDefaultTrack(session, 1, Delivery.copied("aac", 2));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tagsOfOneLanguage")
+  @DisplayName("Should copy the FLAC track when both tracks' tags name one language")
+  void shouldCopyTheFlacTrackWhenBothTracksTagsNameOneLanguage(LanguageTags tags) {
+    var session = rig.createSession(tracksTagged(tags));
+
+    assertDefaultTrack(session, 2, Delivery.copied("flac", 6));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -405,6 +457,19 @@ class DefaultTrackRankingTest {
   }
 
   @Test
+  @DisplayName("Should pass over a track titled Music & Effects when it is flagged default")
+  void shouldPassOverATrackTitledMusicAndEffectsWhenItIsFlaggedDefault() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).title(Optional.of("Music & Effects")),
+                    english("ac3", SURROUND))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertDefaultTrack(session, 2, Delivery.copied("ac3", 6));
+  }
+
+  @Test
   @DisplayName("Should play a track titled Director's Cut when it is flagged default")
   void shouldPlayATrackTitledDirectorsCutWhenItIsFlaggedDefault() {
     var session =
@@ -500,6 +565,22 @@ class DefaultTrackRankingTest {
             .build());
   }
 
+  static Stream<LanguageTags> tagsOfTwoLanguages() {
+    return Stream.of(
+        new LanguageTags(Optional.of("sco"), Optional.of("gsw")),
+        new LanguageTags(Optional.empty(), Optional.of("gsw")),
+        new LanguageTags(Optional.of("und"), Optional.of("gsw")));
+  }
+
+  static Stream<LanguageTags> tagsOfOneLanguage() {
+    return Stream.of(
+        new LanguageTags(Optional.of("en"), Optional.of("eng")),
+        new LanguageTags(Optional.of("fre"), Optional.of("fra")),
+        new LanguageTags(Optional.of("gsw"), Optional.of("GSW")),
+        new LanguageTags(Optional.empty(), Optional.of("und")),
+        new LanguageTags(Optional.empty(), Optional.empty()));
+  }
+
   static Stream<MarkedTrack> tracksThatAreNeverCandidates() {
     return Stream.of(
         new MarkedTrack(
@@ -514,6 +595,9 @@ class DefaultTrackRankingTest {
                     .audioProperties(
                         Optional.of(surroundProperties().visualImpaired(true).build()))),
         new MarkedTrack(
+            "a music-and-effects title",
+            () -> english("flac", SURROUND).title(Optional.of("Music and Effects"))),
+        new MarkedTrack(
             "a music-and-effects flag",
             () ->
                 english("flac", SURROUND)
@@ -523,6 +607,14 @@ class DefaultTrackRankingTest {
             () ->
                 english("flac", SURROUND)
                     .audioProperties(Optional.of(surroundProperties().dependent(true).build()))));
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder tracksTagged(
+      LanguageTags tags) {
+    return sessionWith(
+            english("aac", STEREO).isDefault(true).language(tags.flaggedTrack()),
+            english("flac", SURROUND).language(tags.otherTrack()))
+        .declaration(declaring(upTo(AudioCodec.FLAC, 8)));
   }
 
   private static StreamingOptions.StreamingOptionsBuilder requesting(Language language) {
@@ -614,6 +706,15 @@ class DefaultTrackRankingTest {
     @Override
     public String toString() {
       return scenario;
+    }
+  }
+
+  private record LanguageTags(
+      @NonNull Optional<String> flaggedTrack, @NonNull Optional<String> otherTrack) {
+
+    @Override
+    public String toString() {
+      return flaggedTrack.orElse("untagged") + " beside " + otherTrack.orElse("untagged");
     }
   }
 

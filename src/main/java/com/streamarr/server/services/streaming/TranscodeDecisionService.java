@@ -226,7 +226,7 @@ public class TranscodeDecisionService {
       return source;
     }
 
-    var sessionTrack = source.audioStreams().getFirst();
+    var fileDefaultTrack = source.defaultAudioTrack();
     var ranked =
         candidates.stream()
             .map(
@@ -236,7 +236,7 @@ public class TranscodeDecisionService {
                         decideAudio(source.withSessionAudioStream(candidate), declaration)
                             .decision()))
             .toList();
-    return source.withSessionAudioStream(DefaultTrackRanking.best(ranked, sessionTrack));
+    return source.withSessionAudioStream(DefaultTrackRanking.best(ranked, fileDefaultTrack));
   }
 
   // What each entry of the source's codec family refuses, so media info can show why the stream was

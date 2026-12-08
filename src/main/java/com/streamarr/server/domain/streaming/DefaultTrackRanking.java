@@ -2,17 +2,17 @@ package com.streamarr.server.domain.streaming;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
 import lombok.NonNull;
 
 /**
  * The ranking that picks a stream session's default track (ADR 0043): within the chosen track's
- * language, the candidate whose delivery is best plays as the default track, and the session's own
+ * language, the candidate whose delivery is best plays as the default track, and the file's default
  * track wins a tie within a delivery class.
  */
 public final class DefaultTrackRanking {
 
-  // The delivery classes, best first (ADR 0043).
   private static final int LOSSLESS_COPY = 1;
   private static final int FLAC_ENCODE_OF_A_LOSSLESS_TRACK = 2;
   private static final int LOSSY_COPY_KEEPS_ENOUGH_CHANNELS = 3;
@@ -38,8 +38,9 @@ public final class DefaultTrackRanking {
    * one exists.
    */
   public static StreamInfo best(
-      @NonNull List<DefaultTrackCandidate> candidates, @NonNull StreamInfo sessionTrack) {
-    var ranked = rankedCandidates(candidates, sessionTrack);
+      @NonNull List<DefaultTrackCandidate> candidates,
+      @NonNull Optional<StreamInfo> fileDefaultTrack) {
+    var ranked = rankedCandidates(candidates, fileDefaultTrack);
     var best = ranked.getFirst();
     if (!isFlacEncodeOfTrueHdCarryingAtmos(best)) {
       return best.track();
@@ -53,13 +54,13 @@ public final class DefaultTrackRanking {
   }
 
   private static List<DefaultTrackCandidate> rankedCandidates(
-      List<DefaultTrackCandidate> candidates, StreamInfo sessionTrack) {
+      List<DefaultTrackCandidate> candidates, Optional<StreamInfo> fileDefaultTrack) {
     var lossyEncodeChannelMaximum = lossyEncodeChannelMaximum(candidates);
-    return candidates.stream().sorted(rankedBy(lossyEncodeChannelMaximum, sessionTrack)).toList();
+    return candidates.stream()
+        .sorted(rankedBy(lossyEncodeChannelMaximum, fileDefaultTrack))
+        .toList();
   }
 
-  // The most channels that a lossy encode among the candidates keeps, or empty when no candidate
-  // is a lossy encode.
   private static OptionalInt lossyEncodeChannelMaximum(List<DefaultTrackCandidate> candidates) {
     return candidates.stream()
         .filter(DefaultTrackRanking::isLossyEncode)
@@ -109,16 +110,20 @@ public final class DefaultTrackRanking {
   }
 
   private static Comparator<DefaultTrackCandidate> rankedBy(
-      OptionalInt lossyEncodeChannelMaximum, StreamInfo sessionTrack) {
+      OptionalInt lossyEncodeChannelMaximum, Optional<StreamInfo> fileDefaultTrack) {
     return Comparator.comparingInt(
             (DefaultTrackCandidate candidate) ->
                 deliveryClass(candidate, lossyEncodeChannelMaximum))
-        .thenComparingInt(candidate -> sessionTrack.equals(candidate.track()) ? 0 : 1)
+        .thenComparingInt(candidate -> isFileDefault(fileDefaultTrack, candidate) ? 0 : 1)
         .thenComparing(candidate -> channelCount(candidate.track()), Comparator.reverseOrder())
         .thenComparingInt(candidate -> candidate.track().index());
   }
 
-  // An empty channel count counts as 0.
+  private static boolean isFileDefault(
+      Optional<StreamInfo> fileDefaultTrack, DefaultTrackCandidate candidate) {
+    return fileDefaultTrack.map(track -> track.equals(candidate.track())).orElse(false);
+  }
+
   private static int channelCount(StreamInfo track) {
     return track.channels().orElse(0);
   }
