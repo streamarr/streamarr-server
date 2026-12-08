@@ -1705,7 +1705,8 @@ class LiveWorkerConnectionRegistryTest {
   void shouldPauseTheListedJobAttemptsOrResumeEveryPausedOneWhenTheServerYieldsAWorkerToASeek() {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var registry = registryMetering(new SimpleMeterRegistry());
-    registry.register(WORKER_ID, registration(), collecting(responses));
+    var registration = registration();
+    registry.register(WORKER_ID, registration, collecting(responses));
     var target = runningTargetOf(registry);
     var jobAttemptId = UUID.randomUUID();
 
@@ -1718,8 +1719,10 @@ class LiveWorkerConnectionRegistryTest {
             .map(EstablishWorkerSessionResponse::getYieldToSeek)
             .toList();
     assertThat(yields)
-        .extracting(YieldToSeekCommand::getActionCase)
-        .containsExactly(YieldToSeekCommand.ActionCase.PAUSE, YieldToSeekCommand.ActionCase.RESUME);
+        .extracting(YieldToSeekCommand::getTarget, YieldToSeekCommand::getActionCase)
+        .containsExactly(
+            tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.PAUSE),
+            tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.RESUME));
     assertThat(yields.getFirst().getPause().getJobAttemptIdsList())
         .containsExactly(toProto(jobAttemptId));
     assertThat(yields.getFirst().getPause().getHoldLimit())
@@ -1734,7 +1737,8 @@ class LiveWorkerConnectionRegistryTest {
   void shouldHoldTheListedJobAttemptsOrReleaseEveryHeldOneWhenTheServerHoldsAWorkerBack() {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var registry = registryMetering(new SimpleMeterRegistry());
-    registry.register(WORKER_ID, registration(), collecting(responses));
+    var registration = registration();
+    registry.register(WORKER_ID, registration, collecting(responses));
     var target = runningTargetOf(registry);
     var jobAttemptId = UUID.randomUUID();
 
@@ -1747,8 +1751,10 @@ class LiveWorkerConnectionRegistryTest {
             .map(EstablishWorkerSessionResponse::getHoldBack)
             .toList();
     assertThat(holdBacks)
-        .extracting(HoldBackCommand::getActionCase)
-        .containsExactly(HoldBackCommand.ActionCase.HOLD, HoldBackCommand.ActionCase.RELEASE);
+        .extracting(HoldBackCommand::getTarget, HoldBackCommand::getActionCase)
+        .containsExactly(
+            tuple(registration.getWorker(), HoldBackCommand.ActionCase.HOLD),
+            tuple(registration.getWorker(), HoldBackCommand.ActionCase.RELEASE));
     assertThat(holdBacks.getFirst().getHold().getJobAttemptsList())
         .extracting(
             HeldBackJobAttempt::getJobAttemptId,
