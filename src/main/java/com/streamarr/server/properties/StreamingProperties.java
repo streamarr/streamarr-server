@@ -32,7 +32,7 @@ public record StreamingProperties(
     // The longest the worker keeps such a job attempt paused without a later yield command.
     Duration seekPriorityHoldLimit,
     // A job attempt whose media stored ahead of its viewer outlasts the high-water mark is held
-    // back until that media falls to the low-water mark (ADR 0044, hold-back).
+    // back until that media falls to the low-water mark (ADR 0099).
     Duration holdBackHighWater,
     Duration holdBackLowWater) {
 

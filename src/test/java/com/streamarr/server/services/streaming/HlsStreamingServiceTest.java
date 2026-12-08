@@ -2840,7 +2840,7 @@ class HlsStreamingServiceTest {
         .isEqualTo(3);
   }
 
-  // No duration bound limits a merged segment (ADR 0037): the keyframe at 6 s opens a segment to
+  // No duration bound limits a merged segment (ADR 0093): the keyframe at 6 s opens a segment to
   // the end of the 2 h source, estimated unmeasured at twice the 64,000 bit/s container bitrate
   // over 7,194 s, 115,104,000 bytes, within the 128 MiB cap.
   @Test

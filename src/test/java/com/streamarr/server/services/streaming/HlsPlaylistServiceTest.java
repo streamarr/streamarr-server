@@ -2437,7 +2437,7 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=1079329,AVERAGE-BANDWIDTH=362795,");
     }
 
-    // ADR 0037: segment 1 opens at 8 s, late in slot 1, and holds audio up to segment 2's start at
+    // ADR 0093: segment 1 opens at 8 s, late in slot 1, and holds audio up to segment 2's start at
     // 14 s; widened a 32 ms frame each side it overlaps all three intervals: 1,440,000 + 9,008 for
     // 563 frames + 64 bytes over 6 s, 1,932,096 b/s, the audio peak, plus the video's 2,960 b/s.
     @Test
@@ -2503,7 +2503,7 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=1369622,AVERAGE-BANDWIDTH=676623,");
     }
 
-    // ADR 0037: encoded audio fills each segment from its exact start to the next's. Segments open
+    // ADR 0093: encoded audio fills each segment from its exact start to the next's. Segments open
     // at 0, 8 and 14 s, so the last carries 4 s: 376 frames of 204.8 + 16 bytes, + 64 = 83,084.8
     // bytes, 166,169.6 b/s, the audio peak, plus the video's last segment's 2,960 b/s.
     @Test

@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Stream end times learned by job attempts or keyframe packet scans (ADR 0037, early ends), kept
- * apart from probe results so a new probe never discards them.
+ * Stream end times learned by job attempts or keyframe packet scans (ADR 0094), kept apart from
+ * probe results so a new probe never discards them.
  */
 public interface LearnedStreamEndRepository {
 

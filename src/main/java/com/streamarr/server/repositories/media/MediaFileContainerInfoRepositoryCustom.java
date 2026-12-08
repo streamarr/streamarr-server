@@ -26,7 +26,7 @@ public interface MediaFileContainerInfoRepositoryCustom {
   boolean publish(ProbePublication publication);
 
   /**
-   * Stores a scan's keyframes, stream ends (ADR 0037) and measurement (ADR 0054) over kept
+   * Stores a scan's keyframes, stream ends (ADR 0094) and measurement (ADR 0054) over kept
    * positions, which {@link KeyframesUnavailableReason#PACKET_SCAN_MEDIA_ERROR} replaces too: the
    * bytes changed under the same size and time. False unless the outcome still requires the scan.
    */

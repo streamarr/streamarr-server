@@ -1384,9 +1384,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * The transcode limit across stream sessions that encode the video (ADR 0019). A start reserves a
-   * place before dispatching and returns it once its handle is saved or the dispatch fails, so two
-   * starts never take the last place; the monitor guards only these counts, never a dispatch.
+   * The transcode limit across stream sessions that encode the video (ADR 0089). A start gives its
+   * reserved place back once the limit counts its saved job attempt or the dispatch fails, so two
+   * starts never both take the last place; the monitor guards only counts, never a dispatch.
    */
   private final class TranscodeLimit {
 
