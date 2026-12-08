@@ -14,6 +14,7 @@ import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
@@ -37,8 +38,6 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 public final class SubtitleExtractionScheduler extends OnDemandScheduler
     implements SubtitleExtractionRequests {
-
-  public static final String TABLE_NAME = "subtitle_extraction_scheduled_tasks";
 
   private final Task<SubtitleExtractionTaskRequest> task;
   private final SchedulerClient client;
@@ -81,7 +80,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
             transactionalDataSource,
             false,
             new AutodetectJdbcCustomization(dataSource),
-            TABLE_NAME,
+            SubtitleExtractionScheduledTasks.TABLE_NAME,
             new TaskResolver(SchedulerListeners.NOOP, clock::instant, List.of()),
             new SchedulerName.Fixed("subtitle-extraction-completion"),
             serializer,
@@ -98,11 +97,11 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
     var task = SubtitleExtractionTask.create(execution, completion, clock);
     var client =
         SchedulerClient.Builder.create(transactionalDataSource, task)
-            .tableName(TABLE_NAME)
+            .tableName(SubtitleExtractionScheduledTasks.TABLE_NAME)
             .serializer(serializer)
             .enablePriority()
             .build();
-    schedulerProperties.setTableName(TABLE_NAME);
+    schedulerProperties.setTableName(SubtitleExtractionScheduledTasks.TABLE_NAME);
     schedulerProperties.setThreads(properties.schedulerThreads());
     var schedulerListeners =
         listeners == null ? List.<SchedulerListener>of() : List.copyOf(listeners);

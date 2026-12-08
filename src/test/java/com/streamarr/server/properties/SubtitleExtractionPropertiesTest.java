@@ -50,6 +50,12 @@ class SubtitleExtractionPropertiesTest {
     assertThat(settings.fontLengthLimitBytes()).isEqualTo(64L * 1024 * 1024);
   }
 
+  @Test
+  @DisplayName("Should backfill missing extractions at startup when no setting is given")
+  void shouldBackfillMissingExtractionsAtStartupWhenNoSettingIsGiven() {
+    assertThat(SubtitleExtractionProperties.builder().build().backfillAtStartup()).isTrue();
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("settingsThatAreNotPositive")
   @DisplayName("Should refuse the settings when a timeout or length limit is not positive")

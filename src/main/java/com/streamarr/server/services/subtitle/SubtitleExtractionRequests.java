@@ -8,8 +8,8 @@ import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 public interface SubtitleExtractionRequests {
 
   /**
-   * Joins the caller's transaction, so the extraction is scheduled only if it commits. Does nothing
-   * while the media file's extraction is already scheduled.
+   * Does nothing while the media file's extraction is already scheduled. Call it outside a
+   * transaction: inside one, a concurrent schedule of the same file aborts that transaction.
    */
   void request(SubtitleExtractionTaskRequest request, SubtitleExtractionPriority priority);
 }

@@ -854,6 +854,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
             .outcomes(outcomes)
             .packetScans(new CapturingKeyframePacketScanRequests())
             .bitrateScans(BitrateScanRequesters.none())
+            .eventPublisher(new CapturingEventPublisher())
             .transactionManager(transactionManager)
             .playbackProbeClaims(playbackProbeClaims)
             .build();

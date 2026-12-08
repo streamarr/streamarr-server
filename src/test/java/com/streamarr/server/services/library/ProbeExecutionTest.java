@@ -30,6 +30,7 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -37,6 +38,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -77,6 +79,7 @@ class ProbeExecutionTest {
   private final CapturingKeyframePacketScanRequests packetScans =
       new CapturingKeyframePacketScanRequests();
   private final FakeTransactionManager transactionManager = new FakeTransactionManager();
+  private final CapturingEventPublisher eventPublisher = new CapturingEventPublisher();
   private Path source;
   private MediaFile mediaFile;
 
@@ -170,6 +173,16 @@ class ProbeExecutionTest {
   }
 
   @Test
+  @DisplayName("Should announce the stored outcome when the publication stores it")
+  void shouldAnnounceTheStoredOutcomeWhenThePublicationStoresIt() {
+    execution().execute(request(ProbeVersion.CURRENT), ProbePriority.BACKGROUND);
+
+    assertThat(eventPublisher.getEventsOfType(ProbeOutcomeStoredEvent.class))
+        .containsExactly(
+            new ProbeOutcomeStoredEvent(mediaFile.getId(), mediaFile.getFilepathUri()));
+  }
+
+  @Test
   @DisplayName(
       "Should count the probe as in progress and send it at playback priority when a"
           + " playback probe runs")
@@ -209,8 +222,10 @@ class ProbeExecutionTest {
   }
 
   @Test
-  @DisplayName("Should request no packet scan when a newer request refuses the publication")
-  void shouldRequestNoPacketScanWhenANewerRequestRefusesThePublication() {
+  @DisplayName(
+      "Should request no packet scan and announce no stored outcome when a newer request refuses"
+          + " the publication")
+  void shouldRequestNoPacketScanAndAnnounceNoOutcomeWhenANewerRequestRefusesThePublication() {
     var request = request(ProbeVersion.CURRENT);
     producer.answerWith(
         success(
@@ -227,6 +242,7 @@ class ProbeExecutionTest {
 
     assertThat(outcomes.publications()).isEmpty();
     assertThat(packetScans.requests()).isEmpty();
+    assertThat(eventPublisher.getEventsOfType(ProbeOutcomeStoredEvent.class)).isEmpty();
   }
 
   private static Stream<ProbeOutcome> outcomesThatNeedNoPacketScan() {
@@ -471,6 +487,7 @@ class ProbeExecutionTest {
         .outcomes(outcomes)
         .packetScans(packetScans)
         .bitrateScans(BitrateScanRequesters.none())
+        .eventPublisher(eventPublisher)
         .transactionManager(transactionManager)
         .playbackProbeClaims(playbackProbeClaims)
         .build();

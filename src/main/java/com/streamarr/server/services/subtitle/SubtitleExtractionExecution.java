@@ -48,7 +48,8 @@ public class SubtitleExtractionExecution {
       return new SubtitleExtractionResult.Completed();
     }
 
-    if (alreadyExtracted(request, current.digest())) {
+    // Reads the database alone, so an execution that waits for a worker reads no file.
+    if (repository.holdsExtractionOf(request.mediaFileId(), current)) {
       return new SubtitleExtractionResult.Completed();
     }
 
@@ -102,14 +103,6 @@ public class SubtitleExtractionExecution {
                     SubtitleExtractionFailureReason.ENDED_WITHOUT_REPORT));
       };
     }
-  }
-
-  // Reads the database alone, so an execution that waits for a worker reads no file.
-  private boolean alreadyExtracted(SubtitleExtractionTaskRequest request, String digest) {
-    return repository
-        .findCurrent(request.mediaFileId(), request.snapshot())
-        .filter(extraction -> extraction.inputsDigest().equals(digest))
-        .isPresent();
   }
 
   private SubtitleExtractionResult publishWithoutTracks(

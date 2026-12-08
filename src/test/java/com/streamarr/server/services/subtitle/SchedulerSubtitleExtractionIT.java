@@ -3,6 +3,8 @@ package com.streamarr.server.services.subtitle;
 import static com.streamarr.server.fixtures.SubtitleAttemptFixture.reportingEveryTrackExtracted;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
+import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
@@ -16,12 +18,14 @@ import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileContainerInfo;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
 import com.streamarr.server.fakes.MutableClock;
@@ -32,15 +36,20 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.search.Search;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.sql.Connection;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +59,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -57,6 +67,8 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
+import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,8 +80,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Subtitle extraction scheduling")
@@ -89,6 +103,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryRepository libraries;
+  @Autowired private ApplicationEventPublisher events;
+  @Autowired private MeterRegistry meterRegistry;
 
   @TempDir private Path folder;
 
@@ -100,7 +116,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void clearScheduledExtractions() {
-    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduler.TABLE_NAME)).execute();
+    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME)).execute();
   }
 
   @AfterEach
@@ -109,7 +125,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       scheduler.stop();
     }
 
-    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduler.TABLE_NAME)).execute();
+    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME)).execute();
     mediaFiles.deleteAll(createdFiles);
     libraries.deleteAllById(createdLibraries);
   }
@@ -131,6 +147,75 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                 assertThat(stored.outcome())
                     .isInstanceOf(SubtitleExtractionOutcome.Extracted.class));
     assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should queue the extraction at the probed priority when the probe publication that stored"
+          + " its outcome commits")
+  void shouldQueueTheExtractionAtTheProbedPriorityWhenTheProbePublicationCommits()
+      throws Exception {
+    var file = probedFile();
+
+    announceProbeOutcome(file);
+
+    assertThat(awaitScheduledPriorityOf(file)).isEqualTo(SubtitleExtractionPriority.PROBED.value());
+  }
+
+  @Test
+  @DisplayName(
+      "Should queue no extraction when the probe publication that stored the outcome rolls back")
+  void shouldQueueNoExtractionWhenTheProbePublicationThatStoredTheOutcomeRollsBack()
+      throws Exception {
+    var rolledBack = probedFile();
+    var committed = probedFile();
+    var requestsBefore = probeRequestsCounted();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            publication -> {
+              events.publishEvent(
+                  new ProbeOutcomeStoredEvent(rolledBack.mediaFileId(), rolledBack.filepathUri()));
+              publication.setRollbackOnly();
+            });
+    announceProbeOutcome(committed);
+    awaitScheduledPriorityOf(committed);
+    awaitProbeRequestsCounted(requestsBefore + 1);
+
+    assertThat(scheduledPriorityOf(rolledBack)).isEmpty();
+    assertThat(probeRequestsCounted()).isEqualTo(requestsBefore + 1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should commit the probe publication and queue one extraction when another request schedules"
+          + " the extraction first and commits while the probe's request waits")
+  void
+      shouldCommitTheProbePublicationAndQueueOneExtractionWhenAnotherRequestSchedulesTheExtractionFirst()
+          throws Exception {
+    var file = probedFile();
+    var reprobed = new SourceFileSnapshot(file.snapshot().size() + 1, file.snapshot().modifiedAt());
+    var requestsBefore = probeRequestsCounted();
+    var requestedBefore = probeRequestsCounted("requested");
+    try (var backfill = dataSource.getConnection();
+        var observer = dataSource.getConnection()) {
+      backfill.setAutoCommit(false);
+      scheduleWithoutCommit(backfill, file);
+
+      assertThat(
+              CompletableFuture.runAsync(
+                  () -> publishProbeOutcome(file, reprobed), Thread.ofVirtual()::start))
+          .succeedsWithin(COMPLETION_WAIT);
+      awaitBlockedBackendPid(observer, backendPid(backfill), "transactionid");
+      backfill.commit();
+    }
+
+    awaitProbeRequestsCounted(requestsBefore + 1);
+    assertThat(probeRequestsCounted("requested")).isEqualTo(requestedBefore + 1);
+    assertThat(outcomes.findByMediaFileId(file.mediaFileId()))
+        .map(MediaFileContainerInfo::getSnapshot)
+        .contains(reprobed);
+    assertThat(scheduledExtractions()).isEqualTo(1);
   }
 
   @Test
@@ -441,7 +526,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .atMost(COMPLETION_WAIT)
         .until(
             () ->
-                dsl.update(DSL.table(SubtitleExtractionScheduler.TABLE_NAME))
+                dsl.update(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
                         .set(DSL.field("execution_time", Instant.class), Instant.now())
                         .where(DSL.field("picked", Boolean.class).isFalse())
                         .execute()
@@ -450,14 +535,90 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private Instant pendingExecutionTime() {
     return dsl.select(DSL.field("execution_time", Instant.class))
-        .from(DSL.table(SubtitleExtractionScheduler.TABLE_NAME))
+        .from(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
         .where(DSL.field("picked", Boolean.class).isFalse())
         .fetchSingle()
         .value1();
   }
 
+  private Optional<Integer> scheduledPriorityOf(SubtitleExtractionTaskRequest file) {
+    return dsl.select(DSL.field("priority", Integer.class))
+        .from(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
+        .where(DSL.field("task_instance", String.class).eq(file.mediaFileId().toString()))
+        .fetchOptional(Record1::value1);
+  }
+
   private int scheduledExtractions() {
-    return dsl.fetchCount(DSL.table(SubtitleExtractionScheduler.TABLE_NAME));
+    return dsl.fetchCount(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME));
+  }
+
+  // Stands in for a backfill or stream session request whose transaction has not committed yet.
+  private static void scheduleWithoutCommit(
+      Connection connection, SubtitleExtractionTaskRequest file) {
+    DSL.using(connection, SQLDialect.POSTGRES)
+        .insertInto(DSL.table(DSL.name(SubtitleExtractionScheduledTasks.TABLE_NAME)))
+        .set(
+            DSL.field(DSL.name("task_name"), String.class),
+            SubtitleExtractionScheduledTasks.TASK_NAME)
+        .set(DSL.field(DSL.name("task_instance"), String.class), file.mediaFileId().toString())
+        .set(DSL.field(DSL.name("execution_time"), Instant.class), Instant.now())
+        .set(DSL.field(DSL.name("picked"), Boolean.class), false)
+        .set(DSL.field(DSL.name("version"), Long.class), 1L)
+        .set(
+            DSL.field(DSL.name("priority"), Integer.class),
+            SubtitleExtractionPriority.BACKFILL.value())
+        .execute();
+  }
+
+  private void announceProbeOutcome(SubtitleExtractionTaskRequest file) {
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            _ ->
+                events.publishEvent(
+                    new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri())));
+  }
+
+  // The queue requests the extraction on its own thread in the shared context, which no test hook
+  // reaches, so these two poll.
+  private int awaitScheduledPriorityOf(SubtitleExtractionTaskRequest file) {
+    return await()
+        .atMost(COMPLETION_WAIT)
+        .until(() -> scheduledPriorityOf(file), Optional::isPresent)
+        .orElseThrow();
+  }
+
+  private void awaitProbeRequestsCounted(double requests) {
+    await().atMost(COMPLETION_WAIT).until(() -> probeRequestsCounted() >= requests);
+  }
+
+  private double probeRequestsCounted() {
+    return probeRequests().counters().stream().mapToDouble(Counter::count).sum();
+  }
+
+  private double probeRequestsCounted(String outcome) {
+    return probeRequests().tag("outcome", outcome).counters().stream()
+        .mapToDouble(Counter::count)
+        .sum();
+  }
+
+  private Search probeRequests() {
+    return meterRegistry.find(SubtitleExtractionQueue.REQUESTS_METRIC).tag("trigger", "probe");
+  }
+
+  // Stores the outcome and announces it in one transaction, as a probe publication does.
+  private void publishProbeOutcome(
+      SubtitleExtractionTaskRequest file, SourceFileSnapshot snapshot) {
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            _ -> {
+              assertThat(
+                      outcomes.publish(
+                          probedWith(
+                              file.mediaFileId(), snapshot, subtitleStream(2, "subrip", "eng"))))
+                  .isTrue();
+              events.publishEvent(
+                  new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri()));
+            });
   }
 
   private Optional<SubtitleExtractionOutcome> storedOutcome(SubtitleExtractionTaskRequest file) {

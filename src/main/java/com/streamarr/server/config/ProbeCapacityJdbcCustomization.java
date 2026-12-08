@@ -9,6 +9,7 @@ import static org.jooq.impl.DSL.table;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
 import com.github.kagkarlsson.scheduler.task.Priority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.ProbeExecutionsInProgress;
@@ -95,7 +96,7 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
         yield super.createGenericSelectForUpdateQuery(
             tableName, Math.min(limit, scans), requiredAndCondition, orderByPriority);
       }
-      case SubtitleExtractionScheduler.TABLE_NAME -> {
+      case SubtitleExtractionScheduledTasks.TABLE_NAME -> {
         var extractions =
             extractionCapacitySource
                 .subtitleExtractionCapacity()

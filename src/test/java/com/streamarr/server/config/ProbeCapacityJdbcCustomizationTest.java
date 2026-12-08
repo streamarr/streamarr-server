@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
@@ -28,7 +29,7 @@ class ProbeCapacityJdbcCustomizationTest {
 
   private static final String PROBE_TABLE = JdbcTaskRepository.DEFAULT_TABLE_NAME;
   private static final String SCAN_TABLE = KeyframePacketScanScheduler.TABLE_NAME;
-  private static final String EXTRACTION_TABLE = SubtitleExtractionScheduler.TABLE_NAME;
+  private static final String EXTRACTION_TABLE = SubtitleExtractionScheduledTasks.TABLE_NAME;
   private static final String CONDITION = " AND task_name = 'media-probe'";
   private static final int SCHEDULER_UPPER_LIMIT = 8;
   private static final Pattern BACKGROUND_LIMIT =

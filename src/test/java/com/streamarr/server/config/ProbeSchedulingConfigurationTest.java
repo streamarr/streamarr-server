@@ -8,6 +8,7 @@ import com.streamarr.server.config.persistence.SecurityAuditActorSource;
 import com.streamarr.server.domain.audit.AuditActor;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
@@ -185,7 +186,7 @@ class ProbeSchedulingConfigurationTest {
     // One of the three threads runs an extraction that no worker runs yet.
     assertThat(
             customization.createGenericSelectForUpdateQuery(
-                SubtitleExtractionScheduler.TABLE_NAME, 2, "", true))
+                SubtitleExtractionScheduledTasks.TABLE_NAME, 2, "", true))
         .endsWith(" LIMIT 1");
   }
 

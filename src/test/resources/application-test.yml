@@ -53,6 +53,11 @@ db-scheduler:
   # Schedulers find an execution stored by another client at their next poll, so poll often.
   polling-interval: 100ms
 
+# Integration tests request the subtitle extractions they need. A startup backfill would add the
+# extraction of every probed file left by earlier tests.
+subtitle-extraction:
+  backfill-at-startup: false
+
 # Scans that wait for their probes check stored results often, so tests finish soon after a result.
 probe:
   result-check-interval: 50ms

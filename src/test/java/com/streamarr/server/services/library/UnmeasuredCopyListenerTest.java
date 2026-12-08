@@ -8,6 +8,7 @@ import com.streamarr.server.domain.task.BitrateScanPriority;
 import com.streamarr.server.repositories.media.BitrateScanPriorityRepository;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.SignallingMeterRegistry;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -32,7 +33,7 @@ class UnmeasuredCopyListenerTest {
   private static final Duration RETURN_BOUND = Duration.ofSeconds(5);
   private static final Duration BOUND = Duration.ofSeconds(10);
 
-  private final RaiseOutcomeMeters meters = new RaiseOutcomeMeters();
+  private final SignallingMeterRegistry meters = new SignallingMeterRegistry();
   private final Map<UUID, BitrateScanPriority> waitingScans = new ConcurrentHashMap<>();
   private final List<UnmeasuredCopyListener> listeners = new ArrayList<>();
   private final List<HeldRaise> heldRaises = new ArrayList<>();
@@ -390,6 +391,6 @@ class UnmeasuredCopyListenerTest {
   }
 
   private double countOf(String outcome) {
-    return meters.countOf(outcome);
+    return meters.counter(UnmeasuredCopyListener.MOVED_SCANS_METRIC, "outcome", outcome).count();
   }
 }
