@@ -24,6 +24,7 @@ import com.streamarr.server.domain.task.ProbeAttemptFailure;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.exceptions.ProbeExecutionException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
@@ -114,6 +115,7 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
             .outcomes(outcomes)
             .packetScans(new CapturingKeyframePacketScanRequests())
             .bitrateScans(BitrateScanRequesters.none())
+            .eventPublisher(new CapturingEventPublisher())
             .transactionManager(transactionManager)
             .playbackProbeClaims(
                 new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()))

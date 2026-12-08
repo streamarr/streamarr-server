@@ -546,6 +546,7 @@ class HlsCopyPlaylistApiSmokeTest {
         .outcomes(probeOutcomes)
         .packetScans(packetScans)
         .bitrateScans(BitrateScanRequesters.none())
+        .eventPublisher(new CapturingEventPublisher())
         .transactionManager(new FakeTransactionManager())
         .playbackProbeClaims(new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()))
         .build()

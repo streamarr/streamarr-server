@@ -32,6 +32,7 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
@@ -57,6 +58,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,8 +70,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Subtitle extraction scheduling")
@@ -89,6 +93,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private LibraryRepository libraries;
+  @Autowired private ApplicationEventPublisher events;
 
   @TempDir private Path folder;
 
@@ -131,6 +136,42 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
                 assertThat(stored.outcome())
                     .isInstanceOf(SubtitleExtractionOutcome.Extracted.class));
     assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule the extraction at the probed priority when the probe publication that"
+          + " stored its outcome commits")
+  void shouldScheduleTheExtractionAtTheProbedPriorityWhenTheProbePublicationCommits()
+      throws Exception {
+    var file = probedFile();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            _ ->
+                events.publishEvent(
+                    new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri())));
+
+    assertThat(scheduledPriorityOf(file)).contains(SubtitleExtractionPriority.PROBED.value());
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule no extraction when the probe publication that stored the outcome rolls"
+          + " back")
+  void shouldScheduleNoExtractionWhenTheProbePublicationThatStoredTheOutcomeRollsBack()
+      throws Exception {
+    var file = probedFile();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            publication -> {
+              events.publishEvent(
+                  new ProbeOutcomeStoredEvent(file.mediaFileId(), file.filepathUri()));
+              publication.setRollbackOnly();
+            });
+
+    assertThat(scheduledPriorityOf(file)).isEmpty();
   }
 
   @Test
@@ -454,6 +495,13 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .where(DSL.field("picked", Boolean.class).isFalse())
         .fetchSingle()
         .value1();
+  }
+
+  private Optional<Integer> scheduledPriorityOf(SubtitleExtractionTaskRequest file) {
+    return dsl.select(DSL.field("priority", Integer.class))
+        .from(DSL.table(SubtitleExtractionScheduler.TABLE_NAME))
+        .where(DSL.field("task_instance", String.class).eq(file.mediaFileId().toString()))
+        .fetchOptional(Record1::value1);
   }
 
   private int scheduledExtractions() {
