@@ -18,15 +18,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Runs the finishing steps of a library operation, in order, before the transaction that ends the
- * operation. The operation's kind and conclusion select the steps. A finished scan checks the
- * library folder, finds the media files that no longer exist on disk, and removes them. A failed or
- * stopped scan and every refresh run no step here. The transaction that ends the operation
- * recalculates the letter index, the last step of every operation.
- *
- * <p>A step reads the disk outside any transaction. It then writes in its own transaction, which
- * first shares the operation's row. A step for an operation that has ended does nothing. A step
- * that a restart interrupted has the same effect when it runs again.
+ * Runs the steps the operation's kind and conclusion select before the transaction that ends it. A
+ * step reads the disk outside any transaction, then writes in its own, which shares the operation's
+ * row, so a step for an ended operation does nothing and a rerun has the same effect.
  */
 @Slf4j
 @Service
@@ -41,13 +35,8 @@ public class LibraryOperationFinishingStepsRunner {
   private final PlatformTransactionManager transactionManager;
 
   /**
-   * Runs the steps that the operation's kind and conclusion select. A failed step leaves the
-   * library as it was before the step, and the operation still ends.
-   *
-   * @return the conclusion that the operation ends with: {@link LibraryOperationConclusion#FAILED}
-   *     when a finished scan's library folder is not found scannable, before the disk sweep or in
-   *     the step's transaction, or when that transaction fails before its folder check passes;
-   *     otherwise the given conclusion
+   * A failed step leaves the library as it was, and the operation still ends. Returns {@code
+   * FAILED} when a finished scan's folder check fails; otherwise the given conclusion.
    */
   public LibraryOperationConclusion runFinishingSteps(
       LibraryOperation operation, LibraryOperationConclusion conclusion) {

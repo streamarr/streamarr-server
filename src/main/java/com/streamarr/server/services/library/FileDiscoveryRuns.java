@@ -44,15 +44,9 @@ public class FileDiscoveryRuns {
   }
 
   /**
-   * Waits for the probe results of a closed scan's discovery and for the primary artwork results of
-   * its library operation, including artwork that an earlier execution of the operation requested.
-   * The wait for probes ends early once the admission end is reached, because neither a stop nor a
-   * shutdown waits for probes. Background artwork and the retries of failed artwork steps and
-   * probes continue in the background.
-   *
-   * @throws LibraryScanFailedException if the stored results cannot be read or the wait fails
-   *     unexpectedly
-   * @throws InterruptedException if the wait is interrupted
+   * Waits for a closed scan's probe results and its operation's primary artwork results, earlier
+   * executions' included. The probe wait ends at the admission end; retries continue in the
+   * background. Throws {@link LibraryScanFailedException} when results cannot be read.
    */
   public ScanResults awaitResults(FileDiscovery discovery, AdmissionEnd admissionEnd)
       throws InterruptedException {

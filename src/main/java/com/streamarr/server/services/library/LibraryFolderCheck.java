@@ -19,12 +19,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Fails a scan or refresh whose library folder does not exist, cannot be read, or is empty while
- * Streamarr still records files for the library. An unmounted share leaves exactly such a folder,
- * and a scan that went on would remove every item of the library. Also fails a scan or refresh
- * whose library folder, or a folder between the media root and it, is a soft link, because scans
- * never follow one. A refresh runs the check so that it never marks HEALTHY a library whose folder
- * a scan would fail.
+ * Fails a scan or refresh whose folder is missing, unreadable, or empty while files are recorded,
+ * as an unmounted share leaves it, or is reached through a soft link (ADR 0038, ADR 0101). A
+ * refresh runs it too, so it never marks HEALTHY a library a scan would fail.
  */
 @Service
 @Builder

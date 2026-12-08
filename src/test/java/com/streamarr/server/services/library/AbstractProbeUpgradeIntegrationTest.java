@@ -45,10 +45,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Starts the server on a database of its own whose probe results predate an upgrade. A subclass
- * imports {@link UpgradeDatabaseConfiguration} and {@link UpgradeProgress} from its own
- * configuration, which provides the {@link ProbeUpgradeFixture} and the Flyway strategy that stores
- * the old results.
+ * Starts the server on its own database whose probe results predate an upgrade. A subclass imports
+ * {@link UpgradeDatabaseConfiguration} and {@link UpgradeProgress} with its own fixture.
  */
 abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTest {
 

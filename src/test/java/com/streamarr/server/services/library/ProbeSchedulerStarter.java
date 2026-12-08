@@ -25,11 +25,9 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
-// Starts a probe scheduler against the test database from the application's scheduler customization
-// and scheduler listeners, as the db-scheduler starter would. The test profile turns the starter
-// off. The scheduler picks probes up to the probe capacity it reads and its own thread count. A
-// test whose fake producer stands in for the workers reads the capacity of FAKE_WORKERS; a test
-// with a real worker session reads the context's ProbeCapacitySource.
+// Starts a probe scheduler as the db-scheduler starter would, which the test profile turns off.
+// It claims up to the probe capacity it reads: FAKE_WORKERS' for a fake producer, or the
+// context's ProbeCapacitySource for a real worker session.
 @Builder(toBuilder = true)
 record ProbeSchedulerStarter(
     DbSchedulerCustomizer customizer,

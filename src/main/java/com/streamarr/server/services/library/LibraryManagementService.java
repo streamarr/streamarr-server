@@ -66,15 +66,9 @@ public class LibraryManagementService {
   }
 
   /**
-   * Decides before it writes: name and path are validated first, then one transaction compares the
-   * path with every library's path, inserts the library and stores its first scan. The library is
-   * returned {@code SCANNING}, and {@link LibraryAddedEvent} reaches the AFTER_COMMIT listeners
-   * that start watching. Concurrent adds take one lock before they read the libraries, so each add
-   * sees the library that an earlier add committed. A refused add stores no scan and performs no
-   * side effect.
-   *
-   * @throws LibraryOperationNotStartedException when the first scan cannot be scheduled, so the
-   *     transaction adds no library
+   * Validates first, then one transaction compares the path with every library's under one lock,
+   * inserts the library and stores its first scan. A refused add has no side effect; {@link
+   * LibraryOperationNotStartedException} means the transaction added nothing.
    */
   public Outcome<Library, AddLibraryRejection> addLibrary(
       AuthenticatedIdentity identity, Library library) {

@@ -47,10 +47,8 @@ public class ProbeRuns {
   }
 
   /**
-   * Waits until no probe of the run is pending, or until the admission end is reached. A file whose
-   * later change replaced the requested inputs, or that was removed, no longer belongs to the run.
-   * The summary counts the probes that finished before the wait ended. While it waits, the progress
-   * of the run, named by {@code description}, is logged at a fixed interval.
+   * Waits until no probe of the run is pending or the admission end is reached. A file whose inputs
+   * were replaced, or that was removed, no longer belongs to the run.
    */
   public ProbeRunSummary awaitResults(ProbeRun run, String description, AdmissionEnd admissionEnd)
       throws InterruptedException {

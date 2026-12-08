@@ -31,11 +31,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * Runs the next chunk of a file's bitrate scan (ADR 0054), independent of the scheduler that runs
- * it. Each execution runs at most one chunk: the first keyframe interval that no stored chunk
- * covers starts it. Transient failures, such as a worker that disconnects, escape as {@link
- * ProbeExecutionException}, so the scheduler retries the chunk with backoff on any worker without
- * counting an attempt. Busy workers defer the chunk without a failure.
+ * Runs at most one chunk of a file's bitrate scan (ADR 0054). Transient failures escape as {@link
+ * ProbeExecutionException}, so the scheduler retries without counting an attempt; busy workers
+ * defer the chunk without a failure.
  */
 @Service
 @Builder

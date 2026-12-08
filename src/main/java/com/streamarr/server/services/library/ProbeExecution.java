@@ -32,10 +32,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * One probe execution, independent of the scheduler that runs it. Failed attempts escape as {@link
- * ProbeExecutionException} so the scheduler records their reason and retries them with backoff;
- * cancelled attempts retry without a recorded failure, and busy workers defer the probe without a
- * failure.
+ * One probe execution. Failed attempts escape as {@link ProbeExecutionException} so the scheduler
+ * records their reason and backs off; cancelled attempts and busy workers retry without a failure.
  */
 @Service
 @Builder(toBuilder = true)

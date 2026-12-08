@@ -38,11 +38,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * One keyframe packet scan execution, independent of the scheduler that runs it. Transient failures
- * escape as {@link ProbeExecutionException} so the scheduler retries them with backoff. Busy
- * workers defer the scan without a failure. A scan that times out, gets a worker reply that breaks
- * the worker contract or reports no keyframe result ends as {@link
- * KeyframePacketScanResult.Failed}, which its completion counts.
+ * One keyframe packet scan execution. Transient failures escape as {@link ProbeExecutionException}
+ * for a retry with backoff; a timeout, a contract-breaking reply or no keyframe result ends as
+ * {@link KeyframePacketScanResult.Failed}, which its completion counts.
  */
 @Service
 @Builder(toBuilder = true)

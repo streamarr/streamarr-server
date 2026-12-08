@@ -22,10 +22,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * The single entry point for requesting a probe. Requests are idempotent per media file: a pending
- * instance keeps its inputs unless the request carries new ones, and new inputs never move a
- * pending instance earlier. Desired inputs remain durable while an execution is running and are
- * checked again when it completes.
+ * The single entry point for requesting a probe, idempotent per media file: new inputs never move a
+ * pending instance earlier, and requested inputs stay durable while an execution runs.
  */
 @Service
 @RequiredArgsConstructor
