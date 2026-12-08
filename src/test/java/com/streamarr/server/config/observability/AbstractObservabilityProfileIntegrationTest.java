@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -28,6 +29,9 @@ import org.springframework.test.context.DynamicPropertySource;
  */
 @Tag("IntegrationTest")
 @ActiveProfiles("observability")
+// Each class's context exports metrics to a collector that stops with the class. A cached context
+// would keep exporting every second, and each export reads a gauge that queries the database.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class AbstractObservabilityProfileIntegrationTest extends AbstractIntegrationTest {
 
   static final Duration EXPORT_WAIT = Duration.ofSeconds(30);

@@ -5,6 +5,9 @@ spring:
       # PausedContextConnectionRelease closes a paused context's connections; a zero minimum
       # keeps the pool from reopening them.
       minimum-idle: 0
+      # Keepalive returns a connection it checked to the pool even when a pause evicted it
+      # meanwhile.
+      keepalive-time: 0
 
 auth:
   token:

@@ -33,7 +33,9 @@ public record UpgradeDatabase(
     config.setUsername(connectionDetails.getUsername());
     config.setPassword(connectionDetails.getPassword());
     config.setMaximumPoolSize(10);
+    // PausedContextConnectionRelease needs the test profile's minimum and keepalive.
     config.setMinimumIdle(0);
+    config.setKeepaliveTime(0);
     return new UpgradeDatabase(connectionDetails, name, new HikariDataSource(config));
   }
 
