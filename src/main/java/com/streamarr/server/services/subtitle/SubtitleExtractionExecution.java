@@ -32,7 +32,6 @@ import org.springframework.stereotype.Service;
 public class SubtitleExtractionExecution {
 
   private final SubtitleExtractionInputsReader inputs;
-  private final SubtitleExtractionReader extractions;
   private final SubtitleExtractor extractor;
   private final SubtitleDocumentStore store;
   private final SubtitleExtractionRepository repository;
@@ -95,8 +94,9 @@ public class SubtitleExtractionExecution {
     };
   }
 
+  // Reads the database alone, so an execution that waits for a worker reads no file.
   private boolean alreadyExtracted(SubtitleExtractionTaskRequest request, String digest) {
-    return extractions
+    return repository
         .findCurrent(request.mediaFileId(), request.snapshot())
         .filter(extraction -> extraction.inputsDigest().equals(digest))
         .isPresent();

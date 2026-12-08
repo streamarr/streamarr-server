@@ -19,10 +19,13 @@ import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
@@ -72,7 +75,6 @@ class SubtitleExtractionExecutionTest {
     execution =
         SubtitleExtractionExecution.builder()
             .inputs(new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes)))
-            .extractions(new SubtitleExtractionReader(extractions, store))
             .extractor(extractor)
             .store(store)
             .repository(extractions)
@@ -177,6 +179,28 @@ class SubtitleExtractionExecutionTest {
 
     assertThat(result).isEqualTo(new SubtitleExtractionResult.Deferred());
     assertThat(extractor.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should defer without reading a file when no worker is free for a media file whose stored"
+          + " extraction read other inputs")
+  void
+      shouldDeferWithoutReadingAFileWhenNoWorkerIsFreeForAMediaFileWhoseStoredExtractionReadOtherInputs()
+          throws IOException {
+    extractions.publish(
+        SubtitleExtractionFixture.extractedBuilder(mediaFileId)
+            .snapshot(request.snapshot())
+            .build());
+    extractor.freeCapacity(false);
+    var unreadable = new UnreadableDocumentStore();
+    var reading = execution.toBuilder().store(unreadable).build();
+
+    var result =
+        reading.execute(
+            request.toBuilder().filepathUri(FilepathCodec.encode(symlinkLoop())).build());
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Deferred());
   }
 
   @Test
@@ -299,13 +323,18 @@ class SubtitleExtractionExecutionTest {
   @Test
   @DisplayName("Should fail with an I/O error when the source cannot be read")
   void shouldFailWithAnIoErrorWhenTheSourceCannotBeRead() throws IOException {
-    var loop = folder.resolve("loop-a");
-    Files.createSymbolicLink(loop, Files.createSymbolicLink(folder.resolve("loop-b"), loop));
-    var unreadable = request.toBuilder().filepathUri(FilepathCodec.encode(loop));
+    var unreadable = request.toBuilder().filepathUri(FilepathCodec.encode(symlinkLoop()));
 
     assertThatThrownBy(() -> execution.execute(unreadable.build()))
         .isInstanceOf(UncheckedIOException.class);
     assertThat(extractor.attempts()).isEmpty();
+  }
+
+  // Reading this path's attributes fails with an I/O error other than a missing file.
+  private Path symlinkLoop() throws IOException {
+    var loop = folder.resolve("loop-a");
+    Files.createSymbolicLink(loop, Files.createSymbolicLink(folder.resolve("loop-b"), loop));
+    return loop;
   }
 
   private void storeProbeOutcome(UUID id, StreamInfo... streams) {
@@ -348,5 +377,33 @@ class SubtitleExtractionExecutionTest {
 
   private static SourceFileSnapshot snapshotOf(Path path) throws IOException {
     return SourceFileSnapshot.of(Files.readAttributes(path, BasicFileAttributes.class));
+  }
+
+  /** Fails the test on any file access, so a test shows that a path reads no stored file. */
+  private static final class UnreadableDocumentStore extends SubtitleDocumentStore {
+
+    private UnreadableDocumentStore() {
+      super(new SubtitleProperties("/unreadable"));
+    }
+
+    @Override
+    public OutputStream create(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+      throw new AssertionError("The execution created " + file);
+    }
+
+    @Override
+    public Optional<InputStream> open(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+      throw new AssertionError("The execution opened " + file);
+    }
+
+    @Override
+    public boolean holdsEveryFile(SubtitleExtraction extraction) {
+      throw new AssertionError("The execution looked for the stored extraction's files");
+    }
+
+    @Override
+    public void deleteAttempt(SubtitleAttemptFolder folder) {
+      throw new AssertionError("The execution deleted " + folder);
+    }
   }
 }
