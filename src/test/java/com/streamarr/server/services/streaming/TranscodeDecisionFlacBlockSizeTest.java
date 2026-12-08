@@ -32,6 +32,8 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.Builder;
+import lombok.NonNull;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -176,29 +178,39 @@ class TranscodeDecisionFlacBlockSizeTest {
       "Should take the server's E-AC-3, AC-3 or AAC encode when the FLAC entry refuses both the"
           + " copy's block size and the FLAC encode's")
   void shouldTakeTheServersEncodeWhenTheFlacEntryRefusesBothTheCopysBlockSizeAndTheFlacEncodes(
-      String scenario, List<AudioCapabilityEntry> encodeEntries, String codec, int channels) {
-    var entries = new ArrayList<>(encodeEntries);
+      RefusedCopyEncode refusedCopyEncode) {
+    var entries = new ArrayList<>(refusedCopyEncode.encodeEntries());
     entries.add(flacEntry().minBlockSize(OptionalInt.of(4_608)).build());
     var declaration = defaultDeclarationBuilder().audio(entries).build();
 
     var audio = decideAudio(flacTrack(OptionalInt.of(144)), declaration);
 
     assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
-    assertThat(audio.codec()).isEqualTo(codec);
-    assertThat(audio.channels()).isEqualTo(channels);
+    assertThat(audio.codec()).isEqualTo(refusedCopyEncode.codec());
+    assertThat(audio.channels()).isEqualTo(refusedCopyEncode.channels());
   }
 
-  static Stream<Arguments> encodesInPlaceOfARefusedCopy() {
+  static Stream<RefusedCopyEncode> encodesInPlaceOfARefusedCopy() {
     var stereoAac = aacEntryBuilder().build();
     return Stream.of(
-        Arguments.of(
-            "E-AC-3 when the client declares it",
-            List.of(stereoAac, surround(AudioCodec.EAC3), surround(AudioCodec.AC3)),
-            "eac3",
-            SURROUND),
-        Arguments.of(
-            "AC-3 without E-AC-3", List.of(stereoAac, surround(AudioCodec.AC3)), "ac3", SURROUND),
-        Arguments.of("stereo AAC without either", List.of(stereoAac), "aac", 2));
+        RefusedCopyEncode.builder()
+            .scenario("E-AC-3 when the client declares it")
+            .encodeEntries(List.of(stereoAac, surround(AudioCodec.EAC3), surround(AudioCodec.AC3)))
+            .codec("eac3")
+            .channels(SURROUND)
+            .build(),
+        RefusedCopyEncode.builder()
+            .scenario("AC-3 without E-AC-3")
+            .encodeEntries(List.of(stereoAac, surround(AudioCodec.AC3)))
+            .codec("ac3")
+            .channels(SURROUND)
+            .build(),
+        RefusedCopyEncode.builder()
+            .scenario("stereo AAC without either")
+            .encodeEntries(List.of(stereoAac))
+            .codec("aac")
+            .channels(2)
+            .build());
   }
 
   // ADR 0049: an output that needs values from two capability entries fits neither, so neither the
@@ -341,5 +353,18 @@ class TranscodeDecisionFlacBlockSizeTest {
         .channels(OptionalInt.of(SURROUND))
         .sampleRate(OptionalInt.of(48_000))
         .bitDepth(OptionalInt.of(24));
+  }
+
+  @Builder
+  record RefusedCopyEncode(
+      @NonNull String scenario,
+      @NonNull List<AudioCapabilityEntry> encodeEntries,
+      @NonNull String codec,
+      int channels) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
   }
 }
