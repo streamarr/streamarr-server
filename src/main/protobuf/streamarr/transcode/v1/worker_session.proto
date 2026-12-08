@@ -866,12 +866,33 @@ message YieldToSeekCommand {
   WorkerIdentity target = 1;
   repeated Uuid job_attempt_ids = 2;
   google.protobuf.Duration hold_limit = 3;
+  oneof action {
+    PauseJobAttempts pause = 4;
+    ResumePausedJobAttempts resume = 5;
+  }
 }
+
+message PauseJobAttempts {
+  repeated Uuid job_attempt_ids = 1;
+  google.protobuf.Duration hold_limit = 2;
+}
+
+message ResumePausedJobAttempts {}
 
 message HoldBackCommand {
   WorkerIdentity target = 1;
   repeated HeldBackJobAttempt job_attempts = 2;
+  oneof action {
+    HoldBackJobAttempts hold = 3;
+    ReleaseHeldBackJobAttempts release = 4;
+  }
 }
+
+message HoldBackJobAttempts {
+  repeated HeldBackJobAttempt job_attempts = 1;
+}
+
+message ReleaseHeldBackJobAttempts {}
 
 message HeldBackJobAttempt {
   Uuid job_attempt_id = 1;
