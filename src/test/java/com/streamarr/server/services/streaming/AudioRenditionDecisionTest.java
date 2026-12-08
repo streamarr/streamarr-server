@@ -289,6 +289,58 @@ class AudioRenditionDecisionTest {
 
   @Test
   @DisplayName(
+      "Should list a track as a replacement audio track when the session's codec is Opus and the"
+          + " track is not")
+  void shouldListATrackAsAReplacementAudioTrackWhenTheSessionsCodecIsOpusAndTheTrackIsNot() {
+    var session =
+        rig.createSession(
+            sessionWith(english("opus", STEREO).isDefault(true), track("fre", "aac", STEREO))
+                .declaration(declaring(upTo(AudioCodec.OPUS, 2))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "opus", 2)))
+                .replacementAudioTracks(List.of(2))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the copy of an early-ending default track when the session's codec has no"
+          + " encode")
+  void shouldKeepTheCopyOfAnEarlyEndingDefaultTrackWhenTheSessionsCodecHasNoEncode() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("opus", STEREO)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    track("fre", "opus", STEREO).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.OPUS, 2))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "opus", 2), Delivered.copied(2, "opus", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list a track as a replacement audio track when the probe names no codec for it")
+  void shouldListATrackAsAReplacementAudioTrackWhenTheProbeNamesNoCodecForIt() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true),
+                    track("fre", "ac3", SURROUND).codec(Optional.empty()))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).replacementAudioTracks()).containsExactly(2);
+  }
+
+  @Test
+  @DisplayName(
       "Should mark the ranked track as the default rendition and keep the flagged track as a"
           + " rendition when another track of its language delivers better")
   void
