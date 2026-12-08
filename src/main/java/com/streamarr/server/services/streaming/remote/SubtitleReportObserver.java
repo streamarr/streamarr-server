@@ -174,9 +174,11 @@ final class SubtitleReportObserver
 
   private static boolean isSecondOriginal(
       SubtitleDocumentFormat format, Set<SubtitleDocumentFormat> formats) {
-    return format != SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT
-        && (formats.contains(SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_SUBRIP)
-            || formats.contains(SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_ASS));
+    return isOriginal(format) && formats.stream().anyMatch(SubtitleReportObserver::isOriginal);
+  }
+
+  private static boolean isOriginal(SubtitleDocumentFormat format) {
+    return format != SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT;
   }
 
   private void openFont(SubtitleFont header) {
