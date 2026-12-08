@@ -1271,8 +1271,9 @@ service TranscodeWorkerService {
   rpc ReportProbeAttempt(stream ReportProbeAttemptRequest) returns (ReportProbeAttemptResponse) {}
   // The worker sends the documents, the fonts and the result of one subtitle
   // extraction attempt on each call. The server keeps a call's documents and
-  // fonts only after the call's result arrives. The server refuses a call that
-  // breaks a rule of its messages with INVALID_ARGUMENT, and keeps nothing of
-  // that call.
+  // fonts only after the call's result arrives. A request over 131,072 encoded
+  // bytes ends the call with RESOURCE_EXHAUSTED, and any other broken rule of
+  // its messages with INVALID_ARGUMENT. Either way, the call ended without the
+  // server's answer, and the server keeps nothing of it.
   rpc ReportSubtitleExtractionAttempt(stream ReportSubtitleExtractionAttemptRequest) returns (ReportSubtitleExtractionAttemptResponse) {}
 }
