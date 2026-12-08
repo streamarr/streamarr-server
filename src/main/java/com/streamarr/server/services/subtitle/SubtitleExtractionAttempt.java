@@ -6,8 +6,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One try at extracting a media file's text subtitle tracks. The worker writes its documents and
- * fonts into the folder {@code new SubtitleAttemptFolder(mediaFileId, attemptId)}.
+ * One try at extracting a media file's text subtitle tracks. The server stores the documents and
+ * fonts that the worker reports in the attempt's {@link #folder()} as the report arrives.
  */
 @Builder
 public record SubtitleExtractionAttempt(

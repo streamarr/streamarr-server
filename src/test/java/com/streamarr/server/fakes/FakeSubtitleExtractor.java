@@ -10,7 +10,7 @@ import java.util.function.Function;
 
 /**
  * Stands in for the workers. Each attempt it takes ends as the answer says, which may first write
- * the attempt's files as a worker would. It records every attempt it takes.
+ * the attempt's files as the server does when a report arrives. It records every attempt it takes.
  */
 public class FakeSubtitleExtractor implements SubtitleExtractor {
 

@@ -475,7 +475,7 @@ class SubtitleExtractionExecutionTest {
         .inputsDigest(attempt.inputs().digest());
   }
 
-  // Writes the attempt's WebVTT document, as a worker does, and reports every track extracted.
+  // Writes the attempt's WebVTT document, as a report does, and reports every track extracted.
   private Optional<SubtitleExtractionAttemptEnd> reportExtracted(
       SubtitleExtractionAttempt attempt) {
     write(attempt.folder());

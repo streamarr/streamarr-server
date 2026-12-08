@@ -2,7 +2,7 @@ package com.streamarr.server.domain.task;
 
 /**
  * The extraction scheduler's claim priority of a media file's subtitle extraction: higher values
- * run first. Decision D5 backfills every file at startup at the lowest priority.
+ * run first. Startup backfills every file at the lowest priority.
  */
 public enum SubtitleExtractionPriority {
   /** A file found at startup without a current subtitle extraction. */

@@ -26,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class SubtitleExtractionCompletion {
 
-  // Decision D4: three failed attempts store the failure, so a broken file stops taking workers.
+  // Three failed attempts store the failure, so a broken file stops taking workers.
   private static final int MAX_FAILED_ATTEMPTS = 3;
 
   private final SubtitleExtractionRepository repository;
