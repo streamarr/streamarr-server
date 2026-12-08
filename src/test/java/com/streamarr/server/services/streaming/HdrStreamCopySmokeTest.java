@@ -1020,6 +1020,7 @@ class HdrStreamCopySmokeTest {
             messages -> assertThat(messages).noneMatch(HdrStreamCopySmokeTest::isHdr10Plus));
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
+        .hasSize(SOURCE_FRAMES)
         .allSatisfy(types -> assertThat(types).containsOnlyOnce(RPU_TYPE).endsWith(RPU_TYPE));
     assertThat(deliveredRpus(session, RPU_TYPE))
         .as("each delivered picture's RPU, as the source wrote it behind that picture")
@@ -1059,6 +1060,7 @@ class HdrStreamCopySmokeTest {
         .containsExactlyElementsOf(sourceMessages);
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
+        .hasSize(SOURCE_FRAMES)
         .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
@@ -1086,6 +1088,7 @@ class HdrStreamCopySmokeTest {
             messages -> assertThat(messages).noneMatch(HdrStreamCopySmokeTest::isHdr10Plus));
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
+        .hasSize(SOURCE_FRAMES)
         .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
