@@ -677,6 +677,51 @@ class CommentLimitTest {
             """,
             new LongComment(3, 4)),
         Arguments.of(
+            "line comment run after a dollar quote whose body holds -- and a literal that holds its tag",
+            """
+            SELECT $$--$$;
+            SELECT '$$';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(3, 4)),
+        Arguments.of(
+            "line comment run after a dollar quote whose body ends in an escape string's backslash",
+            """
+            SELECT $body$ E'\\$body$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a dollar quote whose body opens a block comment",
+            """
+            SELECT $$/*$$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run in a function body after a nested dollar quote that holds an apostrophe",
+            """
+            DO $outer$
+            BEGIN
+              RAISE NOTICE $inner$it's fine$inner$;
+              -- one
+              -- two
+              -- three
+              -- four
+            END;
+            $outer$;
+            """,
+            new LongComment(4, 4)),
+        Arguments.of(
             "line comment run after a string literal that spans lines",
             """
             INSERT INTO example VALUES ('one

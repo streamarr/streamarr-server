@@ -1,6 +1,8 @@
 package com.streamarr.server.comments;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -107,7 +109,7 @@ final class CommentLimit {
     private int index;
     private int line = 1;
     private int lineCountedTo;
-    private String openDollarQuoteTag = "";
+    private final Deque<DollarQuote> dollarQuotes = new ArrayDeque<>();
 
     Scanner(String source, Syntax syntax) {
       this.source = source;
@@ -122,7 +124,18 @@ final class CommentLimit {
       return comments;
     }
 
+    private record DollarQuote(int bodyEnd, int end) {}
+
+    private int limit() {
+      return dollarQuotes.isEmpty() ? source.length() : dollarQuotes.peek().bodyEnd();
+    }
+
     private void scanToken() {
+      if (!dollarQuotes.isEmpty() && index >= dollarQuotes.peek().bodyEnd()) {
+        index = dollarQuotes.pop().end();
+        return;
+      }
+
       if (source.startsWith(syntax.lineComment, index)) {
         lineComment();
         return;
@@ -175,7 +188,7 @@ final class CommentLimit {
     private int sqlLiteralEnd() {
       var quote = source.charAt(index);
       if (quote == '$') {
-        return dollarQuoteTagEnd();
+        return dollarQuoteBodyStart();
       }
 
       if (quote != '\'' && quote != '"') {
@@ -184,41 +197,36 @@ final class CommentLimit {
 
       var escapes = quote == '\'' && opensAnEscapeString();
       var doubledQuote = String.valueOf(quote).repeat(2);
+      var limit = limit();
       var end = index + 1;
-      while (end < source.length()) {
+      while (end < limit) {
         if (source.charAt(end) == quote && !source.startsWith(doubledQuote, end)) {
           return end + 1;
-        }
-
-        if (!openDollarQuoteTag.isEmpty() && source.startsWith(openDollarQuoteTag, end)) {
-          return end;
         }
 
         var pair = source.startsWith(doubledQuote, end) || (escapes && source.charAt(end) == '\\');
         end += pair ? 2 : 1;
       }
 
-      return source.length();
+      return limit;
     }
 
-    private int dollarQuoteTagEnd() {
-      if (!openDollarQuoteTag.isEmpty()) {
-        return source.startsWith(openDollarQuoteTag, index) ? closeTheDollarQuote() : index + 1;
-      }
-
-      var tag = DOLLAR_QUOTE_TAG.matcher(source).region(index, source.length());
+    // A dollar-quoted body ends at the first copy of its tag. It is scanned for comments, because a
+    // PL/pgSQL function body is dollar-quoted, but no token inside it crosses that end.
+    private int dollarQuoteBodyStart() {
+      var limit = limit();
+      var tag = DOLLAR_QUOTE_TAG.matcher(source).region(index, limit);
       if (!tag.lookingAt() || (index > 0 && isIdentifierPart(source.charAt(index - 1)))) {
         return index + 1;
       }
 
-      openDollarQuoteTag = tag.group();
+      var close = source.indexOf(tag.group(), tag.end());
+      var closed = close >= 0 && close + tag.group().length() <= limit;
+      dollarQuotes.push(
+          closed
+              ? new DollarQuote(close, close + tag.group().length())
+              : new DollarQuote(limit, limit));
       return tag.end();
-    }
-
-    private int closeTheDollarQuote() {
-      var end = index + openDollarQuoteTag.length();
-      openDollarQuoteTag = "";
-      return end;
     }
 
     private boolean opensAnEscapeString() {
@@ -233,9 +241,10 @@ final class CommentLimit {
     }
 
     private void lineComment() {
+      var limit = limit();
       var end = source.indexOf('\n', index);
-      if (end < 0) {
-        end = source.length();
+      if (end < 0 || end > limit) {
+        end = limit;
       }
 
       var text = source.substring(index, end);
@@ -245,21 +254,26 @@ final class CommentLimit {
     }
 
     private void blockComment() {
+      var limit = limit();
       var close =
           syntax.blockComments == BlockComments.NESTED
-              ? nestedBlockCommentClose()
+              ? nestedBlockCommentClose(limit)
               : source.indexOf("*/", index + 2);
-      var end = close < 0 ? source.length() : close + 2;
-      var text = source.substring(index + 2, close < 0 ? source.length() : close);
+      if (close + 2 > limit) {
+        close = -1;
+      }
+
+      var end = close < 0 ? limit : close + 2;
+      var text = source.substring(index + 2, close < 0 ? limit : close);
       var textLines = (int) text.lines().map(String::strip).filter(Scanner::holdsText).count();
       addComment(textLines, false, text);
       index = end;
     }
 
-    private int nestedBlockCommentClose() {
+    private int nestedBlockCommentClose(int limit) {
       var depth = 1;
       var at = index + 2;
-      while (at < source.length() && depth > 0) {
+      while (at < limit && depth > 0) {
         if (source.startsWith("/*", at)) {
           depth++;
           at += 2;
