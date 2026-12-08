@@ -1,0 +1,15 @@
+package com.streamarr.server.services.subtitle;
+
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import lombok.NonNull;
+
+/** How a subtitle extraction attempt that a worker took ended. */
+public sealed interface SubtitleExtractionAttemptEnd {
+
+  /** The worker's accepted report, after the attempt's files were written. */
+  record Reported(@NonNull SubtitleExtractionOutcome outcome)
+      implements SubtitleExtractionAttemptEnd {}
+
+  /** The attempt ended without a report that the server accepted. */
+  record EndedWithoutReport() implements SubtitleExtractionAttemptEnd {}
+}

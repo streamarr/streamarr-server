@@ -48,4 +48,9 @@ public class FakeSubtitleExtractionRepository implements SubtitleExtractionRepos
     return Optional.ofNullable(extractions.get(mediaFileId))
         .filter(extraction -> extraction.snapshot().equals(snapshot));
   }
+
+  @Override
+  public Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId) {
+    return Optional.ofNullable(probedSnapshots.get(mediaFileId));
+  }
 }

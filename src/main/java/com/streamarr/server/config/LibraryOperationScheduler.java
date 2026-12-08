@@ -19,7 +19,6 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.Builder;
 import lombok.NonNull;
-import org.springframework.context.SmartLifecycle;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -31,16 +30,14 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * scheduler. Each start builds a new scheduler, because a stopped scheduler cannot start again.
  * Executions are scheduled through a client that works while the scheduler is stopped.
  */
-public final class LibraryOperationScheduler implements LibraryOperationScheduling, SmartLifecycle {
+public final class LibraryOperationScheduler extends OnDemandScheduler
+    implements LibraryOperationScheduling {
 
   public static final String TABLE_NAME = "library_operation_scheduled_tasks";
 
   private final Task<UUID> task;
   private final SchedulerClient client;
-  private final Supplier<Scheduler> newScheduler;
   private final Clock clock;
-  private final boolean autoStartup;
-  private Scheduler running;
 
   private LibraryOperationScheduler(
       Task<UUID> task,
@@ -48,11 +45,10 @@ public final class LibraryOperationScheduler implements LibraryOperationScheduli
       Supplier<Scheduler> newScheduler,
       Clock clock,
       boolean autoStartup) {
+    super(newScheduler, autoStartup);
     this.task = task;
     this.client = client;
-    this.newScheduler = newScheduler;
     this.clock = clock;
-    this.autoStartup = autoStartup;
   }
 
   /**
@@ -121,7 +117,7 @@ public final class LibraryOperationScheduler implements LibraryOperationScheduli
 
   private void checkForDueExecutionsAfterCommit() {
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      checkForDueExecutions();
+      triggerCheckForDueExecutions();
       return;
     }
 
@@ -129,46 +125,8 @@ public final class LibraryOperationScheduler implements LibraryOperationScheduli
         new TransactionSynchronization() {
           @Override
           public void afterCommit() {
-            checkForDueExecutions();
+            triggerCheckForDueExecutions();
           }
         });
-  }
-
-  private synchronized void checkForDueExecutions() {
-    if (running == null) {
-      return;
-    }
-
-    running.triggerCheckForDueExecutions();
-  }
-
-  @Override
-  public synchronized void start() {
-    if (running != null) {
-      return;
-    }
-
-    running = newScheduler.get();
-    running.start();
-  }
-
-  @Override
-  public synchronized void stop() {
-    if (running == null) {
-      return;
-    }
-
-    running.stop();
-    running = null;
-  }
-
-  @Override
-  public synchronized boolean isRunning() {
-    return running != null;
-  }
-
-  @Override
-  public boolean isAutoStartup() {
-    return autoStartup;
   }
 }

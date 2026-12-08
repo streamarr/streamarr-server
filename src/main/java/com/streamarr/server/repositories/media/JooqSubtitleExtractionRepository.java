@@ -43,6 +43,7 @@ import org.jooq.Record2;
 import org.jooq.Result;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
@@ -124,6 +125,25 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
     }
 
     return true;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId) {
+    if (!lockMediaFile(mediaFileId)) {
+      return Optional.empty();
+    }
+
+    return dsl.select(
+            MEDIA_FILE_CONTAINER_INFO.SOURCE_SIZE,
+            MEDIA_FILE_CONTAINER_INFO.SOURCE_MODIFIED_EPOCH_SECOND,
+            MEDIA_FILE_CONTAINER_INFO.SOURCE_MODIFIED_NANOS)
+        .from(MEDIA_FILE_CONTAINER_INFO)
+        .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+        .fetchOptional(
+            row ->
+                new SourceFileSnapshot(
+                    row.value1(), Instant.ofEpochSecond(row.value2(), row.value3())));
   }
 
   private boolean lockMediaFile(UUID mediaFileId) {

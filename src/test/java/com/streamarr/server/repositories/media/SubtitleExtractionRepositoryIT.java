@@ -460,6 +460,26 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     assertRefused(file.getId(), broken);
   }
 
+  @Test
+  @DisplayName("Should read the stored outcome's snapshot when it locks the media file")
+  void shouldReadTheStoredOutcomesSnapshotWhenItLocksTheMediaFile() {
+    var file = probedMediaFile(SNAPSHOT);
+
+    var stored = transactionTemplate.execute(_ -> repository.lockStoredSnapshot(file.getId()));
+
+    assertThat(stored).contains(SNAPSHOT);
+  }
+
+  @Test
+  @DisplayName("Should read no snapshot when the media file has no stored outcome")
+  void shouldReadNoSnapshotWhenTheMediaFileHasNoStoredOutcome() {
+    var file = createMediaFile();
+
+    var stored = transactionTemplate.execute(_ -> repository.lockStoredSnapshot(file.getId()));
+
+    assertThat(stored).isEmpty();
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("rowsThatBreakACheck")
   @DisplayName("Should refuse a row when it breaks one of the subtitle extraction tables' checks")

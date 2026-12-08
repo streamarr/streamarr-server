@@ -23,4 +23,10 @@ public interface SubtitleExtractionRepository {
    * stored or when the stored one read another snapshot.
    */
   Optional<SubtitleExtraction> findCurrent(UUID mediaFileId, SourceFileSnapshot snapshot);
+
+  /**
+   * Locks the media file and reads its stored probe outcome's source snapshot, as {@link #publish}
+   * does. Empty when the media file is gone or has no stored outcome. Requires a transaction.
+   */
+  Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId);
 }
