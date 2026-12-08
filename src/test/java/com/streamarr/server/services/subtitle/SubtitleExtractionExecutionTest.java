@@ -299,9 +299,9 @@ class SubtitleExtractionExecutionTest {
   @Test
   @DisplayName("Should fail with an I/O error when the source cannot be read")
   void shouldFailWithAnIoErrorWhenTheSourceCannotBeRead() throws IOException {
-    var notAFolder = Files.writeString(folder.resolve("not-a-folder"), "file");
-    var unreadable =
-        request.toBuilder().filepathUri(FilepathCodec.encode(notAFolder.resolve("movie.mkv")));
+    var loop = folder.resolve("loop-a");
+    Files.createSymbolicLink(loop, Files.createSymbolicLink(folder.resolve("loop-b"), loop));
+    var unreadable = request.toBuilder().filepathUri(FilepathCodec.encode(loop));
 
     assertThatThrownBy(() -> execution.execute(unreadable.build()))
         .isInstanceOf(UncheckedIOException.class);
