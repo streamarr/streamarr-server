@@ -68,8 +68,16 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
         waiter.await(BOUND);
       }
 
+      // The opening stays parked until the pause has returned or waits for a connection, so it
+      // finishes after the pause's first eviction.
       try (var pausing =
           BoundedTask.start(() -> release.onApplicationEvent(new ContextPausedEvent(context)))) {
+        await()
+            .atMost(BOUND)
+            .until(
+                () ->
+                    pausing.isDone()
+                        || pool.getHikariPoolMXBean().getThreadsAwaitingConnection() > 0);
         holder.rollback();
         pausing.await(BOUND);
       }
