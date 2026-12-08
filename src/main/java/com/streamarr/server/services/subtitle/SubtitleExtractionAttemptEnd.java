@@ -6,7 +6,10 @@ import lombok.NonNull;
 /** How a subtitle extraction attempt that a worker took ended. */
 public sealed interface SubtitleExtractionAttemptEnd {
 
-  /** The worker's accepted report, after the attempt's files were written. */
+  /**
+   * The worker's accepted report, after the attempt's files were written. The server fails an
+   * invalid request itself, as the worker would, without sending it.
+   */
   record Reported(@NonNull SubtitleExtractionOutcome outcome)
       implements SubtitleExtractionAttemptEnd {}
 

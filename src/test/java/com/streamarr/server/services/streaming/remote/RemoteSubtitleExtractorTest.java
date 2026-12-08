@@ -5,9 +5,13 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
@@ -31,10 +35,16 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Remote subtitle extractor")
@@ -151,6 +161,64 @@ class RemoteSubtitleExtractorTest {
         }
       }
     }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tracksThatBreakTheRequestRules")
+  @DisplayName(
+      "Should fail the attempt as an invalid request without contacting a worker when its tracks"
+          + " break the request rules")
+  void shouldFailTheAttemptAsAnInvalidRequestWithoutContactingAWorkerWhenItsTracksBreakTheRules(
+      Function<Path, List<SubtitleExtractionTrack>> tracksUnder) throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt =
+            attemptReading(tracksUnder.apply(sourceRoot()).toArray(SubtitleExtractionTrack[]::new));
+
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(extraction.await(BOUND))
+              .contains(
+                  new SubtitleExtractionAttemptEnd.Reported(
+                      new SubtitleExtractionOutcome.Failed(
+                          SubtitleExtractionFailureReason.INVALID_REQUEST)));
+        }
+
+        assertThat(worker.hasNoResponse()).isTrue();
+        assertThat(extractor.hasFreeCapacity()).isTrue();
+      }
+    }
+  }
+
+  static Stream<Arguments> tracksThatBreakTheRequestRules() {
+    Function<Path, List<SubtitleExtractionTrack>> overTheTrackLimit =
+        _ ->
+            IntStream.rangeClosed(0, SubtitleReportLimits.TRACK_LIMIT)
+                .mapToObj(trackNumber -> inFileTrack(trackNumber, trackNumber).build())
+                .toList();
+    Function<Path, List<SubtitleExtractionTrack>> twoTracksOfOneStream =
+        _ ->
+            List.of(
+                inFileTrack(0, 2).build(),
+                inFileTrack(1, 2).languageTag(Optional.of("en")).build());
+    Function<Path, List<SubtitleExtractionTrack>> twoTracksOfOneSubtitleFile =
+        sourceRoot -> {
+          var file =
+              new SubtitleTrackSource.SubtitleFile(
+                  URI.create(FilepathCodec.encode(sourceRoot.resolve("film.fr.srt"))));
+          return List.of(
+              SubtitleExtractionTrack.builder().trackNumber(0).source(file).build(),
+              SubtitleExtractionTrack.builder()
+                  .trackNumber(1)
+                  .source(file)
+                  .rightToLeft(true)
+                  .build());
+        };
+    return Stream.of(
+        arguments(named("257 text tracks", overTheTrackLimit)),
+        arguments(named("two tracks read one stream", twoTracksOfOneStream)),
+        arguments(named("two tracks read one subtitle file", twoTracksOfOneSubtitleFile)));
   }
 
   @Test

@@ -2,6 +2,8 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
+import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -45,7 +47,15 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
 
   @Override
   public Optional<SubtitleExtractionAttemptEnd> extract(SubtitleExtractionAttempt attempt) {
-    var started = server.startSubtitleExtraction(request(attempt));
+    var request = request(attempt);
+    if (breaksTheTrackRules(request)) {
+      return Optional.of(
+          new SubtitleExtractionAttemptEnd.Reported(
+              new SubtitleExtractionOutcome.Failed(
+                  SubtitleExtractionFailureReason.INVALID_REQUEST)));
+    }
+
+    var started = server.startSubtitleExtraction(request);
     if (started.isEmpty()) {
       return Optional.empty();
     }
@@ -57,6 +67,17 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
       Thread.currentThread().interrupt();
       return Optional.empty();
     }
+  }
+
+  // The worker fails such a request whole, so no worker ever takes it (issue #60).
+  private static boolean breaksTheTrackRules(SubtitleExtractionRequest request) {
+    var sources =
+        request.getTracksList().stream()
+            .map(track -> track.toBuilder().clearLanguage().clearRightToLeft().build())
+            .distinct()
+            .count();
+    return request.getTracksCount() > SubtitleReportLimits.TRACK_LIMIT
+        || sources < request.getTracksCount();
   }
 
   private SubtitleExtractionRequest request(SubtitleExtractionAttempt attempt) {
