@@ -297,11 +297,20 @@ class RemoteSubtitleExtractorTest {
   void shouldLeaveTheAttemptUntakenWithoutACommandWhenNoWorkerHasAFreeUnit() throws Exception {
     try (var server = server(serverConfigurationBuilder().build())) {
       server.start();
-      try (var worker = probeOnlyWorker(server)) {
+      try (var worker = extractingWorker(server)) {
         var extractor = extractor(server);
+        var running = attempt();
 
-        assertThat(extractor.extract(attempt())).isEmpty();
-        assertThat(worker.hasNoResponse()).isTrue();
+        try (var _ = BoundedTask.start(() -> extractor.extract(running))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          try (var extraction = BoundedTask.start(() -> extractor.extract(attempt()))) {
+            assertThat(extraction.await(BOUND)).isEmpty();
+          }
+
+          assertThat(worker.hasNoResponse()).isTrue();
+          worker.endSubtitleExtractionWithoutReport(toProto(running.attemptId()));
+        }
       }
     }
   }
