@@ -404,7 +404,9 @@ enum JobAttemptFailure {
 message JobAttemptFailed {
   Uuid job_attempt_id = 1;
   JobAttemptFailure failure = 2;
-  SourceStreamWithoutSamples stream_without_samples = 3;
+  reserved 3;
+  reserved "stream_without_samples";
+  repeated SourceStreamWithoutSamples streams_without_samples = 4;
 }
 
 message JobAttemptCompleted {
@@ -436,8 +438,8 @@ message JobAttemptStopped {
 message JobAttemptProgress {
   Uuid job_attempt_id = 1;
   google.protobuf.Duration output_end = 2;
-  uint64 keyframe_search_bytes_read = 3;
-  uint64 ffmpeg_bytes_read = 4;
+  optional uint64 keyframe_search_bytes_read = 3;
+  optional uint64 ffmpeg_bytes_read = 4;
 }
 
 message VideoEncodersChanged {
