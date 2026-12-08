@@ -10,11 +10,9 @@ import java.util.Optional;
 import lombok.NonNull;
 
 /**
- * The count of a FLAC encode that the server holds no measurement of (#503), over media segments of
- * the target duration, in bits per second rounded up. The average is the encode's bitrate, 65 % of
- * its PCM bitrate, plus its framing. The peak is a segment's frames widened by one frame that the
- * snap can move across an edge, each the largest frame that the encoder writes, plus their framing.
- * Each segment carries the audio track's framing and each frame its own (SegmentFraming).
+ * An unmeasured FLAC encode's count (#503) in bits per second, rounded up, over a target-duration
+ * segment: on average its bitrate plus its framing, and at its peak its frames and one more that
+ * the snap can move, each the largest frame that the encoder writes, plus their framing.
  */
 record UnmeasuredFlacCount(long average, long peak) {
 
