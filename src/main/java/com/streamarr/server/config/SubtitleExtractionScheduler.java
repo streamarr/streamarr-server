@@ -28,7 +28,6 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.Builder;
 import lombok.NonNull;
-import org.springframework.context.SmartLifecycle;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
@@ -36,16 +35,14 @@ import org.springframework.transaction.PlatformTransactionManager;
  * priority. Like {@link KeyframePacketScanScheduler} it is no {@link Scheduler} bean, and its
  * client takes requests while the scheduler is stopped.
  */
-public final class SubtitleExtractionScheduler
-    implements SubtitleExtractionRequests, SmartLifecycle {
+public final class SubtitleExtractionScheduler extends OnDemandScheduler
+    implements SubtitleExtractionRequests {
 
   public static final String TABLE_NAME = "subtitle_extraction_scheduled_tasks";
 
   private final Task<SubtitleExtractionTaskRequest> task;
   private final SchedulerClient client;
-  private final OnDemandScheduler scheduler;
   private final Clock clock;
-  private final boolean autoStartup;
 
   private SubtitleExtractionScheduler(
       Task<SubtitleExtractionTaskRequest> task,
@@ -53,11 +50,10 @@ public final class SubtitleExtractionScheduler
       Supplier<Scheduler> newScheduler,
       Clock clock,
       boolean autoStartup) {
+    super(newScheduler, autoStartup);
     this.task = task;
     this.client = client;
-    this.scheduler = new OnDemandScheduler(newScheduler);
     this.clock = clock;
-    this.autoStartup = autoStartup;
   }
 
   /**
@@ -134,25 +130,5 @@ public final class SubtitleExtractionScheduler
             .priority(priority.value())
             .build(),
         clock.instant());
-  }
-
-  @Override
-  public void start() {
-    scheduler.start();
-  }
-
-  @Override
-  public void stop() {
-    scheduler.stop();
-  }
-
-  @Override
-  public boolean isRunning() {
-    return scheduler.isRunning();
-  }
-
-  @Override
-  public boolean isAutoStartup() {
-    return autoStartup;
   }
 }
