@@ -1075,7 +1075,8 @@ enum SubtitleDocumentFormat {
   // that SubtitleExtractionTrack.language describes.
   SUBTITLE_DOCUMENT_FORMAT_SUBRIP = 2;
   // The original document of an ASS or SSA track, with its styles. The
-  // document's ScriptType line tells the two apart.
+  // document's own header tells the two apart. A byte sequence of the source
+  // that is not valid UTF-8 becomes U+FFFD in this document.
   SUBTITLE_DOCUMENT_FORMAT_ASS = 3;
 }
 
@@ -1088,9 +1089,10 @@ message SubtitleDocumentMetadata {
   uint32 track_number = 1;
   // A track has at most one document of each format.
   SubtitleDocumentFormat format = 2;
-  // This field holds the document's length in bytes. It is at least 1, and at
-  // most WorkerSessionAccepted.subtitle_document_length_limit_bytes when the
-  // server states one.
+  // This field holds the document's length in bytes. It is at most
+  // WorkerSessionAccepted.subtitle_document_length_limit_bytes when the server
+  // states one. A document of 0 bytes, such as the SubRip document of a track
+  // without cues, has no chunks.
   uint64 content_length_bytes = 3;
 }
 
