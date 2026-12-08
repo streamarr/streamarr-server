@@ -29,6 +29,8 @@ import com.streamarr.server.domain.task.ProbeInputs;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionFontRecord;
+import com.streamarr.server.jooq.generated.tables.records.SubtitleExtractionTrackRecord;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.support.ConstraintViolations;
 import com.streamarr.server.support.PostgresLockTestSupport;
@@ -41,14 +43,20 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.InsertSetMoreStep;
+import org.jooq.Query;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -466,6 +474,105 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
         .isEqualTo("tracks_require_extracted_extraction");
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("rowsThatBreakACheck")
+  @DisplayName("Should refuse a row when it breaks one of the subtitle extraction tables' checks")
+  void shouldRefuseARowWhenItBreaksOneOfTheSubtitleExtractionTablesChecks(BrokenRow broken) {
+    var file = probedMediaFile(SNAPSHOT);
+    repository.publish(SubtitleExtractionFixture.withoutTracksBuilder(file.getId()).build());
+
+    assertThatThrownBy(
+            () ->
+                transactionTemplate.executeWithoutResult(
+                    _ -> broken.write().apply(dsl, file.getId()).execute()))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .extracting(ConstraintViolations::constraintName)
+        .isEqualTo(broken.constraint());
+  }
+
+  private record BrokenRow(
+      String description, String constraint, BiFunction<DSLContext, UUID, Query> write) {
+
+    @Override
+    public String toString() {
+      return description;
+    }
+  }
+
+  private static Stream<BrokenRow> rowsThatBreakACheck() {
+    return Stream.of(
+        new BrokenRow(
+            "an extracted extraction that names a failure reason",
+            "failed_extraction_names_its_reason",
+            (context, mediaFileId) ->
+                context
+                    .update(SUBTITLE_EXTRACTION)
+                    .set(SUBTITLE_EXTRACTION.FAILURE_REASON, "EXECUTION_FAILED")
+                    .where(SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(mediaFileId))),
+        new BrokenRow(
+            "a failed extraction without a failure reason",
+            "failed_extraction_names_its_reason",
+            (context, mediaFileId) ->
+                context
+                    .update(SUBTITLE_EXTRACTION)
+                    .set(SUBTITLE_EXTRACTION.STATUS, "FAILED")
+                    .where(SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(mediaFileId))),
+        new BrokenRow(
+            "a track that names both a stream index and a subtitle file",
+            "track_names_one_source",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI, "file:///library/movie.srt")),
+        new BrokenRow(
+            "a track that names neither a stream index nor a subtitle file",
+            "track_names_one_source",
+            SubtitleExtractionRepositoryIT::extractedTrack),
+        new BrokenRow(
+            "an extracted track without a cue count",
+            "extracted_track_counts_its_cues",
+            (context, mediaFileId) ->
+                track(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "EXTRACTED")),
+        new BrokenRow(
+            "a failed track with a cue count",
+            "extracted_track_counts_its_cues",
+            (context, mediaFileId) ->
+                failedTrack(context, mediaFileId).set(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT, 10L)),
+        new BrokenRow(
+            "an extracted track that names a failure reason",
+            "failed_track_names_its_reason",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.FAILURE_REASON, "EXTRACTION_FAILED")),
+        new BrokenRow(
+            "a failed track without a failure reason",
+            "failed_track_names_its_reason",
+            (context, mediaFileId) ->
+                track(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "FAILED")),
+        new BrokenRow(
+            "a failed track with an original document",
+            "failed_track_has_no_original_document",
+            (context, mediaFileId) ->
+                failedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.ORIGINAL_DOCUMENT_FORMAT, "ASS")),
+        new BrokenRow(
+            "a font with both a length and a failure",
+            "font_is_delivered_or_failed",
+            (context, mediaFileId) ->
+                font(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_FONT.LENGTH_BYTES, 1_024L)
+                    .set(SUBTITLE_EXTRACTION_FONT.FAILURE_REASON, "UNREADABLE")),
+        new BrokenRow(
+            "a font with neither a length nor a failure",
+            "font_is_delivered_or_failed",
+            SubtitleExtractionRepositoryIT::font));
+  }
+
   private MediaFile probedMediaFile(SourceFileSnapshot snapshot) {
     var file = createMediaFile();
     storeProbeOutcome(
@@ -523,6 +630,38 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
 
   private int extractionRows(UUID mediaFileId) {
     return dsl.fetchCount(SUBTITLE_EXTRACTION, SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(mediaFileId));
+  }
+
+  private static InsertSetMoreStep<SubtitleExtractionTrackRecord> track(
+      DSLContext context, UUID mediaFileId) {
+    return context
+        .insertInto(SUBTITLE_EXTRACTION_TRACK)
+        .set(SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID, mediaFileId)
+        .set(SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER, 0)
+        .set(SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT, false);
+  }
+
+  private static InsertSetMoreStep<SubtitleExtractionTrackRecord> extractedTrack(
+      DSLContext context, UUID mediaFileId) {
+    return track(context, mediaFileId)
+        .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "EXTRACTED")
+        .set(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT, 0L);
+  }
+
+  private static InsertSetMoreStep<SubtitleExtractionTrackRecord> failedTrack(
+      DSLContext context, UUID mediaFileId) {
+    return track(context, mediaFileId)
+        .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+        .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "FAILED")
+        .set(SUBTITLE_EXTRACTION_TRACK.FAILURE_REASON, "EXTRACTION_FAILED");
+  }
+
+  private static InsertSetMoreStep<SubtitleExtractionFontRecord> font(
+      DSLContext context, UUID mediaFileId) {
+    return context
+        .insertInto(SUBTITLE_EXTRACTION_FONT)
+        .set(SUBTITLE_EXTRACTION_FONT.MEDIA_FILE_ID, mediaFileId)
+        .set(SUBTITLE_EXTRACTION_FONT.STREAM_INDEX, 3);
   }
 
   private static Condition trackOf(UUID mediaFileId) {
