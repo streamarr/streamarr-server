@@ -1,10 +1,15 @@
 package com.streamarr.server.support;
 
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
+import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
+import static com.streamarr.server.support.PostgresLockTestSupport.backendState;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
@@ -12,10 +17,16 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.event.ContextPausedEvent;
 
 @Tag("IntegrationTest")
 @DisplayName("Paused Context Connection Release Integration Tests")
 class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(10);
+  private static final int POOL_SIZE = 2;
+  private static final String OPENING_LOCK_KEY =
+      "hashtextextended('paused-context-connection-opening', 0)";
 
   @Autowired private ConfigurableApplicationContext context;
   @Autowired private HikariDataSource dataSource;
@@ -35,6 +46,96 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
           .untilAsserted(() -> assertThat(pool.getTotalConnections()).isZero());
     } finally {
       context.restart();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should close the connection that the pool was still opening when the context paused")
+  void shouldCloseTheConnectionThatThePoolWasStillOpeningWhenTheContextPaused() throws Exception {
+    try (var pool = poolOpeningConnectionsBehindTheLock(dataSource);
+        var holder = dataSource.getConnection()) {
+      var release = new PausedContextConnectionRelease(pool);
+      var lent = pool.getConnection();
+      holder.setAutoCommit(false);
+      lockConnectionOpenings(holder);
+      // The waiter's borrow starts an opening, and returning the lent connection serves the waiter
+      // first, so the opening finishes with no borrower waiting for it.
+      int openingPid;
+      try (var waiter = BoundedTask.start(() -> pool.getConnection().close())) {
+        openingPid = awaitBlockedBackendPid(holder, backendPid(holder), "advisory");
+        lent.close();
+        waiter.await(BOUND);
+      }
+
+      try (var pausing =
+          BoundedTask.start(() -> release.onApplicationEvent(new ContextPausedEvent(context)))) {
+        holder.rollback();
+        pausing.await(BOUND);
+      }
+
+      // Hikari closes an evicted connection on its own closer thread, so only the database sees
+      // when the backend ends.
+      await()
+          .atMost(BOUND)
+          .untilAsserted(
+              () ->
+                  assertThat(backendState(holder, openingPid))
+                      .as("state of the backend whose opening spanned the pause")
+                      .isEmpty());
+    }
+  }
+
+  @Test
+  @DisplayName("Should close a connection still lent when the context paused once it is returned")
+  void shouldCloseAConnectionStillLentWhenTheContextPausedOnceItIsReturned() throws Exception {
+    try (var pool = new HikariDataSource(poolConfigLike(dataSource))) {
+      var release = new PausedContextConnectionRelease(pool);
+      var lent = pool.getConnection();
+
+      BoundedTask.runWithin(
+          BOUND, () -> release.onApplicationEvent(new ContextPausedEvent(context)));
+      lent.close();
+
+      assertThat(pool.getHikariPoolMXBean().getTotalConnections()).isZero();
+    }
+  }
+
+  @Test
+  @DisplayName("Should keep the pool's maximum size when the context pauses")
+  void shouldKeepThePoolsMaximumSizeWhenTheContextPauses() throws SQLException {
+    try (var pool = new HikariDataSource(poolConfigLike(dataSource))) {
+      var release = new PausedContextConnectionRelease(pool);
+
+      release.onApplicationEvent(new ContextPausedEvent(context));
+
+      assertThat(pool.getMaximumPoolSize()).isEqualTo(POOL_SIZE);
+    }
+  }
+
+  // Opening a connection first waits for the lock that the test holds, which parks the opening at
+  // a point the test chooses.
+  private static HikariDataSource poolOpeningConnectionsBehindTheLock(HikariDataSource pool) {
+    var config = poolConfigLike(pool);
+    config.setConnectionInitSql("SELECT pg_advisory_xact_lock_shared(" + OPENING_LOCK_KEY + ")");
+    return new HikariDataSource(config);
+  }
+
+  // A small pool configured like the context's.
+  private static HikariConfig poolConfigLike(HikariDataSource pool) {
+    var config = new HikariConfig();
+    config.setJdbcUrl(pool.getJdbcUrl());
+    config.setUsername(pool.getUsername());
+    config.setPassword(pool.getPassword());
+    config.setDataSourceProperties(pool.getDataSourceProperties());
+    config.setMinimumIdle(pool.getMinimumIdle());
+    config.setMaximumPoolSize(POOL_SIZE);
+    return config;
+  }
+
+  private static void lockConnectionOpenings(Connection holder) throws SQLException {
+    try (var statement = holder.createStatement()) {
+      statement.execute("SELECT pg_advisory_xact_lock(" + OPENING_LOCK_KEY + ")");
     }
   }
 }
