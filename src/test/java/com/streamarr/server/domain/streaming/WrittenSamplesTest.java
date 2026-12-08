@@ -64,8 +64,9 @@ class WrittenSamplesTest {
   // ADR 0043: the worker's FLAC frames hold the sample rate ÷ 20, rounded down.
   @ParameterizedTest(name = "{0} Hz")
   @CsvSource({"48000, 2400", "44100, 2205", "22050, 1102", "96000, 4800"})
-  @DisplayName("Should frame a twentieth of a second of samples, rounded down, in each FLAC frame")
-  void shouldFrameATwentiethOfASecondOfSamplesRoundedDownInEachFlacFrame(
+  @DisplayName(
+      "Should hold a twentieth of a second of samples, rounded down, when the worker frames FLAC")
+  void shouldHoldATwentiethOfASecondOfSamplesRoundedDownWhenTheWorkerFramesFlac(
       int sampleRateHz, int frameSamples) {
     assertThat(new WrittenSamples(sampleRateHz, 24).flacFrameSamples()).isEqualTo(frameSamples);
   }

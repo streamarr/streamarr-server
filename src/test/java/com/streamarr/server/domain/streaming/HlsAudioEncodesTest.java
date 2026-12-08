@@ -400,9 +400,9 @@ class HlsAudioEncodesTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("flacEncodesAndTheirCounts")
   @DisplayName(
-      "Should count a FLAC encode at 65 percent of its PCM bitrate at the source's rate and its"
-          + " written depth")
-  void shouldCountAFlacEncodeAt65PercentOfItsPcmBitrateAtTheSourcesRateAndItsWrittenDepth(
+      "Should count a FLAC encode at 65 percent of the PCM bitrate of its rate and depth when"
+          + " unmeasured")
+  void shouldCountAFlacEncodeAt65PercentOfThePcmBitrateOfItsRateAndDepthWhenUnmeasured(
       FlacCount count) {
     assertThat(HlsAudioEncodes.flacEncode(flacIn71(), count.track(), count.stream()))
         .contains(count.encode());

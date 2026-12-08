@@ -173,8 +173,8 @@ class SessionAudioCodecTest {
   // ADR 0043's bit depth: a 16-bit lossless 7.1 track counts 48 kHz × 16 bits × 8 channels, 6,144
   // kb/s of PCM, at 3,993.6 kb/s.
   @Test
-  @DisplayName("Should count a 16-bit lossless 7.1 track's FLAC encode at 16 bits")
-  void shouldCountA16BitLossless71TracksFlacEncodeAt16Bits() {
+  @DisplayName("Should write and count FLAC at 16 bits when a lossless 7.1 track has 16 bits")
+  void shouldWriteAndCountFlacAt16BitsWhenALossless71TrackHas16Bits() {
     createSession(
         sessionFor(track("pcm_s16le", "7.1", 8).bitDepth(OptionalInt.of(16)), flacIn71()));
 
@@ -204,9 +204,9 @@ class SessionAudioCodecTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("losslessTracksInLayoutsThatFlacLacks")
   @DisplayName(
-      "Should encode a lossless track in the smallest FLAC layout that keeps the most of its"
-          + " speakers when FLAC lacks the track's layout")
-  void shouldEncodeALosslessTrackInTheSmallestFlacLayoutThatKeepsTheMostOfItsSpeakers(
+      "Should encode in the smallest FLAC layout keeping the most speakers when FLAC lacks the"
+          + " track's layout")
+  void shouldEncodeInTheSmallestFlacLayoutKeepingTheMostSpeakersWhenFlacLacksTheTracksLayout(
       FlacLayoutCase flacLayoutCase) {
     createSession(sessionFor(lossless24Bit(flacLayoutCase.track()), flacIn71()));
 
