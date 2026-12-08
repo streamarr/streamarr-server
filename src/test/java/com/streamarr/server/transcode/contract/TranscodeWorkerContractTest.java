@@ -787,21 +787,23 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should carry the stream and the read position with the failure when an attempt can't stand in for a stream that delivered no sample")
-  void shouldCarryTheStreamAndTheReadPositionWithTheFailureWhenAttemptCannotStandInForStream()
+      "Should carry every stream that delivered no sample, each with its read position, with the"
+          + " failure when an attempt can't stand in for them")
+  void shouldCarryEveryStreamThatDeliveredNoSampleWithTheFailureWhenAttemptCannotStandInForThem()
       throws Exception {
+    var readFrom = Duration.newBuilder().setSeconds(30).setNanos(30_000_000).build();
     var copiedAudio =
-        SourceStreamWithoutSamples.newBuilder()
-            .setStreamIndex(0)
-            .setReadFrom(Duration.newBuilder().setSeconds(30).setNanos(30_000_000))
-            .build();
+        SourceStreamWithoutSamples.newBuilder().setStreamIndex(1).setReadFrom(readFrom).build();
+    var commentary =
+        SourceStreamWithoutSamples.newBuilder().setStreamIndex(2).setReadFrom(readFrom).build();
     var failed =
         EstablishWorkerSessionRequest.newBuilder()
             .setJobAttemptFailed(
                 JobAttemptFailed.newBuilder()
                     .setJobAttemptId(uuid(UUID.randomUUID()))
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES)
-                    .setStreamWithoutSamples(copiedAudio))
+                    .addStreamsWithoutSamples(copiedAudio)
+                    .addStreamsWithoutSamples(commentary))
             .build();
 
     var parsed =
@@ -809,9 +811,26 @@ class TranscodeWorkerContractTest {
 
     assertThat(parsed.getFailure())
         .isEqualTo(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES);
-    assertThat(parsed.getStreamWithoutSamples()).isEqualTo(copiedAudio);
-    assertThat(parsed.getStreamWithoutSamples().hasStreamIndex()).isTrue();
-    assertThat(JobAttemptFailed.getDefaultInstance().hasStreamWithoutSamples()).isFalse();
+    assertThat(parsed.getStreamsWithoutSamplesList()).containsExactly(copiedAudio, commentary);
+    assertThat(JobAttemptFailed.getDefaultInstance().getStreamsWithoutSamplesList()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should reserve the number and name of the single stream without samples when the failure"
+          + " lists every such stream")
+  void shouldReserveTheNumberAndNameOfTheSingleStreamWithoutSamplesWhenTheFailureListsEveryOne() {
+    var failed = JobAttemptFailed.getDescriptor();
+    var declared = failed.toProto();
+
+    assertThat(failed.findFieldByNumber(3)).isNull();
+    assertThat(failed.findFieldByName("stream_without_samples")).isNull();
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
+                .boxed())
+        .containsExactly(3);
+    assertThat(declared.getReservedNameList()).containsExactly("stream_without_samples");
   }
 
   @Test
@@ -865,7 +884,7 @@ class TranscodeWorkerContractTest {
     var readFrom = withoutSamples.findFieldByName("read_from");
     var completedReport =
         JobAttemptCompleted.getDescriptor().findFieldByName("streams_without_samples");
-    var failedReport = JobAttemptFailed.getDescriptor().findFieldByName("stream_without_samples");
+    var failedReport = JobAttemptFailed.getDescriptor().findFieldByName("streams_without_samples");
 
     assertThat(streamIndex.getNumber()).isEqualTo(1);
     assertThat(streamIndex.getType()).isEqualTo(Type.UINT32);
@@ -875,8 +894,8 @@ class TranscodeWorkerContractTest {
     assertThat(completedReport.getNumber()).isEqualTo(4);
     assertThat(completedReport.isRepeated()).isTrue();
     assertThat(completedReport.getMessageType()).isEqualTo(withoutSamples);
-    assertThat(failedReport.getNumber()).isEqualTo(3);
-    assertThat(failedReport.isRepeated()).isFalse();
+    assertThat(failedReport.getNumber()).isEqualTo(4);
+    assertThat(failedReport.isRepeated()).isTrue();
     assertThat(failedReport.getMessageType()).isEqualTo(withoutSamples);
     assertThat(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES.getNumber())
         .isEqualTo(7);
@@ -1209,6 +1228,7 @@ class TranscodeWorkerContractTest {
 
     assertThat(parsed.getKeyframeSearchBytesRead()).isEqualTo(268_435_456L);
     assertThat(parsed.hasOutputEnd()).isFalse();
+    assertThat(parsed.hasFfmpegBytesRead()).isFalse();
   }
 
   @Test
@@ -1226,7 +1246,29 @@ class TranscodeWorkerContractTest {
 
     assertThat(parsed.getFfmpegBytesRead()).isEqualTo(3_005_026_741L);
     assertThat(parsed.hasOutputEnd()).isFalse();
+    assertThat(parsed.hasKeyframeSearchBytesRead()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a count of zero bytes apart from no count when an attempt reports its progress")
+  void shouldTellACountOfZeroBytesApartFromNoCountWhenAnAttemptReportsItsProgress()
+      throws Exception {
+    var countedNothingYet =
+        JobAttemptProgress.newBuilder()
+            .setJobAttemptId(uuid(UUID.randomUUID()))
+            .setKeyframeSearchBytesRead(0)
+            .setFfmpegBytesRead(0)
+            .build();
+
+    var parsed = JobAttemptProgress.parseFrom(countedNothingYet.toByteArray());
+
+    assertThat(parsed.hasKeyframeSearchBytesRead()).isTrue();
     assertThat(parsed.getKeyframeSearchBytesRead()).isZero();
+    assertThat(parsed.hasFfmpegBytesRead()).isTrue();
+    assertThat(parsed.getFfmpegBytesRead()).isZero();
+    assertThat(JobAttemptProgress.getDefaultInstance().hasKeyframeSearchBytesRead()).isFalse();
+    assertThat(JobAttemptProgress.getDefaultInstance().hasFfmpegBytesRead()).isFalse();
   }
 
   @Test
@@ -1249,11 +1291,13 @@ class TranscodeWorkerContractTest {
     assertThat(progress.findFieldByName("keyframe_search_bytes_read").getNumber()).isEqualTo(3);
     assertThat(progress.findFieldByName("keyframe_search_bytes_read").getType())
         .isEqualTo(Type.UINT64);
+    assertThat(progress.findFieldByName("keyframe_search_bytes_read").hasPresence()).isTrue();
     assertThat(progress.findFieldByName("ffmpeg_bytes_read"))
         .as("the field that counts the bytes that an attempt's FFmpeg has read")
         .isNotNull();
     assertThat(progress.findFieldByName("ffmpeg_bytes_read").getNumber()).isEqualTo(4);
     assertThat(progress.findFieldByName("ffmpeg_bytes_read").getType()).isEqualTo(Type.UINT64);
+    assertThat(progress.findFieldByName("ffmpeg_bytes_read").hasPresence()).isTrue();
   }
 
   @Test
