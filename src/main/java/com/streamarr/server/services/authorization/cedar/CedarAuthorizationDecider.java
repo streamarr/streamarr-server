@@ -26,10 +26,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * Cedar behind the facade (ADR 0025). Every request and slice is validated against the schema
- * before evaluation, any evaluation diagnostic fails closed even when Cedar also reports allow, and
- * every exception fails closed with an ERROR log and a {@code streamarr.authorization.fail_closed}
- * count by cause. Diagnostics stay here; callers see only the {@link Decision}.
+ * Cedar behind the facade (ADR 0025): requests are validated against the schema, and any diagnostic
+ * or exception fails closed, logged and counted, even when Cedar also reports allow.
  */
 @Slf4j
 @Component

@@ -6,16 +6,8 @@ import java.util.concurrent.ThreadFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Runs work that no user requested as the System actor, so the rows the work writes name the System
- * actor in their audit columns.
- *
- * <p>Work runs as the System actor only when the code that starts it says so. A request made
- * without a signed-in account never runs as the System actor.
- *
- * <p>The binding covers the calling thread for the extent of {@link #runAsSystemActor}. A thread
- * that the work starts does not inherit the binding. Threads that system work starts must come from
- * {@link #newExecutorRunningAsSystemActor}, {@link #newThreadFactoryRunningAsSystemActor} or {@link
- * #startThreadRunningAsSystemActor}.
+ * Runs work no user requested as the System actor, only where the starting code says so, on the
+ * calling thread. Threads the work starts come from this class's factories, which carry it.
  */
 public final class SystemWork {
 
@@ -24,14 +16,9 @@ public final class SystemWork {
   private SystemWork() {}
 
   /**
-   * Runs {@code work} on the calling thread as the System actor.
-   *
-   * <p>Spring still reports a transaction as open while its after-commit callbacks and {@code
-   * AFTER_COMMIT} event listeners run, so those must hand system work to a thread from {@link
-   * #newExecutorRunningAsSystemActor} instead of calling this method.
-   *
-   * @throws SystemWorkInsideTransactionException if the calling thread has an open transaction,
-   *     because that transaction already named its actor
+   * Throws {@link SystemWorkInsideTransactionException} inside an open transaction, which already
+   * named its actor. After-commit callbacks still count, so they use {@link
+   * #newExecutorRunningAsSystemActor}.
    */
   public static void runAsSystemActor(Runnable work) {
     if (TransactionSynchronizationManager.isActualTransactionActive()) {

@@ -39,10 +39,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 /**
- * Profile administration (ADR 0024 §ProfileManager, §Profile creation, §PIN safety, §Permanent
- * Profile deletion). Kind and ceiling changes are decided inside the write transaction — the
- * authorization module locks the row and classifies the exact transition, and the mutation writes
- * exactly the normalized target it was handed. PIN hashing runs outside every transaction.
+ * Profile administration (ADR 0024). Kind and ceiling changes are decided inside the write
+ * transaction on the locked row; PIN hashing runs outside every transaction.
  */
 @Service
 @RequiredArgsConstructor

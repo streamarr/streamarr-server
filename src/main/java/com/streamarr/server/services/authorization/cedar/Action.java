@@ -489,10 +489,8 @@ enum Action {
   }
 
   /**
-   * Whether an allowed decision lets the caller write. Contributors read a write's relationship
-   * facts under shared row locks, so a decision made inside the writing transaction holds them
-   * until that transaction ends (ADR 0025). A read takes no lock, so a read-only transaction can
-   * decide it.
+   * Contributors read a write's facts under shared row locks, so a decision inside the writing
+   * transaction holds them until it ends (ADR 0025). A read takes no lock.
    */
   boolean authorizesWrite() {
     return authorizes == Authorizes.WRITE;

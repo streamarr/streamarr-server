@@ -40,12 +40,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 /**
- * Household deletion, the security audit, and Profile activity (ADR 0024 §Household deletion,
- * §Audit). Deletion is the one operation allowed to dispose of a Household's final Account: the
- * caller chooses one explicit atomic action, every other Account must already be gone, and deletion
- * revokes registrations, invalidates every pending credential into the Household, ends hosted
- * visits, deletes the resident Profiles, and deletes the Household — one transaction, judged by the
- * deferred invariants.
+ * Household deletion, the security audit and Profile activity (ADR 0024 §Household deletion,
+ * §Audit). Deletion alone may dispose of a Household's final Account, in one transaction judged by
+ * the deferred invariants.
  */
 @Service
 @RequiredArgsConstructor

@@ -9,10 +9,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 /**
- * Password verification and hashing are deliberately slow, CPU-bound work; inside a transaction
- * they would pin a pooled connection for their whole duration — the Hikari-exhaustion failure
- * class. Only the short completion step transacts: revoke old sessions, mint replacements (ADR
- * 0016).
+ * Verifies and hashes outside a transaction, which slow Argon2 would otherwise pin to a pooled
+ * connection; only the completion transacts (ADR 0016).
  */
 @Service
 @RequiredArgsConstructor

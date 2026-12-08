@@ -1,10 +1,8 @@
 package com.streamarr.server.services.authorization.cedar;
 
 /**
- * Image-only entry point: {@code java -Dloader.main=…CedarEngineSelfCheckLauncher
- * PropertiesLauncher} inside the packaged container prints one line and exits non-zero when the
- * native engine cannot run on that architecture. Excluded from coverage; {@link
- * CedarEngineSelfCheck} itself is unit-tested.
+ * Image-only entry point, run through {@code PropertiesLauncher}, that exits non-zero when the
+ * native engine cannot run. Excluded from coverage; {@link CedarEngineSelfCheck} is unit-tested.
  */
 public final class CedarEngineSelfCheckLauncher {
 

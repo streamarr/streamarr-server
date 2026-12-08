@@ -4,10 +4,8 @@ import com.streamarr.server.domain.auth.ProfileKind;
 import java.util.UUID;
 
 /**
- * What a caller wants to do, in domain terms. The authorization module maps an intent to the Cedar
- * action, resource, required facts, and attempt context itself; callers never choose an action,
- * assemble entities, or supply their own reading of authority. Each result family has its own
- * sealed subtype so callers receive the allowed value without unchecked casts.
+ * What a caller wants to do, in domain terms; the module maps it to the Cedar action, resource and
+ * facts. Each result family has its own sealed subtype, so no allowed value needs a cast.
  */
 public sealed interface Intent {
 

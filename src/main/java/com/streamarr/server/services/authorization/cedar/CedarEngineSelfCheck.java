@@ -15,11 +15,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Proves the Cedar native engine loads and evaluates on this JVM and CPU architecture: validates a
- * minimal schema and policy set, then asks for one decision that must be allowed and one that must
- * be denied. The build runs it as a unit test on developer machines and CI; the container-image
- * verification runs it inside the amd64 and arm64 Paketo images, where a missing or mismatched
- * native library would otherwise surface only on the first real authorization.
+ * Proves the native Cedar engine loads and evaluates on this JVM and architecture, as a unit test
+ * and inside the amd64 and arm64 images, before a missing library surfaces in real authorization.
  */
 public final class CedarEngineSelfCheck {
 

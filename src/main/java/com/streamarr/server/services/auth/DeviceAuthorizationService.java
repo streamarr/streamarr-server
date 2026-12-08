@@ -111,10 +111,8 @@ public class DeviceAuthorizationService {
   }
 
   /**
-   * One row-locked transaction. Every poller and the approving writer serialize on the same row, so
-   * classification sees state nothing can change mid-decision and exactly one caller creates the
-   * session. Any failure afterwards rolls back and leaves the row APPROVED, so the device polls
-   * again.
+   * Pollers and the approver serialize on the row, so exactly one caller creates the session. A
+   * later failure rolls back and leaves the row APPROVED, so the device polls again.
    */
   @Transactional
   public DevicePollResult redeem(String deviceCode) {
@@ -225,11 +223,9 @@ public class DeviceAuthorizationService {
       return new DevicePollResult.Expired();
     }
 
-    // The session is born here, at the winning poll — never at approval, which would mean storing
-    // a raw refresh token to wait for pickup. It is born in the approver's membership Household
-    // with no Profile selected (the TV picks one through select-profile); everything the session
-    // must carry is in its insert, because a jOOQ update of a row Hibernate has only queued would
-    // run before the row exists.
+    // The session is born at the winning poll, never at approval, which would store a raw refresh
+    // token. Its insert carries everything, because a jOOQ update of a row Hibernate has only
+    // queued would run before the row exists.
     var account = approver.get();
     var household =
         authorization.getChosenHouseholdId() == null

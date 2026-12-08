@@ -19,11 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Owns the session's remembered viewing context — the context Household and the selected Profile
- * (ADR 0024). Refresh revalidates the stored context against live relationships and never the
- * client's word: a Household the Account may no longer use falls back to the membership Household
- * and the Profile picker; a selected Profile that is no longer available or is now locked is
- * cleared.
+ * Owns the session's context Household and selected Profile (ADR 0024). Refresh revalidates them
+ * against live relationships, never the client's word, and falls back or clears what lapsed.
  */
 @Service
 @RequiredArgsConstructor
@@ -36,10 +33,9 @@ public class SessionContextService {
   private final ProfileHouseholdShareRepository shareRepository;
 
   /**
-   * Saves an authorized selection on the live session (the caller has already decided). The Profile
-   * and every Household where it is available are locked before the active share, matching LINK
-   * acceptance's lock order. The share still precedes sessions, so a concurrent unshare either
-   * refuses this selection or clears it — never leaves a session selecting an ended Profile.
+   * Saves an authorized selection. It locks the Profile and its Households before the share, as
+   * LINK acceptance does, so a concurrent unshare refuses or clears it, never leaving an ended
+   * Profile.
    */
   @Transactional
   public TokenContext saveProfileSelection(AuthenticatedIdentity identity, UUID profileId) {

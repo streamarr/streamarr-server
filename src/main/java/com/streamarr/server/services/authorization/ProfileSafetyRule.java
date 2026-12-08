@@ -9,10 +9,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * ADR 0024 PIN safety, evaluated over the Profiles available in one Household: when any Kid Profile
- * is available, every Adult Profile and every less-restricted Kid Profile available there needs an
- * effective PIN; one without it is locked there. Nothing is stored — selection, refresh, and the
- * picker evaluate the same rule.
+ * ADR 0024 PIN safety in one Household: with any Kid Profile available, every Adult and less
+ * restricted Kid Profile there needs an effective PIN or is locked. Never stored.
  */
 public final class ProfileSafetyRule {
 

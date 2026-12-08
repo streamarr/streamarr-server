@@ -53,10 +53,8 @@ class TokenReuseRevokerTest {
   void shouldRevokeInlineWhenTransactionLacksSynchronization() {
     var session = saveSession();
 
-    // Spring's transaction managers set the actual-transaction and synchronization flags
-    // together, so this state only arises from custom TransactionSynchronizationManager use.
-    // Pinned because the fail-safe matters: revoke inline rather than let
-    // registerSynchronization throw and lose the security response.
+    // Only custom TransactionSynchronizationManager use sets one flag without the other. Revoking
+    // inline beats losing the security response to registerSynchronization throwing.
     TransactionSynchronizationManager.setActualTransactionActive(true);
     try {
       revoker.revokeAfterCompletion(session.getId(), Instant.now());

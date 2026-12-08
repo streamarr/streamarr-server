@@ -11,10 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Household switching in Streamarr-web (ADR 0024 §Household): an Account may use a Household as a
- * member or as a visitor whose Personal Profile is actively shared there. Switching validates that
- * live, records the choice on the session, and always clears the selected Profile — a mismatched
- * Household/Profile pair can never be minted.
+ * Household switching (ADR 0024 §Household), validated live and saved on the session. It always
+ * clears the selected Profile, so a mismatched Household and Profile pair can never be minted.
  */
 @Service
 @RequiredArgsConstructor

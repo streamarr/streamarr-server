@@ -87,9 +87,8 @@ class SensitiveAuthValueRedactionTest {
             SelectProfileCommand.builder().pin(SECRET_MARKER),
             new SelectProfileRequest(UUID.randomUUID(), SECRET_MARKER),
             // Pairing credentials: the device code is polled with, and the user code is low-entropy
-            // enough that a log line naming it is a guess an attacker never has to make. Lombok's
-            // generated builder toString is its own leakage surface, so unbuilt builders are here
-            // too.
+            // enough to guess from a log line. Builders are here too, because their toString is a
+            // separate surface.
             new DeviceTokenRequest(SECRET_MARKER),
             new DeviceLookupRequest(SECRET_MARKER),
             new DeviceDecisionRequest(SECRET_MARKER, "APPROVE", null),
