@@ -109,7 +109,7 @@ class SubtitleDocumentStoreTest {
     try (var stored = Files.walk(storagePath)) {
       assertThat(stored.filter(Files::isRegularFile))
           .hasSize((int) everyKindOfFile().count())
-          .allSatisfy(path -> assertThat(path.getParent()).isEqualTo(attemptFolderPath(attempt)));
+          .allSatisfy(path -> assertThat(path).hasParentRaw(attemptFolderPath(attempt)));
     }
   }
 
