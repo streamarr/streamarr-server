@@ -3,6 +3,7 @@ package com.streamarr.server.comments;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.comments.CommentLimit.LongComment;
+import com.streamarr.server.comments.CommentLimit.Syntax;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -30,6 +31,42 @@ class CommentLimitTest {
   void shouldReportACommentWhenItHoldsMoreThanThreeLinesOfText(
       String situation, String source, LongComment expected) {
     assertThat(CommentLimit.longCommentsIn(source)).as(situation).containsExactly(expected);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sqlCommentsWithinTheLimit")
+  @DisplayName("Should report nothing when every SQL comment holds at most three lines of text")
+  void shouldReportNothingWhenEverySqlCommentHoldsAtMostThreeLinesOfText(
+      String situation, String source) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.SQL)).as(situation).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sqlCommentsOverTheLimit")
+  @DisplayName("Should report an SQL comment when it holds more than three lines of text")
+  void shouldReportAnSqlCommentWhenItHoldsMoreThanThreeLinesOfText(
+      String situation, String source, LongComment expected) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.SQL))
+        .as(situation)
+        .containsExactly(expected);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("yamlCommentsWithinTheLimit")
+  @DisplayName("Should report nothing when every YAML comment holds at most three lines of text")
+  void shouldReportNothingWhenEveryYamlCommentHoldsAtMostThreeLinesOfText(
+      String situation, String source) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.YAML)).as(situation).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("yamlCommentsOverTheLimit")
+  @DisplayName("Should report a YAML comment when it holds more than three lines of text")
+  void shouldReportAYamlCommentWhenItHoldsMoreThanThreeLinesOfText(
+      String situation, String source, LongComment expected) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.YAML))
+        .as(situation)
+        .containsExactly(expected);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -421,6 +458,143 @@ class CommentLimitTest {
             // three
             // four""",
             new LongComment(1, 4)));
+  }
+
+  private static Stream<Arguments> sqlCommentsWithinTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "line comment run holding three lines of text",
+            """
+            -- one
+            -- two
+            -- three
+            CREATE TABLE example (id INT);
+            """),
+        Arguments.of(
+            "comment markers that a string literal spanning lines holds",
+            """
+            COMMENT ON TABLE example IS 'one
+            -- two
+            -- three
+            -- four
+            -- five';
+            """),
+        Arguments.of(
+            "Java line comment markers, which SQL does not have",
+            """
+            // one
+            // two
+            // three
+            // four
+            """));
+  }
+
+  private static Stream<Arguments> sqlCommentsOverTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "line comment run holding four lines of text",
+            """
+            CREATE TABLE example (id INT);
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run that a bare -- line takes past three lines",
+            """
+            -- one
+            --
+            -- two
+            -- three
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "block comment holding four lines of text",
+            """
+            /*
+             * one
+             * two
+             * three
+             * four
+             */
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "line comment run after a string literal that spans lines",
+            """
+            INSERT INTO example VALUES ('one
+            -- two');
+            -- three
+            -- four
+            -- five
+            -- six
+            """,
+            new LongComment(3, 4)));
+  }
+
+  private static Stream<Arguments> yamlCommentsWithinTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "comment run holding three lines of text",
+            """
+            # one
+            # two
+            # three
+            key: value
+            """),
+        Arguments.of(
+            "trailing comment followed by a comment run",
+            """
+            key: value # one
+            # two
+            # three
+            # four
+            """),
+        Arguments.of(
+            "block comment markers, which YAML does not have",
+            """
+            glob: /media/*
+            # one
+            # two
+            # three
+            other: value */
+            """));
+  }
+
+  private static Stream<Arguments> yamlCommentsOverTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "comment run holding four lines of text",
+            """
+            key: value
+            # one
+            # two
+            # three
+            # four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "comment run that a bare # line takes past three lines",
+            """
+            # one
+            #
+            # two
+            # three
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "shell comment run at uneven indents in a block scalar",
+            """
+            run: |
+              # one
+              # two
+                # three
+              # four
+              echo done
+            """,
+            new LongComment(2, 4)));
   }
 
   private static Stream<Arguments> lineCommentRunsNamingALicense() {

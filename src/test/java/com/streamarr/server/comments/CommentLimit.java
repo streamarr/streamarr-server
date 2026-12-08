@@ -2,6 +2,7 @@ package com.streamarr.server.comments;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 final class CommentLimit {
@@ -12,8 +13,28 @@ final class CommentLimit {
 
   private CommentLimit() {}
 
+  enum Syntax {
+    JAVA("//", Set.of("//", "///"), true),
+    SQL("--", Set.of(), true),
+    YAML("#", Set.of(), false);
+
+    private final String lineComment;
+    private final Set<String> lineCommentDelimiters;
+    private final boolean blockComments;
+
+    Syntax(String lineComment, Set<String> lineCommentDelimiters, boolean blockComments) {
+      this.lineComment = lineComment;
+      this.lineCommentDelimiters = lineCommentDelimiters;
+      this.blockComments = blockComments;
+    }
+  }
+
   static List<LongComment> longCommentsIn(String source) {
-    return blocksOf(new Scanner(source).comments()).stream()
+    return longCommentsIn(source, Syntax.JAVA);
+  }
+
+  static List<LongComment> longCommentsIn(String source, Syntax syntax) {
+    return blocksOf(new Scanner(source, syntax).comments()).stream()
         .filter(block -> block.textLines() > MAX_TEXT_LINES && !block.licenseNotice())
         .map(block -> new LongComment(block.first().line(), block.textLines()))
         .toList();
@@ -72,13 +93,15 @@ final class CommentLimit {
     private static final String TEXT_BLOCK_QUOTES = "\"\"\"";
 
     private final String source;
+    private final Syntax syntax;
     private final List<Comment> comments = new ArrayList<>();
     private int index;
     private int line = 1;
     private int lineCountedTo;
 
-    Scanner(String source) {
+    Scanner(String source, Syntax syntax) {
       this.source = source;
+      this.syntax = syntax;
     }
 
     List<Comment> comments() {
@@ -90,45 +113,63 @@ final class CommentLimit {
     }
 
     private void scanToken() {
-      if (source.startsWith("//", index)) {
+      if (source.startsWith(syntax.lineComment, index)) {
         lineComment();
         return;
       }
 
-      if (source.startsWith("/*", index)) {
+      if (syntax.blockComments && source.startsWith("/*", index)) {
         blockComment();
         return;
       }
 
+      index =
+          switch (syntax) {
+            case JAVA -> javaLiteralEnd();
+            case SQL -> sqlLiteralEnd();
+            case YAML -> index + 1;
+          };
+    }
+
+    private int javaLiteralEnd() {
       if (source.startsWith(TEXT_BLOCK_QUOTES, index)) {
-        skipLiteral(TEXT_BLOCK_QUOTES);
-        return;
+        return javaLiteralEnd(TEXT_BLOCK_QUOTES);
       }
 
       var character = source.charAt(index);
       if (character == '"' || character == '\'') {
-        skipLiteral(String.valueOf(character));
-        return;
+        return javaLiteralEnd(String.valueOf(character));
       }
 
-      index++;
+      return index + 1;
     }
 
-    private void skipLiteral(String quotes) {
-      index += quotes.length();
+    private int javaLiteralEnd(String quotes) {
+      var end = index + quotes.length();
       var endsAtLineBreak = quotes.length() == 1;
-      while (index < source.length()) {
-        if (source.startsWith(quotes, index)) {
-          index += quotes.length();
-          return;
+      while (end < source.length()) {
+        if (source.startsWith(quotes, end)) {
+          return end + quotes.length();
         }
 
-        if (endsAtLineBreak && source.charAt(index) == '\n') {
-          return;
+        if (endsAtLineBreak && source.charAt(end) == '\n') {
+          return end;
         }
 
-        index += source.charAt(index) == '\\' ? 2 : 1;
+        end += source.charAt(end) == '\\' ? 2 : 1;
       }
+
+      return end;
+    }
+
+    private int sqlLiteralEnd() {
+      var quote = source.charAt(index);
+      if (quote != '\'' && quote != '"') {
+        return index + 1;
+      }
+
+      var close = source.indexOf(quote, index + 1);
+      return close < 0 ? source.length() : close + 1;
     }
 
     private void lineComment() {
@@ -137,14 +178,10 @@ final class CommentLimit {
         end = source.length();
       }
 
-      var text = source.substring(index + 2, end);
-      addComment(lineCommentHoldsText(text) ? 1 : 0, standsAlone(index), text);
+      var text = source.substring(index, end);
+      var holdsText = !syntax.lineCommentDelimiters.contains(text.stripTrailing());
+      addComment(holdsText ? 1 : 0, standsAlone(index), text);
       index = end;
-    }
-
-    private static boolean lineCommentHoldsText(String text) {
-      var trimmed = text.stripTrailing();
-      return !trimmed.isEmpty() && !trimmed.equals("/");
     }
 
     private void blockComment() {
