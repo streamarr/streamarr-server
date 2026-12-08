@@ -203,6 +203,7 @@ class RemoteSubtitleExtractorTest {
           assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
           extraction.await(BOUND);
         }
+
         assertThat(worker.nextResponse().hasCancelSubtitleExtraction()).isTrue();
 
         assertThat(extractor.hasFreeCapacity()).isFalse();
