@@ -165,9 +165,14 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
   narrate names, control flow, tests, or duplicate ADR and policy text
 - Use Javadoc only for caller-visible contracts; keep implementation rationale as a concise local
   comment beside the relevant code
-- If a comment has to defend fragile code, fix or encode the invariant instead — prefer tests and
-  static enforcement over prose that can drift
-- Don't add javadoc/comments to code you didn't change
+- A comment, Javadoc included, holds at most three lines of text. Its tags count; lines that hold
+  only delimiters do not. The lint check fails the build past the limit; generated code and license
+  notices are exempt
+- Answer a review finding, or a comment that defends fragile code, with a change to the code, a
+  test, an ADR or an issue — never with a new or longer comment. Prefer tests and static
+  enforcement over prose that can drift
+- Delete unused code rather than commenting it out; Git keeps it
+- Don't add Javadoc/comments to code you didn't change
 - `.proto` files carry no comments. A field's name and type (`optional`, `oneof`, an enum) carry
   its meaning, and its decisions live in ADRs and issues (`WorkerContractCommentTest`)
 
