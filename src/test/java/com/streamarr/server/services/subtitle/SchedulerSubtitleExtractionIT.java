@@ -450,6 +450,27 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .isBefore(changed.getTimeDone().plus(probeScheduling.busyWorkerRetryDelay()));
   }
 
+  @Test
+  @DisplayName(
+      "Should remove the extraction without an attempt when the stored extraction read the same"
+          + " inputs")
+  void shouldRemoveTheExtractionWithoutAnAttemptWhenTheStoredExtractionReadTheSameInputs()
+      throws Exception {
+    var file = probedFile();
+    var stored = storedExtractionOf(file);
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.STREAM_SESSION);
+
+    scheduler.start();
+
+    assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    assertThat(extractor.attempts()).hasSize(1);
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::attemptId)
+        .contains(stored.attemptId());
+    assertThat(scheduledExtractions()).isZero();
+  }
+
   // A stream session's request drops a stored extraction whose files are missing, then finds the
   // execution that read the extraction still scheduled, so that execution must run again.
   @Test
