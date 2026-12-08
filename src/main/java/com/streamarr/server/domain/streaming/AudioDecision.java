@@ -8,10 +8,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * {@code channelLayout} names an encode's output layout (ADR 0050). A copy keeps the source's own
- * layout, so it names none. {@code writtenSamples} gives the rate and depth that a FLAC encode
- * writes, and only a FLAC encode gives them; its {@code bitrate} is the count of those samples
- * (#503).
+ * {@code channelLayout} names an encode's output layout (ADR 0105); a copy keeps the source's.
+ * {@code writtenSamples} gives the rate and depth that a FLAC encode writes, and its {@code
+ * bitrate} counts those samples (ADR 0115).
  */
 @Builder(toBuilder = true)
 public record AudioDecision(

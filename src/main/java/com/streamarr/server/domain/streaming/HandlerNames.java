@@ -17,11 +17,8 @@ final class HandlerNames {
           "Core Media ",
           "ISO Media file produced by");
 
-  // The probe keeps no handler type, so a handler name that equals any type counts as generic. The
-  // codes come from the MP4 Registration Authority's handler registry
-  // (https://mp4ra.org/registered-types/handlers), Apple's QuickTime File Format documentation, the
-  // QuickTime 7 headers of the Mac OS X 10.6 SDK (Movies.h, QuickTimeVR.h) and FFmpeg's MP4 muxer.
-  // The name is compared stripped, so a code that ends in a space is stored without it.
+  // ISO, QuickTime and FFmpeg handler types (ADR 0114), whose sources HandlerNamesTest cites. A
+  // name is compared stripped, so a type that ends in a space is stored without it.
   private static final Set<String> HANDLER_TYPES =
       Set.of(
           "3gsd", "auxv", "avmd", "clcp", "cpad", "crsm", "dmbd", "dtva", "dvmd", "fdsm", "gesm",
