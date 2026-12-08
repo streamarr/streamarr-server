@@ -119,14 +119,15 @@ final class SubtitleExtractionAttempts {
   }
 
   /**
-   * Sends the attempt to a worker session that runs its version, holds its source namespace and has
-   * a free unit. Empty when none does. The attempt's report goes to the target.
+   * Sends the attempt to the first worker session that runs its version, holds its source namespace
+   * and has a free unit. Empty when none does or that session's send fails, which leaves the
+   * attempt untaken and its folder to the execution's cleanup. Reports go to the target.
    */
   Optional<Running> start(SubtitleExtractionRequest request, SubtitleReportTarget target) {
     for (var session : List.copyOf(sessions.values())) {
-      var started = session.tryStart(request, target);
-      if (started.isPresent()) {
-        return started;
+      var reserved = session.reserve(request, target);
+      if (reserved.isPresent()) {
+        return session.send(reserved.get(), request);
       }
     }
 
@@ -183,14 +184,7 @@ final class SubtitleExtractionAttempts {
     }
 
     // Sends outside this session's monitor, so the session's end never waits behind a send.
-    private Optional<Running> tryStart(
-        SubtitleExtractionRequest request, SubtitleReportTarget target) {
-      var reserved = reserve(request, target);
-      if (reserved.isEmpty()) {
-        return Optional.empty();
-      }
-
-      var attempt = reserved.get();
+    private Optional<Running> send(Attempt attempt, SubtitleExtractionRequest request) {
       // Armed before the send, so a stalled send counts against the timeout.
       attempt.timeOutAfter(timeoutNanos);
       var sent =
@@ -231,7 +225,7 @@ final class SubtitleExtractionAttempts {
     }
 
     // The worker never got the start, so its unit is free and the attempt is untaken, even after
-    // the timeout passed. The next try reuses the attempt's folder, so this waits, under no
+    // the timeout passed. The execution then deletes the attempt's folder, so this waits, under no
     // monitor, until a report call that came early can write no more.
     private void release(Attempt attempt) {
       Supplier<CompletableFuture<Void>> ending;
