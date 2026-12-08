@@ -3,173 +3,33 @@ package com.streamarr.server.comments;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.comments.CommentLimit.LongComment;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Comment Limit Tests")
 class CommentLimitTest {
 
-  @Test
-  @DisplayName("Should allow block comment when it holds three lines of text")
-  void shouldAllowBlockCommentWhenItHoldsThreeLinesOfText() {
-    var source =
-        """
-        /*
-         * one
-         * two
-         * three
-         */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("commentsWithinTheLimit")
+  @DisplayName("Should report nothing when every comment holds at most three lines of text")
+  void shouldReportNothingWhenEveryCommentHoldsAtMostThreeLinesOfText(
+      String situation, String source) {
+    assertThat(CommentLimit.longCommentsIn(source)).as(situation).isEmpty();
   }
 
-  @Test
-  @DisplayName("Should report block comment when it holds four lines of text")
-  void shouldReportBlockCommentWhenItHoldsFourLinesOfText() {
-    var source =
-        """
-        int a = 1;
-        /*
-         * one
-         * two
-         * three
-         * four
-         */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(2, 4));
-  }
-
-  @Test
-  @DisplayName("Should allow Javadoc when only delimiter lines take it past three lines")
-  void shouldAllowJavadocWhenOnlyDelimiterLinesTakeItPastThreeLines() {
-    var source =
-        """
-        /**
-         * one
-         *
-         * two
-         * @return three
-         */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should count Javadoc tags when they take it past three lines")
-  void shouldCountJavadocTagsWhenTheyTakeItPastThreeLines() {
-    var source =
-        """
-        /**
-         * Adds two numbers.
-         * @param a the first
-         * @param b the second
-         * @return their sum
-         */
-        int add(int a, int b) {
-          return a + b;
-        }
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(1, 4));
-  }
-
-  @Test
-  @DisplayName("Should count text on the delimiter lines when a block opens and closes beside it")
-  void shouldCountTextOnTheDelimiterLinesWhenABlockOpensAndClosesBesideIt() {
-    var source =
-        """
-        /** one
-         * two
-         * three
-         * four */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(1, 4));
-  }
-
-  @Test
-  @DisplayName("Should allow block comment when blank lines take it past three lines")
-  void shouldAllowBlockCommentWhenBlankLinesTakeItPastThreeLines() {
-    var source =
-        """
-        /*
-           one
-
-           two
-        \s\s\s
-           three
-        */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should count a decorative block line when it holds more than a delimiter")
-  void shouldCountADecorativeBlockLineWhenItHoldsMoreThanADelimiter() {
-    var source =
-        """
-        /*
-         * one
-         ****
-         * two
-         * three
-         */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(1, 4));
-  }
-
-  @Test
-  @DisplayName("Should allow line comment run when it holds three lines of text")
-  void shouldAllowLineCommentRunWhenItHoldsThreeLinesOfText() {
-    var source =
-        """
-        // one
-        // two
-        // three
-        int a = 1;
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should report line comment run when it holds four lines of text")
-  void shouldReportLineCommentRunWhenItHoldsFourLinesOfText() {
-    var source =
-        """
-        void run() {
-          // one
-          // two
-              // three
-          // four
-        }
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(2, 4));
-  }
-
-  @Test
-  @DisplayName("Should allow line comment run when empty line comments take it past three lines")
-  void shouldAllowLineCommentRunWhenEmptyLineCommentsTakeItPastThreeLines() {
-    var source =
-        """
-        // one
-        //
-        // two
-        //
-        // three
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("commentsOverTheLimit")
+  @DisplayName("Should report a comment when it holds more than three lines of text")
+  void shouldReportACommentWhenItHoldsMoreThanThreeLinesOfText(
+      String situation, String source, LongComment expected) {
+    assertThat(CommentLimit.longCommentsIn(source)).as(situation).containsExactly(expected);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -186,160 +46,6 @@ class CommentLimitTest {
             .formatted(decoration);
 
     assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(1, 4));
-  }
-
-  @Test
-  @DisplayName("Should end a line comment run when a blank line follows")
-  void shouldEndALineCommentRunWhenABlankLineFollows() {
-    var source =
-        """
-        // one
-        // two
-        // three
-        \s\s
-        // four
-        // five
-
-        // six
-        // seven
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should end a line comment run when a code line follows")
-  void shouldEndALineCommentRunWhenACodeLineFollows() {
-    var source =
-        """
-        // one
-        // two
-        int a = 1;
-        // three
-        // four
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should count a trailing comment alone when line comments follow it")
-  void shouldCountATrailingCommentAloneWhenLineCommentsFollowIt() {
-    var source =
-        """
-        int a = 1; // one
-        // two
-        // three
-        // four
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should count a trailing comment alone when it follows a line comment run")
-  void shouldCountATrailingCommentAloneWhenItFollowsALineCommentRun() {
-    var source =
-        """
-        // one
-        // two
-        // three
-        int a = 1; // four
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should count a block comment alone when a line comment run follows it")
-  void shouldCountABlockCommentAloneWhenALineCommentRunFollowsIt() {
-    var source =
-        """
-        /* one */
-        // two
-        // three
-        // four
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should count each block comment alone when block comments are stacked")
-  void shouldCountEachBlockCommentAloneWhenBlockCommentsAreStacked() {
-    var source =
-        """
-        /* one */
-        /* two */
-        /* three */
-        /* four */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should ignore block delimiters when a line comment holds them")
-  void shouldIgnoreBlockDelimitersWhenALineCommentHoldsThem() {
-    var source =
-        """
-        // one /* two
-        int a = 1;
-        // three
-        // four
-        // five */
-        // six
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(3, 4));
-  }
-
-  @Test
-  @DisplayName("Should ignore comment markers when a string literal holds them")
-  void shouldIgnoreCommentMarkersWhenAStringLiteralHoldsThem() {
-    var source =
-        """
-        String a = "// one /* two";
-        String b = "\\"/* three \\\\";
-        // four
-        // five
-        // six
-        // seven */
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(3, 4));
-  }
-
-  @Test
-  @DisplayName("Should ignore comment markers when a text block holds them")
-  void shouldIgnoreCommentMarkersWhenATextBlockHoldsThem() {
-    var source =
-        """
-        String query = \"""
-            \\\"""
-            // one
-            // two
-            // three
-            // four
-            \""";
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should ignore comment markers when a char literal holds a quote")
-  void shouldIgnoreCommentMarkersWhenACharLiteralHoldsAQuote() {
-    var source =
-        """
-        char[] marks = {'\\'', '"'}; String glob = "/**";
-        // one
-        // two
-        // three
-        // four
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(2, 4));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -391,20 +97,6 @@ class CommentLimitTest {
   }
 
   @Test
-  @DisplayName("Should report prose when it mentions a license in lower case")
-  void shouldReportProseWhenItMentionsALicenseInLowerCase() {
-    var source =
-        """
-        // one license
-        // two
-        // three
-        // four
-        """;
-
-    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(1, 4));
-  }
-
-  @Test
   @DisplayName("Should report every comment over the limit when a source holds several")
   void shouldReportEveryCommentOverTheLimitWhenASourceHoldsSeveral() {
     var source =
@@ -427,5 +119,223 @@ class CommentLimitTest {
 
     assertThat(CommentLimit.longCommentsIn(source))
         .containsExactly(new LongComment(1, 4), new LongComment(8, 5));
+  }
+
+  private static Stream<Arguments> commentsWithinTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "block comment holding three lines of text",
+            """
+            /*
+             * one
+             * two
+             * three
+             */
+            """),
+        Arguments.of(
+            "Javadoc taken past three lines only by delimiter lines",
+            """
+            /**
+             * one
+             *
+             * two
+             * @return three
+             */
+            """),
+        Arguments.of(
+            "block comment taken past three lines only by blank lines",
+            """
+            /*
+               one
+
+               two
+            \s\s\s
+               three
+            */
+            """),
+        Arguments.of(
+            "line comment run holding three lines of text",
+            """
+            // one
+            // two
+            // three
+            int a = 1;
+            """),
+        Arguments.of(
+            "line comment run taken past three lines only by empty line comments",
+            """
+            // one
+            //
+            // two
+            //
+            // three
+            """),
+        Arguments.of(
+            "line comment runs that blank lines split",
+            """
+            // one
+            // two
+            // three
+            \s\s
+            // four
+            // five
+
+            // six
+            // seven
+            """),
+        Arguments.of(
+            "line comment runs that a code line splits",
+            """
+            // one
+            // two
+            int a = 1;
+            // three
+            // four
+            """),
+        Arguments.of(
+            "trailing comment followed by a line comment run",
+            """
+            int a = 1; // one
+            // two
+            // three
+            // four
+            """),
+        Arguments.of(
+            "line comment run followed by a trailing comment",
+            """
+            // one
+            // two
+            // three
+            int a = 1; // four
+            """),
+        Arguments.of(
+            "block comment followed by a line comment run",
+            """
+            /* one */
+            // two
+            // three
+            // four
+            """),
+        Arguments.of(
+            "stacked block comments",
+            """
+            /* one */
+            /* two */
+            /* three */
+            /* four */
+            """),
+        Arguments.of(
+            "comment markers that a text block holds",
+            """
+            String query = \"""
+                \\\"""
+                // one
+                // two
+                // three
+                // four
+                \""";
+            """));
+  }
+
+  private static Stream<Arguments> commentsOverTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "block comment holding four lines of text",
+            """
+            int a = 1;
+            /*
+             * one
+             * two
+             * three
+             * four
+             */
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "Javadoc whose tags take it past three lines",
+            """
+            /**
+             * Adds two numbers.
+             * @param a the first
+             * @param b the second
+             * @return their sum
+             */
+            int add(int a, int b) {
+              return a + b;
+            }
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "block comment with text beside its opening and closing delimiters",
+            """
+            /** one
+             * two
+             * three
+             * four */
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "block comment with a decorative line that holds more than a delimiter",
+            """
+            /*
+             * one
+             ****
+             * two
+             * three
+             */
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "line comment run holding four lines of text at uneven indents",
+            """
+            void run() {
+              // one
+              // two
+                  // three
+              // four
+            }
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after block delimiters that a line comment holds",
+            """
+            // one /* two
+            int a = 1;
+            // three
+            // four
+            // five */
+            // six
+            """,
+            new LongComment(3, 4)),
+        Arguments.of(
+            "line comment run after comment markers that string literals hold",
+            """
+            String a = "// one /* two";
+            String b = "\\"/* three \\\\";
+            // four
+            // five
+            // six
+            // seven */
+            """,
+            new LongComment(3, 4)),
+        Arguments.of(
+            "line comment run after a char literal that holds a quote",
+            """
+            char[] marks = {'\\'', '"'}; String glob = "/**";
+            // one
+            // two
+            // three
+            // four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run whose prose mentions a license in lower case",
+            """
+            // one license
+            // two
+            // three
+            // four
+            """,
+            new LongComment(1, 4)));
   }
 }
