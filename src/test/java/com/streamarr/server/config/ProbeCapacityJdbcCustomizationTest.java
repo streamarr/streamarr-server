@@ -119,25 +119,54 @@ class ProbeCapacityJdbcCustomizationTest {
                 SCAN_TABLE, claimed, CONDITION, false));
   }
 
-  @ParameterizedTest(name = "limit={0}, free units={1}, waited attempts={2} -> {3}")
-  @CsvSource({"8, 1, 0, 1", "8, 0, 1, 0", "6, 2, 0, 0", "6, 2, 2, 2", "8, 3, 0, 3"})
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("extractionClaims")
   @DisplayName(
       "Should claim extractions up to the free subtitle extraction units when subtitle extractions"
           + " are due")
   void shouldClaimExtractionsUpToTheFreeSubtitleExtractionUnitsWhenSubtitleExtractionsAreDue(
-      int limit, int freeUnits, int waitedAttempts, int claimed) {
-    var capacity =
-        SubtitleExtractionCapacity.builder()
-            .freeUnits(freeUnits)
-            .waitedAttempts(waitedAttempts)
-            .build();
-
+      ExtractionClaimCase claimCase) {
     assertThat(
-            customization(ProbeCapacity.NONE, capacity)
-                .createGenericSelectForUpdateQuery(EXTRACTION_TABLE, limit, CONDITION, true))
+            customization(ProbeCapacity.NONE, claimCase.capacity())
+                .createGenericSelectForUpdateQuery(
+                    EXTRACTION_TABLE, claimCase.limit(), CONDITION, true))
         .isEqualTo(
             genericLockAndFetch.createGenericSelectForUpdateQuery(
-                EXTRACTION_TABLE, claimed, CONDITION, true));
+                EXTRACTION_TABLE, claimCase.claimed(), CONDITION, true));
+  }
+
+  static Stream<ExtractionClaimCase> extractionClaims() {
+    return Stream.of(
+        ExtractionClaimCase.builder()
+            .description("one unit free and nothing in progress")
+            .limit(8)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(1).build())
+            .claimed(1)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("no unit is free")
+            .limit(8)
+            .capacity(SubtitleExtractionCapacity.builder().waitedAttempts(1).build())
+            .claimed(0)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("two claimed executions await a free unit")
+            .limit(6)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(2).build())
+            .claimed(0)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("two claimed executions wait for running attempts")
+            .limit(6)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(2).waitedAttempts(2).build())
+            .claimed(2)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("three units free and nothing in progress")
+            .limit(8)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(3).build())
+            .claimed(3)
+            .build());
   }
 
   @Test
@@ -222,6 +251,16 @@ class ProbeCapacityJdbcCustomizationTest {
         .scanSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
         .extractionSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
         .build();
+  }
+
+  @Builder
+  record ExtractionClaimCase(
+      String description, int limit, SubtitleExtractionCapacity capacity, int claimed) {
+
+    @Override
+    public String toString() {
+      return description;
+    }
   }
 
   @Builder
