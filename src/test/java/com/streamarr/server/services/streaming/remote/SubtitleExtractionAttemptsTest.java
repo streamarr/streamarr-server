@@ -1,14 +1,20 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.documentHeader;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
@@ -16,6 +22,9 @@ import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.MediaSourceRef;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptResponse;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import com.streamarr.transcode.v1.SubtitleExtractionTrack;
 import com.streamarr.transcode.v1.WorkerCapabilities;
@@ -23,6 +32,12 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +52,7 @@ import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 @Tag("UnitTest")
 @DisplayName("Subtitle extraction attempts")
@@ -199,6 +215,81 @@ class SubtitleExtractionAttemptsTest {
                 .subtitleExtractions()
                 .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave the attempt untaken only once its early report call can write no more when"
+          + " the start command's send fails")
+  void shouldLeaveTheAttemptUntakenOnlyOnceItsEarlyReportCallCanWriteNoMoreWhenTheSendFails(
+      @TempDir Path storage) throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var send = new HeldSend(false);
+    var first = registration(1);
+    var firstSessionId = registry.register(workerId(first), first, controlStream(send));
+    var creation = new HeldCreation(new SubtitleProperties(storage.toString()));
+    var target =
+        new SubtitleReportTarget(
+            List.of(inFileTrack(3, 2).build()),
+            creation,
+            new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID()));
+    var request = request(UUID.randomUUID()).build();
+    var document = ByteString.copyFromUtf8("WEBVTT\n");
+    var header =
+        ReportSubtitleExtractionAttemptRequest.newBuilder()
+            .setDocument(
+                documentHeader(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT)
+                    .setContentLengthBytes(document.size()))
+            .build();
+    var bytes = ReportSubtitleExtractionAttemptRequest.newBuilder().setData(document).build();
+    var earlyAnswer = new ReportAnswer();
+    var early = new SubtitleReportObserver(workerId(first), registry, earlyAnswer);
+
+    try (var start =
+        BoundedTask.start(
+            () -> {
+              var started = registry.subtitleExtractions().start(request, target);
+              var filesOnReturn = storedFiles(storage);
+              assertThat(started).isEmpty();
+              return filesOnReturn;
+            })) {
+      assertThat(send.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
+      early.onNext(metadata(first, firstSessionId, request));
+      try (var writing = BoundedTask.start(() -> early.onNext(header))) {
+        assertThat(creation.entered.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
+        send.released.countDown();
+        assertThat(earlyAnswer.ended)
+            .succeedsWithin(BOUND)
+            .extracting(Status::getCode)
+            .isEqualTo(Status.Code.PERMISSION_DENIED);
+        // The early call's closing stage is the observer's own, so only the thread shows the wait.
+        await().atMost(BOUND).until(start::isWaiting);
+
+        creation.released.countDown();
+        writing.await(BOUND);
+      }
+
+      assertThat(start.await(BOUND)).hasSize(1);
+    }
+
+    // As the execution does once the attempt returns untaken.
+    creation.deleteAttempt(target.folder());
+    early.onNext(bytes);
+    assertThat(storedFiles(storage)).isEmpty();
+
+    var second = registration(1);
+    var secondSessionId = registry.register(workerId(second), second, controlStream(_ -> true));
+    registry.subtitleExtractions().start(request, target).orElseThrow();
+    var retryAnswer = new ReportAnswer();
+    var retry = new SubtitleReportObserver(workerId(second), registry, retryAnswer);
+    retry.onNext(metadata(second, secondSessionId, request));
+    retry.onNext(header);
+    retry.onNext(bytes);
+
+    assertThat(retryAnswer.ended).isNotDone();
+    assertThat(storedFiles(storage))
+        .singleElement()
+        .satisfies(file -> assertThat(file).hasBinaryContent(document.toByteArray()));
   }
 
   @Test
@@ -494,6 +585,75 @@ class SubtitleExtractionAttemptsTest {
     public T join() {
       waited.countDown();
       return super.join();
+    }
+  }
+
+  // Holds the first file's creation until the test releases it, then creates every file.
+  private static final class HeldCreation extends SubtitleDocumentStore {
+
+    private final CountDownLatch entered = new CountDownLatch(1);
+    private final CountDownLatch released = new CountDownLatch(1);
+
+    private HeldCreation(SubtitleProperties properties) {
+      super(properties);
+    }
+
+    @Override
+    public OutputStream create(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+      entered.countDown();
+      try {
+        released.await();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+        throw new UncheckedIOException(
+            new InterruptedIOException("The creation was interrupted while held"));
+      }
+
+      return super.create(folder, file);
+    }
+  }
+
+  // The server's side of a report call, which records the status that ends the call.
+  private static final class ReportAnswer
+      implements StreamObserver<ReportSubtitleExtractionAttemptResponse> {
+
+    private final CompletableFuture<Status> ended = new CompletableFuture<>();
+
+    @Override
+    public void onNext(ReportSubtitleExtractionAttemptResponse response) {
+      // The tests read only how the call ends.
+    }
+
+    @Override
+    public void onError(Throwable error) {
+      ended.complete(Status.fromThrowable(error));
+    }
+
+    @Override
+    public void onCompleted() {
+      ended.complete(Status.OK);
+    }
+  }
+
+  // The first request of a report call of the worker session's attempt.
+  private static ReportSubtitleExtractionAttemptRequest metadata(
+      WorkerRegistration registration, UUID workerSessionId, SubtitleExtractionRequest request) {
+    return ReportSubtitleExtractionAttemptRequest.newBuilder()
+        .setMetadata(
+            SubtitleExtractionAttemptReportMetadata.newBuilder()
+                .setWorkerSessionId(toProto(workerSessionId))
+                .setWorker(registration.getWorker())
+                .setSubtitleExtractionAttemptId(request.getSubtitleExtractionAttemptId()))
+        .build();
+  }
+
+  private static UUID workerId(WorkerRegistration registration) {
+    return fromProto(registration.getWorker().getWorkerId());
+  }
+
+  private static List<Path> storedFiles(Path storage) throws IOException {
+    try (var files = Files.walk(storage)) {
+      return files.filter(Files::isRegularFile).toList();
     }
   }
 

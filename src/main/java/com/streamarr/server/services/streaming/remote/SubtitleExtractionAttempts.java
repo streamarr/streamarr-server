@@ -231,7 +231,8 @@ final class SubtitleExtractionAttempts {
     }
 
     // The worker never got the start, so its unit is free and the attempt is untaken, even after
-    // the timeout passed.
+    // the timeout passed. The next try reuses the attempt's folder, so this waits, under no
+    // monitor, until a report call that came early can write no more.
     private void release(Attempt attempt) {
       Supplier<CompletableFuture<Void>> ending;
       synchronized (this) {
@@ -239,7 +240,7 @@ final class SubtitleExtractionAttempts {
         ending = attempt.ending(WORKER_SESSION_ENDED, Optional.empty());
       }
 
-      ending.get();
+      ending.get().join();
     }
 
     // Sends one cancel, and only after the start, once the server stopped waiting for the attempt.
