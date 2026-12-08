@@ -1042,18 +1042,6 @@ class RemoteFfprobeServiceIT {
             thrown -> assertThat(thrown.reason()).isEqualTo(ItemFailureReason.MISCONFIGURED));
   }
 
-  @Test
-  @DisplayName("Should cancel the probe without a failure reason when the worker cancels it")
-  void shouldCancelTheProbeWithoutAFailureReasonWhenTheWorkerCancelsIt() {
-    assertThatThrownBy(
-            () ->
-                remoteReply(
-                    ProbeAttemptResult.newBuilder()
-                        .setFailure(ProbeFailure.PROBE_FAILURE_CANCELLED)))
-        .isInstanceOf(ProbeCancelledException.class)
-        .isNotInstanceOf(ProbeExecutionException.class);
-  }
-
   private ProbeOutcome replyToVersion4Probe(ProbeMediaInfo.Builder media) throws Exception {
     try (var server = server()) {
       server.start();

@@ -54,7 +54,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -636,7 +635,6 @@ class RemoteFormatFailureIT {
           .targetSegmentDuration(6)
           .mediaSegmentCount(1200)
           .encoderPreset(EncoderPreset.FASTER)
-          .framerate(OptionalDouble.of(24))
           .width(1920)
           .height(1080)
           .bitrate(5_000_000);

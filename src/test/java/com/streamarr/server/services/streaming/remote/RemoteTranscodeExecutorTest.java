@@ -28,7 +28,6 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -243,7 +242,6 @@ class RemoteTranscodeExecutorTest {
     return TranscodeRequest.builder()
         .sessionId(UUID.randomUUID())
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
-        .framerate(OptionalDouble.of(24))
         .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("av1"))
         .encoderPreset(EncoderPreset.FASTER)
         .build();

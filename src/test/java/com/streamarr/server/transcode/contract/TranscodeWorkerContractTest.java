@@ -621,7 +621,6 @@ class TranscodeWorkerContractTest {
             .setExecution(
                 TranscodeExecution.newBuilder()
                     .setStartSequenceNumber(11)
-                    .setSeekPositionSeconds(66)
                     .setSeekPosition(keyframeBeforeLastKeyframe)
                     .setMediaSegmentCount(14)
                     .setAdvertisedEnd(Duration.newBuilder().setSeconds(84)))
@@ -630,7 +629,6 @@ class TranscodeWorkerContractTest {
     var decoded = VariantJob.parseFrom(job.toByteArray()).getExecution();
 
     assertThat(decoded.getSeekPosition()).isEqualTo(keyframeBeforeLastKeyframe.build());
-    assertThat(decoded.getSeekPositionSeconds()).isEqualTo(66);
     assertThat(decoded.getStartSequenceNumber()).isEqualTo(11);
   }
 
@@ -955,6 +953,27 @@ class TranscodeWorkerContractTest {
             range ->
                 assertThat(9).isGreaterThanOrEqualTo(range.getStart()).isLessThan(range.getEnd()));
     assertThat(declared.getReservedNameList()).contains("segment_start_slots");
+  }
+
+  @Test
+  @DisplayName(
+      "Should reserve the numbers and names of the whole-second seek position and the decimal frame"
+          + " rate when the exact execution fields replace them")
+  void
+      shouldReserveNumbersAndNamesOfWholeSecondSeekAndDecimalFrameRateWhenExactFieldsReplaceThem() {
+    var execution = TranscodeExecution.getDescriptor();
+    var declared = execution.toProto();
+
+    assertThat(execution.findFieldByNumber(1)).isNull();
+    assertThat(execution.findFieldByNumber(3)).isNull();
+    assertThat(execution.findFieldByName("seek_position_seconds")).isNull();
+    assertThat(execution.findFieldByName("framerate")).isNull();
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
+                .boxed())
+        .contains(1, 3);
+    assertThat(declared.getReservedNameList()).contains("seek_position_seconds", "framerate");
   }
 
   // An older worker reads only seek_position and ignores field 12, so it keeps reading from its own

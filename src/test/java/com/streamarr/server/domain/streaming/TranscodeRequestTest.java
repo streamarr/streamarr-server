@@ -7,7 +7,6 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -25,7 +24,7 @@ class TranscodeRequestTest {
   void shouldLeaveFrameRateAndPinnedEncoderEmptyWhenBuilderOmitsThem() {
     var request = requestWithoutEncoderPreset().encoderPreset(EncoderPreset.FASTER).build();
 
-    assertThat(request.framerate()).isEmpty();
+    assertThat(request.outputFrameRate()).isEmpty();
     assertThat(request.pinnedEncoder()).isEmpty();
   }
 
@@ -90,7 +89,7 @@ class TranscodeRequestTest {
       names = {"VIDEO_TRANSCODE", "FULL_TRANSCODE"})
   @DisplayName("Should plan the encode from the variant's output when the attempt encodes video")
   void shouldPlanTheEncodeFromTheVariantsOutputWhenTheAttemptEncodesVideo(TranscodeMode mode) {
-    var request = attemptOf(mode).framerate(OptionalDouble.of(60)).build();
+    var request = attemptOf(mode).build();
 
     assertThat(request.videoEncodeDecision())
         .contains(
@@ -131,7 +130,6 @@ class TranscodeRequestTest {
             .width(7502)
             .height(4042)
             .bitrate(5_000_000L)
-            .framerate(OptionalDouble.of(rate.toDouble()))
             .transcodeDecision(
                 TranscodeDecision.builder()
                     .transcodeMode(TranscodeMode.FULL_TRANSCODE)
@@ -156,7 +154,6 @@ class TranscodeRequestTest {
             .build();
     var request =
         attemptOf(TranscodeMode.FULL_TRANSCODE)
-            .framerate(OptionalDouble.of(60))
             .transcodeDecision(
                 TranscodeDecision.builder()
                     .transcodeMode(TranscodeMode.FULL_TRANSCODE)
@@ -175,11 +172,7 @@ class TranscodeRequestTest {
   @Test
   @DisplayName("Should refuse to plan the encode when the source has no playback facts")
   void shouldRefuseToPlanTheEncodeWhenTheSourceHasNoPlaybackFacts() {
-    var request =
-        requestWithoutEncoderPreset()
-            .encoderPreset(EncoderPreset.FASTER)
-            .framerate(OptionalDouble.of(60))
-            .build();
+    var request = requestWithoutEncoderPreset().encoderPreset(EncoderPreset.FASTER).build();
 
     assertThatThrownBy(request::videoEncodeDecision)
         .isInstanceOf(UnsupportedVideoEncodeException.class)
@@ -214,13 +207,11 @@ class TranscodeRequestTest {
         request.sessionId(),
         request.attemptId(),
         request.sourcePath(),
-        request.seekPosition(),
         request.keyframeSeekPosition(),
         request.readFromLastKeyframePresentingAtOrBefore(),
         request.videoEnd(),
         request.exactSegmentStarts(),
         request.targetSegmentDuration(),
-        request.framerate(),
         request.outputFrameRate(),
         request.transcodeDecision(),
         request.width(),

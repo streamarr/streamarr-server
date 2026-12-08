@@ -40,6 +40,7 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -1237,6 +1238,24 @@ class ProbeWorkerContractTest {
     assertThat(decoded).isEqualTo(result);
     assertThat(decoded.hasMedia()).isFalse();
     assertThat(decoded.getFailure()).isEqualTo(ProbeFailure.PROBE_FAILURE_INVALID_MEDIA);
+  }
+
+  @Test
+  @DisplayName(
+      "Should reserve the number and name of the cancelled probe failure when the contract retires"
+          + " it")
+  void shouldReserveTheNumberAndNameOfTheCancelledProbeFailureWhenTheContractRetiresIt() {
+    var failures = ProbeFailure.getDescriptor();
+    var declared = failures.toProto();
+
+    assertThat(failures.findValueByNumber(6)).isNull();
+    assertThat(failures.findValueByName("PROBE_FAILURE_CANCELLED")).isNull();
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.rangeClosed(range.getStart(), range.getEnd()))
+                .boxed())
+        .containsExactly(6);
+    assertThat(declared.getReservedNameList()).containsExactly("PROBE_FAILURE_CANCELLED");
   }
 
   private ProbeAttemptResult probeVersion4Result(ProbeMediaInfo.Builder media) {
