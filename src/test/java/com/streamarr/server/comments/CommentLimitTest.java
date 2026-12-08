@@ -298,6 +298,15 @@ class CommentLimitTest {
             // four
             """),
         Arguments.of(
+            "block comment that ends at its first closing delimiter, since Java does not nest them",
+            """
+            /* one
+            /* two */
+            // three
+            // four
+            // five
+            """),
+        Arguments.of(
             "stacked block comments",
             """
             /* one */
@@ -530,6 +539,19 @@ class CommentLimitTest {
              */
             """,
             new LongComment(1, 4)),
+        Arguments.of(
+            "block comment that holds a nested block comment",
+            """
+            /*
+            one
+            /* inner */
+            two
+            three
+            four
+            */
+            SELECT 1;
+            """,
+            new LongComment(1, 5)),
         Arguments.of(
             "line comment run after an escape string literal that holds an escaped quote",
             """

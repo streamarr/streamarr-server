@@ -14,19 +14,25 @@ final class CommentLimit {
   private CommentLimit() {}
 
   enum Syntax {
-    JAVA("//", Set.of("//", "///"), true),
-    SQL("--", Set.of("--"), true),
-    YAML("#", Set.of("#"), false);
+    JAVA("//", Set.of("//", "///"), BlockComments.FLAT),
+    SQL("--", Set.of("--"), BlockComments.NESTED),
+    YAML("#", Set.of("#"), BlockComments.NONE);
 
     private final String lineComment;
     private final Set<String> lineCommentDelimiters;
-    private final boolean blockComments;
+    private final BlockComments blockComments;
 
-    Syntax(String lineComment, Set<String> lineCommentDelimiters, boolean blockComments) {
+    Syntax(String lineComment, Set<String> lineCommentDelimiters, BlockComments blockComments) {
       this.lineComment = lineComment;
       this.lineCommentDelimiters = lineCommentDelimiters;
       this.blockComments = blockComments;
     }
+  }
+
+  private enum BlockComments {
+    NONE,
+    FLAT,
+    NESTED
   }
 
   static List<LongComment> longCommentsIn(String source) {
@@ -118,7 +124,7 @@ final class CommentLimit {
         return;
       }
 
-      if (syntax.blockComments && source.startsWith("/*", index)) {
+      if (syntax.blockComments != BlockComments.NONE && source.startsWith("/*", index)) {
         blockComment();
         return;
       }
@@ -201,12 +207,37 @@ final class CommentLimit {
     }
 
     private void blockComment() {
-      var close = source.indexOf("*/", index + 2);
+      var close =
+          syntax.blockComments == BlockComments.NESTED
+              ? nestedBlockCommentClose()
+              : source.indexOf("*/", index + 2);
       var end = close < 0 ? source.length() : close + 2;
       var text = source.substring(index + 2, close < 0 ? source.length() : close);
       var textLines = (int) text.lines().map(String::strip).filter(Scanner::holdsText).count();
       addComment(textLines, false, text);
       index = end;
+    }
+
+    private int nestedBlockCommentClose() {
+      var depth = 1;
+      var at = index + 2;
+      while (at < source.length() && depth > 0) {
+        if (source.startsWith("/*", at)) {
+          depth++;
+          at += 2;
+          continue;
+        }
+
+        if (source.startsWith("*/", at)) {
+          depth--;
+          at += 2;
+          continue;
+        }
+
+        at++;
+      }
+
+      return depth == 0 ? at - 2 : -1;
     }
 
     private static boolean holdsText(String strippedLine) {
