@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.KeyframePacketScanTaskRequest;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -267,7 +268,7 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
             .getExecution()
             .taskInstance
             .getTaskName()
-            .equals(KeyframePacketScanTask.NAME)) {
+            .equals(KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME)) {
           keyframeScanCompletions.add(executionComplete);
         }
       }
@@ -410,9 +411,9 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
 
   private int requestedBitrateScans(ProbeTaskRequest request) {
     return dsl.fetchCount(
-        DSL.table(KeyframePacketScanScheduler.TABLE_NAME),
+        DSL.table(KeyframeScanScheduledTasks.TABLE_NAME),
         DSL.field("task_name", String.class)
-            .eq(BitrateScanTask.NAME)
+            .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)
             .and(DSL.field("task_instance", String.class).eq(request.mediaFileId().toString())));
   }
 }

@@ -9,6 +9,7 @@ import static org.jooq.impl.DSL.table;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
 import com.github.kagkarlsson.scheduler.task.Priority;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
@@ -88,7 +89,7 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
       String tableName, int limit, String requiredAndCondition, boolean orderByPriority) {
     return switch (tableName) {
       case PROBE_TABLE -> probeClaim(limit, requiredAndCondition, orderByPriority);
-      case KeyframePacketScanScheduler.TABLE_NAME -> {
+      case KeyframeScanScheduledTasks.TABLE_NAME -> {
         var scans =
             capacitySource
                 .probeCapacity()
