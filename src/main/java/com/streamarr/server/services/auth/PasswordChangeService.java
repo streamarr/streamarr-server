@@ -3,7 +3,7 @@ package com.streamarr.server.services.auth;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.DeviceBoundSessionException;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
-import lombok.NonNull;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -32,7 +32,9 @@ public class PasswordChangeService {
             .findById(identity.accountId())
             .orElseThrow(AuthenticationRequiredException::new);
     passwordVerifier.verify(account, command.currentPassword(), command.ipAddress());
-    @NonNull var newPasswordHash = passwordEncoder.encode(command.newPassword());
+    var newPasswordHash =
+        Optional.ofNullable(passwordEncoder.encode(command.newPassword()))
+            .orElseThrow(() -> new IllegalStateException("The password encoder returned no hash"));
 
     return completionService.complete(
         PasswordChangeCompletionCommand.builder()
