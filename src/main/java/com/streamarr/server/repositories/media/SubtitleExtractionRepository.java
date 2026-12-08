@@ -13,8 +13,8 @@ public interface SubtitleExtractionRepository {
 
   /**
    * Replaces the media file's stored subtitle extraction, with its tracks, lost lines and fonts, in
-   * one transaction. Returns {@code false} without writing when the media file no longer exists or
-   * when its stored probe outcome does not hold the extraction's source snapshot.
+   * one transaction. Returns {@code false} without writing when the media file is gone, its stored
+   * probe outcome lacks this snapshot, or that snapshot's stored extraction has a higher version.
    */
   boolean publish(SubtitleExtraction extraction);
 
