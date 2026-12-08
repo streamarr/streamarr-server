@@ -17,6 +17,7 @@ import com.streamarr.server.jooq.generated.tables.MediaFileLearnedStreamEnd.Medi
 import com.streamarr.server.jooq.generated.tables.MediaFileProbeTaskRequest.MediaFileProbeTaskRequestPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MediaFileStreamMeasurementPath;
 import com.streamarr.server.jooq.generated.tables.SessionProgress.SessionProgressPath;
+import com.streamarr.server.jooq.generated.tables.SubtitleExtraction.SubtitleExtractionPath;
 import com.streamarr.server.jooq.generated.tables.records.MediaFileRecord;
 
 import java.time.OffsetDateTime;
@@ -315,6 +316,19 @@ public class MediaFile extends TableImpl<MediaFileRecord> {
             _mediaFileStreamMeasurement = new MediaFileStreamMeasurementPath(this, null, Keys.MEDIA_FILE_STREAM_MEASUREMENT__MEDIA_FILE_STREAM_MEASUREMENT_MEDIA_FILE_ID_FKEY.getInverseKey());
 
         return _mediaFileStreamMeasurement;
+    }
+
+    private transient SubtitleExtractionPath _subtitleExtraction;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.subtitle_extraction</code> table
+     */
+    public SubtitleExtractionPath subtitleExtraction() {
+        if (_subtitleExtraction == null)
+            _subtitleExtraction = new SubtitleExtractionPath(this, null, Keys.SUBTITLE_EXTRACTION__SUBTITLE_EXTRACTION_MEDIA_FILE_ID_FKEY.getInverseKey());
+
+        return _subtitleExtraction;
     }
 
     @Override

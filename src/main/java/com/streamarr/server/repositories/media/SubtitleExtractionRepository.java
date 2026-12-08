@@ -1,0 +1,26 @@
+package com.streamarr.server.repositories.media;
+
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Each media file's subtitle extraction (ADR 0112, ADR 0113): at most one per media file, deleted
+ * with the media file. The subtitle documents and fonts stay on disk.
+ */
+public interface SubtitleExtractionRepository {
+
+  /**
+   * Replaces the media file's stored subtitle extraction, with its tracks, lost lines and fonts, in
+   * one transaction. Returns {@code false} without writing when the media file is gone, its stored
+   * probe outcome lacks this snapshot, or that snapshot's stored extraction has a higher version.
+   */
+  boolean publish(SubtitleExtraction extraction);
+
+  /**
+   * Reads the media file's stored subtitle extraction of this source snapshot. Empty when none is
+   * stored or when the stored one read another snapshot.
+   */
+  Optional<SubtitleExtraction> findCurrent(UUID mediaFileId, SourceFileSnapshot snapshot);
+}
