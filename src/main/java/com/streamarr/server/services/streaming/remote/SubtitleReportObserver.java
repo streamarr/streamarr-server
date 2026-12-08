@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -39,6 +40,8 @@ final class SubtitleReportObserver
 
   private static final String UNFINISHED_FILE =
       "A header or the result comes only after every byte of the document or font before it";
+  private static final Executor CLOSERS =
+      command -> Thread.ofVirtual().name("worker-subtitle-report-close").start(command);
 
   private final UUID authenticatedWorkerId;
   private final LiveWorkerConnectionRegistry workerConnections;
@@ -56,7 +59,13 @@ final class SubtitleReportObserver
   private long acceptedBytes;
   // Unset until the result arrives.
   private SubtitleReportVerdict.Kept kept;
-  private boolean closed;
+  private final Object lock = new Object();
+  // Guarded by lock. A callback runs while reading, and none starts once closing.
+  private boolean reading;
+  private boolean closing;
+  private boolean answered;
+  // Completes once the call reads no more and its file is closed.
+  private final CompletableFuture<Void> closed = new CompletableFuture<>();
 
   SubtitleReportObserver(
       UUID authenticatedWorkerId,
@@ -69,11 +78,19 @@ final class SubtitleReportObserver
   }
 
   @Override
-  public synchronized void onNext(ReportSubtitleExtractionAttemptRequest request) {
-    if (closed) {
+  public void onNext(ReportSubtitleExtractionAttemptRequest request) {
+    if (!enter()) {
       return;
     }
 
+    try {
+      read(request);
+    } finally {
+      leave();
+    }
+  }
+
+  private void read(ReportSubtitleExtractionAttemptRequest request) {
     if (attempt == null) {
       admit(request);
       return;
@@ -289,11 +306,19 @@ final class SubtitleReportObserver
   }
 
   @Override
-  public synchronized void onCompleted() {
-    if (closed) {
+  public void onCompleted() {
+    if (!enter()) {
       return;
     }
 
+    try {
+      complete();
+    } finally {
+      leave();
+    }
+  }
+
+  private void complete() {
     if (attempt == null) {
       end(Status.INVALID_ARGUMENT.withDescription("Subtitle report metadata is required"));
       return;
@@ -309,7 +334,8 @@ final class SubtitleReportObserver
       return;
     }
 
-    closed = true;
+    // No other end of the attempt answers the call once its report has ended the attempt.
+    stopReading();
     call.onNext(
         ReportSubtitleExtractionAttemptResponse.newBuilder()
             .setSubtitleExtractionAttemptId(attemptId)
@@ -319,25 +345,89 @@ final class SubtitleReportObserver
   }
 
   // The worker cancelled the call, its connection was lost, or it sent a message above the limit
-  // of one message. gRPC reports all three alike.
+  // of one message. gRPC reports all three alike, and has ended the call.
   @Override
-  public synchronized void onError(Throwable failure) {
-    if (closed) {
+  public void onError(Throwable failure) {
+    if (!enter()) {
       return;
     }
 
-    log.warn("Subtitle report call from worker {} ended early", authenticatedWorkerId, failure);
-    close();
-    endAttempt(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+    try {
+      log.warn("Subtitle report call from worker {} ended early", authenticatedWorkerId, failure);
+      claimAnswer();
+      stopReading();
+      closeFile();
+      endAttempt(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+    } finally {
+      leave();
+    }
   }
 
-  // The attempt has already ended without this call. The call has closed its file on return.
-  private synchronized CompletionStage<Void> endForEndedAttempt(Status status) {
-    if (!closed) {
-      end(status);
+  // The attempt has already ended without this call. A running callback closes the file as it
+  // leaves; otherwise a closer does, as no thread that ends an attempt may wait for the disk.
+  private CompletionStage<Void> endForEndedAttempt(Status status) {
+    boolean answer;
+    boolean closeNow;
+    synchronized (lock) {
+      answer = !answered;
+      answered = true;
+      closeNow = !closing && !reading;
+      closing = true;
     }
 
-    return CompletableFuture.completedFuture(null);
+    if (answer) {
+      call.onError(status.asRuntimeException());
+    }
+
+    if (closeNow) {
+      CLOSERS.execute(this::closeAndFinish);
+    }
+
+    return closed;
+  }
+
+  private boolean enter() {
+    synchronized (lock) {
+      if (closing) {
+        return false;
+      }
+
+      reading = true;
+      return true;
+    }
+  }
+
+  private void leave() {
+    boolean finish;
+    synchronized (lock) {
+      reading = false;
+      finish = closing;
+    }
+
+    if (finish) {
+      closeAndFinish();
+    }
+  }
+
+  private void stopReading() {
+    synchronized (lock) {
+      closing = true;
+    }
+  }
+
+  // The call answers once: with its response, or with the status that ended it.
+  private boolean claimAnswer() {
+    synchronized (lock) {
+      var claimed = !answered;
+      answered = true;
+      return claimed;
+    }
+  }
+
+  // The execution deletes what the call wrote, with the attempt's folder, once the attempt ends.
+  private void closeAndFinish() {
+    closeFile();
+    closed.complete(null);
   }
 
   private void breakRule(String rule) {
@@ -364,12 +454,14 @@ final class SubtitleReportObserver
         "Ending subtitle report call from worker {}: {}",
         authenticatedWorkerId,
         status.getDescription());
-    close();
-    call.onError(status.asRuntimeException());
+    stopReading();
+    closeFile();
+    if (claimAnswer()) {
+      call.onError(status.asRuntimeException());
+    }
   }
 
-  private void close() {
-    closed = true;
+  private void closeFile() {
     if (file == null) {
       return;
     }

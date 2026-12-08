@@ -33,6 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -286,6 +287,67 @@ class SubtitleExtractionAttemptsTest {
 
   @Test
   @DisplayName(
+      "Should keep the attempt waited and its unit taken until its open report call can write no"
+          + " more when the server stops waiting")
+  void shouldKeepTheAttemptWaitedUntilItsOpenReportCallCanWriteNoMoreWhenTheServerStopsWaiting()
+      throws Exception {
+    var attemptId = UUID.randomUUID();
+    attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
+    var running = attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
+    var call = new ClosingReportCall();
+    attempts.admitReport(WORKER_SESSION_ID, attemptId, call);
+
+    try (var stopping = BoundedTask.start(running::stopWaiting)) {
+      assertThat(call.ended)
+          .succeedsWithin(BOUND)
+          .extracting(Status::getCode)
+          .isEqualTo(Status.Code.CANCELLED);
+      assertThat(currentCapacity())
+          .isEqualTo(SubtitleExtractionCapacity.builder().waitedAttempts(1).build());
+
+      call.closed.complete(null);
+      stopping.await(BOUND);
+    }
+
+    assertThat(running.awaitEnd()).isEmpty();
+    assertThat(currentCapacity())
+        .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop waiting only once the open report call can write no more when the worker has"
+          + " ended the attempt without a report")
+  void shouldStopWaitingOnlyOnceTheOpenReportCallCanWriteNoMoreWhenTheWorkerHasEndedTheAttempt()
+      throws Exception {
+    var attemptId = UUID.randomUUID();
+    attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
+    var running = attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
+    var call = new ClosingReportCall();
+    attempts.admitReport(WORKER_SESSION_ID, attemptId, call);
+    BoundedTask.runWithin(
+        BOUND, () -> assertThat(attempts.endWithoutReport(WORKER_SESSION_ID, attemptId)).isTrue());
+    var closedFirst = new AtomicBoolean();
+
+    try (var stopping =
+        BoundedTask.start(
+            () -> {
+              running.stopWaiting();
+              return closedFirst.get();
+            })) {
+      closedFirst.set(true);
+      call.closed.complete(null);
+
+      assertThat(stopping.await(BOUND)).isTrue();
+    }
+
+    assertThat(call.ended)
+        .isCompletedWithValueMatching(status -> status.getCode() == Status.Code.PERMISSION_DENIED);
+    assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+  }
+
+  @Test
+  @DisplayName(
       "Should refuse the report call when it names a worker session that the attempts do not"
           + " connect")
   void shouldRefuseTheReportCallWhenItNamesAWorkerSessionThatTheAttemptsDoNotConnect() {
@@ -395,6 +457,19 @@ class SubtitleExtractionAttemptsTest {
         Thread.currentThread().interrupt();
         return false;
       }
+    }
+  }
+
+  // Records how the attempt ended it, and can write no more once the test closes it.
+  private static final class ClosingReportCall implements SubtitleExtractionAttempts.ReportCall {
+
+    private final CompletableFuture<Status> ended = new CompletableFuture<>();
+    private final CompletableFuture<Void> closed = new CompletableFuture<>();
+
+    @Override
+    public CompletionStage<Void> end(Status status) {
+      ended.complete(status);
+      return closed;
     }
   }
 

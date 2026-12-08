@@ -43,9 +43,11 @@ import com.streamarr.server.fixtures.WorkerSubtitleReportCall;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.ExtractedSubtitleTrack;
 import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
@@ -60,7 +62,10 @@ import com.streamarr.transcode.v1.Uuid;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.FilterOutputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -69,6 +74,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -734,6 +740,100 @@ class RemoteSubtitleExtractionReportTest {
 
   @Test
   @DisplayName(
+      "Should end the attempt only after a held write ends when the server stops waiting for the"
+          + " attempt")
+  void shouldEndTheAttemptOnlyAfterAHeldWriteEndsWhenTheServerStopsWaitingForTheAttempt()
+      throws Exception {
+    var writes = new HeldWrites(subtitleProperties());
+    try (var running = runningAttempt(writes)) {
+      try {
+        var call = running.report().document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, cue());
+        writes.awaitHeld();
+
+        running.extraction.interrupt();
+
+        assertEndedWith(call.answer(), Status.Code.CANCELLED);
+        assertThat(running.capacity())
+            .isEqualTo(SubtitleExtractionCapacity.builder().waitedAttempts(1).build());
+      } finally {
+        writes.release();
+      }
+
+      assertThat(running.end()).isEmpty();
+      assertThat(running.capacity())
+          .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+      running.deleteAttemptFiles();
+      assertThat(running.storedFiles()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the worker session without waiting for a held write when the server has stopped"
+          + " waiting for the attempt")
+  void shouldEndTheWorkerSessionWithoutWaitingForAHeldWriteWhenTheServerHasStoppedWaiting()
+      throws Exception {
+    var writes = new HeldWrites(subtitleProperties());
+    try (var running = runningAttempt(writes)) {
+      try {
+        var call = running.report().document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, cue());
+        writes.awaitHeld();
+        running.extraction.interrupt();
+        assertEndedWith(call.answer(), Status.Code.CANCELLED);
+
+        running.worker.endSession();
+
+        assertThat(running.worker.terminated()).succeedsWithin(BOUND).isEqualTo(Status.OK);
+      } finally {
+        writes.release();
+      }
+
+      assertThat(running.end()).isEmpty();
+      running.deleteAttemptFiles();
+      assertThat(running.storedFiles()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should accept another worker's session while a report call's write is held after its"
+          + " worker session ended")
+  void shouldAcceptAnotherWorkersSessionWhileAReportCallsWriteIsHeldAfterItsWorkerSessionEnded()
+      throws Exception {
+    var writes = new HeldWrites(subtitleProperties());
+    try (var running = runningAttempt(writes)) {
+      try {
+        var call = running.report().document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, cue());
+        writes.awaitHeld();
+        running.worker.endSession();
+        assertThat(running.worker.terminated()).succeedsWithin(BOUND).isEqualTo(Status.OK);
+
+        try (var other = BoundedTask.start(() -> anotherWorker(running.server))) {
+          other.await(BOUND).close();
+        }
+
+        assertEndedWith(call.answer(), Status.Code.PERMISSION_DENIED);
+      } finally {
+        writes.release();
+      }
+
+      assertThat(running.end()).isEmpty();
+      running.deleteAttemptFiles();
+      assertThat(running.storedFiles()).isEmpty();
+    }
+  }
+
+  private static LoopbackProbeWorker anotherWorker(WorkerSessionServer server) throws Exception {
+    return LoopbackProbeWorker.builder()
+        .port(server.port())
+        .workerId(UUID.randomUUID())
+        .probeVersion(ProbeVersion.CURRENT)
+        .backgroundProbeCapacity(1)
+        .build();
+  }
+
+  @Test
+  @DisplayName(
       "Should end the call with INTERNAL and leave the attempt untaken when the server cannot store"
           + " a document")
   void shouldEndTheCallWithInternalAndLeaveTheAttemptUntakenWhenTheServerCannotStoreADocument()
@@ -902,6 +1002,18 @@ class RemoteSubtitleExtractionReportTest {
   private RunningAttempt runningAttempt(
       WorkerSessionServerConfiguration configuration, List<SubtitleExtractionTrack> tracks)
       throws Exception {
+    return runningAttempt(configuration, tracks, new SubtitleDocumentStore(subtitleProperties()));
+  }
+
+  private RunningAttempt runningAttempt(SubtitleDocumentStore documents) throws Exception {
+    return runningAttempt(configuration().build(), TRACKS, documents);
+  }
+
+  private RunningAttempt runningAttempt(
+      WorkerSessionServerConfiguration configuration,
+      List<SubtitleExtractionTrack> tracks,
+      SubtitleDocumentStore documents)
+      throws Exception {
     var server =
         WorkerSessionServer.builder()
             .eventPublisher(new CapturingEventPublisher())
@@ -910,7 +1022,11 @@ class RemoteSubtitleExtractionReportTest {
             .meterRegistry(new SimpleMeterRegistry())
             .build();
     server.start();
-    return new RunningAttempt(server, tracks);
+    return new RunningAttempt(server, tracks, documents);
+  }
+
+  private SubtitleProperties subtitleProperties() {
+    return new SubtitleProperties(tempDir.resolve("subtitles").toString());
   }
 
   private record ReportCalls(WorkerSubtitleReportCall open, WorkerSubtitleReportCall refused) {}
@@ -925,9 +1041,13 @@ class RemoteSubtitleExtractionReportTest {
     private final SubtitleExtractionAttempt attempt;
     private final BoundedTask<Optional<SubtitleExtractionAttemptEnd>> extraction;
 
-    private RunningAttempt(WorkerSessionServer server, List<SubtitleExtractionTrack> tracks)
+    private RunningAttempt(
+        WorkerSessionServer server,
+        List<SubtitleExtractionTrack> tracks,
+        SubtitleDocumentStore documents)
         throws Exception {
       this.server = server;
+      this.documents = documents;
       worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -936,9 +1056,6 @@ class RemoteSubtitleExtractionReportTest {
               .subtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
               .subtitleExtractionCapacity(1)
               .build();
-      documents =
-          new SubtitleDocumentStore(
-              new SubtitleProperties(tempDir.resolve("subtitles").toString()));
       var sourceRoot = Files.createDirectories(tempDir.resolve("movies"));
       extractor =
           RemoteSubtitleExtractor.builder()
@@ -987,6 +1104,27 @@ class RemoteSubtitleExtractionReportTest {
       return extraction.await(BOUND);
     }
 
+    private SubtitleExtractionCapacity capacity() {
+      return server.subtitleExtractionCapacity(
+          SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT);
+    }
+
+    // As the execution does once the attempt ends without a publish.
+    private void deleteAttemptFiles() {
+      documents.deleteAttempt(attempt.folder());
+    }
+
+    private List<Path> storedFiles() throws IOException {
+      var root = tempDir.resolve("subtitles");
+      if (Files.notExists(root)) {
+        return List.of();
+      }
+
+      try (var files = Files.walk(root)) {
+        return files.filter(Files::isRegularFile).toList();
+      }
+    }
+
     private ByteString stored(SubtitleAttemptFile file) throws IOException {
       try (var stream = documents.open(attempt.folder(), file).orElseThrow()) {
         return ByteString.readFrom(stream);
@@ -999,6 +1137,43 @@ class RemoteSubtitleExtractionReportTest {
           worker) {
         extraction.close();
       }
+    }
+  }
+
+  // Holds every write of an attempt's file until the test releases the writes.
+  private static final class HeldWrites extends SubtitleDocumentStore {
+
+    private final CountDownLatch held = new CountDownLatch(1);
+    private final CountDownLatch released = new CountDownLatch(1);
+
+    private HeldWrites(SubtitleProperties properties) {
+      super(properties);
+    }
+
+    @Override
+    public OutputStream create(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+      return new FilterOutputStream(super.create(folder, file)) {
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+          held.countDown();
+          try {
+            released.await();
+          } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("The write was interrupted while held");
+          }
+
+          out.write(bytes, offset, length);
+        }
+      };
+    }
+
+    private void awaitHeld() throws InterruptedException {
+      assertThat(held.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
+    }
+
+    private void release() {
+      released.countDown();
     }
   }
 }

@@ -52,6 +52,7 @@ public final class LoopbackProbeWorker implements AutoCloseable {
   private final WorkerIdentity identity;
   private final WorkerProbeReporter reporter;
   private final List<CompletableFuture<?>> reportCalls = new CopyOnWriteArrayList<>();
+  private volatile boolean sessionEnded;
 
   /**
    * Registers a worker session that advertises the probe version, the slots and the capacities, as
@@ -255,6 +256,12 @@ public final class LoopbackProbeWorker implements AutoCloseable {
     channel.shutdownNow();
   }
 
+  /** Ends the worker session and leaves its report calls open. */
+  public void endSession() {
+    sessionEnded = true;
+    requests.onCompleted();
+  }
+
   /**
    * Ends the worker session once the server has ended every report call, as a worker that shuts
    * down does. A report call is not ordered with the session, so ending the session first could end
@@ -264,7 +271,9 @@ public final class LoopbackProbeWorker implements AutoCloseable {
   public void close() throws InterruptedException {
     try {
       awaitReportCalls();
-      requests.onCompleted();
+      if (!sessionEnded) {
+        requests.onCompleted();
+      }
     } finally {
       channel.shutdownNow();
       assertThat(channel.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
