@@ -41,6 +41,8 @@ class WorkerSessionServerTest {
     var startReportTimeout = defaults.startReportTimeout();
     var keepalive = defaults.keepalive();
     var probeReportLimits = defaults.probeReportLimits();
+    var subtitleExtractionTimeout = defaults.subtitleExtractionTimeout();
+    var subtitleReportLimits = defaults.subtitleReportLimits();
 
     assertThatThrownBy(
             () ->
@@ -53,7 +55,9 @@ class WorkerSessionServerTest {
                     cancellationTimeout,
                     startReportTimeout,
                     keepalive,
-                    probeReportLimits))
+                    probeReportLimits,
+                    subtitleExtractionTimeout,
+                    subtitleReportLimits))
         .hasMessageContaining("address");
   }
 

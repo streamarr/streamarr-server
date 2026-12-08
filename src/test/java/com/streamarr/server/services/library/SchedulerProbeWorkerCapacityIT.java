@@ -55,6 +55,7 @@ import com.streamarr.server.services.streaming.remote.ProbeDispatch;
 import com.streamarr.server.services.streaming.remote.ProbeRefusal;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
@@ -831,6 +832,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
             ProbeCapacityJdbcCustomization.builder()
                 .capacitySource(capacity)
                 .playbackProbeClaims(playbackProbeClaims)
+                .extractionCapacitySource(() -> SubtitleExtractionCapacity.NONE)
                 .probeSchedulerUpperLimit(threads)
                 .scanSchedulerUpperLimit(probeScheduling.keyframePacketScanSchedulerThreads())
                 .build());
@@ -852,6 +854,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
             .outcomes(outcomes)
             .packetScans(new CapturingKeyframePacketScanRequests())
             .bitrateScans(BitrateScanRequesters.none())
+            .eventPublisher(new CapturingEventPublisher())
             .transactionManager(transactionManager)
             .playbackProbeClaims(playbackProbeClaims)
             .build();

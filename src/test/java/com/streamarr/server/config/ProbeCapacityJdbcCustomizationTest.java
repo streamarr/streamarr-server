@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.fakes.MutableNanoClock;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -27,6 +29,7 @@ class ProbeCapacityJdbcCustomizationTest {
 
   private static final String PROBE_TABLE = JdbcTaskRepository.DEFAULT_TABLE_NAME;
   private static final String SCAN_TABLE = KeyframePacketScanScheduler.TABLE_NAME;
+  private static final String EXTRACTION_TABLE = SubtitleExtractionScheduledTasks.TABLE_NAME;
   private static final String CONDITION = " AND task_name = 'media-probe'";
   private static final int SCHEDULER_UPPER_LIMIT = 8;
   private static final Pattern BACKGROUND_LIMIT =
@@ -117,6 +120,56 @@ class ProbeCapacityJdbcCustomizationTest {
                 SCAN_TABLE, claimed, CONDITION, false));
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("extractionClaims")
+  @DisplayName(
+      "Should claim extractions up to the free subtitle extraction units when subtitle extractions"
+          + " are due")
+  void shouldClaimExtractionsUpToTheFreeSubtitleExtractionUnitsWhenSubtitleExtractionsAreDue(
+      ExtractionClaimCase claimCase) {
+    assertThat(
+            customization(ProbeCapacity.NONE, claimCase.capacity())
+                .createGenericSelectForUpdateQuery(
+                    EXTRACTION_TABLE, claimCase.limit(), CONDITION, true))
+        .isEqualTo(
+            genericLockAndFetch.createGenericSelectForUpdateQuery(
+                EXTRACTION_TABLE, claimCase.claimed(), CONDITION, true));
+  }
+
+  static Stream<ExtractionClaimCase> extractionClaims() {
+    return Stream.of(
+        ExtractionClaimCase.builder()
+            .description("one unit free and nothing in progress")
+            .limit(8)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(1).build())
+            .claimed(1)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("no unit is free")
+            .limit(8)
+            .capacity(SubtitleExtractionCapacity.builder().waitedAttempts(1).build())
+            .claimed(0)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("two claimed executions await a free unit")
+            .limit(6)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(2).build())
+            .claimed(0)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("two claimed executions wait for running attempts")
+            .limit(6)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(2).waitedAttempts(2).build())
+            .claimed(2)
+            .build(),
+        ExtractionClaimCase.builder()
+            .description("three units free and nothing in progress")
+            .limit(8)
+            .capacity(SubtitleExtractionCapacity.builder().freeUnits(3).build())
+            .claimed(3)
+            .build());
+  }
+
   @Test
   @DisplayName("Should keep the scheduler's limit when another scheduler claims from its own table")
   void shouldKeepTheSchedulersLimitWhenAnotherSchedulerClaimsFromItsOwnTable() {
@@ -130,8 +183,8 @@ class ProbeCapacityJdbcCustomizationTest {
 
   @Test
   @DisplayName(
-      "Should reject the customization when its capacity source or playback claims are missing")
-  void shouldRejectTheCustomizationWhenItsCapacitySourceOrPlaybackClaimsAreMissing() {
+      "Should reject the customization when a capacity source or the playback claims are missing")
+  void shouldRejectTheCustomizationWhenACapacitySourceOrThePlaybackClaimsAreMissing() {
     var capacity = ProbeCapacity.builder().build();
 
     assertThatNullPointerException()
@@ -145,6 +198,14 @@ class ProbeCapacityJdbcCustomizationTest {
         .isThrownBy(
             () -> ProbeCapacityJdbcCustomization.builder().capacitySource(() -> capacity).build())
         .withMessageContaining("playbackProbeClaims");
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                ProbeCapacityJdbcCustomization.builder()
+                    .capacitySource(() -> capacity)
+                    .playbackProbeClaims(playbackProbeClaims)
+                    .build())
+        .withMessageContaining("extractionCapacitySource");
   }
 
   @Test
@@ -178,12 +239,29 @@ class ProbeCapacityJdbcCustomizationTest {
   }
 
   private ProbeCapacityJdbcCustomization customization(ProbeCapacity capacity) {
+    return customization(capacity, SubtitleExtractionCapacity.NONE);
+  }
+
+  private ProbeCapacityJdbcCustomization customization(
+      ProbeCapacity capacity, SubtitleExtractionCapacity extractionCapacity) {
     return ProbeCapacityJdbcCustomization.builder()
         .capacitySource(() -> capacity)
         .playbackProbeClaims(playbackProbeClaims)
+        .extractionCapacitySource(() -> extractionCapacity)
         .probeSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
         .scanSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
+        .extractionSchedulerUpperLimit(SCHEDULER_UPPER_LIMIT)
         .build();
+  }
+
+  @Builder
+  record ExtractionClaimCase(
+      String description, int limit, SubtitleExtractionCapacity capacity, int claimed) {
+
+    @Override
+    public String toString() {
+      return description;
+    }
   }
 
   @Builder

@@ -74,7 +74,7 @@ class ProbeAttemptFailureIT extends AbstractProbeSchedulerIntegrationTest {
   void shouldRecordNoFailureAndKeepRetryingWhenTheAttemptIsCancelled() throws Exception {
     var request = requestUnchangedFiles(1).getFirst();
 
-    var client = runOnce(new ProbeCancelledException("Worker cancelled the probe"));
+    var client = runOnce(new ProbeCancelledException("The server stopped waiting for the probe"));
 
     assertThat(stateOf(request).failure()).isEmpty();
     assertThat(client.getScheduledExecution(instanceOf(request))).isPresent();

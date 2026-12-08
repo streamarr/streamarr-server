@@ -56,6 +56,11 @@ public final class BoundedTask<T> implements AutoCloseable {
     }
   }
 
+  /** Returns whether the task has finished, with a result or a failure. */
+  public boolean isDone() {
+    return result.isDone();
+  }
+
   /** Returns whether the task's thread is parked, for example waiting for a lock or a permit. */
   public boolean isWaiting() {
     var state = thread.getState();

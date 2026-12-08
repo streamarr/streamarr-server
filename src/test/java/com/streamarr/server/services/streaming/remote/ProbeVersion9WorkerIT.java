@@ -413,7 +413,6 @@ class ProbeVersion9WorkerIT extends AbstractIntegrationTest {
     var index = (int) Math.round(startSeconds / SEGMENT_SECONDS);
     executor.start(
         seek.sessionId(sessionId)
-            .seekPosition(index * SEGMENT_SECONDS)
             .startSequenceNumber(index)
             .readFromLastKeyframePresentingAtOrBefore(
                 index == 0
@@ -435,7 +434,6 @@ class ProbeVersion9WorkerIT extends AbstractIntegrationTest {
     return TranscodeRequest.builder()
         .sourcePath(source)
         .targetSegmentDuration(SEGMENT_SECONDS)
-        .framerate(probe.framerate())
         .width(probe.displayedSize().width())
         .height(probe.displayedSize().height())
         .bitrate(1_000_000)

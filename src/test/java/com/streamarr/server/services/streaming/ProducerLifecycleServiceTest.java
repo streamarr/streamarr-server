@@ -185,7 +185,7 @@ class ProducerLifecycleServiceTest {
         softly -> {
           softly.assertThat(playlist).contains(",FRAME-RATE=" + playlistRate);
           softly.assertThat(playlist).contains("avc1.64002A");
-          softly.assertThat(requests.getFirst().framerate()).hasValue(rate.toDouble());
+          softly.assertThat(requests.getFirst().outputFrameRate()).contains(rate);
           softly
               .assertThat(requests.getFirst().videoEncodeDecision().orElseThrow().codecString())
               .isEqualTo("avc1.64002A");
@@ -339,16 +339,11 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
 
-  @ParameterizedTest(name = "{0} → startNumber={1}, seek={2}")
+  @ParameterizedTest(name = "{0} → startNumber={1}")
   @DisplayName("Should resume with correct start number when segment name encodes an index")
-  @CsvSource({
-    "segment0.m4s, 0, 0",
-    "segment5.m4s, 5, 30",
-    "segment12.m4s, 12, 72",
-    "720p/segment3.m4s, 3, 18"
-  })
+  @CsvSource({"segment0.m4s, 0", "segment5.m4s, 5", "segment12.m4s, 12", "720p/segment3.m4s, 3"})
   void shouldResumeWithCorrectStartNumberWhenSegmentNameEncodesIndex(
-      String segmentName, int startNumber, int seekPosition) {
+      String segmentName, int startNumber) {
     var session = startedSession();
     suspendHandle(session);
 
@@ -359,7 +354,6 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
     var lastRequest = transcodeExecutor.getStartedRequests().getLast();
     assertThat(lastRequest.startSequenceNumber()).isEqualTo(startNumber);
-    assertThat(lastRequest.seekPosition()).isEqualTo(seekPosition);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(2);
   }
 
@@ -386,7 +380,6 @@ class ProducerLifecycleServiceTest {
 
     var lastRequest = transcodeExecutor.getStartedRequests().getLast();
     assertThat(lastRequest.startSequenceNumber()).isEqualTo(900);
-    assertThat(lastRequest.seekPosition()).isEqualTo(5400);
     assertThat(session.getHandle().orElseThrow().startSequenceNumber()).isEqualTo(900);
   }
 
@@ -401,7 +394,6 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
     var lastRequest = transcodeExecutor.getStartedRequests().getLast();
     assertThat(lastRequest.startSequenceNumber()).isZero();
-    assertThat(lastRequest.seekPosition()).isZero();
   }
 
   @Test
@@ -421,7 +413,6 @@ class ProducerLifecycleServiceTest {
             resumed -> {
               assertThat(resumed.variantLabel()).isEqualTo("480p");
               assertThat(resumed.startSequenceNumber()).isEqualTo(5);
-              assertThat(resumed.seekPosition()).isEqualTo(30);
               assertThat(resumed.attemptId()).isNotEqualTo(suspendedAttempt);
             });
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
@@ -445,7 +436,6 @@ class ProducerLifecycleServiceTest {
         .satisfies(
             relocated -> {
               assertThat(relocated.startSequenceNumber()).isEqualTo(40);
-              assertThat(relocated.seekPosition()).isEqualTo(240);
             });
   }
 
@@ -940,7 +930,6 @@ class ProducerLifecycleServiceTest {
     // The encoder started at segment50 and will never produce segment10.
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(3);
     var lastRequest = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(lastRequest.seekPosition()).isEqualTo(60);
     assertThat(lastRequest.startSequenceNumber()).isEqualTo(10);
   }
 
@@ -955,7 +944,6 @@ class ProducerLifecycleServiceTest {
     // Nothing near segment100 has been produced; waiting would stall the player.
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(2);
     var lastRequest = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(lastRequest.seekPosition()).isEqualTo(600);
     assertThat(lastRequest.startSequenceNumber()).isEqualTo(100);
   }
 
@@ -1364,7 +1352,6 @@ class ProducerLifecycleServiceTest {
     assertThat(handle.attemptId()).isNotEqualTo(deadAttempt);
     assertThat(handle.startSequenceNumber()).isEqualTo(2);
     var request = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(request.seekPosition()).isEqualTo(12);
     assertThat(request.startSequenceNumber()).isEqualTo(2);
     assertThat(request.attemptId()).isEqualTo(handle.attemptId());
   }
@@ -2495,7 +2482,6 @@ class ProducerLifecycleServiceTest {
     var relocated = transcodeExecutor.getStartedRequests().getLast();
     assertThat(first.exactSegmentStarts().orElseThrow().ticks()).hasSize(720);
     assertThat(relocated.startSequenceNumber()).isEqualTo(3);
-    assertThat(relocated.seekPosition()).isEqualTo(30);
     assertThat(relocated.keyframeSeekPosition()).hasValue(Duration.ofSeconds(30));
     assertThat(relocated.exactSegmentStarts()).isEqualTo(first.exactSegmentStarts());
   }

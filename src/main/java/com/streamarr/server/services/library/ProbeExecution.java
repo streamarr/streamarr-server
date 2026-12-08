@@ -13,6 +13,7 @@ import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -25,6 +26,7 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -48,6 +50,7 @@ public class ProbeExecution {
   private final MediaFileContainerInfoRepository outcomes;
   private final KeyframePacketScanRequests packetScans;
   private final BitrateScanRequester bitrateScans;
+  private final ApplicationEventPublisher eventPublisher;
   private final PlatformTransactionManager transactionManager;
   private final PlaybackProbeClaims playbackProbeClaims;
 
@@ -130,7 +133,8 @@ public class ProbeExecution {
   }
 
   // The scans are scheduled in the publication's transaction, so a stored outcome that needs a scan
-  // always has one.
+  // always has one. The outcome is announced there too; its subtitle extraction is requested once
+  // the publication commits.
   private void publish(
       ProbeTaskRequest request, SourceFileSnapshot observed, ProbeOutcome outcome) {
     var publication =
@@ -158,6 +162,8 @@ public class ProbeExecution {
               }
 
               bitrateScans.requestIfNeeded(request.mediaFileId(), request.filepathUri());
+              eventPublisher.publishEvent(
+                  new ProbeOutcomeStoredEvent(request.mediaFileId(), request.filepathUri()));
             });
   }
 

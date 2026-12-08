@@ -1,32 +1,20 @@
 package com.streamarr.server.domain.streaming;
 
-import java.util.Optional;
-import java.util.regex.Pattern;
 import lombok.NonNull;
 
 /**
- * The marks that an audio track's name gives it when no disposition does (ADR 0043): its title, or
- * its handler name when it has no title, marks a commentary or an audio description by a whole
- * word, whatever the case. A generic handler name, such as "SoundHandler", holds none of these
- * words.
+ * The marks that an audio track's written name gives it when no disposition does (ADR 0043): a
+ * whole word of the name, whatever its case, marks a commentary or an audio description. The
+ * written name is the title, or the handler name when the title is blank, unless the handler name
+ * is generic, such as "SoundHandler".
  */
 public final class AudioTrackMarks {
-
-  private static final Pattern COMMENTARY_OR_AUDIO_DESCRIPTION =
-      Pattern.compile(
-          "\\b(commentary|commentaire|kommentar|comentario|commento"
-              + "|audio description|descriptive|described|dvs|visually impaired)\\b",
-          Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
 
   private AudioTrackMarks() {}
 
   public static boolean isNamedCommentaryOrAudioDescription(@NonNull StreamInfo stream) {
-    return name(stream)
-        .filter(name -> COMMENTARY_OR_AUDIO_DESCRIPTION.matcher(name).find())
+    return WrittenNames.writtenName(stream)
+        .filter(name -> WrittenNames.isCommentary(name) || WrittenNames.isAudioDescription(name))
         .isPresent();
-  }
-
-  private static Optional<String> name(StreamInfo stream) {
-    return stream.title().or(stream::handlerName);
   }
 }

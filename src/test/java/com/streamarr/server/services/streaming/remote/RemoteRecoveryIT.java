@@ -475,7 +475,6 @@ class RemoteRecoveryIT {
         .sourcePath(mediaFile)
         .targetSegmentDuration(sessionTimeline.targetSegmentDurationSeconds())
         .mediaSegmentCount(sessionTimeline.mediaSegmentCount())
-        .framerate(OptionalDouble.of(24))
         .transcodeDecision(transcodeDecision(mode))
         .width(64)
         .height(36)

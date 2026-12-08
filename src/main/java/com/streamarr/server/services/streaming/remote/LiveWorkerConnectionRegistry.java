@@ -47,6 +47,7 @@ import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.TranscodeMode;
 import com.streamarr.transcode.v1.Uuid;
@@ -128,6 +129,8 @@ final class LiveWorkerConnectionRegistry {
   private final long probeCancellationTimeoutNanos;
   private final long startReportTimeoutNanos;
   private final ProbeReportLimits probeReportLimits;
+  private final SubtitleReportLimits subtitleReportLimits;
+  private final SubtitleExtractionAttempts subtitleExtractions;
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final Counter unknownJobAttemptReports;
@@ -157,6 +160,8 @@ final class LiveWorkerConnectionRegistry {
     probeCancellationTimeoutNanos = configuration.probeCancellationTimeout().toNanos();
     startReportTimeoutNanos = configuration.startReportTimeout().toNanos();
     probeReportLimits = configuration.probeReportLimits();
+    subtitleReportLimits = configuration.subtitleReportLimits();
+    subtitleExtractions = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
     initializationSegmentMismatches =
         Counter.builder(INITIALIZATION_SEGMENT_MISMATCH_METRIC)
             .description(
@@ -211,6 +216,8 @@ final class LiveWorkerConnectionRegistry {
         rollbackRegistration(workerId, connection, replaced);
         throw e;
       }
+
+      subtitleExtractions.connect(connection.workerSessionId(), registration, connection::trySend);
 
       abandonedJobs = replaced == null ? List.of() : replaced.abandonAllJobsWithoutWaiting();
     }
@@ -422,6 +429,35 @@ final class LiveWorkerConnectionRegistry {
 
   ProbeReportLimits probeReportLimits() {
     return probeReportLimits;
+  }
+
+  /** The subtitle extraction attempts of the worker sessions that this registry connects. */
+  SubtitleExtractionAttempts subtitleExtractions() {
+    return subtitleExtractions;
+  }
+
+  SubtitleReportLimits subtitleReportLimits() {
+    return subtitleReportLimits;
+  }
+
+  /**
+   * Decides whether a report call may report the subtitle extraction attempt that its metadata
+   * names: an attempt of the authenticated worker's live session that no other call reports.
+   */
+  SubtitleReportAdmission admitSubtitleReport(
+      UUID authenticatedWorkerId,
+      SubtitleExtractionAttemptReportMetadata metadata,
+      SubtitleExtractionAttempts.ReportCall reportCall) {
+    var connection = connections.get(authenticatedWorkerId);
+    if (connection == null
+        || !connection.isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker())) {
+      return new SubtitleReportAdmission.NotOwned();
+    }
+
+    return subtitleExtractions.admitReport(
+        connection.workerSessionId(),
+        fromProto(metadata.getSubtitleExtractionAttemptId()),
+        reportCall);
   }
 
   /**
@@ -1181,7 +1217,15 @@ final class LiveWorkerConnectionRegistry {
               .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
               .setKeyframeLimit(probeReportLimits.keyframeLimit())
               .setMeasuredKeyframeIntervalLimit(probeReportLimits.measuredKeyframeIntervalLimit())
-              .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes());
+              .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes())
+              .setSubtitleDocumentLengthLimitBytes(subtitleReportLimits.documentLengthLimitBytes())
+              .setSubtitleFontLengthLimitBytes(subtitleReportLimits.fontLengthLimitBytes())
+              .setSubtitleExtractionTrackLimit(SubtitleReportLimits.TRACK_LIMIT)
+              .setSubtitleReportDataLengthLimitBytes(SubtitleReportLimits.DATA_LENGTH_LIMIT_BYTES)
+              .setSubtitleFontFileNameLengthLimitBytes(
+                  SubtitleReportLimits.FONT_FILE_NAME_LENGTH_LIMIT_BYTES)
+              .setSubtitleFontMediaTypeLengthLimitBytes(
+                  SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
       synchronized (outbound) {
         responseObserver.onNext(
             EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
@@ -1685,11 +1729,11 @@ final class LiveWorkerConnectionRegistry {
           new RefusedCopyStart(fromProto(job.getStreamSessionId()), executionTargetId()));
     }
 
-    // The worker contract says that a replacement attempt with the same decision repeats an output
-    // mismatch on the same encoder backend, an invalid specification on every worker, a Dolby
-    // Vision conversion failure on the same picture, and a first segment that opened late on the
-    // same read of the source. Every attempt of a copy cuts the same keyframe-merged segments, so
-    // it repeats a segment over the cap too (ADR 0037).
+    // A replacement attempt with the same decision repeats an output mismatch on the same encoder
+    // backend, an invalid specification on every worker, a Dolby Vision conversion failure on the
+    // same picture, and a first segment that opened late on the same read of the source. Every
+    // attempt of a copy cuts the same keyframe-merged segments, so it repeats a segment over the
+    // cap too (ADR 0037).
     private static Optional<TranscodeFailure> terminalFailure(
         VariantJob job, JobAttemptFailed failed) {
       return switch (failed.getFailure()) {
@@ -1701,8 +1745,7 @@ final class LiveWorkerConnectionRegistry {
         case JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED -> segmentCapFailure(job);
         case JOB_ATTEMPT_FAILURE_FIRST_SEGMENT_OPENED_LATE ->
             Optional.of(TranscodeFailure.FIRST_SEGMENT_OPENED_LATE);
-        case JOB_ATTEMPT_FAILURE_COPIED_AUDIO_RAN_SHORT,
-            JOB_ATTEMPT_FAILURE_UNSPECIFIED,
+        case JOB_ATTEMPT_FAILURE_UNSPECIFIED,
             JOB_ATTEMPT_FAILURE_SOURCE_UNAVAILABLE,
             JOB_ATTEMPT_FAILURE_STARTUP_FAILED,
             JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED,
@@ -2037,6 +2080,7 @@ final class LiveWorkerConnectionRegistry {
       activeProbes
           .keySet()
           .forEach(attemptId -> failProbe(attemptId, "Worker session ended", WORKER_SESSION_ENDED));
+      subtitleExtractions.disconnect(workerSessionId);
       return drained;
     }
 

@@ -168,6 +168,8 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
 - If a comment has to defend fragile code, fix or encode the invariant instead — prefer tests and
   static enforcement over prose that can drift
 - Don't add javadoc/comments to code you didn't change
+- `.proto` files carry no comments. A field's name and type (`optional`, `oneof`, an enum) carry
+  its meaning, and its decisions live in ADRs and issues (`WorkerContractCommentTest`)
 
 ### Java Language
 - Leverage Lombok: `@Slf4j`, `@Builder`, `@Getter`, `@RequiredArgsConstructor`, etc.

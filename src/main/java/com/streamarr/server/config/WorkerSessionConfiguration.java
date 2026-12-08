@@ -1,9 +1,11 @@
 package com.streamarr.server.config;
 
+import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.WorkerSessionProperties;
 import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.ProbeReportLimits;
+import com.streamarr.server.services.streaming.remote.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.WorkerSessionKeepalive;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
@@ -16,14 +18,17 @@ import org.springframework.context.annotation.Configuration;
 
 @RequiredArgsConstructor
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(WorkerSessionProperties.class)
+@EnableConfigurationProperties({WorkerSessionProperties.class, SubtitleExtractionProperties.class})
 public class WorkerSessionConfiguration {
 
   private final ApplicationEventPublisher eventPublisher;
 
   @Bean(initMethod = "start", destroyMethod = "close")
   public WorkerSessionServer workerSessionServer(
-      WorkerSessionProperties properties, SegmentStore segmentStore, MeterRegistry meterRegistry) {
+      WorkerSessionProperties properties,
+      SubtitleExtractionProperties subtitleExtraction,
+      SegmentStore segmentStore,
+      MeterRegistry meterRegistry) {
     var configuration =
         WorkerSessionServerConfiguration.builder()
             .address(properties.address())
@@ -37,6 +42,12 @@ public class WorkerSessionConfiguration {
                 new WorkerSessionKeepalive(
                     properties.keepalive().time(), properties.keepalive().timeout()))
             .probeReportLimits(probeReportLimits(properties.probeReport()))
+            .subtitleExtractionTimeout(subtitleExtraction.timeout())
+            .subtitleReportLimits(
+                SubtitleReportLimits.builder()
+                    .documentLengthLimitBytes(subtitleExtraction.documentLengthLimitBytes())
+                    .fontLengthLimitBytes(subtitleExtraction.fontLengthLimitBytes())
+                    .build())
             .build();
     return WorkerSessionServer.builder()
         .configuration(configuration)

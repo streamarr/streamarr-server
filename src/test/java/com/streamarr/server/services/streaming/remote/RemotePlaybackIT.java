@@ -59,14 +59,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -269,7 +267,6 @@ class RemotePlaybackIT {
             .map(
                 decision ->
                     executableRequestBuilder(shared, mediaFile)
-                        .framerate(OptionalDouble.of(23.976))
                         .transcodeDecision(decision)
                         .readFromLastKeyframePresentingAtOrBefore(
                             decision.transcodeMode().copiesVideo()
@@ -284,30 +281,6 @@ class RemotePlaybackIT {
                 assertCommandPreservesDecision(command, request.transcodeDecision()));
   }
 
-  @Test
-  @DisplayName("Should launch a stream copy when the request has no frame rate")
-  void shouldLaunchAStreamCopyWhenTheRequestHasNoFrameRate() throws Exception {
-    var shared = commandCapturingWorker();
-    var mediaFile = copyTestClip(shared.mediaRoot().resolve("movie.mkv"));
-    var streamCopyModes = EnumSet.of(TranscodeMode.REMUX, TranscodeMode.AUDIO_TRANSCODE);
-    var requests =
-        supportedTranscodeDecisions().stream()
-            .filter(decision -> streamCopyModes.contains(decision.transcodeMode()))
-            .map(
-                decision ->
-                    executableRequestBuilder(shared, mediaFile)
-                        .framerate(OptionalDouble.empty())
-                        .transcodeDecision(decision)
-                        .build())
-            .toList();
-
-    var commands = launchedCommands(shared, requests);
-
-    assertThat(commands).hasSize(2);
-    commands.forEach(
-        (request, command) -> assertCommandPreservesDecision(command, request.transcodeDecision()));
-  }
-
   private TranscodeRequest.TranscodeRequestBuilder executableRequestBuilder(
       SharedWorker shared, Path mediaFile) {
     return TranscodeRequest.builder()
@@ -317,7 +290,6 @@ class RemotePlaybackIT {
         .width(1920)
         .height(720)
         .bitrate(2_500_000)
-        .seekPosition(12)
         .startSequenceNumber(3)
         .mediaSegmentCount(6)
         .variantLabel(StreamSession.defaultVariant())
@@ -446,7 +418,6 @@ class RemotePlaybackIT {
                 .sourcePath(mediaFile)
                 .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
                 .mediaSegmentCount(timeline.mediaSegmentCount())
-                .framerate(mediaProbe.framerate())
                 .transcodeDecision(decision)
                 .width(mediaProbe.width())
                 .height(mediaProbe.height())
@@ -538,7 +509,6 @@ class RemotePlaybackIT {
             .sourcePath(mediaFile)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
-            .framerate(mediaProbe.framerate())
             .transcodeDecision(decision)
             .width(mediaProbe.width())
             .height(mediaProbe.height())
@@ -757,7 +727,6 @@ class RemotePlaybackIT {
         .sourcePath(mediaFile)
         .targetSegmentDuration(CLIP_TIMELINE.targetSegmentDurationSeconds())
         .mediaSegmentCount(CLIP_TIMELINE.mediaSegmentCount())
-        .framerate(OptionalDouble.of(24))
         .transcodeDecision(transcodeDecision())
         .width(64)
         .height(36)
