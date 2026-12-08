@@ -18,12 +18,8 @@ public sealed interface ArtworkStepsOutcome {
   record Finished(long generation) implements ArtworkStepsOutcome {}
 
   /**
-   * A step failed in a way that may pass, or its result could not be stored. The step stays pending
-   * and runs again after {@code retryAfter} at the earliest, unless a library operation took over
-   * the request after the attempt started.
-   *
-   * @param libraryOperationId the library operation that waited for the request when the attempt
-   *     started, if any
+   * A step failed in a way that may pass, or its result could not be stored. It runs again after
+   * {@code retryAfter}, unless a library operation took over the request after the attempt started.
    */
   record Unfinished(
       long generation,

@@ -47,13 +47,9 @@ public class ArtworkRequestService {
   }
 
   /**
-   * Requests a target's primary artwork for the run, in the caller's transaction. A target whose
-   * stored images the run's refresh mode keeps needs no request, and its images count as skipped.
-   * Otherwise the request covers every image type: the steps keep the stored images that the mode
-   * keeps, which then count as saved, and the run waits for a result of every other image. A
-   * rollback withdraws the request from the run.
-   *
-   * @throws IllegalStateException if the run is closed to new requests
+   * Requests a target's primary artwork for the run in the caller's transaction, unless the refresh
+   * mode keeps every stored image. A rollback withdraws the request; a closed run throws {@link
+   * IllegalStateException}.
    */
   @Transactional
   public void requestPrimaryArtwork(ArtworkRun run, ArtworkSources artwork) {
