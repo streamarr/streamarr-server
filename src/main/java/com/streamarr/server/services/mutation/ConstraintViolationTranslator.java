@@ -7,10 +7,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 /**
- * Names the PostgreSQL constraint behind a write failure so a mutation can turn a race it lost (a
- * unique index, a deferred trigger) into the same typed rejection a pre-check would have given.
- * Keyed by constraint name on purpose: names are stable contracts in the migrations, messages are
- * not.
+ * Names the constraint behind a write failure, so a mutation that lost a race returns the typed
+ * rejection a pre-check would have. Keyed by constraint name: names are stable, messages are not.
  */
 @Component
 public class ConstraintViolationTranslator {

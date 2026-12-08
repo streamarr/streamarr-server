@@ -6,13 +6,9 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * The order in which every transaction inserts the rows of one credit table: ascending source id
- * compared with {@link String#compareTo}. {@link CreditService} fixes the order of the tables.
- *
- * <p>An {@code INSERT ... ON CONFLICT DO NOTHING} waits for any open transaction that inserted the
- * same source id. With one total order, a transaction only waits for a key above every key it
- * holds, so concurrent saves cannot form a wait-for cycle. Ordering in SQL must compare source ids
- * the same way, for example with {@code COLLATE "C"}, not with a database collation.
+ * Every transaction inserts one credit table's rows by ascending source id, so concurrent saves
+ * waiting on each other's ON CONFLICT keys cannot form a cycle. SQL that orders source ids must
+ * compare them like {@link String#compareTo}, such as with {@code COLLATE "C"}.
  */
 final class CreditInsertOrder {
 

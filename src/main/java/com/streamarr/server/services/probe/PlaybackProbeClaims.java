@@ -14,11 +14,9 @@ import lombok.NonNull;
 import org.springframework.stereotype.Component;
 
 /**
- * The probes that playback requests wait for, from the request until the scheduler claims the probe
- * and then until the probe's execution ends. Queue latency runs from the earliest still-waiting
- * playback request until the probe's execution starts. It includes scheduling delays and capacity
- * waits. Requests that stop waiting before execution starts contribute no sample. Queue latency
- * counts elapsed time, so a step of the system clock cannot distort or drop a sample.
+ * The probes playback requests wait for, until their executions end. Queue latency runs from the
+ * earliest waiting request to the execution's start in elapsed time; a request that stops waiting
+ * first contributes no sample.
  */
 @Component
 public class PlaybackProbeClaims {
