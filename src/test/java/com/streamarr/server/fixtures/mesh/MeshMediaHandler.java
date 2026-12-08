@@ -26,7 +26,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
@@ -119,7 +118,6 @@ final class MeshMediaHandler implements HttpHandler {
             .targetSegmentDuration(FIXTURE_TIMELINE.targetSegmentDurationSeconds())
             .mediaSegmentCount(FIXTURE_TIMELINE.mediaSegmentCount())
             .exactSegmentStarts(FIXTURE_TIMELINE.exactStarts())
-            .framerate(OptionalDouble.of(24))
             .build());
     try {
       return segments.awaitFirstDecodableMedia(sessionId);

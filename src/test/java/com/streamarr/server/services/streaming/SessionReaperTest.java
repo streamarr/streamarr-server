@@ -34,7 +34,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
-import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -415,9 +414,7 @@ class SessionReaperTest {
         TranscodeRequest.builder()
             .sessionId(session.getSessionId())
             .sourcePath(Path.of("/media/movie.mkv"))
-            .seekPosition(0)
             .targetSegmentDuration(6)
-            .framerate(OptionalDouble.of(24.0))
             .transcodeDecision(session.getTranscodeDecision())
             .width(1920)
             .height(1080)
@@ -481,9 +478,7 @@ class SessionReaperTest {
         TranscodeRequest.builder()
             .sessionId(session.getSessionId())
             .sourcePath(Path.of("/media/movie.mkv"))
-            .seekPosition(0)
             .targetSegmentDuration(6)
-            .framerate(OptionalDouble.of(24.0))
             .transcodeDecision(session.getTranscodeDecision())
             .width(1920)
             .height(1080)
@@ -495,9 +490,7 @@ class SessionReaperTest {
         TranscodeRequest.builder()
             .sessionId(session.getSessionId())
             .sourcePath(Path.of("/media/movie.mkv"))
-            .seekPosition(0)
             .targetSegmentDuration(6)
-            .framerate(OptionalDouble.of(24.0))
             .transcodeDecision(session.getTranscodeDecision())
             .width(1280)
             .height(720)

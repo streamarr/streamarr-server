@@ -668,7 +668,6 @@ class SegmentDeliveryCoordinatorTest {
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     var replacement = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(replacement.seekPosition()).isEqualTo(12);
     assertThat(replacement.startSequenceNumber()).isEqualTo(2);
     assertThat(replacement.variantLabel()).isEqualTo(StreamSession.defaultVariant());
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
@@ -933,7 +932,6 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(transcodeExecutor.getStartedTargets()).hasSize(targetedStartsBefore);
     var revival = transcodeExecutor.getStartedRequests().getLast();
     assertThat(revival.startSequenceNumber()).isEqualTo(50);
-    assertThat(revival.seekPosition()).isEqualTo(300);
   }
 
   @Test
@@ -1143,7 +1141,6 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     var replacement = transcodeExecutor.getStartedRequests().getLast();
     assertThat(replacement.startSequenceNumber()).isEqualTo(2);
-    assertThat(replacement.seekPosition()).isEqualTo(12);
   }
 
   @Test

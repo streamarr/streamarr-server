@@ -255,7 +255,6 @@ class CopiedTrackAudioStepIT {
             .sourcePath(source)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
-            .framerate(probe.framerate())
             .transcodeDecision(decision)
             .width(probe.width())
             .height(probe.height())
