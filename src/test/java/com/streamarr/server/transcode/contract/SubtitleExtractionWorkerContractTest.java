@@ -52,7 +52,6 @@ class SubtitleExtractionWorkerContractTest {
   // call (ADR 0062).
   private static final int TRACK_LIMIT = 256;
   private static final int REQUEST_LIMIT_BYTES = 131_072;
-  private static final int LARGEST_UINT32 = -1;
   private static final long LARGEST_UINT64 = -1L;
 
   @Test
@@ -142,11 +141,10 @@ class SubtitleExtractionWorkerContractTest {
   void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerListsTracksToExtract() {
     assertThat(wireShapes(SubtitleExtractionTrack.getDescriptor()))
         .containsExactly(
-            tuple("track_number", 1, "UINT32", "singular"),
-            tuple("stream_index", 2, "UINT32", "oneof track_source"),
-            tuple("subtitle_file", 3, MEDIA_SOURCE_REF_TYPE, "oneof track_source"),
-            tuple("language", 4, "STRING", "optional"),
-            tuple("right_to_left", 5, "BOOL", "singular"));
+            tuple("stream_index", 1, "UINT32", "oneof track_source"),
+            tuple("subtitle_file", 2, MEDIA_SOURCE_REF_TYPE, "oneof track_source"),
+            tuple("language", 3, "STRING", "optional"),
+            tuple("right_to_left", 4, "BOOL", "singular"));
   }
 
   @Test
@@ -213,7 +211,7 @@ class SubtitleExtractionWorkerContractTest {
             tuple("subtitle_extraction_attempt_id", 3, UUID_TYPE, "singular"));
     assertThat(wireShapes(SubtitleDocumentMetadata.getDescriptor()))
         .containsExactly(
-            tuple("track_number", 1, "UINT32", "singular"),
+            tuple("track_index", 1, "UINT32", "singular"),
             tuple("format", 2, SubtitleDocumentFormat.getDescriptor().getFullName(), "singular"),
             tuple("content_length_bytes", 3, "UINT64", "singular"));
     assertThat(wireShapes(ReportSubtitleExtractionAttemptResponse.getDescriptor()))
@@ -240,14 +238,13 @@ class SubtitleExtractionWorkerContractTest {
             tuple("tracks", 1, SubtitleTrackResult.getDescriptor().getFullName(), "repeated"));
     assertThat(wireShapes(SubtitleTrackResult.getDescriptor()))
         .containsExactly(
-            tuple("track_number", 1, "UINT32", "singular"),
             tuple(
                 "extracted",
-                2,
+                1,
                 ExtractedSubtitleTrack.getDescriptor().getFullName(),
                 "oneof outcome"),
             tuple(
-                "failure", 3, SubtitleTrackFailure.getDescriptor().getFullName(), "oneof outcome"));
+                "failure", 2, SubtitleTrackFailure.getDescriptor().getFullName(), "oneof outcome"));
   }
 
   @Test
@@ -339,7 +336,6 @@ class SubtitleExtractionWorkerContractTest {
   void shouldFitTheResultInOneRequestWhenEveryTrackOfTheLargestRequestReportsItsLongestResult() {
     var longestTrackResult =
         SubtitleTrackResult.newBuilder()
-            .setTrackNumber(LARGEST_UINT32)
             .setExtracted(
                 ExtractedSubtitleTrack.newBuilder()
                     .setCueCount(LARGEST_UINT64)

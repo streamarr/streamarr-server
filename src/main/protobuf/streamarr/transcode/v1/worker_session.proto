@@ -977,13 +977,12 @@ message SubtitleExtractionRequest {
 }
 
 message SubtitleExtractionTrack {
-  uint32 track_number = 1;
   oneof track_source {
-    uint32 stream_index = 2;
-    MediaSourceRef subtitle_file = 3;
+    uint32 stream_index = 1;
+    MediaSourceRef subtitle_file = 2;
   }
-  optional string language = 4;
-  bool right_to_left = 5;
+  optional string language = 3;
+  bool right_to_left = 4;
 }
 
 message CancelSubtitleExtractionCommand {
@@ -1009,7 +1008,7 @@ enum SubtitleDocumentFormat {
 }
 
 message SubtitleDocumentMetadata {
-  uint32 track_number = 1;
+  uint32 track_index = 1;
   SubtitleDocumentFormat format = 2;
   uint64 content_length_bytes = 3;
 }
@@ -1056,10 +1055,9 @@ message ExtractedSubtitleTrack {
 }
 
 message SubtitleTrackResult {
-  uint32 track_number = 1;
   oneof outcome {
-    ExtractedSubtitleTrack extracted = 2;
-    SubtitleTrackFailure failure = 3;
+    ExtractedSubtitleTrack extracted = 1;
+    SubtitleTrackFailure failure = 2;
   }
 }
 
