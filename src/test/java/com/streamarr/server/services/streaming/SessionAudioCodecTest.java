@@ -56,9 +56,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * The codec in which a stream session delivers its default audio track (ADR 0043). The server
  * copies the track when an audio capability entry for HLS covers it. Otherwise it encodes the track
- * to FLAC when a FLAC entry for HLS accepts the channel count of the FLAC layout, lossless and
- * lossy tracks alike, and otherwise to ADR 0050's E-AC-3, AC-3 or AAC. The job that the session
- * starts carries the decision.
+ * to FLAC when a FLAC entry for HLS accepts the channel count of the FLAC layout, or, for a track
+ * of 7 or more channels, accepts 6 or 7 channels (#503), lossless and lossy tracks alike, and
+ * otherwise to ADR 0050's E-AC-3, AC-3 or AAC. The job that the session starts carries the
+ * decision.
  *
  * <p>Each file holds H.264 video, which the client copies, and one 48 kHz audio track. A FLAC
  * encode counts 65 % of its PCM bitrate (#503).
@@ -254,40 +255,117 @@ class SessionAudioCodecTest {
             .build());
   }
 
-  // ADR 0043 encodes to FLAC only when a FLAC entry accepts the padded layout's channels: 8 for
-  // 7.0 and 7 for hexagonal. ADR 0105: wherever a 7.0 track cannot keep its seven channels, it
-  // encodes in 5.0, and E-AC-3 writes 6 channels in 5.1(side).
+  // #503: a FLAC entry of 6 or 7 channels takes a track of 7 or more channels in ADR 0105's layout
+  // under that maximum, as FLAC writes it: 5.1(side), or 5.0(side) for 7.0, which gains no
+  // low-frequency channel. That layout lacks some of the track's speakers, so the worker mixes them
+  // with ADR 0105's named matrix. Each 24-bit track counts 65 % of 48 kHz × 24 bits × the written
+  // channels.
   @ParameterizedTest(name = "{0}")
-  @MethodSource("paddedTracksOverTheFlacMaximum")
+  @MethodSource("tracksOf7OrMoreChannelsUnderAFlacMaximumOf6Or7")
   @DisplayName(
-      "Should take ADR 0050's encode when the padded FLAC layout holds more channels than the FLAC"
-          + " entry accepts")
-  void shouldTakeAdr0050sEncodeWhenThePaddedFlacLayoutHoldsMoreChannelsThanTheFlacEntryAccepts(
-      Eac3FallbackCase fallbackCase) {
+      "Should downmix to FLAC 5.1 or 5.0 when a FLAC entry of 6 or 7 channels caps a track of 7 or"
+          + " more")
+  void shouldDownmixToFlac51Or50WhenAFlacEntryOf6Or7ChannelsCapsATrackOf7OrMore(
+      CappedFlacCase cappedCase) {
+    createSession(
+        sessionFor(trueHd24Bit(cappedCase.track()), declaringFlacUpTo(cappedCase.flacMaximum())));
+
+    var audio = jobAudio();
+    assertFlacEncode(audio, cappedCase.flacLayout(), cappedCase.flacChannels());
+    assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, 24));
+    assertThat(audio.bitrate()).isEqualTo(cappedCase.bitrate());
+  }
+
+  static Stream<CappedFlacCase> tracksOf7OrMoreChannelsUnderAFlacMaximumOf6Or7() {
+    return Stream.of(
+        CappedFlacCase.builder()
+            .track(new TrackLayout("7.1", 8))
+            .flacMaximum(6)
+            .flacLayout("5.1(side)")
+            .flacChannels(6)
+            .bitrate(4_492_800L)
+            .build(),
+        CappedFlacCase.builder()
+            .track(new TrackLayout("7.1", 8))
+            .flacMaximum(7)
+            .flacLayout("5.1(side)")
+            .flacChannels(6)
+            .bitrate(4_492_800L)
+            .build(),
+        CappedFlacCase.builder()
+            .track(new TrackLayout("7.0", 7))
+            .flacMaximum(6)
+            .flacLayout("5.0(side)")
+            .flacChannels(5)
+            .bitrate(3_744_000L)
+            .build(),
+        CappedFlacCase.builder()
+            .track(new TrackLayout("7.0", 7))
+            .flacMaximum(7)
+            .flacLayout("5.0(side)")
+            .flacChannels(5)
+            .bitrate(3_744_000L)
+            .build(),
+        CappedFlacCase.builder()
+            .track(new TrackLayout("6.1", 7))
+            .flacMaximum(6)
+            .flacLayout("5.1(side)")
+            .flacChannels(6)
+            .bitrate(4_492_800L)
+            .build());
+  }
+
+  // #503 takes a FLAC downmix only of a track of 7 or more channels under a FLAC entry of 6 or 7.
+  // Under an entry of 5 or fewer, the lossy encode keeps at least as many channels. A capped FLAC
+  // encode of a 3- or 4-channel track can keep fewer channels than the lossy encode. Hexagonal and
+  // 4.0 pad to 6.1, which an entry of 6 refuses. ADR 0105: a 7.0 track that cannot keep its seven
+  // channels encodes in 5.0.
+  // ADR 0050's encode of a 3- or 4-channel default track is stereo.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tracksThatTheFlacEntryCapsWithoutAFlacDownmix")
+  @DisplayName(
+      "Should take ADR 0050's encode when the FLAC entry caps a track of 6 or fewer channels or"
+          + " accepts 5 or fewer")
+  void shouldTakeAdr0050sEncodeWhenTheFlacEntryCapsATrackOf6OrFewerChannelsOrAccepts5OrFewer(
+      LossyFallbackCase fallbackCase) {
     createSession(
         sessionFor(
             lossless24Bit(fallbackCase.track()), declaringFlacUpTo(fallbackCase.flacMaximum())));
 
     var audio = jobAudio();
     assertThat(audio.mode()).isEqualTo(AudioMode.TRANSCODE);
-    assertThat(audio.codec()).isEqualTo("eac3");
+    assertThat(audio.codec()).isEqualTo(fallbackCase.codec());
     assertThat(audio.channelLayout())
         .map(ChannelLayout::getFfmpegName)
-        .contains(fallbackCase.eac3Layout());
+        .contains(fallbackCase.layout());
     assertThat(audio.writtenSamples()).isEmpty();
   }
 
-  static Stream<Eac3FallbackCase> paddedTracksOverTheFlacMaximum() {
+  static Stream<LossyFallbackCase> tracksThatTheFlacEntryCapsWithoutAFlacDownmix() {
     return Stream.of(
-        Eac3FallbackCase.builder()
-            .track(new TrackLayout("7.0", 7))
-            .flacMaximum(7)
-            .eac3Layout("5.0(side)")
-            .build(),
-        Eac3FallbackCase.builder()
+        LossyFallbackCase.builder()
             .track(new TrackLayout("hexagonal", 6))
             .flacMaximum(6)
-            .eac3Layout("5.1(side)")
+            .codec("eac3")
+            .layout("5.1(side)")
+            .build(),
+        LossyFallbackCase.builder()
+            .track(new TrackLayout("4.0", 4))
+            .flacMaximum(6)
+            .codec("aac")
+            .layout("stereo")
+            .build(),
+        LossyFallbackCase.builder()
+            .track(new TrackLayout("7.1", 8))
+            .flacMaximum(5)
+            .codec("eac3")
+            .layout("5.1(side)")
+            .build(),
+        LossyFallbackCase.builder()
+            .track(new TrackLayout("7.0", 7))
+            .flacMaximum(5)
+            .codec("eac3")
+            .layout("5.0(side)")
             .build());
   }
 
@@ -424,8 +502,22 @@ class SessionAudioCodecTest {
   }
 
   @Builder
-  private record Eac3FallbackCase(
-      @NonNull TrackLayout track, int flacMaximum, @NonNull String eac3Layout) {
+  private record CappedFlacCase(
+      @NonNull TrackLayout track,
+      int flacMaximum,
+      @NonNull String flacLayout,
+      int flacChannels,
+      long bitrate) {
+
+    @Override
+    public String toString() {
+      return track.name() + " under a FLAC maximum of " + flacMaximum + " as " + flacLayout;
+    }
+  }
+
+  @Builder
+  private record LossyFallbackCase(
+      @NonNull TrackLayout track, int flacMaximum, @NonNull String codec, @NonNull String layout) {
 
     @Override
     public String toString() {
@@ -435,6 +527,10 @@ class SessionAudioCodecTest {
 
   private static StreamInfo.StreamInfoBuilder lossless24Bit(TrackLayout layout) {
     return track("pcm_s24le", layout.name(), layout.channels()).bitDepth(OptionalInt.of(24));
+  }
+
+  private static StreamInfo.StreamInfoBuilder trueHd24Bit(TrackLayout layout) {
+    return track("truehd", layout.name(), layout.channels()).bitDepth(OptionalInt.of(24));
   }
 
   // A 48 kHz audio track, its layout as probe version 7 stores it.

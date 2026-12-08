@@ -62,7 +62,8 @@ final class FlacLayouts {
         .isPresent();
   }
 
-  private static ChannelLayout downmixLayout(int channels) {
+  /** ADR 0105's layout for a FLAC encode that downmixes a track to this many channels. */
+  static ChannelLayout downmixLayout(int channels) {
     if (channels <= 1) {
       return ChannelLayout.MONO;
     }

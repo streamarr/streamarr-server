@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +61,7 @@ public final class HlsAudioEncodes {
   private static final int FOUR_CHANNELS = 4;
   private static final int FIVE_POINT_ZERO = 5;
   private static final int FIVE_POINT_ONE = 6;
+  private static final int SEVEN_CHANNELS = 7;
   // A 7.0 track has no low-frequency channel, so AAC, AC-3 and E-AC-3 encode it in 5.0: its four
   // surrounds fold into one pair (ADR 0050).
   private static final int SEVEN_POINT_ZERO_ENCODE_CHANNELS = FIVE_POINT_ZERO;
@@ -120,9 +122,11 @@ public final class HlsAudioEncodes {
   /**
    * The FLAC encode of the track's stream: the smallest FLAC layout that keeps every speaker, or
    * otherwise ADR 0105's downmix layout for the track's channel count ({@link FlacLayouts}), at the
-   * stream's sample rate and its written bit depth, counted at 65 % of its PCM bitrate (#503).
-   * Empty when no audio capability entry for HLS accepts that layout's channel count and the
-   * encode's frames, or when the probe knows no sample rate to count the encode by.
+   * stream's sample rate and its written bit depth, counted at 65 % of its PCM bitrate (#503). When
+   * that layout holds more channels than a FLAC entry of 6 or 7 accepts, a track of 7 or more
+   * channels downmixes to ADR 0105's layout under that maximum: FLAC's 5.1, or 5.0 for {@code 7.0}
+   * (#503). Empty when no audio capability entry for HLS accepts the written layout's channel count
+   * and the encode's frames, or when the probe knows no sample rate to count the encode by.
    */
   public static Optional<AudioDecision> flacEncode(
       @NonNull ClientCapabilityDeclaration declaration,
@@ -133,23 +137,26 @@ public final class HlsAudioEncodes {
       return Optional.empty();
     }
 
-    var layout = FlacLayouts.of(track);
-    var channels = layout.getChannels();
     var samples = new WrittenSamples(rate.getAsInt(), WrittenBitDepth.of(stream));
-    if (declaration.audio().stream()
-        .noneMatch(entry -> entry.acceptsHlsFlacEncode(channels, samples.flacFrameSamples()))) {
-      return Optional.empty();
-    }
-
-    return Optional.of(
-        AudioDecision.builder()
-            .mode(AudioMode.TRANSCODE)
-            .codec(FLAC)
-            .channels(channels)
-            .channelLayout(Optional.of(layout))
-            .writtenSamples(Optional.of(samples))
-            .bitrate(samples.unmeasuredBitrate(channels))
-            .build());
+    var frameSamples = samples.flacFrameSamples();
+    return declaration.audio().stream()
+        .flatMap(
+            entry ->
+                flacLayoutWithin(track, entry.maxChannels())
+                    .filter(
+                        layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
+                    .stream())
+        .max(Comparator.comparingInt(ChannelLayout::getChannels))
+        .map(
+            layout ->
+                AudioDecision.builder()
+                    .mode(AudioMode.TRANSCODE)
+                    .codec(FLAC)
+                    .channels(layout.getChannels())
+                    .channelLayout(Optional.of(layout))
+                    .writtenSamples(Optional.of(samples))
+                    .bitrate(samples.unmeasuredBitrate(layout.getChannels()))
+                    .build());
   }
 
   /** The AAC encode of the track, with at most two channels. */
@@ -177,6 +184,24 @@ public final class HlsAudioEncodes {
     }
 
     return Optional.of(transcode(codec, channels));
+  }
+
+  // A FLAC encode under a channel maximum writes the track's FLAC layout when it fits. Otherwise
+  // only a track of 7 or more channels under a maximum of 6 or 7 downmixes, to the channels that
+  // ADR 0105 keeps under that maximum (#503). Under a smaller maximum, the lossy encode keeps at
+  // least as many channels. A capped FLAC encode of a 3- or 4-channel track can keep fewer
+  // channels than the lossy encode.
+  private static Optional<ChannelLayout> flacLayoutWithin(AudioTrackChannels track, int maximum) {
+    var layout = FlacLayouts.of(track);
+    if (layout.getChannels() <= maximum) {
+      return Optional.of(layout);
+    }
+
+    if (track.count() < SEVEN_CHANNELS || maximum < FIVE_POINT_ONE) {
+      return Optional.empty();
+    }
+
+    return Optional.of(FlacLayouts.downmixLayout(channelsToEncode(track)));
   }
 
   private static Optional<AudioDecision> encodeInTheTracksOwnLayout(

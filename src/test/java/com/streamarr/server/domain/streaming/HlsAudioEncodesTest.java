@@ -448,14 +448,14 @@ class HlsAudioEncodesTest {
             .build());
   }
 
-  // ADR 0043: the server encodes the track to FLAC only if a FLAC entry accepts the channel count
-  // of the layout that the FLAC encode writes, padding included.
+  // #503: a FLAC entry that refuses the channel count of the track's FLAC layout, padding included,
+  // takes a FLAC downmix only of a track of 7 or more channels, and only when it accepts 6 or 7.
   @ParameterizedTest(name = "{0} under a FLAC maximum of {2}")
-  @CsvSource({"7.0, 7, 7", "2.1, 3, 5", "4.0, 4, 6", "hexagonal, 6, 6"})
+  @CsvSource({"7.0, 7, 5", "7.1, 8, 5", "2.1, 3, 5", "4.0, 4, 6", "hexagonal, 6, 6"})
   @DisplayName(
-      "Should name no FLAC encode when the FLAC layout holds more channels than any FLAC entry"
-          + " accepts")
-  void shouldNameNoFlacEncodeWhenTheFlacLayoutHoldsMoreChannelsThanAnyFlacEntryAccepts(
+      "Should name no FLAC encode when the FLAC entry caps a track of 6 or fewer channels or accepts"
+          + " 5 or fewer")
+  void shouldNameNoFlacEncodeWhenTheFlacEntryCapsATrackOf6OrFewerChannelsOrAccepts5OrFewer(
       String trackLayout, int trackChannels, int flacMaximum) {
     var track = new AudioTrackChannels(trackChannels, Optional.of(trackLayout));
 
