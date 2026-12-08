@@ -235,21 +235,6 @@ class RemoteProbeResultMapperTest {
         .hasMessage("The worker had no free unit of the probe's capacity when the probe arrived");
   }
 
-  // A worker drops the report of every probe that the server cancels, so none sends value 6.
-  @Test
-  @DisplayName(
-      "Should report a retryable temporary failure when a worker reports the retired cancelled"
-          + " failure")
-  void shouldReportARetryableTemporaryFailureWhenAWorkerReportsTheRetiredCancelledFailure() {
-    var mapper = new RemoteProbeResultMapper();
-    var report = reportOf(ProbeAttemptResult.newBuilder().setFailureValue(6).build());
-
-    assertThatThrownBy(() -> mapper.map(report))
-        .isInstanceOfSatisfying(
-            ProbeExecutionException.class,
-            exception -> assertThat(exception.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
-  }
-
   @ParameterizedTest
   @MethodSource("unspecifiedOutcomes")
   @DisplayName(
@@ -272,13 +257,17 @@ class RemoteProbeResultMapperTest {
         ProbeAttemptResult.newBuilder().setFailureValue(0).build());
   }
 
-  // A newer worker may report a failure that this server does not know yet.
-  @Test
+  // A newer worker may report a failure that this server does not know yet, and 6 is the retired
+  // cancelled failure.
+  @ParameterizedTest
+  @ValueSource(ints = {6, 999})
   @DisplayName(
-      "Should report a retryable temporary failure when the worker failure is unrecognized")
-  void shouldReportARetryableTemporaryFailureWhenTheWorkerFailureIsUnrecognized() {
+      "Should report a retryable temporary failure when the worker failure is unrecognized or"
+          + " retired")
+  void shouldReportARetryableTemporaryFailureWhenTheWorkerFailureIsUnrecognizedOrRetired(
+      int failure) {
     var mapper = new RemoteProbeResultMapper();
-    var report = reportOf(ProbeAttemptResult.newBuilder().setFailureValue(999).build());
+    var report = reportOf(ProbeAttemptResult.newBuilder().setFailureValue(failure).build());
 
     assertThatThrownBy(() -> mapper.map(report))
         .isNotInstanceOf(ProbeContractViolationException.class)
