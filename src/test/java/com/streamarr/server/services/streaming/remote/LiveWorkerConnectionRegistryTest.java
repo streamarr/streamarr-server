@@ -1709,8 +1709,9 @@ class LiveWorkerConnectionRegistryTest {
     registry.register(WORKER_ID, registration, collecting(responses));
     var target = runningTargetOf(registry);
     var jobAttemptId = UUID.randomUUID();
+    var otherJobAttemptId = UUID.randomUUID();
 
-    registry.yieldToSeek(target, Set.of(jobAttemptId), Duration.ofMillis(3_500));
+    registry.yieldToSeek(target, Set.of(jobAttemptId, otherJobAttemptId), Duration.ofMillis(3_500));
     registry.yieldToSeek(target, Set.of(), Duration.ofMillis(3_500));
 
     var yields =
@@ -1724,7 +1725,7 @@ class LiveWorkerConnectionRegistryTest {
             tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.PAUSE),
             tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.RESUME));
     assertThat(yields.getFirst().getPause().getJobAttemptIdsList())
-        .containsExactly(toProto(jobAttemptId));
+        .containsExactlyInAnyOrder(toProto(jobAttemptId), toProto(otherJobAttemptId));
     assertThat(yields.getFirst().getPause().getHoldLimit())
         .extracting(DurationOrBuilder::getSeconds, DurationOrBuilder::getNanos)
         .containsExactly(3L, 500_000_000);
@@ -1741,8 +1742,11 @@ class LiveWorkerConnectionRegistryTest {
     registry.register(WORKER_ID, registration, collecting(responses));
     var target = runningTargetOf(registry);
     var jobAttemptId = UUID.randomUUID();
+    var otherJobAttemptId = UUID.randomUUID();
 
-    registry.holdBack(target, Map.of(jobAttemptId, Duration.ofMillis(30_250)));
+    registry.holdBack(
+        target,
+        Map.of(jobAttemptId, Duration.ofMillis(30_250), otherJobAttemptId, Duration.ofSeconds(12)));
     registry.holdBack(target, Map.of());
 
     var holdBacks =
@@ -1760,7 +1764,9 @@ class LiveWorkerConnectionRegistryTest {
             HeldBackJobAttempt::getJobAttemptId,
             held -> held.getReleaseAfter().getSeconds(),
             held -> held.getReleaseAfter().getNanos())
-        .containsExactly(tuple(toProto(jobAttemptId), 30L, 250_000_000));
+        .containsExactlyInAnyOrder(
+            tuple(toProto(jobAttemptId), 30L, 250_000_000),
+            tuple(toProto(otherJobAttemptId), 12L, 0));
   }
 
   @Test
