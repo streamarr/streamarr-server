@@ -61,9 +61,10 @@ class WrittenSamplesTest {
     assertThat(new WrittenSamples(44_101, 16).unmeasuredBitrate(2)).isEqualTo(917_301L);
   }
 
-  // ADR 0043: the worker's FLAC frames hold the sample rate ÷ 20, rounded down.
+  // ADR 0043: the worker's FLAC frames hold the sample rate ÷ 20, rounded down. At 20 Hz, the
+  // lowest rate that the server counts, a frame holds one sample.
   @ParameterizedTest(name = "{0} Hz")
-  @CsvSource({"48000, 2400", "44100, 2205", "22050, 1102", "96000, 4800"})
+  @CsvSource({"48000, 2400", "44100, 2205", "22050, 1102", "96000, 4800", "20, 1"})
   @DisplayName(
       "Should hold a twentieth of a second of samples, rounded down, when the worker frames FLAC")
   void shouldHoldATwentiethOfASecondOfSamplesRoundedDownWhenTheWorkerFramesFlac(
