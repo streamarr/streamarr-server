@@ -238,67 +238,70 @@ class HlsAudioEncodesTest {
 
   // ADR 0043 and ADR 0105: a FLAC encode writes the smallest FLAC layout that keeps the most of the
   // track's speakers. The rows are FFmpeg 8.1's named layouts (`ffmpeg -layouts` in the pinned
-  // worker image), which the worker's SpeakerLayout reads too. Each group names the stage that the
-  // worker's ChannelStage then runs.
+  // worker image) and layouts that ffprobe lists as "N channels (A+B+...)", which the worker's
+  // SpeakerLayout reads too. Each group names the stage that the worker's ChannelStage then runs.
   @ParameterizedTest(name = "{0} as {2}")
   @CsvSource(
       delimiter = '|',
       textBlock =
           """
           # Unchanged: FLAC carries the track's layout.
-          mono           | 1  | mono
-          stereo         | 2  | stereo
-          3.0            | 3  | 3.0
-          quad           | 4  | quad
-          5.0(side)      | 5  | 5.0(side)
-          5.1(side)      | 6  | 5.1(side)
-          6.1            | 7  | 6.1
-          7.1            | 8  | 7.1
+          mono                      | 1  | mono
+          stereo                    | 2  | stereo
+          3.0                       | 3  | 3.0
+          quad                      | 4  | quad
+          5.0(side)                 | 5  | 5.0(side)
+          5.1(side)                 | 6  | 5.1(side)
+          6.1                       | 7  | 6.1
+          7.1                       | 8  | 7.1
           # Rename: channelmap moves the surround pair between the sides and the back.
-          quad(side)     | 4  | quad
-          5.0            | 5  | 5.0(side)
-          5.1            | 6  | 5.1(side)
-          6.1(back)      | 7  | 6.1
+          quad(side)                | 4  | quad
+          5.0                       | 5  | 5.0(side)
+          5.1                       | 6  | 5.1(side)
+          6.1(back)                 | 7  | 6.1
           # Pad: pan keeps every channel in place and writes silence in the added ones.
-          2.1            | 3  | 5.1(side)
-          3.1            | 4  | 5.1(side)
-          3.0(back)      | 3  | 6.1
-          4.0            | 4  | 6.1
-          4.1            | 5  | 6.1
-          6.0            | 6  | 6.1
-          7.0            | 7  | 7.1
-          # Rename and pad: the back pair moves to the sides, the back centre stays, the LFE is silent.
-          hexagonal      | 6  | 6.1
+          2.1                       | 3  | 5.1(side)
+          3.1                       | 4  | 5.1(side)
+          3.0(back)                 | 3  | 6.1
+          4.0                       | 4  | 6.1
+          4.1                       | 5  | 6.1
+          6.0                       | 6  | 6.1
+          7.0                       | 7  | 7.1
+          # Rename and pad: the back pair moves to the sides, and the added channels are silent.
+          hexagonal                 | 6  | 6.1
+          4 channels (FC+LFE+BL+BR) | 4  | 5.1(side)
           # Downmix: ADR 0105's matrix folds the front-of-centre, wide, height and second
           # low-frequency speakers, which no FLAC layout holds, into the kept speakers.
-          6.0(front)     | 6  | quad
-          6.1(front)     | 7  | 5.1(side)
-          7.0(front)     | 7  | 5.0(side)
-          7.1(wide)      | 8  | 5.1(side)
-          7.1(wide-side) | 8  | 5.1(side)
-          3.1.2          | 6  | 5.1(side)
-          5.1.2          | 8  | 5.1(side)
-          5.1.2(back)    | 8  | 5.1(side)
-          cube           | 8  | quad
-          5.1.4          | 10 | 5.1(side)
-          7.1.2          | 10 | 7.1
-          7.1.4          | 12 | 7.1
-          7.2.3          | 12 | 7.1
-          9.1.4          | 14 | 7.1
-          9.1.6          | 16 | 7.1
+          6.0(front)                | 6  | quad
+          6.1(front)                | 7  | 5.1(side)
+          7.0(front)                | 7  | 5.0(side)
+          7.1(wide)                 | 8  | 5.1(side)
+          7.1(wide-side)            | 8  | 5.1(side)
+          3.1.2                     | 6  | 5.1(side)
+          5.1.2                     | 8  | 5.1(side)
+          5.1.2(back)               | 8  | 5.1(side)
+          cube                      | 8  | quad
+          5.1.4                     | 10 | 5.1(side)
+          7.1.2                     | 10 | 7.1
+          7.1.4                     | 12 | 7.1
+          7.2.3                     | 12 | 7.1
+          9.1.4                     | 14 | 7.1
+          9.1.6                     | 16 | 7.1
+          3 channels (FL+FR+TFL)    | 3  | stereo
           # Downmix: nine speakers that FLAC holds do not fit in 7.1, so the back centre folds into
           # the side pair.
-          octagonal      | 8  | 7.1
-          hexadecagonal  | 16 | 7.1
-          22.2           | 24 | 7.1
+          octagonal                 | 8  | 7.1
+          hexadecagonal             | 16 | 7.1
+          22.2                      | 24 | 7.1
           # Downmix: a pair that no FLAC layout holds stays a pair.
-          binaural       | 2  | stereo
-          downmix        | 2  | stereo
+          binaural                  | 2  | stereo
+          downmix                   | 2  | stereo
+          2 channels (FLC+FRC)      | 2  | stereo
           """)
   @DisplayName(
       "Should write the smallest FLAC layout that keeps the most of the track's speakers when"
-          + " ffprobe names the track's layout")
-  void shouldWriteTheSmallestFlacLayoutThatKeepsTheMostOfTheTracksSpeakersWhenFfprobeNamesIt(
+          + " ffprobe names the track's speakers")
+  void shouldWriteTheSmallestFlacLayoutThatKeepsTheMostOfTheTracksSpeakersWhenFfprobeNamesThem(
       String trackLayout, int trackChannels, String flacLayout) {
     var track = new AudioTrackChannels(trackChannels, Optional.of(trackLayout));
 
@@ -335,29 +338,6 @@ class HlsAudioEncodesTest {
         .as("FFmpeg's speakers of %s", flacLayout)
         .containsAll(speakers)
         .hasSizeGreaterThan(speakers.size());
-  }
-
-  // ffprobe lists the speakers of a layout that has no name, as the worker's SpeakerLayout reads
-  // it.
-  @ParameterizedTest(name = "{1} as {2}")
-  @CsvSource(
-      delimiter = '|',
-      textBlock =
-          """
-          3 | 3 channels (FL+FR+TFL)   | stereo
-          4 | 4 channels (FC+LFE+BL+BR) | 5.1(side)
-          2 | 2 channels (FLC+FRC)     | stereo
-          """)
-  @DisplayName(
-      "Should write the smallest FLAC layout that keeps the most of the listed speakers when ffprobe"
-          + " lists the track's speakers")
-  void shouldWriteTheSmallestFlacLayoutThatKeepsTheMostOfTheListedSpeakersWhenFfprobeListsThem(
-      int trackChannels, String trackLayout, String flacLayout) {
-    var track = new AudioTrackChannels(trackChannels, Optional.of(trackLayout));
-
-    var encode = HlsAudioEncodes.flacEncode(flacIn71(), track, pcm24Bit()).orElseThrow();
-
-    assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
   }
 
   // FFmpeg decodes a stream without a layout in its default layout for the channel count, the first
