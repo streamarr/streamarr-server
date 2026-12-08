@@ -67,6 +67,15 @@ class SubtitleDocumentStoreTest {
   }
 
   @Test
+  @DisplayName("Should fail rather than read nothing when the media file's folder is a file")
+  void shouldFailRatherThanReadNothingWhenTheMediaFilesFolderIsAFile() throws IOException {
+    Files.writeString(storagePath.resolve(mediaFileId.toString()), "not a folder");
+    var file = new SubtitleAttemptFile.WebVttDocument(0);
+
+    assertThatThrownBy(() -> store.open(attempt, file)).isInstanceOf(UncheckedIOException.class);
+  }
+
+  @Test
   @DisplayName("Should keep each document and font apart when they share a number")
   void shouldKeepEachDocumentAndFontApartWhenTheyShareANumber() throws IOException {
     var webVtt = new SubtitleAttemptFile.WebVttDocument(3);
@@ -174,6 +183,14 @@ class SubtitleDocumentStoreTest {
     store.deleteAttempt(attempt);
 
     assertThat(attemptFolderPath(attempt)).doesNotExist();
+  }
+
+  @Test
+  @DisplayName("Should fail rather than delete nothing when the media file's folder is a file")
+  void shouldFailRatherThanDeleteNothingWhenTheMediaFilesFolderIsAFile() throws IOException {
+    Files.writeString(storagePath.resolve(mediaFileId.toString()), "not a folder");
+
+    assertThatThrownBy(() -> store.deleteAttempt(attempt)).isInstanceOf(UncheckedIOException.class);
   }
 
   @Test
