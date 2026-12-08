@@ -7,6 +7,7 @@ import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.streamarr.server.config.persistence.SecurityAuditActorSource;
 import com.streamarr.server.domain.audit.AuditActor;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -124,7 +125,7 @@ class ProbeSchedulingConfigurationTest {
     // One of the scan scheduler's sixteen threads runs a scan that no worker runs yet.
     assertThat(
             customization.createGenericSelectForUpdateQuery(
-                KeyframePacketScanScheduler.TABLE_NAME, 15, "", false))
+                KeyframeScanScheduledTasks.TABLE_NAME, 15, "", false))
         .endsWith(" LIMIT 0");
   }
 
@@ -161,7 +162,7 @@ class ProbeSchedulingConfigurationTest {
 
     assertThat(
             customization.createGenericSelectForUpdateQuery(
-                KeyframePacketScanScheduler.TABLE_NAME, 1, "", false))
+                KeyframeScanScheduledTasks.TABLE_NAME, 1, "", false))
         .endsWith(" LIMIT 1");
   }
 

@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
@@ -639,7 +640,7 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
             .getExecution()
             .taskInstance
             .getTaskName()
-            .equals(KeyframePacketScanTask.NAME)) {
+            .equals(KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME)) {
           scanCompletions.add(executionComplete);
         }
       }
@@ -652,13 +653,14 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
 
   private int scheduledScans() {
     return dsl.fetchCount(
-        DSL.table(KeyframePacketScanScheduler.TABLE_NAME),
-        DSL.field("task_name", String.class).eq(KeyframePacketScanTask.NAME));
+        DSL.table(KeyframeScanScheduledTasks.TABLE_NAME),
+        DSL.field("task_name", String.class)
+            .eq(KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME));
   }
 
   // Stands in for the retry delay elapsing.
   private void retryPendingScansNow() {
-    dsl.update(DSL.table(KeyframePacketScanScheduler.TABLE_NAME))
+    dsl.update(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
         .set(DSL.field("execution_time", Instant.class), Instant.now())
         .where(DSL.field("picked", Boolean.class).isFalse())
         .execute();
@@ -666,8 +668,10 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
 
   private Instant pendingScanExecutionTime() {
     return dsl.select(DSL.field("execution_time", Instant.class))
-        .from(DSL.table(KeyframePacketScanScheduler.TABLE_NAME))
-        .where(DSL.field("task_name", String.class).eq(KeyframePacketScanTask.NAME))
+        .from(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
+        .where(
+            DSL.field("task_name", String.class)
+                .eq(KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME))
         .and(DSL.field("picked", Boolean.class).isFalse())
         .and(DSL.coalesce(DSL.field("consecutive_failures", Integer.class), 0).eq(0))
         .fetchSingle()

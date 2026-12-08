@@ -7,17 +7,15 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.kagkarlsson.scheduler.task.Priority;
 import com.streamarr.server.AbstractIntegrationTest;
-import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.BitrateScanPriority;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.domain.task.KeyframePacketScanTaskRequest;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.services.library.BitrateScanRequests;
-import com.streamarr.server.services.library.BitrateScanTask;
 import com.streamarr.server.services.library.KeyframePacketScanRequests;
-import com.streamarr.server.services.library.KeyframePacketScanTask;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -48,7 +46,7 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
 
   private static final long BOUND_SECONDS = 15;
   private static final Table<?> SCAN_TABLE =
-      DSL.table(DSL.name(KeyframePacketScanScheduler.TABLE_NAME));
+      DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME));
   private static final Field<String> TASK_NAME = DSL.field(DSL.name("task_name"), String.class);
   private static final Field<String> TASK_INSTANCE =
       DSL.field(DSL.name("task_instance"), String.class);
@@ -149,12 +147,15 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
         .extracting(row -> tuple(row.value1(), row.value2(), row.value3()))
         .containsExactlyInAnyOrder(
             tuple(
-                BitrateScanTask.NAME,
+                KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME,
                 mediaFileId.toString(),
                 BitrateScanPriority.COPIED_BY_STREAM_SESSION.value()),
-            tuple(KeyframePacketScanTask.NAME, mediaFileId.toString(), Priority.MEDIUM),
             tuple(
-                BitrateScanTask.NAME,
+                KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME,
+                mediaFileId.toString(),
+                Priority.MEDIUM),
+            tuple(
+                KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME,
                 otherFileId.toString(),
                 BitrateScanPriority.PROBED_BITRATE.value()));
   }
@@ -171,7 +172,8 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
     assertThat(raised).isFalse();
     assertThat(dsl.select(TASK_NAME, PRIORITY).from(SCAN_TABLE).fetch())
         .extracting(row -> tuple(row.value1(), row.value2()))
-        .containsExactly(tuple(KeyframePacketScanTask.NAME, Priority.MEDIUM));
+        .containsExactly(
+            tuple(KeyframeScanScheduledTasks.KEYFRAME_PACKET_SCAN_TASK_NAME, Priority.MEDIUM));
   }
 
   @Test
@@ -191,7 +193,7 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
       completion.setAutoCommit(false);
       try (var reschedule = completion.prepareStatement(RESCHEDULE)) {
         reschedule.setTimestamp(1, Timestamp.from(nextChunkAt));
-        reschedule.setString(2, BitrateScanTask.NAME);
+        reschedule.setString(2, KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME);
         reschedule.setString(3, mediaFileId.toString());
         assertThat(reschedule.executeUpdate()).isOne();
       }
@@ -224,7 +226,7 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
         var observer = dataSource.getConnection()) {
       completion.setAutoCommit(false);
       try (var remove = completion.prepareStatement(REMOVE)) {
-        remove.setString(1, BitrateScanTask.NAME);
+        remove.setString(1, KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME);
         remove.setString(2, mediaFileId.toString());
         assertThat(remove.executeUpdate()).isOne();
       }
@@ -285,7 +287,7 @@ class JooqBitrateScanPriorityRepositoryIT extends AbstractIntegrationTest {
   private StoredScan bitrateScanOf(UUID mediaFileId) {
     return dsl.select(PRIORITY, EXECUTION_TIME, CONSECUTIVE_FAILURES, VERSION, TASK_DATA)
         .from(SCAN_TABLE)
-        .where(TASK_NAME.eq(BitrateScanTask.NAME))
+        .where(TASK_NAME.eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
         .and(TASK_INSTANCE.eq(mediaFileId.toString()))
         .fetchSingle(
             row ->

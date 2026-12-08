@@ -35,6 +35,7 @@ import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
@@ -754,7 +755,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
             .getExecution()
             .taskInstance
             .getTaskName()
-            .equals(BitrateScanTask.NAME)) {
+            .equals(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME)) {
           chunkCompletions.add(executionComplete);
         }
       }
@@ -869,8 +870,10 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
   private List<Integer> scheduledScanPriorities() {
     return dsl.select(DSL.field("priority", Integer.class))
-        .from(DSL.table(KeyframePacketScanScheduler.TABLE_NAME))
-        .where(DSL.field("task_name", String.class).eq(BitrateScanTask.NAME))
+        .from(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
+        .where(
+            DSL.field("task_name", String.class)
+                .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
         .fetch(DSL.field("priority", Integer.class));
   }
 
@@ -893,8 +896,10 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   private PendingScan pendingScan() {
     var row =
         dsl.select(DSL.field("execution_time", Instant.class), DSL.field("task_data", byte[].class))
-            .from(DSL.table(KeyframePacketScanScheduler.TABLE_NAME))
-            .where(DSL.field("task_name", String.class).eq(BitrateScanTask.NAME))
+            .from(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
+            .where(
+                DSL.field("task_name", String.class)
+                    .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
             .and(DSL.field("picked", Boolean.class).isFalse())
             .fetchSingle();
     return new PendingScan(
@@ -906,8 +911,9 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
   private void replacePendingScan(UnaryOperator<BitrateScanTaskRequest> change) {
     var data = DSL.field("task_data", byte[].class);
-    var table = DSL.table(KeyframePacketScanScheduler.TABLE_NAME);
-    var taskName = DSL.field("task_name", String.class).eq(BitrateScanTask.NAME);
+    var table = DSL.table(KeyframeScanScheduledTasks.TABLE_NAME);
+    var taskName =
+        DSL.field("task_name", String.class).eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME);
     var pending =
         taskDataSerializer.deserialize(
             BitrateScanTaskRequest.class,
@@ -920,7 +926,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
   // Stands in for the retry delay elapsing.
   private void retryPendingScansNow() {
-    dsl.update(DSL.table(KeyframePacketScanScheduler.TABLE_NAME))
+    dsl.update(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
         .set(DSL.field("execution_time", Instant.class), Instant.now())
         .where(DSL.field("picked", Boolean.class).isFalse())
         .execute();

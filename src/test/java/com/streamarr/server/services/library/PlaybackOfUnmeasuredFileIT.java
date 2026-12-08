@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.task.BitrateScanPriority;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -383,8 +384,10 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
 
   private int bitrateScanPriorityOf(ProbeTaskRequest file) {
     return dsl.select(DSL.field(DSL.name("priority"), Integer.class))
-        .from(DSL.table(DSL.name(KeyframePacketScanScheduler.TABLE_NAME)))
-        .where(DSL.field(DSL.name("task_name"), String.class).eq(BitrateScanTask.NAME))
+        .from(DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME)))
+        .where(
+            DSL.field(DSL.name("task_name"), String.class)
+                .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
         .and(DSL.field(DSL.name("task_instance"), String.class).eq(file.mediaFileId().toString()))
         .fetchSingle()
         .value1();
@@ -393,7 +396,7 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
   private static void lockBitrateScan(Connection holder, ProbeTaskRequest file)
       throws SQLException {
     try (var lock = holder.prepareStatement(LOCK_BITRATE_SCAN)) {
-      lock.setString(1, BitrateScanTask.NAME);
+      lock.setString(1, KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME);
       lock.setString(2, file.mediaFileId().toString());
       try (var rows = lock.executeQuery()) {
         assertThat(rows.next()).as("The file has a bitrate scan").isTrue();
@@ -460,7 +463,7 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
 
   private int waitingScans() {
     return dsl.fetchCount(
-        DSL.table(DSL.name(KeyframePacketScanScheduler.TABLE_NAME)),
+        DSL.table(DSL.name(KeyframeScanScheduledTasks.TABLE_NAME)),
         DSL.field(DSL.name("picked"), Boolean.class).isFalse());
   }
 
