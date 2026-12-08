@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -47,6 +48,9 @@ import tools.jackson.databind.ObjectMapper;
 @Tag("PrometheusComposeTest")
 @DisplayName("Compose metrics export integration tests")
 @ContextConfiguration(initializers = ComposeMetricsExportIT.ComposeServerEnvironment.class)
+// The context exports metrics to a Prometheus that stops with the class. A cached context would
+// keep exporting every ten seconds, and each export reads a gauge that queries the database.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ComposeMetricsExportIT extends AbstractIntegrationTest {
 
   private static final String COMPOSE_PROMETHEUS_ADDRESS = "http://prometheus:9090";
