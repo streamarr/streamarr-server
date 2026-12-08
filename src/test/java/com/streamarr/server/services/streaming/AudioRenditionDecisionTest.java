@@ -321,9 +321,10 @@ class AudioRenditionDecisionTest {
 
   @Test
   @DisplayName(
-      "Should keep the copy of an early-ending default track when the session's codec has no"
-          + " encode")
-  void shouldKeepTheCopyOfAnEarlyEndingDefaultTrackWhenTheSessionsCodecHasNoEncode() {
+      "Should multiplex the session's audio when the copied default track ends early and the"
+          + " session's codec has no encode")
+  void
+      shouldMultiplexTheSessionsAudioWhenTheCopiedDefaultTrackEndsEarlyAndTheSessionsCodecHasNoEncode() {
     var session =
         rig.createSession(
             sessionWith(
@@ -334,8 +335,39 @@ class AudioRenditionDecisionTest {
                 .videoEnd(Optional.of(MEDIA_END))
                 .declaration(declaring(upTo(AudioCodec.OPUS, 2))));
 
-    assertThat(plannedAudio(session).renditions())
-        .containsExactly(Delivered.copied(1, "opus", 2), Delivered.copied(2, "opus", 2));
+    assertThat(session.getTranscodeDecision().audioDecision().mode()).isEqualTo(AudioMode.COPY);
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+  }
+
+  // The worker frames FLAC in a twentieth of a second, 2,400 samples at 48 kHz.
+  @Test
+  @DisplayName(
+      "Should multiplex the session's audio when the copied FLAC default track ends early and the"
+          + " FLAC entry refuses the server's FLAC frames")
+  void
+      shouldMultiplexTheSessionsAudioWhenTheCopiedFlacDefaultTrackEndsEarlyAndTheFlacEntryRefusesTheServersFlacFrames() {
+    var flacEntry =
+        audioEntryBuilder(AudioCodec.FLAC)
+            .maxChannels(8)
+            .minBlockSize(OptionalInt.of(4_096))
+            .build();
+
+    var session =
+        rig.createSession(
+            sessionWith(
+                    flacWithBlocksOf(4_096, SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    flacWithBlocksOf(4_096, SURROUND)
+                        .language(Optional.of("fre"))
+                        .endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(flacEntry)));
+
+    assertThat(session.getTranscodeDecision().audioDecision().mode()).isEqualTo(AudioMode.COPY);
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
   }
 
   @Test
@@ -438,6 +470,32 @@ class AudioRenditionDecisionTest {
                 .defaultTrack(1)
                 .renditions(List.of(Delivered.copied(1, "ac3", 6)))
                 .build());
+  }
+
+  @Test
+  @DisplayName("Should multiplex the session's audio when the file's only audio track is dependent")
+  void shouldMultiplexTheSessionsAudioWhenTheFilesOnlyAudioTrackIsDependent() {
+    var session =
+        rig.createSession(
+            sessionWith(dependentEac3Stereo()).declaration(declaring(upTo(AudioCodec.EAC3, 6))));
+
+    assertThat(session.getTranscodeDecision().audioDecision().mode()).isNotEqualTo(AudioMode.NONE);
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+  }
+
+  @Test
+  @DisplayName("Should multiplex the session's audio when the viewer chooses a dependent track")
+  void shouldMultiplexTheSessionsAudioWhenTheViewerChoosesADependentTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(english("eac3", SURROUND).isDefault(true), dependentEac3Stereo())
+                .declaration(declaring(upTo(AudioCodec.EAC3, 6)))
+                .audioTrackPosition(OptionalInt.of(1)));
+
+    assertThat(session.getTranscodeDecision().audioDecision().mode()).isNotEqualTo(AudioMode.NONE);
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
   }
 
   @Test
@@ -596,6 +654,11 @@ class AudioRenditionDecisionTest {
   private static StreamInfo.StreamInfoBuilder track(
       String language, String codec, TrackLayout layout) {
     return english(codec, layout).language(Optional.of(language));
+  }
+
+  private static StreamInfo.StreamInfoBuilder dependentEac3Stereo() {
+    return english("eac3", STEREO)
+        .audioProperties(Optional.of(marked(STEREO).dependent(true).build()));
   }
 
   private static StreamInfo.StreamInfoBuilder dtsCore() {

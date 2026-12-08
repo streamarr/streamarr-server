@@ -22,7 +22,9 @@ import lombok.NonNull;
  * Plans a stream session's audio renditions when a connected worker delivers them (ADR 0043): one
  * for each audio track that is not dependent, in stream order, copied in the session's codec or
  * encoded to it. A track that ends too late for the session, or that no copy or encode in the
- * session's codec delivers, becomes a replacement audio track instead.
+ * session's codec delivers, becomes a replacement audio track instead. A session with audio stays
+ * multiplexed when its default track is dependent, or when the copied default track ends early and
+ * the session's codec has no encode for it.
  */
 final class AudioRenditionPlanner {
 
@@ -35,6 +37,11 @@ final class AudioRenditionPlanner {
 
     var source = plan.source();
     var defaultTrack = source.audioStreams().getFirst();
+    var defaultRendition = defaultRendition(plan, source, defaultTrack);
+    if (defaultRendition.isEmpty()) {
+      return new SessionAudioDelivery.Multiplexed();
+    }
+
     var renditions = new ArrayList<AudioRendition>();
     var replacementAudioTracks = new ArrayList<Integer>();
     for (var track : source.audioStreamsInStreamOrder()) {
@@ -43,8 +50,7 @@ final class AudioRenditionPlanner {
       }
 
       if (track.index() == defaultTrack.index()) {
-        renditions.add(
-            new AudioRendition(track.index(), defaultRendition(plan, source, defaultTrack)));
+        renditions.add(new AudioRendition(defaultTrack.index(), defaultRendition.get()));
         continue;
       }
 
@@ -69,14 +75,21 @@ final class AudioRenditionPlanner {
         .build();
   }
 
-  private static AudioDecision defaultRendition(
+  // Empty for a dependent default track, and for a copy of the default track that ends early when
+  // no encode in the session's codec delivers it: a copy cannot carry the silence after an early
+  // end.
+  private static Optional<AudioDecision> defaultRendition(
       AudioRenditionPlan plan, MediaProbe source, StreamInfo defaultTrack) {
-    var audio = plan.audioDecision();
-    if (audio.mode() != AudioMode.COPY || !source.sessionAudioEndsEarly(plan.segment())) {
-      return audio;
+    if (isDependent(defaultTrack)) {
+      return Optional.empty();
     }
 
-    return encodeInSessionCodec(plan, source, defaultTrack).orElseGet(() -> audio);
+    var audio = plan.audioDecision();
+    if (audio.mode() != AudioMode.COPY || !source.sessionAudioEndsEarly(plan.segment())) {
+      return Optional.of(audio);
+    }
+
+    return encodeInSessionCodec(plan, source, defaultTrack);
   }
 
   private static Optional<AudioRendition> renditionOf(
