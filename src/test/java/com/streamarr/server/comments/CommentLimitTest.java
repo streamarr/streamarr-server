@@ -65,7 +65,7 @@ class CommentLimitTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"Copyright 2026", "Licensed under", "SPDX-License-Identifier:"})
+  @ValueSource(strings = {"Copyright 2026", "License", "SPDX-License-Identifier:"})
   @DisplayName("Should exempt a license notice when it names copyright, license or SPDX")
   void shouldExemptALicenseNoticeWhenItNamesCopyrightLicenseOrSpdx(String notice) {
     var source =
@@ -90,10 +90,26 @@ class CommentLimitTest {
         // one
         // two
         // three
-        // Licensed under four
+        // License four
         """;
 
     assertThat(CommentLimit.longCommentsIn(source)).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"Licensed under", "Copyrighted", "SPDXExtra"})
+  @DisplayName("Should report a long comment when a license word only begins a longer word")
+  void shouldReportALongCommentWhenALicenseWordOnlyBeginsALongerWord(String word) {
+    var source =
+        """
+        // one
+        // two
+        // three
+        // %s four
+        """
+            .formatted(word);
+
+    assertThat(CommentLimit.longCommentsIn(source)).containsExactly(new LongComment(1, 4));
   }
 
   @Test

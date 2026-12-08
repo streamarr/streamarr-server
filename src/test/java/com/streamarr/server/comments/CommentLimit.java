@@ -8,7 +8,7 @@ final class CommentLimit {
 
   static final int MAX_TEXT_LINES = 3;
 
-  private static final Pattern LICENSE_NOTICE = Pattern.compile("\\b(?:Copyright|License|SPDX)");
+  private static final Pattern LICENSE_NOTICE = Pattern.compile("\\b(?:Copyright|License|SPDX)\\b");
 
   private CommentLimit() {}
 
