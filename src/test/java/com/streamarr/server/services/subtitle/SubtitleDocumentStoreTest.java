@@ -108,8 +108,7 @@ class SubtitleDocumentStoreTest {
 
   @Test
   @DisplayName(
-      "Should write every file in the attempt's own folder inside the media file's folder when an"
-          + " attempt writes its files")
+      "Should write every file in the attempt's own folder when an attempt writes its files")
   void shouldWriteEveryFileInTheAttemptsOwnFolderWhenAnAttemptWritesItsFiles() throws IOException {
     for (var file : everyKindOfFile().toList()) {
       write(attempt, file, "data");
@@ -216,8 +215,7 @@ class SubtitleDocumentStoreTest {
         new SubtitleAttemptFile.Font(7));
   }
 
-  // The store keeps one folder per attempt inside one folder per media file, which a sweep of
-  // superseded attempts reads.
+  // The store keeps one folder per attempt inside one folder per media file.
   private Path attemptFolderPath(SubtitleAttemptFolder folder) {
     return storagePath
         .resolve(folder.mediaFileId().toString())

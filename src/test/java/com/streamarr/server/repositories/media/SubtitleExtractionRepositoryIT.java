@@ -262,8 +262,8 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should refuse the publication when a probe request for a changed source commits while the"
-          + " publication waits for the media file")
+      "Should refuse the publication when a probe request for a changed source commits while it"
+          + " waits")
   void shouldRefuseThePublicationWhenAProbeRequestForAChangedSourceCommitsWhileItWaits()
       throws Exception {
     var file = probedMediaFile(SNAPSHOT);
@@ -292,9 +292,7 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "Should refuse an older extraction version when a newer one of the same snapshot commits while"
-          + " it waits for the media file")
+  @DisplayName("Should refuse an older extraction version when a newer one commits while it waits")
   void shouldRefuseAnOlderExtractionVersionWhenANewerOneCommitsWhileItWaits() throws Exception {
     var file = probedMediaFile(SNAPSHOT);
     var older = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();

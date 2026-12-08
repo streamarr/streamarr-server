@@ -65,9 +65,7 @@ class SubtitleExtractionReaderTest {
   }
 
   @Test
-  @DisplayName(
-      "Should read the stored extraction when every file it lists is on disk, though its failed"
-          + " track and font have none")
+  @DisplayName("Should read the stored extraction when every file it lists is on disk")
   void shouldReadTheStoredExtractionWhenEveryFileItListsIsOnDisk() throws IOException {
     var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
     repository.publish(extraction);
