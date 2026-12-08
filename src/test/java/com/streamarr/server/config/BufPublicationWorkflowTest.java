@@ -94,11 +94,10 @@ class BufPublicationWorkflowTest {
 
   @Test
   @DisplayName(
-      "Should reject wire-incompatible changes but not a field's move into or out of a oneof when"
-          + " checking the Protobuf contract")
-  void
-      shouldRejectWireIncompatibleChangesButNotAFieldsMoveIntoOrOutOfAOneofWhenCheckingTheProtobufContract()
-          throws Exception {
+      "Should apply buf's WIRE_JSON rules except FIELD_SAME_ONEOF when comparing the Protobuf"
+          + " contract with its base")
+  void shouldApplyBufsWireJsonRulesExceptFieldSameOneofWhenComparingTheProtobufContractWithItsBase()
+      throws Exception {
     try (var input = Files.newInputStream(Path.of("buf.yaml"))) {
       Map<String, Object> module = new Yaml().load(input);
 
