@@ -247,6 +247,48 @@ class SubtitleExtractionAttemptsTest {
 
   @Test
   @DisplayName(
+      "Should end the report call with CANCELLED and refuse its report when the server stops"
+          + " waiting for the attempt")
+  void shouldEndTheReportCallWithCancelledAndRefuseItsReportWhenTheServerStopsWaiting()
+      throws Exception {
+    var attemptId = UUID.randomUUID();
+    attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
+    var running = attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
+    var callEnds = new CopyOnWriteArrayList<Status>();
+    var admission = attempts.admitReport(WORKER_SESSION_ID, attemptId, callEnds::add);
+
+    running.stopWaiting();
+
+    assertThat(callEnds).extracting(Status::getCode).containsExactly(Status.Code.CANCELLED);
+    assertThat(admission)
+        .isInstanceOfSatisfying(
+            SubtitleReportAdmission.Admitted.class,
+            admitted ->
+                assertThat(
+                        admitted
+                            .attempt()
+                            .end(
+                                Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport())))
+                    .isFalse());
+    assertThat(running.awaitEnd()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the report call when it names a worker session that the attempts do not"
+          + " connect")
+  void shouldRefuseTheReportCallWhenItNamesAWorkerSessionThatTheAttemptsDoNotConnect() {
+    var attemptId = UUID.randomUUID();
+    attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
+    attempts.start(request(attemptId).build(), UNREPORTED).orElseThrow();
+
+    var admission = attempts.admitReport(UUID.randomUUID(), attemptId, _ -> {});
+
+    assertThat(admission).isEqualTo(new SubtitleReportAdmission.NotOwned());
+  }
+
+  @Test
+  @DisplayName(
       "Should start no attempt on a worker session that ended while another session's start"
           + " command was held")
   void shouldStartNoAttemptOnAWorkerSessionThatEndedWhileAnotherSessionsStartCommandWasHeld()

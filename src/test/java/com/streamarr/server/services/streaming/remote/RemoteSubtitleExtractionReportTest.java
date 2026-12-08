@@ -70,6 +70,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -464,6 +465,13 @@ class RemoteSubtitleExtractionReportTest {
             "fewer bytes than the header states before the next header",
             call -> extractEveryTrack(call.header(originalHeader(2)).data(content("x", 1)))),
         broken(
+            "fewer bytes than the header states before a font's header",
+            call ->
+                extractEveryTrack(
+                    call.header(originalHeader(2))
+                        .data(content("x", 1))
+                        .font(fontHeader(7), cue()))),
+        broken(
             "fewer bytes than the header states before the result",
             call ->
                 webVtts(call, 0, 1, 2)
@@ -570,18 +578,31 @@ class RemoteSubtitleExtractionReportTest {
     }
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("callsWithoutMetadataFirst")
   @DisplayName(
-      "Should refuse the call with INVALID_ARGUMENT and keep the attempt when the call's first"
-          + " request is not the metadata")
-  void shouldRefuseTheCallWithInvalidArgumentAndKeepTheAttemptWhenItsFirstRequestIsNotMetadata()
-      throws Exception {
+      "Should refuse the call with INVALID_ARGUMENT and keep the attempt when the call does not"
+          + " start with the metadata")
+  void shouldRefuseTheCallWithInvalidArgumentAndKeepTheAttemptWhenItDoesNotStartWithMetadata(
+      Function<WorkerSubtitleReportCall, CompletableFuture<?>> send) throws Exception {
     try (var running = runningAttempt(TRACKS)) {
-      var refused = running.worker.openSubtitleReportCall().data(cue()).halfClose();
+      var refused = send.apply(running.worker.openSubtitleReportCall());
 
       assertEndedWith(refused, Status.Code.INVALID_ARGUMENT);
       assertThat(running.report().finish(everyTrackFailed())).succeedsWithin(BOUND);
     }
+  }
+
+  static Stream<Arguments> callsWithoutMetadataFirst() {
+    return Stream.of(
+        withoutMetadata("a chunk first", call -> call.data(cue()).halfClose()),
+        withoutMetadata("no request", WorkerSubtitleReportCall::halfClose));
+  }
+
+  // Gives each lambda its type, which named() cannot infer.
+  private static Arguments withoutMetadata(
+      String name, Function<WorkerSubtitleReportCall, CompletableFuture<?>> send) {
+    return arguments(named(name, send));
   }
 
   @ParameterizedTest(name = "{0}")
