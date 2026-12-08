@@ -1053,6 +1053,12 @@ message CancelSubtitleExtractionCommand {
 // worker sends it after every CancelSubtitleExtractionCommand, and after a
 // ReportSubtitleExtractionAttempt call that ended without the server's answer.
 message SubtitleExtractionAttemptEndedWithoutReport {
+  // This field names the attempt. The server keeps a report that it had
+  // accepted, as when its answer was lost, and the event then changes nothing.
+  // The server keeps nothing of an attempt whose report it had not accepted,
+  // as when it had refused or cancelled the call or no call reached it. The
+  // event then ends that attempt on the server, which accepts no later report
+  // for it.
   Uuid subtitle_extraction_attempt_id = 1;
 }
 
@@ -1271,6 +1277,11 @@ message ReportSubtitleExtractionAttemptRequest {
   }
 }
 
+// The server sends this answer when it accepts the report. For the worker, a
+// call that ends with any status but OK ended without the server's answer,
+// even when the server had accepted the report and its answer was lost. The
+// worker then sends SubtitleExtractionAttemptEndedWithoutReport and makes no
+// further call for the attempt.
 message ReportSubtitleExtractionAttemptResponse {
   Uuid subtitle_extraction_attempt_id = 1;
   // This field counts the bytes of the report's documents and fonts that the
@@ -1283,10 +1294,10 @@ service TranscodeWorkerService {
   rpc UploadSegment(stream UploadSegmentRequest) returns (UploadSegmentResponse) {}
   rpc ReportProbeAttempt(stream ReportProbeAttemptRequest) returns (ReportProbeAttemptResponse) {}
   // The worker sends the documents, the fonts and the result of one subtitle
-  // extraction attempt on each call. The server keeps a call's documents and
-  // fonts only after the call's result arrives. A request over 131,072 encoded
-  // bytes ends the call with RESOURCE_EXHAUSTED, and a broken rule of its
-  // messages with INVALID_ARGUMENT. A call that ends with any status but OK
-  // ended without the server's answer, and the server keeps nothing of it.
+  // extraction attempt on each call. The server accepts a report only after
+  // its result has arrived, and keeps documents and fonts only from a report
+  // that it accepted. A request over 131,072 encoded bytes ends the call with
+  // RESOURCE_EXHAUSTED, and a broken rule of its messages with
+  // INVALID_ARGUMENT.
   rpc ReportSubtitleExtractionAttempt(stream ReportSubtitleExtractionAttemptRequest) returns (ReportSubtitleExtractionAttemptResponse) {}
 }
