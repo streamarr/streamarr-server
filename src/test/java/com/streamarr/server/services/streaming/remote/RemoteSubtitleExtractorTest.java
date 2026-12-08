@@ -267,6 +267,31 @@ class RemoteSubtitleExtractorTest {
 
   @Test
   @DisplayName(
+      "Should keep the worker session when its worker ends an attempt that the session does not"
+          + " run")
+  void shouldKeepTheWorkerSessionWhenItsWorkerEndsAnAttemptThatTheSessionDoesNotRun()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var attempt = attempt();
+
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();
+
+          worker.endSubtitleExtractionWithoutReport(toProto(UUID.randomUUID()));
+          worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+
+          assertThat(extraction.await(BOUND))
+              .contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
       "Should tell the worker to cancel and end the attempt without a report when the attempt"
           + " reaches the timeout")
   void shouldTellTheWorkerToCancelAndEndTheAttemptWithoutAReportWhenTheAttemptReachesTheTimeout()

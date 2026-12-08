@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
@@ -219,6 +220,42 @@ class SubtitleExtractionAttemptsTest {
     }
 
     assertThat(commands).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should send no cancel when the server stops waiting for an attempt that its worker ended")
+  void shouldSendNoCancelWhenTheServerStopsWaitingForAnAttemptThatItsWorkerEnded()
+      throws Exception {
+    var attemptId = UUID.randomUUID();
+    attempts.connect(WORKER_SESSION_ID, registration(1), commands::add);
+    var running = attempts.start(request(attemptId).build()).orElseThrow();
+    attempts.endWithoutReport(WORKER_SESSION_ID, attemptId);
+
+    running.stopWaiting();
+
+    assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+    assertThat(commands).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell the worker to cancel once when the server stops waiting for an attempt that"
+          + " reached its timeout")
+  void shouldTellTheWorkerToCancelOnceWhenTheServerStopsWaitingForAnAttemptThatReachedItsTimeout()
+      throws Exception {
+    var sent = new LinkedBlockingQueue<EstablishWorkerSessionResponse>();
+    var timingOut = new SubtitleExtractionAttempts(Duration.ofNanos(1));
+    timingOut.connect(WORKER_SESSION_ID, registration(1), sent::add);
+    var running = timingOut.start(request(UUID.randomUUID()).build()).orElseThrow();
+    assertThat(sent.poll(BOUND.toNanos(), TimeUnit.NANOSECONDS))
+        .matches(EstablishWorkerSessionResponse::hasStartSubtitleExtraction);
+    assertThat(sent.poll(BOUND.toNanos(), TimeUnit.NANOSECONDS))
+        .matches(EstablishWorkerSessionResponse::hasCancelSubtitleExtraction);
+
+    running.stopWaiting();
+
+    assertThat(sent).isEmpty();
   }
 
   private SubtitleExtractionCapacity currentCapacity() {
