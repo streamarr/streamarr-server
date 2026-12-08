@@ -144,6 +144,46 @@ public final class HlsAudioEncodes {
         .map(layout -> flacDecision(layout, samples.get()));
   }
 
+  /**
+   * The FLAC encode that delivers the track as an audio rendition of a FLAC stream session (ADR
+   * 0043): the {@link #flacEncode} of the track, or else, when the declaration's FLAC entries cap
+   * the track's layout, ADR 0105's downmix layout for the smaller of the track's encode channels
+   * and the entry's maximum (#503). Empty when the probe knows no sample rate at which a FLAC frame
+   * holds a sample, or when no audio capability entry for HLS names FLAC.
+   */
+  public static Optional<AudioDecision> flacRenditionEncode(
+      @NonNull ClientCapabilityDeclaration declaration,
+      @NonNull AudioTrackChannels track,
+      @NonNull StreamInfo stream) {
+    var encode = flacEncode(declaration, track, stream);
+    if (encode.isPresent()) {
+      return encode;
+    }
+
+    return flacDownmix(declaration, track, stream);
+  }
+
+  // The FLAC downmix of the track under the declaration's FLAC entries: every entry downmixes the
+  // track to its own maximum, and the widest layout that accepts the encode's frames wins.
+  private static Optional<AudioDecision> flacDownmix(
+      ClientCapabilityDeclaration declaration, AudioTrackChannels track, StreamInfo stream) {
+    var samples = flacSamplesOf(stream);
+    if (samples.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var frameSamples = samples.get().flacFrameSamples();
+    return declaration.audio().stream()
+        .flatMap(
+            entry ->
+                Optional.of(flacDownmixLayout(track, entry.maxChannels()))
+                    .filter(
+                        layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
+                    .stream())
+        .max(Comparator.comparingInt(ChannelLayout::getChannels))
+        .map(layout -> flacDecision(layout, samples.get()));
+  }
+
   // The samples that a FLAC encode of the stream writes, or empty when the probe knows no sample
   // rate at which a FLAC frame holds a sample.
   private static Optional<WrittenSamples> flacSamplesOf(@NonNull StreamInfo stream) {
@@ -151,6 +191,12 @@ public final class HlsAudioEncodes {
         .filter(WrittenSamples::holdsAFlacFrame)
         .mapToObj(rate -> new WrittenSamples(rate, WrittenBitDepth.of(stream)))
         .findFirst();
+  }
+
+  // ADR 0105's downmix layout for the smaller of the track's encode channels and the entry's
+  // maximum (#503).
+  private static ChannelLayout flacDownmixLayout(AudioTrackChannels track, int maximum) {
+    return FlacLayouts.downmixLayout(Math.min(channelsToEncode(track), maximum));
   }
 
   private static AudioDecision flacDecision(ChannelLayout layout, WrittenSamples samples) {
@@ -162,6 +208,19 @@ public final class HlsAudioEncodes {
         .writtenSamples(Optional.of(samples))
         .bitrate(samples.unmeasuredBitrate(layout.getChannels()))
         .build();
+  }
+
+  /**
+   * The encode of the track in the codec, by its probed name: the codec's multichannel encode, or
+   * else the encode of at most two channels in the codec, with the track's channels capped at
+   * stereo and at the codec's entry maximum, and a mono track staying mono (ADR 0105).
+   */
+  public static AudioDecision encodeIn(
+      @NonNull ClientCapabilityDeclaration declaration,
+      @NonNull String codec,
+      @NonNull AudioTrackChannels track) {
+    return multichannelEncode(declaration, codec, track)
+        .orElseGet(() -> encodeWithAtMostTwoChannels(declaration, codec, track));
   }
 
   /** The AAC encode of the track, with at most two channels. */

@@ -183,6 +183,19 @@ public class TranscodeDecisionService {
 
     var mode = resolveTranscodeMode(videoCopyable, audioDecision, subtitleDecision);
     var copyPlan = copy.filter(_ -> mode.copiesVideo()).map(VideoCopyChoice.Copied::plan);
+    var audioDelivery =
+        AudioRenditionPlanner.plan(
+            AudioRenditionPlanner.AudioRenditionPlan.builder()
+                .source(source)
+                .capabilityDeclaration(declaration)
+                .audioDecision(audioDecision)
+                .transcodeMode(mode)
+                .segment(properties.targetSegmentDuration())
+                .trackAudioDecision(
+                    track ->
+                        decideAudio(source.withSessionAudioStream(track), declaration).decision())
+                .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
+                .build());
 
     return Optional.of(
         TranscodeDecision.builder()
@@ -211,6 +224,7 @@ public class TranscodeDecisionService {
                 encodeCodecProfile.isPresent() && request.softwareEncodeCodecFamily().isPresent())
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
+            .audioDelivery(audioDelivery)
             .build());
   }
 

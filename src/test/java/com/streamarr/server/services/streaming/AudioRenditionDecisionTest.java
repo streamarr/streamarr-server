@@ -1,0 +1,627 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
+import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
+import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.english;
+import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.AudioCodec;
+import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.AudioStreamProperties;
+import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.services.streaming.AudioSessionRig.TrackLayout;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.stream.Collectors;
+import lombok.Builder;
+import lombok.NonNull;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Audio Rendition Decision Tests")
+class AudioRenditionDecisionTest {
+
+  private static final TrackLayout FOUR_POINT_ZERO = new TrackLayout("4.0", 4);
+  private static final TrackLayout QUAD = new TrackLayout("quad", 4);
+  private static final Duration MEDIA_END = Duration.ofSeconds(7_200);
+  private static final Duration A_SEGMENT_BEFORE_THE_END = Duration.ofSeconds(7_194);
+
+  private final AudioSessionRig rig = new AudioSessionRig();
+
+  @BeforeEach
+  void setUp() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan a copied rendition for each audio language when a worker delivers audio"
+          + " renditions")
+  void shouldPlanACopiedRenditionForEachAudioLanguageWhenAWorkerDeliversAudioRenditions() {
+    var session =
+        rig.createSession(
+            sessionWith(english("aac", STEREO).isDefault(true), track("fre", "aac", STEREO))
+                .declaration(declaring()));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "aac", 2), Delivered.copied(2, "aac", 2)))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should multiplex the default track's audio when no worker delivers audio renditions")
+  void shouldMultiplexTheDefaultTracksAudioWhenNoWorkerDeliversAudioRenditions() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var session =
+        rig.createSession(
+            sessionWith(english("aac", STEREO).isDefault(true), track("fre", "aac", STEREO))
+                .declaration(declaring()));
+
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+  }
+
+  @Test
+  @DisplayName("Should multiplex the video alone when the file has no audio track")
+  void shouldMultiplexTheVideoAloneWhenTheFileHasNoAudioTrack() {
+    var session = rig.createSession(sessionWith().declaration(declaring()));
+
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy each track in the copied default track's codec and encode every other track to"
+          + " it when the declaration covers the other codecs too")
+  void
+      shouldCopyEachTrackInTheDefaultTracksCodecAndEncodeEveryOtherTrackToItWhenTheDeclarationCoversTheOtherCodecsToo() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true),
+                    track("fre", "eac3", SURROUND),
+                    track("spa", "ac3", STEREO),
+                    track("ger", "aac", STEREO))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.EAC3, 6))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(
+                    List.of(
+                        Delivered.copied(1, "ac3", 6),
+                        Delivered.encoded(2, "ac3", 6),
+                        Delivered.copied(3, "ac3", 2),
+                        Delivered.encoded(4, "ac3", 2)))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a track in the session's codec when its entry accepts fewer channels than the"
+          + " track holds")
+  void shouldEncodeATrackInTheSessionsCodecWhenItsEntryAcceptsFewerChannelsThanTheTrackHolds() {
+    var session =
+        rig.createSession(
+            sessionWith(english("aac", STEREO).isDefault(true), track("fre", "aac", SURROUND))
+                .declaration(declaring()));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "aac", 2), Delivered.encoded(2, "aac", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a track in the session's codec when the declaration does not cover its codec"
+          + " string")
+  void shouldEncodeATrackInTheSessionsCodecWhenTheDeclarationDoesNotCoverItsCodecString() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("aac", STEREO).isDefault(true),
+                    track("fre", "aac", STEREO).codecString(Optional.of("mp4a.40.1")))
+                .declaration(declaring()));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "aac", 2), Delivered.encoded(2, "aac", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the FLAC default track and encode the AAC track to FLAC at 16 bits when the"
+          + " client declares FLAC")
+  void shouldCopyTheFlacDefaultTrackAndEncodeTheAacTrackToFlacAt16BitsWhenTheClientDeclaresFlac() {
+    var session =
+        rig.createSession(
+            sessionWith(english("flac", SURROUND).isDefault(true), track("fre", "aac", STEREO))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 6))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.copied(1, "flac", 6), Delivered.encoded(2, "flac", 2));
+    assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(2, 16));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the DTS core default track and the AAC track to FLAC at 16 bits when a FLAC"
+          + " entry accepts 6 channels")
+  void
+      shouldEncodeTheDtsCoreDefaultTrackAndTheAacTrackToFlacAt16BitsWhenAFlacEntryAccepts6Channels() {
+    var session =
+        rig.createSession(
+            sessionWith(dtsCore().isDefault(true), track("fre", "aac", STEREO))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 6))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.encoded(1, "flac", 6), Delivered.encoded(2, "flac", 2));
+    assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(1, 16, 2, 16));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the DTS core default track and the AAC track to E-AC-3 when the client"
+          + " declares E-AC-3 and no FLAC")
+  void shouldEncodeTheDtsCoreDefaultTrackAndTheAacTrackToEac3WhenTheClientDeclaresEac3AndNoFlac() {
+    var session =
+        rig.createSession(
+            sessionWith(dtsCore().isDefault(true), track("fre", "aac", STEREO))
+                .declaration(declaring(upTo(AudioCodec.EAC3, 6))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.encoded(1, "eac3", 6), Delivered.encoded(2, "eac3", 2));
+  }
+
+  // ADR 0105: AAC carries 4.0 exactly and writes no quad, so the quad track's encode is stereo.
+  @Test
+  @DisplayName(
+      "Should encode a 4.0 track as AAC 4.0 and a quad track as AAC stereo when the session's codec"
+          + " is AAC")
+  void shouldEncodeA40TrackAsAac40AndAQuadTrackAsAacStereoWhenTheSessionsCodecIsAac() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("aac", STEREO).isDefault(true),
+                    track("fre", "ac3", FOUR_POINT_ZERO),
+                    track("spa", "ac3", QUAD))
+                .declaration(declaring(upTo(AudioCodec.AAC, 6))));
+
+    assertThat(encodedLayouts(renditionsOf(session))).isEqualTo(Map.of(2, "4.0", 3, "stereo"));
+  }
+
+  // ADR 0105: under a stereo FLAC entry, the 5.1 track's FLAC encode is a stereo downmix.
+  @Test
+  @DisplayName(
+      "Should encode a 5.1 track to FLAC stereo when the FLAC entry of a FLAC session accepts two"
+          + " channels")
+  void shouldEncodeA51TrackToFlacStereoWhenTheFlacEntryOfAFlacSessionAcceptsTwoChannels() {
+    var session =
+        rig.createSession(
+            sessionWith(english("flac", STEREO).isDefault(true), track("fre", "ac3", SURROUND))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 2))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "flac", 2), Delivered.encoded(2, "flac", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a TrueHD 7.1 track to FLAC 5.1 at 24 bits when the FLAC entry of a FLAC"
+          + " session accepts 6 channels")
+  void shouldEncodeATrueHd71TrackToFlac51At24BitsWhenTheFlacEntryOfAFlacSessionAccepts6Channels() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("flac", SURROUND).isDefault(true),
+                    track("fre", "truehd", SEVEN_ONE).bitDepth(OptionalInt.of(24)))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 6))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.copied(1, "flac", 6), Delivered.encoded(2, "flac", 6));
+    assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(2, 24));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a FLAC track to FLAC when the FLAC entry refuses its minimum block size")
+  void shouldEncodeAFlacTrackToFlacWhenTheFlacEntryRefusesItsMinimumBlockSize() {
+    var flacEntry =
+        audioEntryBuilder(AudioCodec.FLAC).maxChannels(8).minBlockSize(OptionalInt.of(192)).build();
+
+    var session =
+        rig.createSession(
+            sessionWith(
+                    flacWithBlocksOf(4_096, SURROUND).isDefault(true),
+                    flacWithBlocksOf(144, STEREO).language(Optional.of("fre")))
+                .declaration(declaring(flacEntry)));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "flac", 6), Delivered.encoded(2, "flac", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list a track without a sample rate as a replacement audio track when the session's"
+          + " codec is FLAC")
+  void shouldListATrackWithoutASampleRateAsAReplacementAudioTrackWhenTheSessionsCodecIsFlac() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("flac", SURROUND).isDefault(true),
+                    track("fre", "ac3", SURROUND).sampleRate(OptionalInt.empty()))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 6))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "flac", 6)))
+                .replacementAudioTracks(List.of(2))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should mark the ranked track as the default rendition and keep the flagged track as a"
+          + " rendition when another track of its language delivers better")
+  void
+      shouldMarkTheRankedTrackAsTheDefaultRenditionAndKeepTheFlaggedTrackAsARenditionWhenAnotherTrackOfItsLanguageDeliversBetter() {
+    var session =
+        rig.createSession(
+            sessionWith(english("aac", STEREO).isDefault(true), english("flac", SURROUND))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 8))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(2)
+                .renditions(
+                    List.of(Delivered.encoded(1, "flac", 2), Delivered.copied(2, "flac", 6)))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should mark the track that the viewer chose as the default rendition and encode the flagged"
+          + " track to its codec")
+  void
+      shouldMarkTheTrackThatTheViewerChoseAsTheDefaultRenditionAndEncodeTheFlaggedTrackToItsCodec() {
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", SURROUND).isDefault(true), track("fre", "eac3", SURROUND))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.EAC3, 6)))
+                .audioTrackPosition(OptionalInt.of(1)));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(2)
+                .renditions(
+                    List.of(Delivered.encoded(1, "eac3", 6), Delivered.copied(2, "eac3", 6)))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan a rendition for each commentary, audio description and music-and-effects track"
+          + " when the file holds a main track")
+  void
+      shouldPlanARenditionForEachCommentaryAudioDescriptionAndMusicAndEffectsTrackWhenTheFileHoldsAMainTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true),
+                    english("ac3", STEREO).comment(Optional.of(true)),
+                    english("ac3", STEREO)
+                        .audioProperties(Optional.of(marked(STEREO).visualImpaired(true).build())),
+                    english("ac3", SURROUND)
+                        .audioProperties(Optional.of(marked(SURROUND).cleanEffects(true).build())))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(
+            Delivered.copied(1, "ac3", 6),
+            Delivered.copied(2, "ac3", 2),
+            Delivered.copied(3, "ac3", 2),
+            Delivered.copied(4, "ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave a dependent track out of the renditions and the replacement audio tracks when"
+          + " the file holds a main track")
+  void
+      shouldLeaveADependentTrackOutOfTheRenditionsAndTheReplacementAudioTracksWhenTheFileHoldsAMainTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true),
+                    english("ac3", STEREO)
+                        .audioProperties(Optional.of(marked(STEREO).dependent(true).build())))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "ac3", 6)))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a copyable track in the session's codec when it ends a segment or more before"
+          + " the media end")
+  void shouldEncodeACopyableTrackInTheSessionsCodecWhenItEndsASegmentOrMoreBeforeTheMediaEnd() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(MEDIA_END)),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(Duration.ofSeconds(3_600))))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.encoded(2, "ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the copied default track's rendition in its codec when the track ends a"
+          + " segment or more before the media end")
+  void
+      shouldEncodeTheCopiedDefaultTracksRenditionInItsCodecWhenTheTrackEndsASegmentOrMoreBeforeTheMediaEnd() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.encoded(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list a track as a replacement audio track when it ends a segment or more after both"
+          + " the video and the default track")
+  void
+      shouldListATrackAsAReplacementAudioTrackWhenItEndsASegmentOrMoreAfterBothTheVideoAndTheDefaultTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(A_SEGMENT_BEFORE_THE_END)),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(A_SEGMENT_BEFORE_THE_END))
+                .probe(endingAt(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).replacementAudioTracks()).containsExactly(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan a rendition for a track that ends a segment after the video when the default"
+          + " track ends with it")
+  void shouldPlanARenditionForATrackThatEndsASegmentAfterTheVideoWhenTheDefaultTrackEndsWithIt() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(MEDIA_END)),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(A_SEGMENT_BEFORE_THE_END))
+                .probe(endingAt(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6)))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan a rendition for a track that ends less than a segment after both the video and"
+          + " the default track")
+  void shouldPlanARenditionForATrackThatEndsLessThanASegmentAfterBothTheVideoAndTheDefaultTrack() {
+    var justUnderASegmentBefore = A_SEGMENT_BEFORE_THE_END.plusMillis(1);
+
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(justUnderASegmentBefore)),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(justUnderASegmentBefore))
+                .probe(endingAt(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
+  // A keyframe packet scan read the ends, so the French track's end does not make the video end
+  // early, and the video is copied (ADR 0037).
+  @Test
+  @DisplayName(
+      "Should list a track other than the default track as a replacement audio track when it ends"
+          + " a segment or more after a copied video")
+  void
+      shouldListATrackOtherThanTheDefaultTrackAsAReplacementAudioTrackWhenItEndsASegmentOrMoreAfterACopiedVideo() {
+    var session = rig.createSession(scannedFileWhoseFrenchTrackEndsASegmentAfterTheVideo());
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "ac3", 6)))
+                .replacementAudioTracks(List.of(2))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan a rendition for a track that ends a segment after the video when the video is"
+          + " encoded")
+  void shouldPlanARenditionForATrackThatEndsASegmentAfterTheVideoWhenTheVideoIsEncoded() {
+    var session =
+        rig.createSession(
+            scannedFileWhoseFrenchTrackEndsASegmentAfterTheVideo()
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder
+      scannedFileWhoseFrenchTrackEndsASegmentAfterTheVideo() {
+    return sessionWith(
+            english("ac3", SURROUND)
+                .isDefault(true)
+                .endTime(Optional.of(MEDIA_END.minusSeconds(1))),
+            track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+        .videoEnd(Optional.of(A_SEGMENT_BEFORE_THE_END))
+        .probe(endingAt(MEDIA_END))
+        .scannedEnds(true)
+        .declaration(declaring(upTo(AudioCodec.AC3, 6)));
+  }
+
+  private static MediaProbe.MediaProbeBuilder endingAt(Duration duration) {
+    return defaultProbeBuilder().duration(duration);
+  }
+
+  private static StreamInfo.StreamInfoBuilder track(
+      String language, String codec, TrackLayout layout) {
+    return english(codec, layout).language(Optional.of(language));
+  }
+
+  private static StreamInfo.StreamInfoBuilder dtsCore() {
+    return english("dts", SURROUND).audioProfile(Optional.of("DTS"));
+  }
+
+  private static StreamInfo.StreamInfoBuilder flacWithBlocksOf(int samples, TrackLayout layout) {
+    return english("flac", layout)
+        .audioProperties(
+            Optional.of(
+                marked(layout).flacMinimumBlockSizeSamples(OptionalInt.of(samples)).build()));
+  }
+
+  private static AudioStreamProperties.AudioStreamPropertiesBuilder marked(TrackLayout layout) {
+    return AudioStreamProperties.builder().channelLayout(Optional.of(layout.name()));
+  }
+
+  private static SessionAudioDelivery.Renditions renditionsOf(StreamSession session) {
+    var delivery = session.getTranscodeDecision().audioDelivery();
+    assertThat(delivery).isInstanceOf(SessionAudioDelivery.Renditions.class);
+    return (SessionAudioDelivery.Renditions) delivery;
+  }
+
+  private static PlannedAudio plannedAudio(StreamSession session) {
+    var planned = renditionsOf(session);
+    return PlannedAudio.builder()
+        .defaultTrack(planned.defaultTrackStreamIndex())
+        .renditions(delivered(planned))
+        .replacementAudioTracks(planned.replacementAudioTrackStreamIndexes())
+        .build();
+  }
+
+  private static List<Delivered> delivered(SessionAudioDelivery.Renditions planned) {
+    return planned.renditions().stream().map(Delivered::of).toList();
+  }
+
+  private static Map<Integer, Integer> writtenBitDepths(SessionAudioDelivery.Renditions planned) {
+    return planned.renditions().stream()
+        .filter(rendition -> rendition.decision().writtenSamples().isPresent())
+        .collect(
+            Collectors.toMap(
+                AudioRendition::streamIndex,
+                rendition ->
+                    rendition
+                        .decision()
+                        .writtenSamples()
+                        .map(WrittenSamples::bitDepth)
+                        .orElseThrow()));
+  }
+
+  private static Map<Integer, String> encodedLayouts(SessionAudioDelivery.Renditions planned) {
+    return planned.renditions().stream()
+        .filter(rendition -> rendition.decision().channelLayout().isPresent())
+        .collect(
+            Collectors.toMap(
+                AudioRendition::streamIndex,
+                rendition ->
+                    rendition
+                        .decision()
+                        .channelLayout()
+                        .map(ChannelLayout::getFfmpegName)
+                        .orElseThrow()));
+  }
+
+  private record Delivered(
+      int streamIndex, @NonNull AudioMode mode, @NonNull String codec, int channels) {
+
+    static Delivered copied(int streamIndex, String codec, int channels) {
+      return new Delivered(streamIndex, AudioMode.COPY, codec, channels);
+    }
+
+    static Delivered encoded(int streamIndex, String codec, int channels) {
+      return new Delivered(streamIndex, AudioMode.TRANSCODE, codec, channels);
+    }
+
+    static Delivered of(AudioRendition rendition) {
+      var decision = rendition.decision();
+      return new Delivered(
+          rendition.streamIndex(), decision.mode(), decision.codec(), decision.channels());
+    }
+  }
+
+  @Builder
+  private record PlannedAudio(
+      int defaultTrack,
+      @NonNull List<Delivered> renditions,
+      @NonNull List<Integer> replacementAudioTracks) {
+
+    // Lombok builder defaults — its generated setters assign them
+    @SuppressWarnings("java:S1068")
+    private static class PlannedAudioBuilder {
+      private List<Integer> replacementAudioTracks = List.of();
+    }
+  }
+}
