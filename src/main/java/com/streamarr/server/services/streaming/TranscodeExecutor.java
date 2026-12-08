@@ -152,6 +152,12 @@ public interface TranscodeExecutor {
   List<WorkerVideoCopySupport> videoCopySupportByWorker();
 
   /**
+   * Whether a connected, source-accessible worker, busy or not, delivers audio renditions (ADR
+   * 0043). Sessions that no such worker can run multiplex their audio.
+   */
+  boolean deliversAudioRenditions();
+
+  /**
    * The worker-verified encoders of connected, source-accessible workers with a free slot, with the
    * encode features that each lists (#397). An encode that needs a feature runs only on a worker
    * whose encoder of its codec family lists it.

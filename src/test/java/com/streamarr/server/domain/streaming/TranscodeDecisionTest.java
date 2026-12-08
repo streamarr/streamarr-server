@@ -84,8 +84,8 @@ class TranscodeDecisionTest {
         .hasMessageContaining("videoSource");
   }
 
-  // The builder defaults the entry refusals, the audio stream index, the HDR choice and the assumed
-  // matrix, so only the canonical constructor can receive null for them.
+  // The builder defaults the entry refusals, the audio stream index, the HDR choice, the assumed
+  // matrix and the audio delivery, so only the canonical constructor can receive null for them.
   @ParameterizedTest(name = "{0}")
   @MethodSource("decisionsConstructedWithoutAValue")
   @DisplayName("Should refuse a decision when its constructor receives no value for a component")
@@ -119,7 +119,8 @@ class TranscodeDecisionTest {
                         Optional.empty(),
                         false,
                         EncodeFormat.SDR_8_BIT,
-                        Optional.empty())),
+                        Optional.empty(),
+                        new SessionAudioDelivery.Multiplexed())),
         Arguments.of(
             "audioStreamIndex",
             (ThrowingCallable)
@@ -139,7 +140,8 @@ class TranscodeDecisionTest {
                         Optional.empty(),
                         false,
                         EncodeFormat.SDR_8_BIT,
-                        Optional.empty())),
+                        Optional.empty(),
+                        new SessionAudioDelivery.Multiplexed())),
         Arguments.of(
             "dynamicRangeChoice",
             (ThrowingCallable)
@@ -159,7 +161,8 @@ class TranscodeDecisionTest {
                         null,
                         false,
                         EncodeFormat.SDR_8_BIT,
-                        Optional.empty())),
+                        Optional.empty(),
+                        new SessionAudioDelivery.Multiplexed())),
         Arguments.of(
             "assumedSourceMatrix",
             (ThrowingCallable)
@@ -179,6 +182,28 @@ class TranscodeDecisionTest {
                         Optional.empty(),
                         false,
                         EncodeFormat.SDR_8_BIT,
+                        null,
+                        new SessionAudioDelivery.Multiplexed())),
+        Arguments.of(
+            "audioDelivery",
+            (ThrowingCallable)
+                () ->
+                    new TranscodeDecision(
+                        TranscodeMode.FULL_TRANSCODE,
+                        "h264",
+                        Optional.empty(),
+                        audio,
+                        subtitles,
+                        Optional.empty(),
+                        List.of(),
+                        Optional.empty(),
+                        List.of(),
+                        List.of(),
+                        OptionalInt.empty(),
+                        Optional.empty(),
+                        false,
+                        EncodeFormat.SDR_8_BIT,
+                        Optional.empty(),
                         null)));
   }
 

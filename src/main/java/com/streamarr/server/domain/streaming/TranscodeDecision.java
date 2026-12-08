@@ -27,7 +27,8 @@ import lombok.NonNull;
  * is the matrix with which every encode of the video reads the source, and is empty when {@link
  * MediaProbe#assumedSourceMatrix()} is. A decision that copies the video holds it for the encoded
  * lower variants beside the copy. The copy's own job carries it only when the copy lists the
- * assumed source matrix rewrite (ADR 0013).
+ * assumed source matrix rewrite (ADR 0013). {@code audioDelivery} says whether the variants
+ * multiplex the audio decision or the session delivers audio renditions (ADR 0043).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecision(
@@ -45,7 +46,8 @@ public record TranscodeDecision(
     @NonNull Optional<DynamicRangeChoice> dynamicRangeChoice,
     boolean softwareEncoder,
     @NonNull EncodeFormat videoEncodeFormat,
-    @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix) {
+    @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix,
+    @NonNull SessionAudioDelivery audioDelivery) {
 
   public TranscodeDecision {
     var copiesVideo = transcodeMode != null && transcodeMode.copiesVideo();
@@ -183,5 +185,6 @@ public record TranscodeDecision(
     private Optional<DynamicRangeChoice> dynamicRangeChoice = Optional.empty();
     private EncodeFormat videoEncodeFormat = EncodeFormat.SDR_8_BIT;
     private Optional<AssumedSourceMatrix> assumedSourceMatrix = Optional.empty();
+    private SessionAudioDelivery audioDelivery = new SessionAudioDelivery.Multiplexed();
   }
 }
