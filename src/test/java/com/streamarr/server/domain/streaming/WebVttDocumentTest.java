@@ -319,6 +319,34 @@ class WebVttDocumentTest {
   }
 
   @Test
+  @DisplayName(
+      "Should compare cue times exactly with the interval when it ends between two milliseconds")
+  void shouldCompareCueTimesExactlyWithTheIntervalWhenItEndsBetweenTwoMilliseconds() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:06.006 --> 00:07.000
+            Starts before
+
+            00:06.007 --> 00:07.000
+            Starts after
+            """);
+    var keyframeEnd = new MediaTimeRange(Duration.ofSeconds(3), Duration.ofNanos(6_006_672_000L));
+
+    assertThat(document.segment(keyframeEnd))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:06.006 --> 00:07.000
+            Starts before
+            """);
+  }
+
+  @Test
   @DisplayName("Should keep cues in document order when they start together")
   void shouldKeepCuesInDocumentOrderWhenTheyStartTogether() {
     var document =
