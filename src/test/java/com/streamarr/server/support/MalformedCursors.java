@@ -17,10 +17,8 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Cursors a client could send instead of a genuine one: the genuine payload with each field, at
- * every depth, removed or replaced by every JSON shape; the payload cut short at every length;
- * other JSON documents; and seeded random bytes. A cursor decoder must decode each of them or
- * reject it as an invalid cursor.
+ * Cursors a client could send instead of a genuine one: every field removed or replaced by every
+ * JSON shape, every truncation, other JSON documents and seeded random bytes.
  */
 public final class MalformedCursors {
 

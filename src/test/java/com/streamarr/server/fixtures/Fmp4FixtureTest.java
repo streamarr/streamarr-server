@@ -251,10 +251,8 @@ class Fmp4FixtureTest {
         .containsExactly(List.of(19), List.of(62, 1), List.of(19));
   }
 
-  // An HDR10+ message (ITU-T T.35: country 0xB5, provider 0x003C, provider-oriented code 0x0001,
-  // application 4) in a prefix SEI unit ahead of the first sample's slice, and a user data
-  // unregistered message whose payload needs an emulation prevention byte in a suffix SEI unit
-  // behind the second sample's slice. The third sample holds no SEI unit.
+  // An HDR10+ message (ITU-T T.35) in a prefix SEI unit ahead of the first sample's slice, and a
+  // message needing an emulation prevention byte in a suffix SEI unit behind the second's slice.
   @Test
   @DisplayName(
       "Should read each sample's SEI messages without emulation prevention bytes when prefix and"

@@ -15,13 +15,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A synthetic 10-bit AV1 source that the worker image's FFmpeg encodes with SVT-AV1 at test time,
- * so no media bytes live in the repository: {@value SyntheticHdrSource#SOURCE_SECONDS} s of 128x72
- * at 24 fps with BT.2020 primaries and the PQ or HLG transfer, or no colour description for profile
- * 10.0, which has no compatible base, and a keyframe every second. In front of each temporal unit's
- * first frame sits an RPU: a metadata OBU of type ITU-T T.35 with Dolby's registration, whose
- * payload numbers its temporal unit instead of holding RPU data, or with decodable RPUs, the same
- * {@link #decodableRpuPayload()} in each temporal unit. The record goes into the av01 sample entry.
+ * A 10-bit AV1 source FFmpeg encodes at test time, so no media bytes live in the repository. Each
+ * temporal unit opens with a T.35 metadata OBU whose payload numbers the unit instead of holding
+ * RPU data, unless the source has decodable RPUs.
  */
 @Builder(builderMethodName = "av1SourceBuilder")
 public record SyntheticAv1Source(

@@ -23,11 +23,9 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Keeps scheduled artwork steps in memory and runs them through the real {@link ArtworkStepsRunner}
- * on the calling thread. The real {@link ArtworkStepsTaskCompletion} completes each attempt: a
- * removed task leaves the pending targets, a task rescheduled to run at once without failures runs
- * again, and any other rescheduled task stays pending until a test runs it again. Unless a test
- * holds them, steps run as soon as they are scheduled.
+ * Runs scheduled artwork steps through the real {@link ArtworkStepsRunner} on the calling thread,
+ * as soon as they are scheduled unless a test holds them. The real {@link
+ * ArtworkStepsTaskCompletion} completes each attempt.
  */
 public class FakeArtworkScheduling implements ArtworkScheduling {
 

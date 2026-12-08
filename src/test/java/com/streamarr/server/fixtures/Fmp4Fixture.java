@@ -138,10 +138,8 @@ public final class Fmp4Fixture {
   }
 
   /**
-   * The messages of each prefix SEI NAL unit in the video sample entry's hvcC, in order, each with
-   * its payload as an SEI message carries it (ITU-T H.265 7.3.5). The mastering display and content
-   * light level messages are prefix SEI messages (D.3.28, D.3.35). Each unit's header must name the
-   * base layer and a temporal identifier, as a decoder requires (7.4.2.2).
+   * The messages of each prefix SEI NAL unit in the video sample entry's hvcC, in order (ITU-T
+   * H.265 7.3.5). Each unit's header must name the base layer and a temporal identifier (7.4.2.2).
    */
   public static List<List<SeiMessage>> hvccSeiMessages(byte[] initialization) {
     return hvccSeiMessagesOfType(initialization, PREFIX_SEI);
@@ -174,10 +172,9 @@ public final class Fmp4Fixture {
   }
 
   /**
-   * The NAL unit types of each sample, in order, for media whose fragments each hold one track run
-   * of the HEVC track that the initialization segment describes, with the run's samples back to
-   * back in the mdat that follows its moof. The trun's sample sizes, or the tfhd's default size,
-   * delimit the samples (ISO/IEC 14496-12 8.8.7 and 8.8.8).
+   * The NAL unit types of each sample, for fragments that each hold one track run of the HEVC
+   * track, samples back to back and delimited by the trun or tfhd sizes (ISO/IEC 14496-12 8.8.7,
+   * 8.8.8).
    */
   public static List<List<Integer>> sampleNalUnitTypes(byte[] initialization, byte[] media) {
     return sampleNalUnits(initialization, media).stream()

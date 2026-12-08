@@ -8,10 +8,8 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /**
- * Returns from each sleep at once, after advancing an optional clock by the sleep's duration and
- * running a hook with the number of sleeps so far. A test changes state inside the hook, on the
- * sleeping thread, so the wait loop sees the change at its next check. A loop that sleeps more than
- * {@value #MAX_SLEEPS} times fails, because its test never let it finish.
+ * Returns from each sleep at once after advancing the optional clock and running the hook, where a
+ * test changes state for the wait loop's next check. More than {@value #MAX_SLEEPS} sleeps fail.
  */
 public final class CountingSleeper implements Sleeper {
 

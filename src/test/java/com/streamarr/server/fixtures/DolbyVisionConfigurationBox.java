@@ -9,11 +9,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The fields of a Dolby Vision configuration record that a copy's checks read, as Dolby's ISO base
- * media file format specification lays the record out: version 1.0, the profile (7 bits), the level
- * (6 bits), the RPU, enhancement-layer and base-layer flags, the base layer's compatibility
- * identifier (4 bits), the metadata compression (2 bits), and reserved zeros to 24 bytes. A record
- * declares an RPU and a base layer unless it describes one track of a dual-track source.
+ * The Dolby Vision configuration record fields a copy's checks read, laid out as Dolby's ISO base
+ * media file format specification does. A record declares an RPU and a base layer unless it
+ * describes one track of a dual-track source.
  */
 @Builder
 public record DolbyVisionConfigurationBox(

@@ -10,15 +10,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A synthetic 8-bit H.264 High source with an SDR base, as Dolby Vision profile 9 has, that the
- * worker image's FFmpeg encodes with libx264 at test time, so no media bytes live in the
- * repository: {@value SyntheticHdrSource#SOURCE_SECONDS} s of 128x72 at 24 fps with BT.709 colours,
- * a keyframe every {@value SyntheticHdrSource#KEYFRAME_SECONDS} s and an access unit delimiter in
- * front of each picture. Behind each picture's slice, as its sample's last NAL unit, sits an RPU: a
- * NAL unit of type 28 that holds rpu_nal_prefix 25, its picture's number in two bytes and 0x7F, so
- * each of the source's pictures has an RPU of its own. The number's first six bits are zero for
- * every picture of the source, so the RPU opens with rpu_type 0, which no player or probe reads as
- * an RPU header. The record goes into the avc1 sample entry.
+ * An 8-bit H.264 source with an SDR base, as Dolby Vision profile 9 has, encoded at test time. Each
+ * picture's last NAL unit is a type 28 RPU numbering its picture, with rpu_type 0, which no player
+ * or probe reads as an RPU header.
  */
 @Builder(builderMethodName = "avcSourceBuilder")
 public record SyntheticAvcSource(

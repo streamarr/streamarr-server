@@ -7,11 +7,8 @@ import java.io.UncheckedIOException;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Fragmented MP4 that the pinned worker image's FFmpeg wrote to standard output with the command
- * the worker builds for a libx264 encode of the committed 10 s clip (ADR 0037): a 6 s target
- * segment duration, and keyframes forced at the advertised boundaries from the job attempt's start
- * sequence number. Each recording ends at media time 8 s. {@code
- * src/test/resources/recorded-fmp4/record.sh} regenerates every recording and holds each command.
+ * Fragmented MP4 the pinned worker image's FFmpeg wrote for a libx264 encode of the committed clip
+ * (ADR 0037). {@code src/test/resources/recorded-fmp4/record.sh} regenerates every recording.
  */
 @RequiredArgsConstructor
 public enum RecordedStream {
