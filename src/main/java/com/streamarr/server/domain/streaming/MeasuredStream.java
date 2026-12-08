@@ -5,11 +5,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The exact measurement of one video or audio stream (ADR 0054). {@code measuredBytes} sums the
- * stream's packet payloads, and {@code measuredDuration} counts ticks of {@code timeBaseNumerator /
- * timeBaseDenominator} seconds from the stream's first presentation time to the end of its last
- * packet. {@code keyframeIntervalBytes} and {@code keyframeIntervalPacketCounts} hold the stream's
- * bytes and packets in each keyframe interval.
+ * One stream's exact measurement (ADR 0054). {@code measuredDuration} counts time-base ticks from
+ * the first presentation time to the end of the last packet; the keyframe interval lists hold the
+ * bytes and packets of each interval.
  */
 @Builder
 public record MeasuredStream(

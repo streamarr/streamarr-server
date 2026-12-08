@@ -1,15 +1,9 @@
 package com.streamarr.server.domain.streaming;
 
 /**
- * Why a format attempt's output differs from its source: why the source file does not play
- * directly, why the server encodes the video or the audio, or what a copy leaves out. The stream
- * decision names each reason as it decides, so the reasons always agree with the output
- * (streamarr/streamarr-server#751).
- *
- * <p>When no entry accepts a copy, "the closest entry" is the video capability entry for HLS of the
- * source's codec family that refuses the fewest properties. When an entry accepts a copy only after
- * the copy leaves out Dolby Vision or HDR10+, it is that accepting entry, and the reasons name what
- * it refused in the copies that kept more.
+ * Why a format attempt's output differs from its source, named as the decision decides so the
+ * reasons agree with the output (#751). "The closest entry" is the HLS video entry of the codec
+ * family that refuses the fewest properties, or the entry that accepted a reduced copy.
  */
 public enum DecisionReason {
   /** No video capability entry for HLS names the source's codec family. */
@@ -163,10 +157,8 @@ public enum DecisionReason {
    */
   DIRECT_PLAY_AUDIO_NOT_DECLARED,
   /**
-   * The player cannot select an audio track inside a file that it direct-plays, and it would not
-   * start on the stream session's audio track: the session chose a later track, or the file marks
-   * another track as its default (ADR 0045). The format attempt that a viewer's audio switch moves
-   * from direct play to HLS names it too.
+   * The player cannot select an audio track inside a direct-played file and would not start on the
+   * session's track (ADR 0045); a viewer's audio switch from direct play to HLS names it too.
    */
   DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE,
   /**

@@ -9,11 +9,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The client capability declaration that a stream session request carries (ADR 0049): the video and
- * audio capability entries of the player and display that the stream session uses. An output fits
- * only when one capability entry accepts every property of the output. {@code
- * selectsAudioTrackInDirectPlay} states whether the player selects an audio track inside a file
- * that it direct-plays (ADR 0045).
+ * The client capability declaration a stream session request carries (ADR 0049). An output fits
+ * only when one capability entry accepts every property of it.
  */
 @Builder
 public record ClientCapabilityDeclaration(
@@ -45,10 +42,8 @@ public record ClientCapabilityDeclaration(
   }
 
   /**
-   * Why no video capability entry accepts the stream copy over HLS: the codec family that no HLS
-   * entry names, or the properties that the closest HLS entry of the codec family refuses. The
-   * closest entry refuses the fewest properties, and the first declared wins a tie. Empty when an
-   * entry accepts the copy.
+   * Why no video entry accepts the HLS copy: the undeclared codec family, or the refusals of the
+   * closest entry, the first declared winning a tie. Empty when an entry accepts it.
    */
   public List<DecisionReason> hlsCopyRefusals(@NonNull VideoStreamCopy copy) {
     return video.stream()
@@ -99,14 +94,9 @@ public record ClientCapabilityDeclaration(
   }
 
   /**
-   * Why the declaration does not cover direct play of the source from its source container (ADR
-   * 0049), video before audio; empty when it covers the file. One video entry must accept the video
-   * stream and list the container, and an audio entry that lists the container must accept each
-   * audio track of the file. Every track counts, because a player may start any track and the
-   * viewer can switch tracks inside the file. The video refusal names the furthest check that an
-   * entry of the source's codec family passes: the container, then in MP4 or MOV the sample entry,
-   * then the stream's properties. A file with audio whose container no audio entry lists names the
-   * container, once.
+   * Why the declaration does not cover direct play of the source (ADR 0049), video before audio.
+   * Every audio track counts, since a player may start or switch to any; the video refusal names
+   * the furthest check an entry of the codec family passes.
    */
   public List<DecisionReason> directPlayRefusals(
       @NonNull MediaProbe source, @NonNull SourceContainer container) {

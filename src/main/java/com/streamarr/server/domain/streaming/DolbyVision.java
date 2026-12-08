@@ -15,12 +15,8 @@ public sealed interface DolbyVision {
   record Absent() implements DolbyVision {}
 
   /**
-   * The probe found a configuration record, a Dolby Vision sample entry or an RPU. {@code declared}
-   * is empty when the probe found no configuration record. {@code firstRpuHeader} is empty and
-   * {@code rpuPlacement} is UNSPECIFIED unless {@code observedRpu} is PRESENT. Probe versions
-   * before 5 report neither. {@code enhancementLayer} is UNSPECIFIED and {@code
-   * rpuContentLightLevel}, the MaxCLL and MaxFALL of the first RPU's level 6 block, is empty before
-   * probe version 8.
+   * The probe found a configuration record, a Dolby Vision sample entry or an RPU. RPU facts are
+   * empty before probe version 5, and the enhancement layer and RPU light levels before version 8.
    */
   @Builder(toBuilder = true)
   record Present(
@@ -66,10 +62,7 @@ public sealed interface DolbyVision {
     }
 
     /**
-     * This Dolby Vision after a copy converts single-track profile 7 to profile 8.1 (ADR 0036,
-     * streamarr/streamarr-server#651): a record of profile 8 with compatibility identifier 1, a
-     * base layer and an RPU at the level that the source's record names, an RPU header without an
-     * enhancement layer or residual, and each RPU at the end of its own picture's sample. The
+     * This Dolby Vision after a copy converts single-track profile 7 to 8.1 (ADR 0036, #651). The
      * conversion keeps the RPUs' extension blocks, so their level 6 light levels stay.
      */
     public Present convertedToProfile81() {

@@ -9,12 +9,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * Each expected level comes from Dolby's level table, as FFmpeg 8.1.3 copies it in
- * libavcodec/dovi_rpuenc.c. A level bounds the pixel rate (width × height × frame rate) and the
- * width. Its pixel rates are 1280×720 at 24 and 30 fps (levels 1 and 2), 1920×1080 at 24, 30 and 60
- * fps (3 to 5), 3840×2160 at 24, 30, 48, 60 and 120 fps (6 to 10), and 7680×4320 at 30, 60 and 120
- * fps (11 to 13). Its widths are 1280 up to level 2, 1920 at level 3, 2560 at level 4, 3840 from
- * level 5 to 10, and 7680 from level 11.
+ * Each expected level comes from Dolby's level table as FFmpeg 8.1.3 copies it in
+ * libavcodec/dovi_rpuenc.c, where a level bounds the pixel rate and the width.
  */
 @Tag("UnitTest")
 @DisplayName("Dolby Vision Level Table Tests")

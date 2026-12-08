@@ -26,10 +26,9 @@ public record VideoDynamicRange(
   }
 
   /**
-   * The range that a stream copy of this range delivers after the bitstream rewrites (ADR 0036).
-   * Converting profile 7 describes the profile 8.1 that the copy then carries. Stripping Dolby
-   * Vision from a range without a compatible base throws, because the server never strips profiles
-   * 5 and 10.0.
+   * The range a stream copy of this range delivers after the bitstream rewrites (ADR 0036); profile
+   * 7 converted is the profile 8.1 the copy carries. Stripping Dolby Vision without a compatible
+   * base throws, as the server never strips profiles 5 and 10.0.
    */
   public VideoDynamicRange afterRewrites(@NonNull Collection<BitstreamRewrite> rewrites) {
     var hdr10PlusAfter = hdr10Plus;

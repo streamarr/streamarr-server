@@ -8,26 +8,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * {@code encodeCodecProfile} holds the codec profile that the decision's encode forces (ADR 0013),
- * so a decision that copies the video holds none. {@code videoSource} holds the playback facts of
- * the chosen video stream that the decision read. A decision that copies the video needs the codec
- * string that the probe stored, because the copy job carries it. {@code videoBitstreamRewrites}
- * lists every bitstream rewrite of the decision's copy, and a decision that encodes the video lists
- * none (ADR 0036). {@code videoDolbyVisionOutput} is the Dolby Vision of a copy that the playlist
- * describes as Dolby Vision, and a decision that encodes the video holds none (ADR 0013). {@code
- * reasons} names why the output differs from the source, video reasons before audio reasons. {@code
- * videoCapabilityEntryRefusals} lists, for each video capability entry for HLS of the source's
- * codec family, what that entry refused of the best copy that the decision could plan (#396).
- * {@code audioStreamIndex} is the index of the source audio stream that the session plays, and is
- * empty when the decision carries no audio. {@code dynamicRangeChoice} is the viewer's HDR choice
- * in a fixed quality, and is empty in Auto and Original (ADR 0013). {@code softwareEncoder} is true
- * when the encode runs on the software encoder of its codec family after a hardware encoder failed
- * (ADR 0044). {@code videoEncodeFormat} is the range and bit depth that the decision's encode
- * writes, and a decision that copies the video holds 8-bit SDR (#397). {@code assumedSourceMatrix}
- * is the matrix with which every encode of the video reads the source, and is empty when {@link
- * MediaProbe#assumedSourceMatrix()} is. A decision that copies the video holds it for the encoded
- * lower variants beside the copy. The copy's own job carries it only when the copy lists the
- * assumed source matrix rewrite (ADR 0013).
+ * Only a copy holds bitstream rewrites and Dolby Vision output; only an encode, a codec profile. A
+ * copy holds 8-bit SDR as {@code videoEncodeFormat} (#397) and keeps {@code assumedSourceMatrix}
+ * for its encoded lower variants; its own job carries it only with that rewrite (ADR 0013).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecision(

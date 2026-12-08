@@ -8,11 +8,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One chunk of a file's bitrate scan (ADR 0054): consecutive keyframes of the chosen video stream,
- * each of which opens one keyframe interval. {@code end} holds the next chunk's first keyframe,
- * where the chunk's last interval ends, and is empty for the last chunk, which runs to the end of
- * the file. Times count ticks of {@code timeBaseNumerator / timeBaseDenominator} seconds on the
- * timeline of the file's stored keyframe positions.
+ * One chunk of a file's bitrate scan (ADR 0054). {@code end} is the next chunk's first keyframe,
+ * empty for the last chunk; times count time-base ticks on the stored keyframe positions' timeline.
  */
 @Builder
 public record BitrateScanChunkRequest(

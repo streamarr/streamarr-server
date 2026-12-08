@@ -81,10 +81,9 @@ class VideoStreamCopyTest {
         .hasMessageContaining("source");
   }
 
-  // ADR 0037's rule snaps a measured or declared rate to a listed rate: it raises a rate below 10
-  // fps to 10, counts a rate from 60 to 60.3 fps as 60, divides a faster rate down to a listed
-  // rate and otherwise takes the nearest listed rate. A copy keeps the unsnapped rate in every
-  // case.
+  // The frame-rate rule raises a rate below 10 fps to 10, counts 60 to 60.3 fps as 60, divides a
+  // faster rate down to a listed rate and otherwise takes the nearest. A copy keeps the unsnapped
+  // rate in every case.
   static Stream<Arguments> frameRateRules() {
     return Stream.of(
         Arguments.of(

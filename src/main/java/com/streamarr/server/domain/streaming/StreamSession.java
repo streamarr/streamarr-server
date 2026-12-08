@@ -118,10 +118,9 @@ public class StreamSession {
   }
 
   /**
-   * Where the media that the stream session delivers ends (ADR 0037, media end). An HLS stream
-   * session delivers its own audio track only, and a direct-play stream session every audio track
-   * of the file. An HLS stream session's fixed media end, such as the end of the segment that holds
-   * its copied audio's last sample (ADR 0064), replaces the probe's.
+   * Where the media the stream session delivers ends (ADR 0094). An HLS session's fixed media end,
+   * such as the end of the segment holding its copied audio's last sample (ADR 0064), replaces the
+   * probe's.
    */
   public Duration getMediaEnd() {
     return switch (delivery) {

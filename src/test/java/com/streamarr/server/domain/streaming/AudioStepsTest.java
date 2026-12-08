@@ -146,10 +146,9 @@ class AudioStepsTest {
             .build());
   }
 
-  // ADR 0050: a copy of 3 or 4 channels keeps them in its own codec's steps only in a layout that
-  // the codec carries exactly, and each step names the copy's layout. AAC carries 3.0 and 4.0 at 64
-  // kb/s per full-band channel; AC-3 and E-AC-3 carry 2.1, 3.0, 4.0, quad and quad(side) at their
-  // multichannel bitrates. The server's own encode of such a track stays stereo.
+  // ADR 0050: a 3- or 4-channel copy keeps its channels in its own codec's steps only in a layout
+  // the codec carries exactly: AAC 3.0 and 4.0 at 64 kb/s per full-band channel, AC-3 and E-AC-3
+  // 2.1, 3.0, 4.0, quad and quad(side). The server's own encode of such a track stays stereo.
   @ParameterizedTest(name = "{0}")
   @MethodSource("copiesOfThreeOrFourChannelsInALayoutTheirCodecCarries")
   @DisplayName(

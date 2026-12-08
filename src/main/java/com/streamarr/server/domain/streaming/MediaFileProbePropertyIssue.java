@@ -14,10 +14,9 @@ import lombok.NonNull;
  */
 public enum MediaFileProbePropertyIssue {
   /**
-   * The Dolby Vision configuration record claims a compatibility identifier whose base differs from
-   * the compatible base that the signaled transfer decided, such as profile 7 tagged as SDR. An
-   * identifier without a known base disagrees with every compatible base. The stream is encoded,
-   * interpreting the signaled transfer.
+   * The Dolby Vision record claims a compatible base other than the one the signaled transfer
+   * decided, such as profile 7 tagged SDR, or an identifier with no known base. The stream is
+   * encoded, interpreting the signaled transfer.
    */
   DOLBY_VISION_COMPATIBILITY_DISAGREES_WITH_TRANSFER,
   /**
@@ -29,10 +28,9 @@ public enum MediaFileProbePropertyIssue {
 
   private static final int PROFILE_7_PQ_COMPATIBILITY_ID = 6;
 
-  // The base format that each bl_signal_compatibility_id of the Dolby Vision profiles
-  // specification claims. Identifier 6 is the PQ base of profile 7. A profile 8 record that pairs
-  // it with profile 8 plays as profile 8.1, and a copy that keeps the Dolby Vision normalizes the
-  // record (ADR 0013).
+  // The base each bl_signal_compatibility_id of the Dolby Vision profiles specification claims.
+  // Identifier 6 is profile 7's PQ base; a profile 8 record pairing it plays as 8.1, and a copy
+  // that keeps the Dolby Vision normalizes the record (ADR 0013).
   private static final Map<Integer, CompatibleBase> CLAIMED_BASE_BY_COMPATIBILITY_ID =
       Map.of(
           0,

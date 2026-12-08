@@ -98,10 +98,9 @@ public final class HlsAudioEncodes {
   }
 
   /**
-   * The encode of the track in the codec, by its probed name, or empty when the server does not
-   * encode the codec or the encode would keep at most two channels. A track of 3 or 4 channels
-   * keeps them in the track's own layout when the codec carries that layout exactly and its entry
-   * accepts that many channels; otherwise the encode would be stereo (ADR 0050).
+   * The track's encode in the codec, empty when the server does not encode it or the encode keeps
+   * at most two channels. A 3- or 4-channel track keeps its layout when the codec carries it
+   * exactly and its entry accepts that many channels; otherwise the encode is stereo (ADR 0050).
    */
   public static Optional<AudioDecision> multichannelEncode(
       @NonNull ClientCapabilityDeclaration declaration,
