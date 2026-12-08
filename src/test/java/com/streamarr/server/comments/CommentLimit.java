@@ -168,8 +168,24 @@ final class CommentLimit {
         return index + 1;
       }
 
-      var close = source.indexOf(quote, index + 1);
-      return close < 0 ? source.length() : close + 1;
+      var escapes = quote == '\'' && opensAnEscapeString();
+      var end = index + 1;
+      while (end < source.length() && source.charAt(end) != quote) {
+        end += escapes && source.charAt(end) == '\\' ? 2 : 1;
+      }
+
+      return Math.min(end + 1, source.length());
+    }
+
+    private boolean opensAnEscapeString() {
+      var prefix = index - 1;
+      return prefix >= 0
+          && Character.toUpperCase(source.charAt(prefix)) == 'E'
+          && (prefix == 0 || !isIdentifierPart(source.charAt(prefix - 1)));
+    }
+
+    private static boolean isIdentifierPart(char character) {
+      return Character.isLetterOrDigit(character) || character == '_' || character == '$';
     }
 
     private void lineComment() {

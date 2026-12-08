@@ -531,6 +531,46 @@ class CommentLimitTest {
             """,
             new LongComment(1, 4)),
         Arguments.of(
+            "line comment run after an escape string literal that holds an escaped quote",
+            """
+            SELECT E'it\\'s';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a lowercase escape string literal",
+            """
+            SELECT e'it\\'s';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after an ordinary literal that ends in a backslash",
+            """
+            SELECT 'C:\\';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a literal that a name ending in E types",
+            """
+            SELECT DATE'\\';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
             "line comment run after a string literal that spans lines",
             """
             INSERT INTO example VALUES ('one
