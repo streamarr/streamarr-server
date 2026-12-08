@@ -482,6 +482,10 @@ message WorkerSessionAccepted {
   uint64 probe_result_length_limit_bytes = 7;
   optional uint64 subtitle_document_length_limit_bytes = 8;
   optional uint64 subtitle_font_length_limit_bytes = 9;
+  uint32 subtitle_extraction_track_limit = 10;
+  uint32 subtitle_report_data_length_limit_bytes = 11;
+  uint32 subtitle_font_file_name_length_limit_bytes = 12;
+  uint32 subtitle_font_media_type_length_limit_bytes = 13;
 }
 
 message StartVariantCommand {

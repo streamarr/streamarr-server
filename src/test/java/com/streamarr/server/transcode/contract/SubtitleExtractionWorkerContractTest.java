@@ -35,6 +35,8 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -48,8 +50,8 @@ class SubtitleExtractionWorkerContractTest {
   private static final String WORKER_IDENTITY_TYPE = WorkerIdentity.getDescriptor().getFullName();
   private static final String MEDIA_SOURCE_REF_TYPE = MediaSourceRef.getDescriptor().getFullName();
 
-  // The most tracks that one request lists, and the largest message that the server accepts in any
-  // call (ADR 0062).
+  // The track limit that issue #60 has the server state, and the largest message that the server
+  // accepts in any call (ADR 0062).
   private static final int TRACK_LIMIT = 256;
   private static final int REQUEST_LIMIT_BYTES = 131_072;
   private static final long LARGEST_UINT64 = -1L;
@@ -93,17 +95,46 @@ class SubtitleExtractionWorkerContractTest {
       "Should keep the field numbers and types that workers build against when the server states"
           + " the subtitle document and font length limits")
   void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerStatesLengthLimits() {
-    var documentLimit =
-        WorkerSessionAccepted.getDescriptor()
-            .findFieldByName("subtitle_document_length_limit_bytes");
-    var fontLimit =
-        WorkerSessionAccepted.getDescriptor().findFieldByName("subtitle_font_length_limit_bytes");
-
-    assertThat(List.of(documentLimit, fontLimit))
-        .extracting(SubtitleExtractionWorkerContractTest::wireShape)
+    assertThat(
+            wireShapes(
+                WorkerSessionAccepted.getDescriptor(),
+                "subtitle_document_length_limit_bytes",
+                "subtitle_font_length_limit_bytes"))
         .containsExactly(
             tuple("subtitle_document_length_limit_bytes", 8, "UINT64", "optional"),
             tuple("subtitle_font_length_limit_bytes", 9, "UINT64", "optional"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the field numbers and types that workers build against when the server states"
+          + " the limits that bound a request of the report call")
+  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerStatesRequestLimits() {
+    assertThat(
+            wireShapes(
+                WorkerSessionAccepted.getDescriptor(),
+                "subtitle_extraction_track_limit",
+                "subtitle_report_data_length_limit_bytes",
+                "subtitle_font_file_name_length_limit_bytes",
+                "subtitle_font_media_type_length_limit_bytes"))
+        .containsExactly(
+            tuple("subtitle_extraction_track_limit", 10, "UINT32", "singular"),
+            tuple("subtitle_report_data_length_limit_bytes", 11, "UINT32", "singular"),
+            tuple("subtitle_font_file_name_length_limit_bytes", 12, "UINT32", "singular"),
+            tuple("subtitle_font_media_type_length_limit_bytes", 13, "UINT32", "singular"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold no field of unbounded length beyond the four that a stated limit bounds when a"
+          + " worker builds a request of the report call")
+  void shouldHoldNoFieldOfUnboundedLengthBeyondTheFourThatAStatedLimitBoundsWhenWorkerReports() {
+    assertThat(fieldsOfUnboundedLength(ReportSubtitleExtractionAttemptRequest.getDescriptor()))
+        .containsExactlyInAnyOrder(
+            "ReportSubtitleExtractionAttemptRequest.data",
+            "SubtitleFont.file_name",
+            "SubtitleFont.media_type",
+            "SubtitleTrackResults.tracks");
   }
 
   @Test
@@ -354,8 +385,33 @@ class SubtitleExtractionWorkerContractTest {
     assertThat(request.getSerializedSize()).isLessThanOrEqualTo(REQUEST_LIMIT_BYTES);
   }
 
+  // A field's type bounds its length unless the field is text, bytes or a list. A message's length
+  // is then bounded when each such field has a limit.
+  private static Set<String> fieldsOfUnboundedLength(Descriptor message) {
+    var unbounded = new TreeSet<String>();
+
+    for (var field : message.getFields()) {
+      if (field.isRepeated() || field.getType() == Type.STRING || field.getType() == Type.BYTES) {
+        unbounded.add(message.getName() + "." + field.getName());
+      }
+
+      if (field.getType() == Type.MESSAGE) {
+        unbounded.addAll(fieldsOfUnboundedLength(field.getMessageType()));
+      }
+    }
+
+    return unbounded;
+  }
+
   private static List<Tuple> wireShapes(Descriptor message) {
     return message.getFields().stream()
+        .map(SubtitleExtractionWorkerContractTest::wireShape)
+        .toList();
+  }
+
+  private static List<Tuple> wireShapes(Descriptor message, String... names) {
+    return message.getFields().stream()
+        .filter(field -> List.of(names).contains(field.getName()))
         .map(SubtitleExtractionWorkerContractTest::wireShape)
         .toList();
   }
