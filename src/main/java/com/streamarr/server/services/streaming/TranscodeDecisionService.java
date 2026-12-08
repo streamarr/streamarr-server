@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.DefaultTrackRanking;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
@@ -228,6 +229,31 @@ public class TranscodeDecisionService {
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
             .build());
+  }
+
+  /**
+   * This probe with the default track candidate whose delivery ranks best as the session's audio
+   * track (ADR 0043). A candidate's delivery is the copy or encode that the server gives it as the
+   * default track.
+   */
+  public MediaProbe withBestDefaultTrack(
+      @NonNull MediaProbe source, @NonNull ClientCapabilityDeclaration declaration) {
+    var candidates = source.defaultTrackCandidates();
+    if (candidates.size() < 2) {
+      return source;
+    }
+
+    var sessionTrack = source.audioStreams().getFirst();
+    var ranked =
+        candidates.stream()
+            .map(
+                candidate ->
+                    new DefaultTrackRanking.DefaultTrackCandidate(
+                        candidate,
+                        decideAudio(source.withSessionAudioStream(candidate), declaration)
+                            .decision()))
+            .toList();
+    return source.withSessionAudioStream(DefaultTrackRanking.best(ranked, sessionTrack));
   }
 
   // What each entry of the source's codec family refuses, so media info can show why the server

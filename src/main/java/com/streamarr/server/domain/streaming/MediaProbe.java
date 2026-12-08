@@ -16,6 +16,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -219,33 +220,39 @@ public record MediaProbe(
    */
   public MediaProbe withSessionAudioTrackAt(int position) {
     var inStreamOrder = audioStreamsInStreamOrder();
-    return withAudioFirst(inStreamOrder.get(position));
+    return withSessionAudioStream(inStreamOrder.get(position));
   }
 
-  // The chosen stream takes the first audio stream's place, so every other stream keeps its order.
-  private MediaProbe withAudioFirst(StreamInfo chosen) {
+  /**
+   * This probe with {@code stream} as the session's audio track: it takes the first audio stream's
+   * place, and the probe's audio facts come from it. {@code stream} must be one of the probe's
+   * audio streams.
+   */
+  public MediaProbe withSessionAudioStream(@NonNull StreamInfo stream) {
     var firstAudio = audioStreams().getFirst();
-    if (chosen == firstAudio) {
+    if (stream == firstAudio) {
       return this;
     }
 
+    // The chosen stream takes the first audio stream's place, so every other stream keeps its
+    // order.
     var reordered = new ArrayList<StreamInfo>(streams.size());
-    for (var stream : streams) {
-      if (stream == firstAudio) {
-        reordered.add(chosen);
+    for (var current : streams) {
+      if (current == firstAudio) {
+        reordered.add(stream);
       }
 
-      if (stream != chosen) {
-        reordered.add(stream);
+      if (current != stream) {
+        reordered.add(current);
       }
     }
 
     return toBuilder()
         .streams(List.copyOf(reordered))
-        .audioCodec(chosen.codec().orElse(null))
-        .audioChannels(chosen.channels())
-        .audioChannelLayout(chosen.audioProperties().flatMap(AudioStreamProperties::channelLayout))
-        .audioBitrate(chosen.bitrate())
+        .audioCodec(stream.codec().orElse(null))
+        .audioChannels(stream.channels())
+        .audioChannelLayout(stream.audioProperties().flatMap(AudioStreamProperties::channelLayout))
+        .audioBitrate(stream.bitrate())
         .build();
   }
 
@@ -286,8 +293,32 @@ public record MediaProbe(
         .findFirst()
         .or(() -> fileDefault(eligible))
         .or(() -> fileDefault(complete))
-        .map(this::withAudioFirst)
+        .map(this::withSessionAudioStream)
         .orElse(this);
+  }
+
+  /**
+   * The stream session's default track candidates (ADR 0043): the session's audio track, then every
+   * other eligible audio stream of the file in the session track's language, in stream order. The
+   * session's track is a candidate even when it is not eligible itself, and two untagged tracks
+   * share a language. Empty when the file has no audio.
+   */
+  public List<StreamInfo> defaultTrackCandidates() {
+    var tracks = audioStreams();
+    if (tracks.isEmpty()) {
+      return List.of();
+    }
+
+    var sessionTrack = tracks.getFirst();
+    var sessionLanguage = languageOf(sessionTrack);
+    var others =
+        tracks.stream()
+            .skip(1)
+            .filter(MediaProbe::isEligibleSessionAudio)
+            .filter(stream -> languageOf(stream).equals(sessionLanguage))
+            .sorted(Comparator.comparingInt(StreamInfo::index))
+            .toList();
+    return Stream.concat(Stream.of(sessionTrack), others.stream()).toList();
   }
 
   private static Optional<StreamInfo> fileDefault(List<StreamInfo> candidates) {
