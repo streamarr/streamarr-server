@@ -1,8 +1,15 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+
+import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.server.services.subtitle.SubtitleExtractor;
+import com.streamarr.transcode.v1.SubtitleExtractionRequest;
+import com.streamarr.transcode.v1.SubtitleExtractionTrack;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,20 +20,67 @@ import lombok.NonNull;
  * Sends subtitle extraction attempts to the workers that advertise the current subtitle extraction
  * version, hold the source namespace and have a free unit.
  */
-@Builder
 public final class RemoteSubtitleExtractor implements SubtitleExtractor {
 
-  @NonNull private final WorkerSessionServer server;
-  @NonNull private final UUID sourceNamespaceId;
-  @NonNull private final Path sourceRoot;
+  private final WorkerSessionServer server;
+  private final UUID sourceNamespaceId;
+  private final RemoteMediaSourceMapper sourceMapper;
+
+  @Builder
+  private RemoteSubtitleExtractor(
+      @NonNull WorkerSessionServer server,
+      @NonNull UUID sourceNamespaceId,
+      @NonNull Path sourceRoot) {
+    this.server = server;
+    this.sourceNamespaceId = sourceNamespaceId;
+    sourceMapper = new RemoteMediaSourceMapper(sourceNamespaceId, sourceRoot);
+  }
 
   @Override
   public boolean hasFreeCapacity() {
-    throw new UnsupportedOperationException("Slice 5a sends subtitle extraction attempts");
+    var capacity =
+        server.subtitleExtractionCapacity(sourceNamespaceId, SubtitleExtractionVersion.CURRENT);
+    return capacity.freeUnits() > 0;
   }
 
   @Override
   public Optional<SubtitleExtractionAttemptEnd> extract(SubtitleExtractionAttempt attempt) {
-    throw new UnsupportedOperationException("Slice 5a sends subtitle extraction attempts");
+    var started = server.startSubtitleExtraction(request(attempt));
+    if (started.isEmpty()) {
+      return Optional.empty();
+    }
+
+    try {
+      return started.get().awaitEnd();
+    } catch (InterruptedException _) {
+      started.get().stopWaiting();
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    }
+  }
+
+  private SubtitleExtractionRequest request(SubtitleExtractionAttempt attempt) {
+    var inputs = attempt.inputs();
+    return SubtitleExtractionRequest.newBuilder()
+        .setSubtitleExtractionAttemptId(toProto(attempt.attemptId()))
+        .setSubtitleExtractionVersion(inputs.extractionVersion())
+        .setSource(sourceMapper.map(FilepathCodec.decode(attempt.filepathUri())))
+        .addAllTracks(inputs.tracks().stream().map(this::track).toList())
+        .build();
+  }
+
+  // The domain and the worker contract both name a track SubtitleExtractionTrack.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private SubtitleExtractionTrack track(
+      com.streamarr.server.domain.subtitle.SubtitleExtractionTrack track) {
+    var request = SubtitleExtractionTrack.newBuilder().setRightToLeft(track.rightToLeft());
+    switch (track.source()) {
+      case SubtitleTrackSource.InFileStream(var streamIndex) -> request.setStreamIndex(streamIndex);
+      case SubtitleTrackSource.SubtitleFile(var uri) ->
+          request.setSubtitleFile(sourceMapper.map(FilepathCodec.decode(uri.toString())));
+    }
+
+    track.languageTag().ifPresent(request::setLanguage);
+    return request.build();
   }
 }

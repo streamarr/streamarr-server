@@ -1,0 +1,243 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+
+import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
+import com.streamarr.transcode.v1.CancelSubtitleExtractionCommand;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.StartSubtitleExtractionCommand;
+import com.streamarr.transcode.v1.SubtitleExtractionRequest;
+import com.streamarr.transcode.v1.Uuid;
+import com.streamarr.transcode.v1.WorkerIdentity;
+import com.streamarr.transcode.v1.WorkerRegistration;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import lombok.NonNull;
+
+/**
+ * The subtitle extraction attempts that the connected worker sessions run (ADR 0113). An attempt
+ * holds a unit of its worker's subtitle extraction capacity from its start command until the
+ * worker's event ends it or its worker session ends.
+ */
+final class SubtitleExtractionAttempts {
+
+  private static final Executor TIMEOUT_CALLBACKS =
+      command -> Thread.ofVirtual().name("worker-subtitle-extraction-timeout").start(command);
+
+  private final long timeoutNanos;
+  private final Map<UUID, ExtractingSession> sessions = new ConcurrentHashMap<>();
+
+  SubtitleExtractionAttempts(@NonNull Duration timeout) {
+    timeoutNanos = timeout.toNanos();
+  }
+
+  /** An attempt that a worker took, and that the server waits for. */
+  interface Running {
+
+    /**
+     * Waits for the attempt's end. Empty when its worker session ended first, which never counts as
+     * a failed attempt.
+     */
+    Optional<SubtitleExtractionAttemptEnd> awaitEnd() throws InterruptedException;
+
+    /** Tells the worker to cancel the attempt, whose unit stays taken until the worker ends it. */
+    void stopWaiting();
+  }
+
+  /**
+   * Lets the worker session take attempts at the versions, in the source namespaces and up to the
+   * capacity that its registration advertises. {@code commands} sends to the worker session.
+   */
+  void connect(
+      UUID workerSessionId,
+      WorkerRegistration registration,
+      Consumer<EstablishWorkerSessionResponse> commands) {
+    sessions.put(workerSessionId, new ExtractingSession(registration, commands));
+  }
+
+  /** Ends the worker session's attempts, which leaves each of them untaken. */
+  void disconnect(UUID workerSessionId) {
+    var session = sessions.remove(workerSessionId);
+    if (session != null) {
+      session.end();
+    }
+  }
+
+  SubtitleExtractionCapacity capacity(UUID sourceNamespaceId, int version) {
+    var sourceNamespace = toProto(sourceNamespaceId);
+    return sessions.values().stream()
+        .filter(session -> session.runs(sourceNamespace, version))
+        .map(ExtractingSession::capacity)
+        .reduce(SubtitleExtractionCapacity.NONE, SubtitleExtractionCapacity::plus);
+  }
+
+  /**
+   * Sends the attempt to a worker session that runs its version, holds its source namespace and has
+   * a free unit. Empty when none does.
+   */
+  Optional<Running> start(SubtitleExtractionRequest request) {
+    for (var session : List.copyOf(sessions.values())) {
+      var started = session.tryStart(request);
+      if (started.isPresent()) {
+        return started;
+      }
+    }
+
+    return Optional.empty();
+  }
+
+  /**
+   * Ends the attempt that the worker session reports ended without a report, and frees its unit.
+   * Returns false when that session runs no such attempt.
+   */
+  boolean endWithoutReport(UUID workerSessionId, UUID attemptId) {
+    var session = sessions.get(workerSessionId);
+    return session != null && session.endWithoutReport(attemptId);
+  }
+
+  private final class ExtractingSession {
+
+    private final WorkerIdentity worker;
+    private final Set<Uuid> sourceNamespaceIds;
+    private final Set<Integer> versions;
+    private final int capacity;
+    private final Consumer<EstablishWorkerSessionResponse> commands;
+    // Guarded by this session's monitor, as is ended.
+    private final Map<UUID, Attempt> attempts = new HashMap<>();
+    private boolean ended;
+
+    private ExtractingSession(
+        WorkerRegistration registration, Consumer<EstablishWorkerSessionResponse> commands) {
+      worker = registration.getWorker();
+      sourceNamespaceIds = Set.copyOf(registration.getCapabilities().getSourceNamespaceIdsList());
+      versions = Set.copyOf(registration.getCapabilities().getSubtitleExtractionVersionsList());
+      capacity = registration.getSubtitleExtractionCapacity();
+      this.commands = commands;
+    }
+
+    private boolean runs(Uuid sourceNamespaceId, int version) {
+      return sourceNamespaceIds.contains(sourceNamespaceId) && versions.contains(version);
+    }
+
+    private synchronized SubtitleExtractionCapacity capacity() {
+      var waited = attempts.values().stream().filter(Attempt::isWaited).count();
+      return new SubtitleExtractionCapacity(capacity - attempts.size(), (int) waited);
+    }
+
+    private synchronized Optional<Running> tryStart(SubtitleExtractionRequest request) {
+      var attemptId = fromProto(request.getSubtitleExtractionAttemptId());
+      if (ended
+          || !runs(
+              request.getSource().getSourceNamespaceId(), request.getSubtitleExtractionVersion())
+          || attempts.size() >= capacity
+          || attempts.containsKey(attemptId)) {
+        return Optional.empty();
+      }
+
+      var attempt = new Attempt(this, attemptId);
+      attempts.put(attemptId, attempt);
+      // A command that fails to send leaves the attempt to the end of its worker session.
+      commands.accept(
+          EstablishWorkerSessionResponse.newBuilder()
+              .setStartSubtitleExtraction(
+                  StartSubtitleExtractionCommand.newBuilder().setTarget(worker).setRequest(request))
+              .build());
+      attempt.timeOutAfter(timeoutNanos);
+      return Optional.of(attempt);
+    }
+
+    private synchronized void cancel(Attempt attempt) {
+      if (attempts.get(attempt.id) != attempt) {
+        return;
+      }
+
+      commands.accept(
+          EstablishWorkerSessionResponse.newBuilder()
+              .setCancelSubtitleExtraction(
+                  CancelSubtitleExtractionCommand.newBuilder()
+                      .setTarget(worker)
+                      .setSubtitleExtractionAttemptId(toProto(attempt.id)))
+              .build());
+    }
+
+    private synchronized boolean endWithoutReport(UUID attemptId) {
+      var attempt = attempts.remove(attemptId);
+      if (attempt == null) {
+        return false;
+      }
+
+      attempt.end.complete(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()));
+      return true;
+    }
+
+    private synchronized void end() {
+      ended = true;
+      attempts.values().forEach(attempt -> attempt.end.complete(Optional.empty()));
+      attempts.clear();
+    }
+  }
+
+  private static final class Attempt implements Running {
+
+    private final ExtractingSession session;
+    private final UUID id;
+    private final CompletableFuture<Optional<SubtitleExtractionAttemptEnd>> end =
+        new CompletableFuture<>();
+
+    private Attempt(ExtractingSession session, UUID id) {
+      this.session = session;
+      this.id = id;
+    }
+
+    private boolean isWaited() {
+      return !end.isDone();
+    }
+
+    private void timeOutAfter(long timeoutNanos) {
+      var timeout = new CompletableFuture<Void>().orTimeout(timeoutNanos, TimeUnit.NANOSECONDS);
+      timeout.exceptionally(
+          _ -> {
+            // Never run transport callbacks on CompletableFuture's shared timeout thread.
+            TIMEOUT_CALLBACKS.execute(this::timeOut);
+            return null;
+          });
+      end.whenComplete((_, _) -> timeout.complete(null));
+    }
+
+    // The worker applies no deadline of its own. A timed-out attempt counts as a failed attempt.
+    private void timeOut() {
+      if (end.complete(Optional.of(new SubtitleExtractionAttemptEnd.EndedWithoutReport()))) {
+        session.cancel(this);
+      }
+    }
+
+    @Override
+    public Optional<SubtitleExtractionAttemptEnd> awaitEnd() throws InterruptedException {
+      try {
+        return end.get();
+      } catch (ExecutionException e) {
+        throw new IllegalStateException("A subtitle extraction attempt never fails its end", e);
+      }
+    }
+
+    @Override
+    public void stopWaiting() {
+      if (end.complete(Optional.empty())) {
+        session.cancel(this);
+      }
+    }
+  }
+}

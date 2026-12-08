@@ -10,6 +10,9 @@ public sealed interface SubtitleExtractionAttemptEnd {
   record Reported(@NonNull SubtitleExtractionOutcome outcome)
       implements SubtitleExtractionAttemptEnd {}
 
-  /** The attempt ended without a report that the server accepted. */
+  /**
+   * The attempt ended without a report that the server accepted, as when it reached the server's
+   * timeout.
+   */
   record EndedWithoutReport() implements SubtitleExtractionAttemptEnd {}
 }

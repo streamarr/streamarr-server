@@ -10,6 +10,7 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
@@ -23,6 +24,7 @@ import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -107,6 +109,43 @@ class RemoteSubtitleExtractorTest {
                       .addTracks(
                           protoTrack().setStreamIndex(3).setLanguage("ar").setRightToLeft(true))
                       .addTracks(protoTrack().setStreamIndex(5))
+                      .build());
+          worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the subtitle file by its key in the source namespace when a track reads a"
+          + " subtitle file")
+  void shouldNameTheSubtitleFileByItsKeyInTheSourceNamespaceWhenATrackReadsASubtitleFile()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker = extractingWorker(server)) {
+        var extractor = extractor(server);
+        var subtitleFile = FilepathCodec.encode(sourceRoot().resolve("film.fr.srt"));
+        var attempt =
+            attemptReading(
+                SubtitleExtractionTrack.builder()
+                    .trackNumber(0)
+                    .source(new SubtitleTrackSource.SubtitleFile(URI.create(subtitleFile)))
+                    .languageTag(Optional.of("fr"))
+                    .build());
+
+        try (var _ = BoundedTask.start(() -> extractor.extract(attempt))) {
+          var start = worker.nextResponse().getStartSubtitleExtraction();
+
+          assertThat(start.getRequest().getTracksList())
+              .containsExactly(
+                  protoTrack()
+                      .setSubtitleFile(
+                          MediaSourceRef.newBuilder()
+                              .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
+                              .setRelativeKey("film.fr.srt"))
+                      .setLanguage("fr")
                       .build());
           worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
         }

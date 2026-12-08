@@ -8,7 +8,9 @@ import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.transcode.v1.ProbeRequest;
+import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import com.streamarr.transcode.v1.VariantJob;
 import io.grpc.ServerInterceptors;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
@@ -158,6 +160,28 @@ public final class WorkerSessionServer
    */
   public ProbeCapacity probeCapacity(UUID sourceNamespaceId, int probeVersion) {
     return workerConnections.probeCapacity(sourceNamespaceId, probeVersion);
+  }
+
+  /**
+   * Sends the subtitle extraction attempt to a worker that advertises its version, holds its source
+   * namespace and has a free unit. Empty when no worker does. The configured subtitle extraction
+   * timeout ends the attempt without a report and tells its worker to cancel it.
+   */
+  Optional<SubtitleExtractionAttempts.Running> startSubtitleExtraction(
+      SubtitleExtractionRequest request) {
+    requireStarted();
+    return workerConnections.subtitleExtractions().start(request);
+  }
+
+  /**
+   * The subtitle extraction capacity of the connected workers that run the version in the
+   * namespace. A server that has not started has no connected worker.
+   */
+  public SubtitleExtractionCapacity subtitleExtractionCapacity(
+      UUID sourceNamespaceId, int subtitleExtractionVersion) {
+    return workerConnections
+        .subtitleExtractions()
+        .capacity(sourceNamespaceId, subtitleExtractionVersion);
   }
 
   public synchronized Optional<VariantDispatch> dispatchTo(
