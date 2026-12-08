@@ -1,7 +1,6 @@
 package com.streamarr.server.config;
 
 import com.github.kagkarlsson.scheduler.Scheduler;
-import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.SchedulerName;
 import com.github.kagkarlsson.scheduler.TaskResolver;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
@@ -12,15 +11,11 @@ import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
 import com.github.kagkarlsson.scheduler.jdbc.AutodetectJdbcCustomization;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
-import com.github.kagkarlsson.scheduler.task.Task;
-import com.streamarr.server.domain.task.SubtitleExtractionPriority;
-import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCompletion;
 import com.streamarr.server.services.subtitle.SubtitleExtractionExecution;
-import com.streamarr.server.services.subtitle.SubtitleExtractionRequests;
 import com.streamarr.server.services.subtitle.SubtitleExtractionTask;
 import java.time.Clock;
 import java.util.List;
@@ -32,28 +27,15 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * The db-scheduler that runs subtitle extractions (ADR 0113) on its own table and threads, by
- * priority. Like {@link KeyframePacketScanScheduler} it is no {@link Scheduler} bean, and its
- * client takes requests while the scheduler is stopped.
+ * priority. Like {@link KeyframePacketScanScheduler} it is no {@link Scheduler} bean. Extractions
+ * are scheduled through {@code SubtitleExtractionScheduleRepository}, also while it is stopped.
  */
-public final class SubtitleExtractionScheduler extends OnDemandScheduler
-    implements SubtitleExtractionRequests {
+public final class SubtitleExtractionScheduler extends OnDemandScheduler {
 
   public static final String TABLE_NAME = "subtitle_extraction_scheduled_tasks";
 
-  private final Task<SubtitleExtractionTaskRequest> task;
-  private final SchedulerClient client;
-  private final Clock clock;
-
-  private SubtitleExtractionScheduler(
-      Task<SubtitleExtractionTaskRequest> task,
-      SchedulerClient client,
-      Supplier<Scheduler> newScheduler,
-      Clock clock,
-      boolean autoStartup) {
+  private SubtitleExtractionScheduler(Supplier<Scheduler> newScheduler, boolean autoStartup) {
     super(newScheduler, autoStartup);
-    this.task = task;
-    this.client = client;
-    this.clock = clock;
   }
 
   /**
@@ -96,12 +78,6 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
             .extractionTasks(extractionTasks)
             .build();
     var task = SubtitleExtractionTask.create(execution, completion, clock);
-    var client =
-        SchedulerClient.Builder.create(transactionalDataSource, task)
-            .tableName(TABLE_NAME)
-            .serializer(serializer)
-            .enablePriority()
-            .build();
     schedulerProperties.setTableName(TABLE_NAME);
     schedulerProperties.setThreads(properties.schedulerThreads());
     var schedulerListeners =
@@ -117,18 +93,6 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
                 List.of(task),
                 schedulerListeners,
                 List.of());
-    return new SubtitleExtractionScheduler(task, client, newScheduler, clock, autoStartup);
-  }
-
-  @Override
-  public void request(
-      @NonNull SubtitleExtractionTaskRequest request,
-      @NonNull SubtitleExtractionPriority priority) {
-    client.scheduleIfNotExists(
-        task.instanceBuilder(request.mediaFileId().toString())
-            .data(request)
-            .priority(priority.value())
-            .build(),
-        clock.instant());
+    return new SubtitleExtractionScheduler(newScheduler, autoStartup);
   }
 }
