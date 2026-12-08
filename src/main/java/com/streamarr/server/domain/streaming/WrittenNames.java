@@ -26,15 +26,7 @@ final class WrittenNames {
   private WrittenNames() {}
 
   static Optional<String> writtenName(@NonNull StreamInfo stream) {
-    var title = stream.title().map(String::strip).filter(name -> !name.isEmpty());
-    if (title.isPresent()) {
-      return title;
-    }
-
-    return stream
-        .handlerName()
-        .map(String::strip)
-        .filter(name -> !name.isEmpty() && !HandlerNames.isGeneric(name));
+    return writtenTitle(stream).or(() -> writtenHandlerName(stream));
   }
 
   static boolean isCommentary(@NonNull String name) {
@@ -47,5 +39,16 @@ final class WrittenNames {
 
   static boolean isSdh(@NonNull String name) {
     return SDH.matcher(name).find();
+  }
+
+  private static Optional<String> writtenTitle(StreamInfo stream) {
+    return stream.title().map(String::strip).filter(title -> !title.isEmpty());
+  }
+
+  private static Optional<String> writtenHandlerName(StreamInfo stream) {
+    return stream
+        .handlerName()
+        .map(String::strip)
+        .filter(name -> !name.isEmpty() && !HandlerNames.isGeneric(name));
   }
 }
