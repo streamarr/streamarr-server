@@ -190,7 +190,7 @@ class SubtitleExtractionAttemptsTest {
                 .build());
     var registration = registration(1);
     registry.register(
-        fromProto(registration.getWorker().getWorkerId()), registration, goneControlStream());
+        fromProto(registration.getWorker().getWorkerId()), registration, controlStream(_ -> false));
 
     assertThat(registry.subtitleExtractions().start(request(UUID.randomUUID()).build(), UNREPORTED))
         .isEmpty();
@@ -497,24 +497,26 @@ class SubtitleExtractionAttemptsTest {
     }
   }
 
-  // A worker call that died, before the registry processes its disconnect: every send fails.
-  private static StreamObserver<EstablishWorkerSessionResponse> goneControlStream() {
+  // A worker's call that accepts its session and fails each command that sends refuses, as the
+  // call of a worker that died fails every send before the registry processes its disconnect.
+  private static StreamObserver<EstablishWorkerSessionResponse> controlStream(
+      Predicate<EstablishWorkerSessionResponse> sends) {
     return new StreamObserver<>() {
       @Override
       public void onNext(EstablishWorkerSessionResponse response) {
-        if (!response.hasSessionAccepted()) {
+        if (!response.hasSessionAccepted() && !sends.test(response)) {
           throw Status.CANCELLED.withDescription("call already cancelled").asRuntimeException();
         }
       }
 
       @Override
       public void onError(Throwable error) {
-        // The call is gone, so nothing reaches the worker.
+        // The tests observe only the commands that the server sends.
       }
 
       @Override
       public void onCompleted() {
-        // The call is gone, so nothing reaches the worker.
+        // The tests observe only the commands that the server sends.
       }
     };
   }
