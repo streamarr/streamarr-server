@@ -198,15 +198,14 @@ class SessionAudioCodecTest {
 
   // ADR 0043: a FLAC encode pads a layout that FLAC lacks with silent channels and keeps a layout
   // whose surround pair FLAC places elsewhere. Hexagonal's back centre needs 6.1, beside its back
-  // pair as the side pair. No FLAC layout holds 7.1(wide)'s front-of-centre pair, which ADR 0105
-  // folds into the front pair of 5.1(side). Each 24-bit track counts 65 % of 48 kHz × 24 bits ×
-  // the FLAC layout's channels.
+  // pair as the side pair. No FLAC layout holds 7.1(wide)'s front-of-centre pair, so ADR 0105
+  // downmixes the track in FLAC's layout for its eight channels, 7.1. Each 24-bit track counts 65 %
+  // of 48 kHz × 24 bits × the FLAC layout's channels.
   @ParameterizedTest(name = "{0}")
   @MethodSource("losslessTracksInLayoutsThatFlacLacks")
   @DisplayName(
-      "Should encode in the smallest FLAC layout keeping the most speakers when FLAC lacks the"
-          + " track's layout")
-  void shouldEncodeInTheSmallestFlacLayoutKeepingTheMostSpeakersWhenFlacLacksTheTracksLayout(
+      "Should pad, rename or downmix into a FLAC layout when FLAC lacks the track's layout")
+  void shouldPadRenameOrDownmixIntoAFlacLayoutWhenFlacLacksTheTracksLayout(
       FlacLayoutCase flacLayoutCase) {
     createSession(sessionFor(lossless24Bit(flacLayoutCase.track()), flacIn71()));
 
@@ -249,9 +248,9 @@ class SessionAudioCodecTest {
             .build(),
         FlacLayoutCase.builder()
             .track(new TrackLayout("7.1(wide)", 8))
-            .flacLayout("5.1(side)")
-            .flacChannels(6)
-            .bitrate(4_492_800L)
+            .flacLayout("7.1")
+            .flacChannels(8)
+            .bitrate(5_990_400L)
             .build());
   }
 
