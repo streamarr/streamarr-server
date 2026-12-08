@@ -1061,7 +1061,11 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .hasSize(SOURCE_FRAMES)
-        .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+        .allSatisfy(
+            types ->
+                assertThat(types)
+                    .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
+                    .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
@@ -1089,7 +1093,11 @@ class HdrStreamCopySmokeTest {
     assertThat(deliveredSamples(session))
         .as("each delivered picture's NAL unit types")
         .hasSize(SOURCE_FRAMES)
-        .allSatisfy(types -> assertThat(types).doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
+        .allSatisfy(
+            types ->
+                assertThat(types)
+                    .anyMatch(type -> type < FIRST_NON_PICTURE_TYPE)
+                    .doesNotContain(RPU_TYPE, ENHANCEMENT_LAYER_TYPE));
     assertEachSampleHoldsItsOwnPicture(session, synthetic);
   }
 
