@@ -167,6 +167,46 @@ class WebVttDocumentTest {
   }
 
   @Test
+  @DisplayName("Should keep a zero-length cue when it lies strictly inside the interval")
+  void shouldKeepAZeroLengthCueWhenItLiesStrictlyInsideTheInterval() {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:01.000 --> 00:01.000
+            Instant
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:01.000
+            Instant
+            """);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"0, 1000", "1000, 2000"})
+  @DisplayName("Should leave a zero-length cue out when it lies at an end of the interval")
+  void shouldLeaveAZeroLengthCueOutWhenItLiesAtAnEndOfTheInterval(
+      long startMillis, long endMillis) {
+    var document =
+        WebVttDocument.parse(
+            """
+            WEBVTT
+
+            00:01.000 --> 00:01.000
+            Instant
+            """);
+
+    assertThat(document.segment(interval(startMillis, endMillis))).isEqualTo(SEGMENT_HEADER);
+  }
+
+  @Test
   @DisplayName("Should keep a cue unchanged when the segment holds it")
   void shouldKeepACueUnchangedWhenTheSegmentHoldsIt() {
     var document =
@@ -191,6 +231,17 @@ class WebVttDocumentTest {
             <v Tom>Hello &amp; welcome</v>
             <i>second line</i>
             """);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a cue's payload byte for byte when its lines hold edge spaces or a timing arrow")
+  void shouldKeepACuesPayloadByteForByteWhenItsLinesHoldEdgeSpacesOrATimingArrow() {
+    var document =
+        WebVttDocument.parse("WEBVTT\n\n00:01.000 --> 00:02.000\n  left --> right  \nend \n");
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(SEGMENT_HEADER + "\n00:01.000 --> 00:02.000\n  left --> right  \nend \n");
   }
 
   @Test
