@@ -471,27 +471,14 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
         .isOne();
   }
 
-  @Test
-  @DisplayName("Should refuse a track row when the extraction failed as a whole")
-  void shouldRefuseATrackRowWhenTheExtractionFailedAsAWhole() {
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("rowsOfAFailedExtraction")
+  @DisplayName("Should refuse a row when the extraction it belongs to failed as a whole")
+  void shouldRefuseARowWhenTheExtractionItBelongsToFailedAsAWhole(BrokenRow broken) {
     var file = probedMediaFile(SNAPSHOT);
     repository.publish(SubtitleExtractionFixture.failedBuilder(file.getId()).build());
 
-    assertThatThrownBy(
-            () ->
-                transactionTemplate.executeWithoutResult(
-                    _ ->
-                        dsl.insertInto(SUBTITLE_EXTRACTION_TRACK)
-                            .set(SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID, file.getId())
-                            .set(SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER, 0)
-                            .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
-                            .set(SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT, false)
-                            .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "EXTRACTED")
-                            .set(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT, 10L)
-                            .execute()))
-        .isInstanceOf(DataIntegrityViolationException.class)
-        .extracting(ConstraintViolations::constraintName)
-        .isEqualTo("tracks_require_extracted_extraction");
+    assertRefused(file.getId(), broken);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -501,10 +488,14 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     var file = probedMediaFile(SNAPSHOT);
     repository.publish(SubtitleExtractionFixture.withoutTracksBuilder(file.getId()).build());
 
+    assertRefused(file.getId(), broken);
+  }
+
+  private void assertRefused(UUID mediaFileId, BrokenRow broken) {
     assertThatThrownBy(
             () ->
                 transactionTemplate.executeWithoutResult(
-                    _ -> broken.write().apply(dsl, file.getId()).execute()))
+                    _ -> broken.write().apply(dsl, mediaFileId).execute()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(broken.constraint());
@@ -517,6 +508,16 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     public String toString() {
       return description;
     }
+  }
+
+  private static Stream<BrokenRow> rowsOfAFailedExtraction() {
+    return Stream.of(
+        new BrokenRow(
+            "an extracted track",
+            "tracks_require_extracted_extraction",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)));
   }
 
   private static Stream<BrokenRow> rowsThatBreakACheck() {
