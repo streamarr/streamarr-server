@@ -225,7 +225,12 @@ public final class RenditionNames {
     return withoutToken;
   }
 
+  // A bracketed token holds the bare token too, so a name without the bare token stays as written.
   private static String withoutSdhToken(String name) {
+    if (!SDH_TOKEN.matcher(name).find()) {
+      return name;
+    }
+
     var withoutBracketedTokens = BRACKETED_SDH_TOKEN.matcher(name).replaceAll(" ");
     var withoutTokens = SDH_TOKEN.matcher(withoutBracketedTokens).replaceAll(" ");
     return stripSeparators(WHITESPACE_RUN.matcher(withoutTokens).replaceAll(" "));

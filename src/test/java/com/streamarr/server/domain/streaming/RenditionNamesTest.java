@@ -270,6 +270,19 @@ class RenditionNamesTest {
     }
 
     @Test
+    @DisplayName("Should keep an SDH subtitle's title as written when the title holds no SDH token")
+    void shouldKeepAnSdhSubtitlesTitleAsWrittenWhenTheTitleHoldsNoSdhToken() {
+      var names =
+          subtitleNames(
+              subtitle("eng")
+                  .title(Optional.of("Part  1 -"))
+                  .hearingImpaired(Optional.of(true))
+                  .build());
+
+      assertThat(names).containsExactly("Part  1 -");
+    }
+
+    @Test
     @DisplayName("Should keep the SDH token when dropping it would duplicate another name")
     void shouldKeepTheSdhTokenWhenDroppingItWouldDuplicateAnotherName() {
       var names =
