@@ -16,8 +16,9 @@ import lombok.NonNull;
  * silence, so {@code 2.1} becomes {@code 5.1(side)} and {@code hexagonal} becomes {@code 6.1}.
  *
  * <p>When no FLAC layout keeps every speaker, or FFmpeg names none of the track's speakers, the
- * encode writes FLAC's layout for the track's channel count, up to {@code 7.1} (ADR 0105), and the
- * worker downmixes with ADR 0105's matrix: {@code 7.1(wide)} becomes {@code 7.1}.
+ * worker downmixes with ADR 0105's matrix, and the encode writes ADR 0105's layout for the track's
+ * channel count: mono or stereo for 1 or 2 channels, stereo for 3 or 4, FLAC's layout for 5 to 8,
+ * and {@code 7.1} for more. So {@code 7.1(wide)} becomes {@code 7.1}.
  */
 final class FlacLayouts {
 
@@ -33,12 +34,14 @@ final class FlacLayouts {
           ChannelLayout.SIX_POINT_ONE,
           ChannelLayout.SEVEN_POINT_ONE);
 
+  private static final int MOST_CHANNELS_DOWNMIXED_TO_STEREO = 4;
+
   private FlacLayouts() {}
 
   static ChannelLayout of(@NonNull AudioTrackChannels track) {
     return SpeakerLayouts.decodedSpeakers(track)
         .flatMap(FlacLayouts::keepingEverySpeaker)
-        .orElseGet(() -> LAYOUTS.get(Math.clamp(track.count(), 1, LAYOUTS.size()) - 1));
+        .orElseGet(() -> downmixLayout(track.count()));
   }
 
   private static Optional<ChannelLayout> keepingEverySpeaker(Set<Speaker> track) {
@@ -57,5 +60,17 @@ final class FlacLayouts {
         .surroundPartner()
         .filter(partner -> flac.contains(partner) && !track.contains(partner))
         .isPresent();
+  }
+
+  private static ChannelLayout downmixLayout(int channels) {
+    if (channels <= 1) {
+      return ChannelLayout.MONO;
+    }
+
+    if (channels <= MOST_CHANNELS_DOWNMIXED_TO_STEREO) {
+      return ChannelLayout.STEREO;
+    }
+
+    return LAYOUTS.get(Math.min(channels, LAYOUTS.size()) - 1);
   }
 }

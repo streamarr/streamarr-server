@@ -345,47 +345,50 @@ class HlsAudioEncodesTest {
     assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
   }
 
-  // ADR 0105: when no FLAC layout keeps every speaker, the encode writes FLAC's own layout for the
-  // track's channel count, up to 7.1, and the worker's ChannelStage downmixes with ADR 0105's
-  // matrix. FLAC holds no front-of-centre, wide, height or second low-frequency speaker, and no
-  // FLAC layout holds a back centre beside both surround pairs. An ambisonic layout and a user
-  // channel have no speaker name, and FFmpeg has no default layout of 9 channels, so the server
-  // knows none of those tracks' speakers.
+  // ADR 0105: when no FLAC layout keeps every speaker, the encode downmixes a track of 1 or 2
+  // channels to mono or stereo, of 3 or 4 to stereo, and of 5 to 8 to FLAC's own layout for that
+  // count, with more going to 7.1. The worker's ChannelStage downmixes with ADR 0105's matrix.
+  // FLAC holds no front-of-centre, wide, height or second low-frequency speaker, and no FLAC
+  // layout holds a back centre beside both surround pairs. An ambisonic layout and a user channel
+  // have no speaker name, and FFmpeg has no default layout of 9 channels, so the server knows none
+  // of those tracks' speakers.
   @ParameterizedTest(name = "{0} as {2}")
   @CsvSource(
       delimiter = '|',
       textBlock =
           """
-          6.0(front)               | 6  | 5.1(side)
-          3.1.2                    | 6  | 5.1(side)
-          6.1(front)               | 7  | 6.1
-          7.0(front)               | 7  | 6.1
-          7.1(wide)                | 8  | 7.1
-          7.1(wide-side)           | 8  | 7.1
-          5.1.2                    | 8  | 7.1
-          5.1.2(back)              | 8  | 7.1
-          cube                     | 8  | 7.1
-          octagonal                | 8  | 7.1
-          5.1.4                    | 10 | 7.1
-          7.1.2                    | 10 | 7.1
-          7.1.4                    | 12 | 7.1
-          7.2.3                    | 12 | 7.1
-          9.1.4                    | 14 | 7.1
-          9.1.6                    | 16 | 7.1
-          hexadecagonal            | 16 | 7.1
-          22.2                     | 24 | 7.1
-          binaural                 | 2  | stereo
-          downmix                  | 2  | stereo
-          2 channels (FLC+FRC)     | 2  | stereo
-          3 channels (FL+FR+TFL)   | 3  | 3.0
-          ambisonic 1              | 4  | quad
-          3 channels (FL+FR+USR63) | 3  | 3.0
-          ''                       | 9  | 7.1
+          6.0(front)                 | 6  | 5.1(side)
+          3.1.2                      | 6  | 5.1(side)
+          6.1(front)                 | 7  | 6.1
+          7.0(front)                 | 7  | 6.1
+          7.1(wide)                  | 8  | 7.1
+          7.1(wide-side)             | 8  | 7.1
+          5.1.2                      | 8  | 7.1
+          5.1.2(back)                | 8  | 7.1
+          cube                       | 8  | 7.1
+          octagonal                  | 8  | 7.1
+          5.1.4                      | 10 | 7.1
+          7.1.2                      | 10 | 7.1
+          7.1.4                      | 12 | 7.1
+          7.2.3                      | 12 | 7.1
+          9.1.4                      | 14 | 7.1
+          9.1.6                      | 16 | 7.1
+          hexadecagonal              | 16 | 7.1
+          22.2                       | 24 | 7.1
+          1 channels (TFC)           | 1  | mono
+          binaural                   | 2  | stereo
+          downmix                    | 2  | stereo
+          2 channels (FLC+FRC)       | 2  | stereo
+          3 channels (FL+FR+TFL)     | 3  | stereo
+          4 channels (FL+FR+TFL+TFR) | 4  | stereo
+          ambisonic 1                | 4  | stereo
+          3 channels (FL+FR+USR63)   | 3  | stereo
+          ''                         | 9  | 7.1
           """)
   @DisplayName(
-      "Should write FLAC's layout of the track's channel count when no FLAC layout is known to keep"
-          + " every one of the track's speakers")
-  void shouldWriteFlacsLayoutOfTheTracksChannelCountWhenNoFlacLayoutIsKnownToKeepEverySpeaker(
+      "Should write the downmix layout for the track's channel count when no FLAC layout is known to"
+          + " keep every speaker")
+  void shouldWriteTheDownmixLayoutForTheTracksChannelCountWhenNoFlacLayoutIsKnownToKeepEverySpeaker(
       String trackLayout, int trackChannels, String flacLayout) {
     var track =
         new AudioTrackChannels(trackChannels, Optional.of(trackLayout).filter(s -> !s.isEmpty()));
