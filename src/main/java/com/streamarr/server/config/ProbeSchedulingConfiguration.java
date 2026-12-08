@@ -15,6 +15,7 @@ import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
+import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.audit.SystemWork;
@@ -26,6 +27,7 @@ import com.streamarr.server.services.library.ProbeExecution;
 import com.streamarr.server.services.library.ProbeTaskCompletion;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
@@ -60,6 +62,7 @@ public class ProbeSchedulingConfiguration {
   public ProbeCapacityJdbcCustomization probeCapacityJdbcCustomization(
       ProbeCapacitySource probeCapacitySource,
       PlaybackProbeClaims playbackProbeClaims,
+      SubtitleExtractionCapacitySource subtitleExtractionCapacitySource,
       Environment environment) {
     var properties =
         Binder.get(environment)
@@ -67,6 +70,9 @@ public class ProbeSchedulingConfiguration {
             .orElseGet(DbSchedulerProperties::new);
     var probeProperties =
         Binder.get(environment).bindOrCreate("probe", ProbeSchedulingProperties.class);
+    var extractionProperties =
+        Binder.get(environment)
+            .bindOrCreate("subtitle-extraction", SubtitleExtractionProperties.class);
     var pollingStrategy =
         new PollingStrategyConfig(
             properties.getPollingStrategy(),
@@ -78,12 +84,15 @@ public class ProbeSchedulingConfiguration {
         .probeSchedulerUpperLimit(pollingStrategy.getUpperLimit(properties.getThreads()))
         .scanSchedulerUpperLimit(
             pollingStrategy.getUpperLimit(probeProperties.keyframePacketScanSchedulerThreads()))
+        .extractionCapacitySource(subtitleExtractionCapacitySource)
+        .extractionSchedulerUpperLimit(
+            pollingStrategy.getUpperLimit(extractionProperties.schedulerThreads()))
         .build();
   }
 
   /**
-   * Every db-scheduler built from this customizer shares the JDBC customization. Only the probe and
-   * keyframe packet scan schedulers' claims follow the workers' free probe capacities.
+   * Every db-scheduler built from this customizer shares the JDBC customization. Only the probe,
+   * keyframe packet scan and subtitle extraction schedulers' claims follow the workers' free units.
    */
   @Bean
   public DbSchedulerCustomizer dbSchedulerCustomizer(

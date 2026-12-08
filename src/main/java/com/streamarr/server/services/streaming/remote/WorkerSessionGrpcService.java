@@ -13,6 +13,7 @@ import com.streamarr.transcode.v1.ProbeAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.ReportProbeAttemptRequest;
 import com.streamarr.transcode.v1.ReportProbeAttemptResponse;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.TranscodeWorkerServiceGrpc;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
@@ -219,6 +220,9 @@ final class WorkerSessionGrpcService
         case PROBE_CAPACITY_CHANGED -> changeProbeCapacity(request.getProbeCapacityChanged());
         case PROBE_ATTEMPT_ENDED_WITHOUT_REPORT ->
             endProbeAttemptWithoutReport(request.getProbeAttemptEndedWithoutReport());
+        case SUBTITLE_EXTRACTION_ATTEMPT_ENDED_WITHOUT_REPORT ->
+            endSubtitleExtractionWithoutReport(
+                request.getSubtitleExtractionAttemptEndedWithoutReport());
         case VIDEO_ENCODERS_CHANGED -> changeVideoEncoders(request.getVideoEncodersChanged());
         case JOB_ATTEMPT_PROGRESS ->
             workerConnections.reportProgress(
@@ -276,6 +280,24 @@ final class WorkerSessionGrpcService
               + " session did not start the attempt, or the attempt has already ended",
           authenticatedWorkerId,
           probeAttemptId);
+    }
+
+    private void endSubtitleExtractionWithoutReport(
+        SubtitleExtractionAttemptEndedWithoutReport ended) {
+      var attemptId = fromProto(ended.getSubtitleExtractionAttemptId());
+      if (workerConnections.subtitleExtractions().endWithoutReport(workerSessionId, attemptId)) {
+        log.debug(
+            "Worker {} ended subtitle extraction attempt {} without a report",
+            authenticatedWorkerId,
+            attemptId);
+        return;
+      }
+
+      log.debug(
+          "Ignoring that worker {} ended subtitle extraction attempt {} without a report: its"
+              + " worker session runs no such attempt",
+          authenticatedWorkerId,
+          attemptId);
     }
 
     private void startJobAttempt(JobAttemptStarted started) {

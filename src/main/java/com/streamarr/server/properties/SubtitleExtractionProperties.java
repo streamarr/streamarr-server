@@ -1,15 +1,26 @@
 package com.streamarr.server.properties;
 
+import java.time.Duration;
+import lombok.Builder;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * @param schedulerThreads how many subtitle extractions one server runs at once; each holds its
- *     thread while a worker reads the media file
+ * Subtitle extraction settings: how many extractions one server runs at once, how long an attempt
+ * runs before the server cancels it as a failed attempt, and the longest document and font that a
+ * worker may report.
  */
+@Builder
 @ConfigurationProperties(prefix = "subtitle-extraction")
-public record SubtitleExtractionProperties(Integer schedulerThreads) {
+public record SubtitleExtractionProperties(
+    Integer schedulerThreads,
+    Duration timeout,
+    Long documentLengthLimitBytes,
+    Long fontLengthLimitBytes) {
 
   private static final int DEFAULT_SCHEDULER_THREADS = 4;
+  private static final Duration DEFAULT_TIMEOUT = Duration.ofHours(2);
+  private static final long DEFAULT_DOCUMENT_LENGTH_LIMIT_BYTES = 32L * 1024 * 1024;
+  private static final long DEFAULT_FONT_LENGTH_LIMIT_BYTES = 64L * 1024 * 1024;
 
   public SubtitleExtractionProperties {
     if (schedulerThreads == null) {
@@ -18,6 +29,31 @@ public record SubtitleExtractionProperties(Integer schedulerThreads) {
 
     if (schedulerThreads < 1) {
       throw new IllegalArgumentException("Subtitle extraction scheduler threads must be positive");
+    }
+
+    if (timeout == null) {
+      timeout = DEFAULT_TIMEOUT;
+    }
+
+    if (!timeout.isPositive()) {
+      throw new IllegalArgumentException("Subtitle extraction timeout must be positive");
+    }
+
+    if (documentLengthLimitBytes == null) {
+      documentLengthLimitBytes = DEFAULT_DOCUMENT_LENGTH_LIMIT_BYTES;
+    }
+
+    if (documentLengthLimitBytes < 1) {
+      throw new IllegalArgumentException(
+          "Subtitle extraction document length limit must be positive");
+    }
+
+    if (fontLengthLimitBytes == null) {
+      fontLengthLimitBytes = DEFAULT_FONT_LENGTH_LIMIT_BYTES;
+    }
+
+    if (fontLengthLimitBytes < 1) {
+      throw new IllegalArgumentException("Subtitle extraction font length limit must be positive");
     }
   }
 }

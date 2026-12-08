@@ -128,6 +128,8 @@ final class LiveWorkerConnectionRegistry {
   private final long probeCancellationTimeoutNanos;
   private final long startReportTimeoutNanos;
   private final ProbeReportLimits probeReportLimits;
+  private final SubtitleReportLimits subtitleReportLimits;
+  private final SubtitleExtractionAttempts subtitleExtractions;
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final Counter unknownJobAttemptReports;
@@ -157,6 +159,8 @@ final class LiveWorkerConnectionRegistry {
     probeCancellationTimeoutNanos = configuration.probeCancellationTimeout().toNanos();
     startReportTimeoutNanos = configuration.startReportTimeout().toNanos();
     probeReportLimits = configuration.probeReportLimits();
+    subtitleReportLimits = configuration.subtitleReportLimits();
+    subtitleExtractions = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
     initializationSegmentMismatches =
         Counter.builder(INITIALIZATION_SEGMENT_MISMATCH_METRIC)
             .description(
@@ -211,6 +215,8 @@ final class LiveWorkerConnectionRegistry {
         rollbackRegistration(workerId, connection, replaced);
         throw e;
       }
+
+      subtitleExtractions.connect(connection.workerSessionId(), registration, connection::trySend);
 
       abandonedJobs = replaced == null ? List.of() : replaced.abandonAllJobsWithoutWaiting();
     }
@@ -422,6 +428,11 @@ final class LiveWorkerConnectionRegistry {
 
   ProbeReportLimits probeReportLimits() {
     return probeReportLimits;
+  }
+
+  /** The subtitle extraction attempts of the worker sessions that this registry connects. */
+  SubtitleExtractionAttempts subtitleExtractions() {
+    return subtitleExtractions;
   }
 
   /**
@@ -1181,7 +1192,15 @@ final class LiveWorkerConnectionRegistry {
               .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
               .setKeyframeLimit(probeReportLimits.keyframeLimit())
               .setMeasuredKeyframeIntervalLimit(probeReportLimits.measuredKeyframeIntervalLimit())
-              .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes());
+              .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes())
+              .setSubtitleDocumentLengthLimitBytes(subtitleReportLimits.documentLengthLimitBytes())
+              .setSubtitleFontLengthLimitBytes(subtitleReportLimits.fontLengthLimitBytes())
+              .setSubtitleExtractionTrackLimit(SubtitleReportLimits.TRACK_LIMIT)
+              .setSubtitleReportDataLengthLimitBytes(SubtitleReportLimits.DATA_LENGTH_LIMIT_BYTES)
+              .setSubtitleFontFileNameLengthLimitBytes(
+                  SubtitleReportLimits.FONT_FILE_NAME_LENGTH_LIMIT_BYTES)
+              .setSubtitleFontMediaTypeLengthLimitBytes(
+                  SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
       synchronized (outbound) {
         responseObserver.onNext(
             EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
@@ -2036,6 +2055,7 @@ final class LiveWorkerConnectionRegistry {
       activeProbes
           .keySet()
           .forEach(attemptId -> failProbe(attemptId, "Worker session ended", WORKER_SESSION_ENDED));
+      subtitleExtractions.disconnect(workerSessionId);
       return drained;
     }
 

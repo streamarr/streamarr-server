@@ -2,7 +2,9 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.properties.WorkerSessionProperties;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
@@ -240,6 +242,30 @@ class WorkerSessionConfigurationTest {
             context -> {
               assertThat(context).hasNotFailed();
               assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Should state the configured subtitle document and font length limits when it accepts a"
+          + " worker session")
+  void shouldStateTheConfiguredSubtitleDocumentAndFontLengthLimitsWhenItAcceptsAWorkerSession() {
+    contextRunner
+        .withPropertyValues(
+            "streaming.worker-session.port=0",
+            "subtitle-extraction.document-length-limit-bytes=1000",
+            "subtitle-extraction.font-length-limit-bytes=2000")
+        .run(
+            context -> {
+              var port = context.getBean(WorkerSessionServer.class).port();
+              try (var worker =
+                  LoopbackProbeWorker.builder()
+                      .port(port)
+                      .probeVersion(ProbeVersion.CURRENT)
+                      .build()) {
+                assertThat(worker.accepted().getSubtitleDocumentLengthLimitBytes()).isEqualTo(1000);
+                assertThat(worker.accepted().getSubtitleFontLengthLimitBytes()).isEqualTo(2000);
+              }
             });
   }
 

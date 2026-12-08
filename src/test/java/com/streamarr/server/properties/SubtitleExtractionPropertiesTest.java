@@ -2,11 +2,17 @@ package com.streamarr.server.properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.time.Duration;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
@@ -16,14 +22,59 @@ class SubtitleExtractionPropertiesTest {
   @Test
   @DisplayName("Should run four extractions at once when no thread count is set")
   void shouldRunFourExtractionsAtOnceWhenNoThreadCountIsSet() {
-    assertThat(new SubtitleExtractionProperties(null).schedulerThreads()).isEqualTo(4);
+    assertThat(SubtitleExtractionProperties.builder().build().schedulerThreads()).isEqualTo(4);
   }
 
   @ParameterizedTest
   @ValueSource(ints = {0, -1})
   @DisplayName("Should refuse the settings when the thread count is not positive")
   void shouldRefuseTheSettingsWhenTheThreadCountIsNotPositive(int threads) {
-    assertThatThrownBy(() -> new SubtitleExtractionProperties(threads))
-        .isInstanceOf(IllegalArgumentException.class);
+    var settings = SubtitleExtractionProperties.builder().schedulerThreads(threads);
+
+    assertThatThrownBy(settings::build).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @DisplayName("Should give an attempt two hours when no timeout is set")
+  void shouldGiveAnAttemptTwoHoursWhenNoTimeoutIsSet() {
+    assertThat(SubtitleExtractionProperties.builder().build().timeout())
+        .isEqualTo(Duration.ofHours(2));
+  }
+
+  @Test
+  @DisplayName("Should limit a document to 32 MiB and a font to 64 MiB when no limit is set")
+  void shouldLimitADocumentTo32MibAndAFontTo64MibWhenNoLimitIsSet() {
+    var settings = SubtitleExtractionProperties.builder().build();
+
+    assertThat(settings.documentLengthLimitBytes()).isEqualTo(32L * 1024 * 1024);
+    assertThat(settings.fontLengthLimitBytes()).isEqualTo(64L * 1024 * 1024);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("settingsThatAreNotPositive")
+  @DisplayName("Should refuse the settings when a timeout or length limit is not positive")
+  void shouldRefuseTheSettingsWhenATimeoutOrLengthLimitIsNotPositive(
+      SubtitleExtractionProperties.SubtitleExtractionPropertiesBuilder settings) {
+    assertThatThrownBy(settings::build).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static Stream<Arguments> settingsThatAreNotPositive() {
+    return Stream.of(
+        arguments(
+            named(
+                "a timeout of zero",
+                SubtitleExtractionProperties.builder().timeout(Duration.ZERO))),
+        arguments(
+            named(
+                "a negative timeout",
+                SubtitleExtractionProperties.builder().timeout(Duration.ofSeconds(-1)))),
+        arguments(
+            named(
+                "a document limit of zero",
+                SubtitleExtractionProperties.builder().documentLengthLimitBytes(0L))),
+        arguments(
+            named(
+                "a font limit of zero",
+                SubtitleExtractionProperties.builder().fontLengthLimitBytes(0L))));
   }
 }

@@ -10,6 +10,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.UUID;
@@ -113,6 +114,7 @@ class ProbeSchedulingConfigurationTest {
                     .freeKeyframePacketScanUnits(1)
                     .build(),
             new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()),
+            () -> SubtitleExtractionCapacity.NONE,
             environment);
 
     // Two of the eight threads run probe executions, so db-scheduler asks for at most six probes.
@@ -153,11 +155,37 @@ class ProbeSchedulingConfigurationTest {
         configuration.probeCapacityJdbcCustomization(
             () -> ProbeCapacity.builder().freeKeyframePacketScanUnits(2).build(),
             new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()),
+            () -> SubtitleExtractionCapacity.NONE,
             environment);
 
     assertThat(
             customization.createGenericSelectForUpdateQuery(
                 KeyframePacketScanScheduler.TABLE_NAME, 1, "", false))
+        .endsWith(" LIMIT 1");
+  }
+
+  @Test
+  @DisplayName(
+      "Should claim extractions against the configured extraction scheduler threads when an"
+          + " extraction is running")
+  void
+      shouldClaimExtractionsAgainstTheConfiguredExtractionSchedulerThreadsWhenAnExtractionIsRunning() {
+    var environment =
+        new MockEnvironment()
+            .withProperty("subtitle-extraction.scheduler-threads", "3")
+            .withProperty("db-scheduler.polling-strategy", "lock-and-fetch")
+            .withProperty("db-scheduler.polling-strategy-upper-limit-fraction-of-threads", "1.0");
+    var customization =
+        configuration.probeCapacityJdbcCustomization(
+            () -> ProbeCapacity.NONE,
+            new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()),
+            () -> SubtitleExtractionCapacity.builder().freeUnits(2).build(),
+            environment);
+
+    // One of the three threads runs an extraction that no worker runs yet.
+    assertThat(
+            customization.createGenericSelectForUpdateQuery(
+                SubtitleExtractionScheduler.TABLE_NAME, 2, "", true))
         .endsWith(" LIMIT 1");
   }
 
@@ -170,8 +198,10 @@ class ProbeSchedulingConfigurationTest {
     return ProbeCapacityJdbcCustomization.builder()
         .capacitySource(() -> ProbeCapacity.NONE)
         .playbackProbeClaims(new PlaybackProbeClaims(System::nanoTime, new SimpleMeterRegistry()))
+        .extractionCapacitySource(() -> SubtitleExtractionCapacity.NONE)
         .probeSchedulerUpperLimit(1)
         .scanSchedulerUpperLimit(1)
+        .extractionSchedulerUpperLimit(1)
         .build();
   }
 }
