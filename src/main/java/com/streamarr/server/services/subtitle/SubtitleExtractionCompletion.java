@@ -5,6 +5,7 @@ import com.github.kagkarlsson.scheduler.task.CompletionHandler;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.ExecutionOperations;
 import com.github.kagkarlsson.scheduler.task.RescheduleUpdate;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
@@ -66,16 +67,31 @@ public class SubtitleExtractionCompletion {
           retryAfter(complete, request, properties.busyWorkerRetryDelay());
       case SubtitleExtractionResult.InputsChanged _ -> retryAfter(complete, request, Duration.ZERO);
       case SubtitleExtractionResult.Failed(var failure)
-          when request.failedAttempts() + 1 >= MAX_FAILED_ATTEMPTS -> {
+          when failedAttempts(request, failure) >= MAX_FAILED_ATTEMPTS -> {
         repository.publish(failure);
         operations.remove();
       }
-      case SubtitleExtractionResult.Failed _ ->
-          retryAfter(
-              complete,
-              request.toBuilder().failedAttempts(request.failedAttempts() + 1).build(),
-              CappedExponentialBackoff.delayAfter(request.failedAttempts()));
+      case SubtitleExtractionResult.Failed(var failure) -> {
+        var attempts = failedAttempts(request, failure);
+        retryAfter(
+            complete,
+            request.toBuilder()
+                .failedAttempts(attempts)
+                .failedInputsDigest(failure.inputsDigest())
+                .build(),
+            CappedExponentialBackoff.delayAfter(attempts - 1));
+      }
     }
+  }
+
+  // Counts a failure with the earlier ones only when they read the same inputs.
+  private static int failedAttempts(
+      SubtitleExtractionTaskRequest request, SubtitleExtraction failure) {
+    if (failure.inputsDigest().equals(request.failedInputsDigest())) {
+      return request.failedAttempts() + 1;
+    }
+
+    return 1;
   }
 
   private void retryAfter(

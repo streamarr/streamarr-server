@@ -152,6 +152,29 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should give new inputs three attempts of their own when the inputs change after two failed"
+          + " attempts")
+  void shouldGiveNewInputsThreeAttemptsOfTheirOwnWhenTheInputsChangeAfterTwoFailedAttempts()
+      throws Exception {
+    var file = probedFile();
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+    scheduler.start();
+    awaitFailedAttempts(2);
+
+    relabelTheStreamFrench(file);
+    retryPendingExtractionsNow();
+    awaitFailedAttempts(3);
+
+    assertThat(extractor.attempts()).hasSize(5);
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::inputsDigest)
+        .contains(extractor.attempts().getLast().inputs().digest());
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
   @DisplayName("Should keep the extraction pending for the busy retry delay when no worker is free")
   void shouldKeepTheExtractionPendingForTheBusyRetryDelayWhenNoWorkerIsFree() throws Exception {
     var file = probedFile();
