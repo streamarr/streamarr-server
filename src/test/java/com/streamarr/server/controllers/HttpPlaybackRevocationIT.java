@@ -45,10 +45,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Verifies that the HTTP boundary enforces live playback authority through the real service and
- * PostgreSQL. Unlike {@code StreamControllerIT}, no streaming beans are stubbed — this drives
- * {@code StreamController} → {@code HlsStreamingService.accessSession} → {@code
- * LivePlaybackAuthorityGate} → the live authority query.
+ * Drives live playback authority through the HTTP boundary, the real service and PostgreSQL, with
+ * no streaming bean stubbed, unlike {@code StreamControllerIT}.
  */
 @Tag("IntegrationTest")
 @DisplayName("HTTP Playback Revocation Integration Tests")

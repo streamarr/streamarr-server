@@ -10,11 +10,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Public verification keys for external verifiers — the transcode tier scales horizontally and must
- * never hold a minting secret. Serving keys is not authorization: a consumer must also check the
- * live authority defined by ADR 0018 or revocation silently stops applying to it. Unknown-kid
- * refetch plus two-phase prepublication is the rotation mechanism (runbook in architecture.adoc);
- * the cache header paces polling and bounds how long a shared cache can hide a prepublished key.
+ * Serving keys is not authorization: a consumer must also check ADR 0018's live authority. The
+ * cache header paces unknown-kid refetches; rotation is in architecture.adoc's runbook.
  */
 @RestController
 @RequiredArgsConstructor

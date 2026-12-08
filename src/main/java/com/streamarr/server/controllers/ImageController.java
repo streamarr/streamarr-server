@@ -27,10 +27,8 @@ import org.springframework.web.context.request.WebRequest;
 public class ImageController {
 
   /**
-   * Bytes never change under a given image id: each file path includes the row id, losing ON
-   * CONFLICT inserts clean up only their own files, and rows are only ever deleted together with
-   * their file. So a stored copy stays correct indefinitely. Private, because images are
-   * profile-scoped media behind SCOPE_PROFILE and must never settle in a shared proxy cache.
+   * Bytes never change under an image id: each file path includes the row id, and a row is deleted
+   * only with its file. Private, because images sit behind SCOPE_PROFILE.
    */
   private static final CacheControl PRIVATE_IMMUTABLE =
       CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable();
