@@ -178,10 +178,9 @@ public final class RenditionNames {
   private static String localeLanguageWord(String tag) {
     var locale = Locale.forLanguageTag(tag);
     var language = locale.getLanguage();
-    var displayLanguage = locale.getDisplayLanguage(Locale.ENGLISH);
+    // Java names a language that it does not know by the language's code.
     if (language.isEmpty()
-        || displayLanguage.isBlank()
-        || displayLanguage.equalsIgnoreCase(language)) {
+        || locale.getDisplayLanguage(Locale.ENGLISH).equalsIgnoreCase(language)) {
       return UNKNOWN_LANGUAGE;
     }
 
