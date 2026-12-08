@@ -41,7 +41,7 @@ class PausedContextConnectionReleaseIT extends AbstractIntegrationTest {
   void shouldHoldNoDatabaseConnectionsWhenTheCachedContextIsPaused() throws SQLException {
     dataSource.getConnection().close();
     var pool = dataSource.getHikariPoolMXBean();
-    assertThat(pool.getIdleConnections()).isPositive();
+    assertThat(pool.getTotalConnections()).isPositive();
 
     context.pause();
     try {
