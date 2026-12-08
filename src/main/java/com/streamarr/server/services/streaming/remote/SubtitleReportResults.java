@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.subtitle.LostLineReason;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
@@ -13,12 +14,15 @@ import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.transcode.v1.ExtractedSubtitleTrack;
 import com.streamarr.transcode.v1.SubtitleDocumentFormat;
 import com.streamarr.transcode.v1.SubtitleExtractionAttemptResult;
+import com.streamarr.transcode.v1.SubtitleExtractionFailure;
 import com.streamarr.transcode.v1.SubtitleFont;
+import com.streamarr.transcode.v1.SubtitleFontFailure;
+import com.streamarr.transcode.v1.SubtitleTrackFailure;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.IntStream;
 
 /**
  * Reads the result of a subtitle extraction report against the attempt's tracks and the documents
@@ -29,29 +33,121 @@ final class SubtitleReportResults {
   private SubtitleReportResults() {}
 
   /**
-   * {@code tracks} are the attempt's tracks in the request's order, {@code documents} the formats
-   * of the delivered documents by the position of their track, and {@code fonts} the font headers.
+   * The observer calls it while holding its monitor, so it never throws: every input gives a Kept
+   * or a Broken. {@code tracks} are the attempt's tracks in the request's order, {@code documents}
+   * the delivered document formats by track position, and {@code fonts} the font headers.
    */
   static SubtitleReportVerdict judge(
       SubtitleExtractionAttemptResult result,
       List<SubtitleExtractionTrack> tracks,
       Map<Integer, Set<SubtitleDocumentFormat>> documents,
       List<SubtitleFont> fonts) {
-    var reported = result.getTracks().getTracksList();
-    var trackResults =
-        IntStream.range(0, tracks.size())
-            .mapToObj(
-                position ->
-                    new SubtitleTrackResult(
-                        tracks.get(position),
-                        outcome(
-                            reported.get(position), documents.getOrDefault(position, Set.of()))))
-            .toList();
+    return switch (result.getOutcomeCase()) {
+      case OUTCOME_NOT_SET -> new SubtitleReportVerdict.Broken("A result states an outcome");
+      case FAILURE -> attemptFailure(result.getFailure(), documents, fonts);
+      case TRACKS -> trackResults(result.getTracks().getTracksList(), tracks, documents, fonts);
+    };
+  }
+
+  private static SubtitleReportVerdict attemptFailure(
+      SubtitleExtractionFailure failure,
+      Map<Integer, Set<SubtitleDocumentFormat>> documents,
+      List<SubtitleFont> fonts) {
+    if (!documents.isEmpty() || !fonts.isEmpty()) {
+      return new SubtitleReportVerdict.Broken("A failure report holds no document and no font");
+    }
+
+    return switch (failure) {
+      case SUBTITLE_EXTRACTION_FAILURE_NO_FREE_CAPACITY ->
+          new SubtitleReportVerdict.Kept(Optional.empty());
+      case SUBTITLE_EXTRACTION_FAILURE_UNSUPPORTED_VERSION ->
+          keptFailed(SubtitleExtractionFailureReason.UNSUPPORTED_VERSION);
+      case SUBTITLE_EXTRACTION_FAILURE_INVALID_REQUEST ->
+          keptFailed(SubtitleExtractionFailureReason.INVALID_REQUEST);
+      case SUBTITLE_EXTRACTION_FAILURE_EXECUTION_FAILED,
+          SUBTITLE_EXTRACTION_FAILURE_UNSPECIFIED,
+          UNRECOGNIZED ->
+          keptFailed(SubtitleExtractionFailureReason.EXECUTION_FAILED);
+    };
+  }
+
+  private static SubtitleReportVerdict keptFailed(SubtitleExtractionFailureReason reason) {
+    return new SubtitleReportVerdict.Kept(
+        Optional.of(
+            new SubtitleExtractionAttemptEnd.Reported(
+                new SubtitleExtractionOutcome.Failed(reason))));
+  }
+
+  // The domain and the worker contract both name a track's result SubtitleTrackResult.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static SubtitleReportVerdict trackResults(
+      List<com.streamarr.transcode.v1.SubtitleTrackResult> reported,
+      List<SubtitleExtractionTrack> tracks,
+      Map<Integer, Set<SubtitleDocumentFormat>> documents,
+      List<SubtitleFont> fonts) {
+    if (reported.size() != tracks.size()) {
+      return new SubtitleReportVerdict.Broken(
+          "A result holds one track result for each track of the request");
+    }
+
+    var trackResults = new ArrayList<SubtitleTrackResult>(tracks.size());
+    for (var position = 0; position < reported.size(); position++) {
+      var formats = documents.getOrDefault(position, Set.of());
+      var rule = trackRule(reported.get(position), formats);
+      if (rule.isPresent()) {
+        return new SubtitleReportVerdict.Broken(rule.get());
+      }
+
+      trackResults.add(
+          new SubtitleTrackResult(tracks.get(position), outcome(reported.get(position), formats)));
+    }
+
     return new SubtitleReportVerdict.Kept(
         Optional.of(
             new SubtitleExtractionAttemptEnd.Reported(
                 new SubtitleExtractionOutcome.Extracted(
                     trackResults, fonts.stream().map(SubtitleReportResults::font).toList()))));
+  }
+
+  // The domain and the worker contract both name a track's result SubtitleTrackResult.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static Optional<String> trackRule(
+      com.streamarr.transcode.v1.SubtitleTrackResult result, Set<SubtitleDocumentFormat> formats) {
+    return switch (result.getOutcomeCase()) {
+      case OUTCOME_NOT_SET -> Optional.of("A track result states an outcome");
+      case EXTRACTED -> extractedRule(result.getExtracted(), formats);
+      case FAILURE -> failedTrackRule(formats);
+    };
+  }
+
+  private static Optional<String> extractedRule(
+      ExtractedSubtitleTrack track, Set<SubtitleDocumentFormat> formats) {
+    if (holdsNegativeCount(track.getCueCount())
+        || holdsNegativeCount(track.getLostNotUtf8LineCount())
+        || holdsNegativeCount(track.getLostAssDrawingLineCount())
+        || holdsNegativeCount(track.getLostOtherLineCount())) {
+      return Optional.of(
+          "An extracted track's cue count and lost-line counts hold no negative value");
+    }
+
+    if (!formats.contains(SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT)) {
+      return Optional.of("An extracted track holds a WebVTT document");
+    }
+
+    return Optional.empty();
+  }
+
+  private static Optional<String> failedTrackRule(Set<SubtitleDocumentFormat> formats) {
+    if (!formats.isEmpty()) {
+      return Optional.of("A failed track holds no document");
+    }
+
+    return Optional.empty();
+  }
+
+  // The contract's counts are unsigned: a count above Long.MAX_VALUE arrives negative.
+  private static boolean holdsNegativeCount(long count) {
+    return count < 0;
   }
 
   // The domain and the worker contract both name a track's result SubtitleTrackResult.
@@ -62,22 +158,25 @@ final class SubtitleReportResults {
       return extracted(result.getExtracted(), formats);
     }
 
-    return new SubtitleTrackOutcome.Failed(
-        switch (result.getFailure()) {
-          case SUBTITLE_TRACK_FAILURE_SOURCE_UNAVAILABLE ->
-              SubtitleTrackFailureReason.SOURCE_UNAVAILABLE;
-          case SUBTITLE_TRACK_FAILURE_NOT_A_SUBTITLE_STREAM ->
-              SubtitleTrackFailureReason.NOT_A_SUBTITLE_STREAM;
-          case SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC ->
-              SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC;
-          case SUBTITLE_TRACK_FAILURE_UNSUPPORTED_CODEC ->
-              SubtitleTrackFailureReason.UNSUPPORTED_CODEC;
-          case SUBTITLE_TRACK_FAILURE_EXTRACTION_FAILED ->
-              SubtitleTrackFailureReason.EXTRACTION_FAILED;
-          case SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE ->
-              SubtitleTrackFailureReason.DOCUMENT_TOO_LARGE;
-          default -> throw new UnsupportedOperationException("Not read yet");
-        });
+    return new SubtitleTrackOutcome.Failed(trackFailure(result.getFailure()));
+  }
+
+  private static SubtitleTrackFailureReason trackFailure(SubtitleTrackFailure failure) {
+    return switch (failure) {
+      case SUBTITLE_TRACK_FAILURE_SOURCE_UNAVAILABLE ->
+          SubtitleTrackFailureReason.SOURCE_UNAVAILABLE;
+      case SUBTITLE_TRACK_FAILURE_NOT_A_SUBTITLE_STREAM ->
+          SubtitleTrackFailureReason.NOT_A_SUBTITLE_STREAM;
+      case SUBTITLE_TRACK_FAILURE_IMAGE_SUBTITLE_CODEC ->
+          SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC;
+      case SUBTITLE_TRACK_FAILURE_UNSUPPORTED_CODEC -> SubtitleTrackFailureReason.UNSUPPORTED_CODEC;
+      case SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE ->
+          SubtitleTrackFailureReason.DOCUMENT_TOO_LARGE;
+      case SUBTITLE_TRACK_FAILURE_EXTRACTION_FAILED,
+          SUBTITLE_TRACK_FAILURE_UNSPECIFIED,
+          UNRECOGNIZED ->
+          SubtitleTrackFailureReason.EXTRACTION_FAILED;
+    };
   }
 
   private static SubtitleTrackOutcome.Extracted extracted(
@@ -116,12 +215,15 @@ final class SubtitleReportResults {
         .outcome(
             font.hasContentLengthBytes()
                 ? new SubtitleFontOutcome.Delivered(font.getContentLengthBytes())
-                : new SubtitleFontOutcome.Failed(
-                    switch (font.getFailure()) {
-                      case SUBTITLE_FONT_FAILURE_TOO_LARGE -> SubtitleFontFailureReason.TOO_LARGE;
-                      case SUBTITLE_FONT_FAILURE_UNREADABLE -> SubtitleFontFailureReason.UNREADABLE;
-                      default -> throw new UnsupportedOperationException("Not read yet");
-                    }))
+                : new SubtitleFontOutcome.Failed(fontFailure(font.getFailure())))
         .build();
+  }
+
+  private static SubtitleFontFailureReason fontFailure(SubtitleFontFailure failure) {
+    return switch (failure) {
+      case SUBTITLE_FONT_FAILURE_TOO_LARGE -> SubtitleFontFailureReason.TOO_LARGE;
+      case SUBTITLE_FONT_FAILURE_UNREADABLE, SUBTITLE_FONT_FAILURE_UNSPECIFIED, UNRECOGNIZED ->
+          SubtitleFontFailureReason.UNREADABLE;
+    };
   }
 }
