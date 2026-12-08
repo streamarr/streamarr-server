@@ -9,7 +9,9 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -33,6 +35,8 @@ import com.streamarr.transcode.v1.DolbyVisionOutput;
 import com.streamarr.transcode.v1.DolbyVisionPresent;
 import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.HeldBackJobAttempt;
+import com.streamarr.transcode.v1.HoldBackCommand;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MasteringDisplayColorVolume;
@@ -54,6 +58,7 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.DistributionSummary;
@@ -1691,6 +1696,65 @@ class LiveWorkerConnectionRegistryTest {
         .isEqualTo(2);
     assertThat(meterRegistry.counter("streamarr.streaming.hold_back_commands").count())
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should pause the listed job attempts for the hold limit or resume every paused one when the"
+          + " server yields a worker to a seek")
+  void shouldPauseTheListedJobAttemptsOrResumeEveryPausedOneWhenTheServerYieldsAWorkerToASeek() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    registry.register(WORKER_ID, registration(), collecting(responses));
+    var target = runningTargetOf(registry);
+    var jobAttemptId = UUID.randomUUID();
+
+    registry.yieldToSeek(target, Set.of(jobAttemptId), Duration.ofMillis(3_500));
+    registry.yieldToSeek(target, Set.of(), Duration.ofMillis(3_500));
+
+    var yields =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasYieldToSeek)
+            .map(EstablishWorkerSessionResponse::getYieldToSeek)
+            .toList();
+    assertThat(yields)
+        .extracting(YieldToSeekCommand::getActionCase)
+        .containsExactly(YieldToSeekCommand.ActionCase.PAUSE, YieldToSeekCommand.ActionCase.RESUME);
+    assertThat(yields.getFirst().getPause().getJobAttemptIdsList())
+        .containsExactly(toProto(jobAttemptId));
+    assertThat(yields.getFirst().getPause().getHoldLimit())
+        .extracting(DurationOrBuilder::getSeconds, DurationOrBuilder::getNanos)
+        .containsExactly(3L, 500_000_000);
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold the listed job attempts until their release times or release every held one"
+          + " when the server holds a worker back")
+  void shouldHoldTheListedJobAttemptsOrReleaseEveryHeldOneWhenTheServerHoldsAWorkerBack() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    registry.register(WORKER_ID, registration(), collecting(responses));
+    var target = runningTargetOf(registry);
+    var jobAttemptId = UUID.randomUUID();
+
+    registry.holdBack(target, Map.of(jobAttemptId, Duration.ofMillis(30_250)));
+    registry.holdBack(target, Map.of());
+
+    var holdBacks =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasHoldBack)
+            .map(EstablishWorkerSessionResponse::getHoldBack)
+            .toList();
+    assertThat(holdBacks)
+        .extracting(HoldBackCommand::getActionCase)
+        .containsExactly(HoldBackCommand.ActionCase.HOLD, HoldBackCommand.ActionCase.RELEASE);
+    assertThat(holdBacks.getFirst().getHold().getJobAttemptsList())
+        .extracting(
+            HeldBackJobAttempt::getJobAttemptId,
+            held -> held.getReleaseAfter().getSeconds(),
+            held -> held.getReleaseAfter().getNanos())
+        .containsExactly(tuple(toProto(jobAttemptId), 30L, 250_000_000));
   }
 
   @Test

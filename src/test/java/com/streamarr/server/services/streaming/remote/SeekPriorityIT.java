@@ -203,10 +203,12 @@ class SeekPriorityIT {
     var seekJob = startedJobs(untilYield).getLast();
     var yieldCommand = untilYield.getLast().getYieldToSeek();
     assertThat(seekJob.getExecution().getStartSequenceNumber()).isEqualTo(SEEK_SEGMENT);
-    assertThat(yieldCommand.getJobAttemptIdsList()).containsExactly(steady.job().getJobAttemptId());
-    assertThat(yieldCommand.getHoldLimit().getSeconds()).isEqualTo(HOLD_LIMIT.toSeconds());
+    assertThat(yieldCommand.getPause().getJobAttemptIdsList())
+        .containsExactly(steady.job().getJobAttemptId());
+    assertThat(yieldCommand.getPause().getHoldLimit().getSeconds())
+        .isEqualTo(HOLD_LIMIT.toSeconds());
     assertThat(storeAndAwait(seek)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(nextYield(worker).getJobAttemptIdsList()).isEmpty();
+    assertThat(nextYield(worker).getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.RESUME);
   }
 
   @Test
@@ -243,7 +245,7 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
   }
 
@@ -309,7 +311,7 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
   }
 
@@ -388,12 +390,12 @@ class SeekPriorityIT {
     registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
 
     request(steady.sessionId(), segmentName(10));
 
-    assertThat(nextYield(worker).getJobAttemptIdsList()).isEmpty();
+    assertThat(nextYield(worker).getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.RESUME);
   }
 
   @Test
@@ -408,7 +410,8 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList()).containsExactly(attemptOf(sought));
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
+        .containsExactly(attemptOf(sought));
   }
 
   @Test
@@ -430,11 +433,11 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
     storeSegments(reproducing, 41, 41);
     seek(worker, seeking, 200);
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactlyInAnyOrder(steady.job().getJobAttemptId(), reproducingAttempt);
   }
 
@@ -455,7 +458,7 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
   }
 
@@ -480,11 +483,11 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
     storeSegments(switching, "720p", 41, 41);
     seek(worker, seeking, 200);
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactlyInAnyOrder(steady.job().getJobAttemptId(), switchedAttempt);
   }
 
@@ -520,7 +523,7 @@ class SeekPriorityIT {
 
     seek(remaining, seeking);
 
-    assertThat(nextYield(remaining).getJobAttemptIdsList())
+    assertThat(nextYield(remaining).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
   }
 
@@ -536,7 +539,7 @@ class SeekPriorityIT {
     registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     var earlierSeek = seek(worker, seeking);
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
     // Once the earlier request waits for its next wake, it reads its segment, stored without a
     // wake, only at the pass that the backward relocation's stop starts.
@@ -545,7 +548,7 @@ class SeekPriorityIT {
 
     seek(worker, seeking, 50);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
     assertThat(earlierSeek.delivery().await(REQUEST_LIMIT))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -553,7 +556,7 @@ class SeekPriorityIT {
     assertThat(yieldsUntilTheSteadyAttemptStops(worker, steady))
         .allSatisfy(
             yieldCommand ->
-                assertThat(yieldCommand.getJobAttemptIdsList())
+                assertThat(yieldCommand.getPause().getJobAttemptIdsList())
                     .containsExactly(steady.job().getJobAttemptId()));
   }
 
@@ -570,7 +573,7 @@ class SeekPriorityIT {
     registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
     var switched = request(seeking.sessionId(), "720p", "720p/segment" + SEEK_SEGMENT + ".m4s");
     assertThat(worker.nextJobs(1).getFirst().getVariant().getVariantLabel()).isEqualTo("720p");
@@ -578,7 +581,7 @@ class SeekPriorityIT {
     // The delivered 720p segment completes the switch, which stops the seek's 480p variant.
     assertThat(storeAndAwait(switched)).isInstanceOf(SegmentDelivery.Ready.class);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList()).isEmpty();
+    assertThat(nextYield(worker).getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.RESUME);
   }
 
   @Test
@@ -601,7 +604,7 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
   }
 
@@ -617,13 +620,13 @@ class SeekPriorityIT {
     registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
 
     assertThat(request(steady.sessionId(), segmentName(8)).delivery().await(REQUEST_LIMIT))
         .isInstanceOf(SegmentDelivery.Ready.class);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList()).isEmpty();
+    assertThat(nextYield(worker).getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.RESUME);
   }
 
   @Test
@@ -655,7 +658,7 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
   }
 
@@ -676,7 +679,7 @@ class SeekPriorityIT {
 
     seek(worker, seeking);
 
-    assertThat(nextYield(worker).getJobAttemptIdsList())
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
         .containsExactly(steady.job().getJobAttemptId());
   }
 
