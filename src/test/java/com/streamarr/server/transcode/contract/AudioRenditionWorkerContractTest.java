@@ -101,6 +101,28 @@ class AudioRenditionWorkerContractTest {
 
   @Test
   @DisplayName(
+      "Should tell a default track on stream 0 from a missing default track when a job lists its"
+          + " audio renditions")
+  void shouldTellADefaultTrackOnStream0FromAMissingDefaultTrackWhenAJobListsItsAudioRenditions()
+      throws Exception {
+    var withoutADefaultTrack =
+        AudioRenditions.newBuilder()
+            .putRenditionsByStreamIndex(0, AudioRendition.getDefaultInstance())
+            .build();
+    var withTheDefaultTrackOnStream0 =
+        withoutADefaultTrack.toBuilder().setDefaultTrackStreamIndex(0).build();
+
+    var received = AudioRenditions.parseFrom(withTheDefaultTrackOnStream0.toByteString());
+    var receivedWithoutADefaultTrack =
+        AudioRenditions.parseFrom(withoutADefaultTrack.toByteString());
+
+    assertThat(received.hasDefaultTrackStreamIndex()).isTrue();
+    assertThat(received.getDefaultTrackStreamIndex()).isZero();
+    assertThat(receivedWithoutADefaultTrack.hasDefaultTrackStreamIndex()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
       "Should name either the variant segment's content type or the audio rendition's stream when"
           + " a worker uploads a segment")
   void
@@ -124,6 +146,24 @@ class AudioRenditionWorkerContractTest {
             tuple("SEGMENT_CONTENT_TYPE_UNSPECIFIED", 0),
             tuple("SEGMENT_CONTENT_TYPE_VIDEO_MP2T", 1),
             tuple("SEGMENT_CONTENT_TYPE_VIDEO_MP4", 2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a segment of the rendition on stream 0 from a segment that names no stream when"
+          + " a worker uploads an audio rendition's segment")
+  void
+      shouldTellASegmentOfTheRenditionOnStream0FromASegmentThatNamesNoStreamWhenAWorkerUploadsAnAudioRenditionsSegment()
+          throws Exception {
+    var ofStream0 = AudioRenditionSegment.newBuilder().setStreamIndex(0).build();
+    var withoutAStream = AudioRenditionSegment.getDefaultInstance();
+
+    var received = AudioRenditionSegment.parseFrom(ofStream0.toByteString());
+    var receivedWithoutAStream = AudioRenditionSegment.parseFrom(withoutAStream.toByteString());
+
+    assertThat(received.hasStreamIndex()).isTrue();
+    assertThat(received.getStreamIndex()).isZero();
+    assertThat(receivedWithoutAStream.hasStreamIndex()).isFalse();
   }
 
   @Test

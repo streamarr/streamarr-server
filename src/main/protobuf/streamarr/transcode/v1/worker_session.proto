@@ -127,7 +127,7 @@ message AudioRendition {
 
 message AudioRenditions {
   map<uint32, AudioRendition> renditions_by_stream_index = 1;
-  uint32 default_track_stream_index = 2;
+  optional uint32 default_track_stream_index = 2;
 }
 
 enum AudioChannelLayout {
@@ -970,7 +970,7 @@ message SegmentUploadMetadata {
 }
 
 message AudioRenditionSegment {
-  uint32 stream_index = 1;
+  optional uint32 stream_index = 1;
 }
 
 message UploadSegmentRequest {
