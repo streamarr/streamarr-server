@@ -1,10 +1,9 @@
 package com.streamarr.server.repositories.media;
 
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
-import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
-import com.streamarr.server.services.subtitle.SubtitleExtractionTask;
 import java.time.Clock;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +19,7 @@ public class JooqSubtitleExtractionScheduleRepository
     implements SubtitleExtractionScheduleRepository {
 
   private static final Table<?> SCHEDULED_EXTRACTIONS =
-      DSL.table(DSL.name(SubtitleExtractionScheduler.TABLE_NAME));
+      DSL.table(DSL.name(SubtitleExtractionScheduledTasks.TABLE_NAME));
   private static final Field<String> TASK_NAME = DSL.field(DSL.name("task_name"), String.class);
   private static final Field<String> TASK_INSTANCE =
       DSL.field(DSL.name("task_instance"), String.class);
@@ -41,7 +40,7 @@ public class JooqSubtitleExtractionScheduleRepository
   public void scheduleIfAbsent(
       SubtitleExtractionTaskRequest request, SubtitleExtractionPriority priority) {
     dsl.insertInto(SCHEDULED_EXTRACTIONS)
-        .set(TASK_NAME, SubtitleExtractionTask.NAME)
+        .set(TASK_NAME, SubtitleExtractionScheduledTasks.TASK_NAME)
         .set(TASK_INSTANCE, request.mediaFileId().toString())
         .set(TASK_DATA, serializer.serialize(request))
         .set(EXECUTION_TIME, clock.instant())

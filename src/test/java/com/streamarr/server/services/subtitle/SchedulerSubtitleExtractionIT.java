@@ -25,6 +25,7 @@ import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
 import com.streamarr.server.fakes.MutableClock;
@@ -113,7 +114,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void clearScheduledExtractions() {
-    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduler.TABLE_NAME)).execute();
+    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME)).execute();
   }
 
   @AfterEach
@@ -122,7 +123,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
       scheduler.stop();
     }
 
-    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduler.TABLE_NAME)).execute();
+    dsl.deleteFrom(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME)).execute();
     mediaFiles.deleteAll(createdFiles);
     libraries.deleteAllById(createdLibraries);
   }
@@ -518,7 +519,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .atMost(COMPLETION_WAIT)
         .until(
             () ->
-                dsl.update(DSL.table(SubtitleExtractionScheduler.TABLE_NAME))
+                dsl.update(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
                         .set(DSL.field("execution_time", Instant.class), Instant.now())
                         .where(DSL.field("picked", Boolean.class).isFalse())
                         .execute()
@@ -527,7 +528,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private Instant pendingExecutionTime() {
     return dsl.select(DSL.field("execution_time", Instant.class))
-        .from(DSL.table(SubtitleExtractionScheduler.TABLE_NAME))
+        .from(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
         .where(DSL.field("picked", Boolean.class).isFalse())
         .fetchSingle()
         .value1();
@@ -535,21 +536,23 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private Optional<Integer> scheduledPriorityOf(SubtitleExtractionTaskRequest file) {
     return dsl.select(DSL.field("priority", Integer.class))
-        .from(DSL.table(SubtitleExtractionScheduler.TABLE_NAME))
+        .from(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME))
         .where(DSL.field("task_instance", String.class).eq(file.mediaFileId().toString()))
         .fetchOptional(Record1::value1);
   }
 
   private int scheduledExtractions() {
-    return dsl.fetchCount(DSL.table(SubtitleExtractionScheduler.TABLE_NAME));
+    return dsl.fetchCount(DSL.table(SubtitleExtractionScheduledTasks.TABLE_NAME));
   }
 
   // Stands in for a backfill or stream session request whose transaction has not committed yet.
   private static void scheduleWithoutCommit(
       Connection connection, SubtitleExtractionTaskRequest file) {
     DSL.using(connection, SQLDialect.POSTGRES)
-        .insertInto(DSL.table(DSL.name(SubtitleExtractionScheduler.TABLE_NAME)))
-        .set(DSL.field(DSL.name("task_name"), String.class), SubtitleExtractionTask.NAME)
+        .insertInto(DSL.table(DSL.name(SubtitleExtractionScheduledTasks.TABLE_NAME)))
+        .set(
+            DSL.field(DSL.name("task_name"), String.class),
+            SubtitleExtractionScheduledTasks.TASK_NAME)
         .set(DSL.field(DSL.name("task_instance"), String.class), file.mediaFileId().toString())
         .set(DSL.field(DSL.name("execution_time"), Instant.class), Instant.now())
         .set(DSL.field(DSL.name("picked"), Boolean.class), false)

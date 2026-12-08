@@ -3,11 +3,10 @@ package com.streamarr.server.repositories.media;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
-import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
-import com.streamarr.server.services.subtitle.SubtitleExtractionTask;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -30,7 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class JooqSubtitleExtractionPriorityRepositoryIT extends AbstractIntegrationTest {
 
   private static final Table<?> EXTRACTION_TABLE =
-      DSL.table(DSL.name(SubtitleExtractionScheduler.TABLE_NAME));
+      DSL.table(DSL.name(SubtitleExtractionScheduledTasks.TABLE_NAME));
   private static final Field<String> TASK_NAME = DSL.field(DSL.name("task_name"), String.class);
   private static final Field<String> TASK_INSTANCE =
       DSL.field(DSL.name("task_instance"), String.class);
@@ -136,7 +135,7 @@ class JooqSubtitleExtractionPriorityRepositoryIT extends AbstractIntegrationTest
   private StoredExtraction extractionOf(UUID mediaFileId) {
     return dsl.select(PRIORITY, EXECUTION_TIME, CONSECUTIVE_FAILURES, VERSION, TASK_DATA)
         .from(EXTRACTION_TABLE)
-        .where(TASK_NAME.eq(SubtitleExtractionTask.NAME))
+        .where(TASK_NAME.eq(SubtitleExtractionScheduledTasks.TASK_NAME))
         .and(TASK_INSTANCE.eq(mediaFileId.toString()))
         .fetchSingle(
             row ->

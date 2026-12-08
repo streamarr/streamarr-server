@@ -11,6 +11,7 @@ import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
 import com.github.kagkarlsson.scheduler.jdbc.AutodetectJdbcCustomization;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
+import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
@@ -31,8 +32,6 @@ import org.springframework.transaction.PlatformTransactionManager;
  * are scheduled through {@code SubtitleExtractionScheduleRepository}, also while it is stopped.
  */
 public final class SubtitleExtractionScheduler extends OnDemandScheduler {
-
-  public static final String TABLE_NAME = "subtitle_extraction_scheduled_tasks";
 
   private SubtitleExtractionScheduler(Supplier<Scheduler> newScheduler, boolean autoStartup) {
     super(newScheduler, autoStartup);
@@ -63,7 +62,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler {
             transactionalDataSource,
             false,
             new AutodetectJdbcCustomization(dataSource),
-            TABLE_NAME,
+            SubtitleExtractionScheduledTasks.TABLE_NAME,
             new TaskResolver(SchedulerListeners.NOOP, clock::instant, List.of()),
             new SchedulerName.Fixed("subtitle-extraction-completion"),
             serializer,
@@ -78,7 +77,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler {
             .extractionTasks(extractionTasks)
             .build();
     var task = SubtitleExtractionTask.create(execution, completion, clock);
-    schedulerProperties.setTableName(TABLE_NAME);
+    schedulerProperties.setTableName(SubtitleExtractionScheduledTasks.TABLE_NAME);
     schedulerProperties.setThreads(properties.schedulerThreads());
     var schedulerListeners =
         listeners == null ? List.<SchedulerListener>of() : List.copyOf(listeners);
