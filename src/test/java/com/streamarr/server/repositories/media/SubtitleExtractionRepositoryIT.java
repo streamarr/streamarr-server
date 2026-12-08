@@ -1,0 +1,407 @@
+package com.streamarr.server.repositories.media;
+
+import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
+import static com.streamarr.server.jooq.generated.tables.SubtitleExtraction.SUBTITLE_EXTRACTION;
+import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionFont.SUBTITLE_EXTRACTION_FONT;
+import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionLostLines.SUBTITLE_EXTRACTION_LOST_LINES;
+import static com.streamarr.server.jooq.generated.tables.SubtitleExtractionTrack.SUBTITLE_EXTRACTION_TRACK;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.KeyframeKnowledge;
+import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
+import com.streamarr.server.domain.streaming.ProbeContainer;
+import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.task.ProbeInputs;
+import com.streamarr.server.domain.task.ProbePublication;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.support.ConstraintViolations;
+import com.streamarr.server.support.PostgresLockTestSupport;
+import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
+import org.jooq.Condition;
+import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Tag("IntegrationTest")
+@DisplayName("Subtitle extraction repository")
+class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
+
+  private static final SourceFileSnapshot SNAPSHOT = SubtitleExtractionFixture.SNAPSHOT;
+  private static final SourceFileSnapshot CHANGED_SNAPSHOT =
+      new SourceFileSnapshot(4_200_001_024L, Instant.parse("2026-12-02T08:30:00Z"));
+
+  @Autowired private SubtitleExtractionRepository repository;
+  @Autowired private MediaFileContainerInfoRepository probeRepository;
+  @Autowired private MediaFileRepository mediaFileRepository;
+  @Autowired private LibraryRepository libraryRepository;
+  @Autowired private DSLContext dsl;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private TransactionTemplate transactionTemplate;
+  @Autowired private DataSource dataSource;
+
+  private final List<MediaFile> createdFiles = new ArrayList<>();
+
+  @AfterEach
+  void cleanUp() {
+    mediaFileRepository.deleteAll(createdFiles);
+    createdFiles.clear();
+  }
+
+  @Test
+  @DisplayName("Should read back every track, lost line and font when an extraction is published")
+  void shouldReadBackEveryTrackLostLineAndFontWhenAnExtractionIsPublished() {
+    var file = probedMediaFile(SNAPSHOT);
+    var extraction = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+
+    var published = repository.publish(extraction);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName("Should read back the failure when an extraction that failed is published")
+  void shouldReadBackTheFailureWhenAnExtractionThatFailedIsPublished() {
+    var file = probedMediaFile(SNAPSHOT);
+    var extraction = SubtitleExtractionFixture.failedBuilder(file.getId()).build();
+
+    var published = repository.publish(extraction);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName(
+      "Should read back an extraction without tracks when the media file has no text track")
+  void shouldReadBackAnExtractionWithoutTracksWhenTheMediaFileHasNoTextTrack() {
+    var file = probedMediaFile(SNAPSHOT);
+    var extraction = SubtitleExtractionFixture.withoutTracksBuilder(file.getId()).build();
+
+    var published = repository.publish(extraction);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName("Should keep only the later extraction's rows when a later attempt is published")
+  void shouldKeepOnlyTheLaterExtractionsRowsWhenALaterAttemptIsPublished() {
+    var file = probedMediaFile(SNAPSHOT);
+    var earlier = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+    var earlierOutcome = (SubtitleExtractionOutcome.Extracted) earlier.outcome();
+    var later =
+        SubtitleExtractionFixture.extractedBuilder(file.getId())
+            .outcome(
+                new SubtitleExtractionOutcome.Extracted(
+                    List.of(earlierOutcome.tracks().getFirst()), List.of()))
+            .build();
+    repository.publish(earlier);
+
+    var published = repository.publish(later);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(later);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the extraction when a new probe of the unchanged source replaces the stored"
+          + " outcome")
+  void shouldKeepTheExtractionWhenANewProbeOfTheUnchangedSourceReplacesTheStoredOutcome() {
+    var file = createMediaFile();
+    storeProbeOutcome(probePublication(file.getId(), SNAPSHOT).probeVersion(1).build());
+    var extraction = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+    repository.publish(extraction);
+
+    storeProbeOutcome(
+        probePublication(file.getId(), SNAPSHOT).probeVersion(ProbeVersion.CURRENT).build());
+
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName("Should read nothing when the stored extraction read another source snapshot")
+  void shouldReadNothingWhenTheStoredExtractionReadAnotherSourceSnapshot() {
+    var file = probedMediaFile(SNAPSHOT);
+    repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
+
+    var current = repository.findCurrent(file.getId(), CHANGED_SNAPSHOT);
+
+    assertThat(current).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should read nothing when no extraction of the media file is stored")
+  void shouldReadNothingWhenNoExtractionOfTheMediaFileIsStored() {
+    var file = probedMediaFile(SNAPSHOT);
+
+    var current = repository.findCurrent(file.getId(), SNAPSHOT);
+
+    assertThat(current).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the publication when the stored probe outcome holds another source snapshot")
+  void shouldRefuseThePublicationWhenTheStoredProbeOutcomeHoldsAnotherSourceSnapshot() {
+    var file = probedMediaFile(CHANGED_SNAPSHOT);
+
+    var published =
+        repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
+
+    assertThat(published).isFalse();
+    assertThat(extractionRows(file.getId())).isZero();
+  }
+
+  @Test
+  @DisplayName("Should refuse the publication when no probe outcome of the media file is stored")
+  void shouldRefuseThePublicationWhenNoProbeOutcomeOfTheMediaFileIsStored() {
+    var file = createMediaFile();
+
+    var published =
+        repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
+
+    assertThat(published).isFalse();
+    assertThat(extractionRows(file.getId())).isZero();
+  }
+
+  @Test
+  @DisplayName("Should refuse the publication when the media file no longer exists")
+  void shouldRefuseThePublicationWhenTheMediaFileNoLongerExists() {
+    var removedFileId = UUID.randomUUID();
+
+    var published =
+        repository.publish(SubtitleExtractionFixture.extractedBuilder(removedFileId).build());
+
+    assertThat(published).isFalse();
+    assertThat(extractionRows(removedFileId)).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the publication when a probe request for a changed source commits while the"
+          + " publication waits for the media file")
+  void shouldRefuseThePublicationWhenAProbeRequestForAChangedSourceCommitsWhileItWaits()
+      throws Exception {
+    var file = probedMediaFile(SNAPSHOT);
+    var extraction = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+
+    try (var publishers = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection()) {
+      var publication =
+          transactionTemplate.execute(
+              _ -> {
+                probeRepository.trySaveProbeRequest(
+                    file.getId(), new ProbeInputs(CHANGED_SNAPSHOT, ProbeVersion.CURRENT));
+                var holder =
+                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+                var pending = publishers.submit(() -> repository.publish(extraction));
+                await()
+                    .atMost(Duration.ofSeconds(10))
+                    .until(() -> PostgresLockTestSupport.waitersBehind(observer, holder, "%") == 1);
+                return pending;
+              });
+
+      assertThat(publication.get(10, TimeUnit.SECONDS)).isFalse();
+    }
+
+    assertThat(extractionRows(file.getId())).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should make a probe publication wait for the media file until a parked extraction"
+          + " publication commits")
+  void shouldMakeAProbePublicationWaitForTheMediaFileUntilAParkedExtractionPublicationCommits()
+      throws Exception {
+    var file = probedMediaFile(SNAPSHOT);
+    repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
+    var replacement = SubtitleExtractionFixture.failedBuilder(file.getId()).build();
+
+    try (var writers = Executors.newVirtualThreadPerTaskExecutor();
+        var extractionRow = PostgresLockTestSupport.lockRow(extractionRow(file.getId()))) {
+      var extractionPublication = writers.submit(() -> repository.publish(replacement));
+      PostgresLockTestSupport.awaitWaitersBehind(jdbc, extractionRow.backendPid(), 1);
+      var probePublication =
+          writers.submit(
+              () ->
+                  probeRepository.publish(
+                      probePublication(file.getId(), CHANGED_SNAPSHOT)
+                          .probeVersion(ProbeVersion.CURRENT)
+                          .build()));
+      PostgresLockTestSupport.awaitWaitersBehind(jdbc, extractionRow.backendPid(), 2);
+
+      assertThat(storedProbeSnapshotSize(file.getId())).isEqualTo(SNAPSHOT.size());
+      extractionRow.release();
+
+      assertThat(extractionPublication.get(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(probePublication.get(10, TimeUnit.SECONDS)).isTrue();
+    }
+
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(replacement);
+    assertThat(repository.findCurrent(file.getId(), CHANGED_SNAPSHOT)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete the extraction with its tracks, lost lines and fonts when the media file is"
+          + " deleted")
+  void shouldDeleteTheExtractionWithItsTracksLostLinesAndFontsWhenTheMediaFileIsDeleted() {
+    var file = probedMediaFile(SNAPSHOT);
+    repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
+
+    mediaFileRepository.delete(file);
+    createdFiles.remove(file);
+
+    assertThat(extractionRows(file.getId())).isZero();
+    assertThat(dsl.fetchCount(SUBTITLE_EXTRACTION_TRACK, trackOf(file.getId()))).isZero();
+    assertThat(dsl.fetchCount(SUBTITLE_EXTRACTION_LOST_LINES, lostLinesOf(file.getId()))).isZero();
+    assertThat(dsl.fetchCount(SUBTITLE_EXTRACTION_FONT, fontOf(file.getId()))).isZero();
+  }
+
+  @Test
+  @DisplayName("Should store lost lines of a reason that no migration lists when a reason is new")
+  void shouldStoreLostLinesOfAReasonThatNoMigrationListsWhenAReasonIsNew() {
+    var file = probedMediaFile(SNAPSHOT);
+    repository.publish(SubtitleExtractionFixture.extractedBuilder(file.getId()).build());
+
+    transactionTemplate.executeWithoutResult(
+        _ ->
+            dsl.insertInto(SUBTITLE_EXTRACTION_LOST_LINES)
+                .set(SUBTITLE_EXTRACTION_LOST_LINES.MEDIA_FILE_ID, file.getId())
+                .set(
+                    SUBTITLE_EXTRACTION_LOST_LINES.TRACK_NUMBER,
+                    SubtitleExtractionFixture.EMPTY_WEBVTT_TRACK)
+                .set(SUBTITLE_EXTRACTION_LOST_LINES.REASON, "UNBALANCED_STYLE_TAGS")
+                .set(SUBTITLE_EXTRACTION_LOST_LINES.LINE_COUNT, 4L)
+                .execute());
+
+    assertThat(
+            dsl.fetchCount(
+                SUBTITLE_EXTRACTION_LOST_LINES,
+                lostLinesOf(file.getId())
+                    .and(SUBTITLE_EXTRACTION_LOST_LINES.REASON.eq("UNBALANCED_STYLE_TAGS"))))
+        .isOne();
+  }
+
+  @Test
+  @DisplayName("Should refuse a track row when the extraction failed as a whole")
+  void shouldRefuseATrackRowWhenTheExtractionFailedAsAWhole() {
+    var file = probedMediaFile(SNAPSHOT);
+    repository.publish(SubtitleExtractionFixture.failedBuilder(file.getId()).build());
+
+    assertThatThrownBy(
+            () ->
+                transactionTemplate.executeWithoutResult(
+                    _ ->
+                        dsl.insertInto(SUBTITLE_EXTRACTION_TRACK)
+                            .set(SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID, file.getId())
+                            .set(SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER, 0)
+                            .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                            .set(SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT, false)
+                            .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "EXTRACTED")
+                            .set(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT, 10L)
+                            .execute()))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .extracting(ConstraintViolations::constraintName)
+        .isEqualTo("tracks_require_extracted_extraction");
+  }
+
+  private MediaFile probedMediaFile(SourceFileSnapshot snapshot) {
+    var file = createMediaFile();
+    storeProbeOutcome(
+        probePublication(file.getId(), snapshot).probeVersion(ProbeVersion.CURRENT).build());
+    return file;
+  }
+
+  private MediaFile createMediaFile() {
+    var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var file =
+        mediaFileRepository.saveAndFlush(
+            MediaFile.builder()
+                .libraryId(library.getId())
+                .status(MediaFileStatus.MATCHED)
+                .filename("subtitles.mkv")
+                .filepathUri("file:///library/" + UUID.randomUUID() + ".mkv")
+                .size(SNAPSHOT.size())
+                .build());
+    createdFiles.add(file);
+    return file;
+  }
+
+  private void storeProbeOutcome(ProbePublication publication) {
+    assertThat(probeRepository.publish(publication)).isTrue();
+  }
+
+  private static ProbePublication.ProbePublicationBuilder probePublication(
+      UUID mediaFileId, SourceFileSnapshot snapshot) {
+    return ProbePublication.builder()
+        .mediaFileId(mediaFileId)
+        .snapshot(snapshot)
+        .outcome(
+            new ProbeOutcome.Success(
+                ProbeContainer.builder().build(),
+                List.of(StreamInfo.builder().index(0).codecType("video").build()),
+                new KeyframeKnowledge.Unavailable(KeyframesUnavailableReason.NO_KEYFRAMES)));
+  }
+
+  private RowLockTarget extractionRow(UUID mediaFileId) {
+    return RowLockTarget.builder()
+        .dataSource(dataSource)
+        .table("subtitle_extraction")
+        .keyColumn("media_file_id")
+        .rowId(mediaFileId)
+        .build();
+  }
+
+  private long storedProbeSnapshotSize(UUID mediaFileId) {
+    return dsl.select(MEDIA_FILE_CONTAINER_INFO.SOURCE_SIZE)
+        .from(MEDIA_FILE_CONTAINER_INFO)
+        .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+        .fetchSingle()
+        .value1();
+  }
+
+  private int extractionRows(UUID mediaFileId) {
+    return dsl.fetchCount(SUBTITLE_EXTRACTION, SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(mediaFileId));
+  }
+
+  private static Condition trackOf(UUID mediaFileId) {
+    return SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID.eq(mediaFileId);
+  }
+
+  private static Condition lostLinesOf(UUID mediaFileId) {
+    return SUBTITLE_EXTRACTION_LOST_LINES.MEDIA_FILE_ID.eq(mediaFileId);
+  }
+
+  private static Condition fontOf(UUID mediaFileId) {
+    return SUBTITLE_EXTRACTION_FONT.MEDIA_FILE_ID.eq(mediaFileId);
+  }
+}

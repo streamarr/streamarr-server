@@ -133,6 +133,11 @@ image:
   storage-path: ${IMAGE_STORAGE_PATH:}
   replacement-lock-timeout: ${IMAGE_REPLACEMENT_LOCK_TIMEOUT:5s}
 
+# Subtitle documents and fonts that subtitle extractions deliver. Empty means a folder in the
+# system's temporary folder.
+subtitle:
+  storage-path: ${SUBTITLE_STORAGE_PATH:}
+
 # CPU-heavy work, such as decoding and resizing images, holds one of these permits while it runs.
 # Primary work gets a freed permit before background work. 0 means one per available processor.
 cpu:
