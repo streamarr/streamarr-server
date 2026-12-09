@@ -181,6 +181,14 @@ class TextSubtitleRenditionsTest {
                 entry("FORCED", "YES"),
                 entry("AUTOSELECT", "YES"))),
         attributeCase(
+            "a track whose title alone says forced",
+            subtitle("eng").title(Optional.of("Signs Forced")),
+            attributes(
+                entry("NAME", "\"Signs Forced\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("FORCED", "YES"),
+                entry("AUTOSELECT", "YES"))),
+        attributeCase(
             "a hearing-impaired track",
             subtitle("eng").hearingImpaired(Optional.of(true)),
             attributes(
