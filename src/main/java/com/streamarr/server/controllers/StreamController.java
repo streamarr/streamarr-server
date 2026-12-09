@@ -33,6 +33,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpRange;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
@@ -376,15 +377,31 @@ public class StreamController {
   private static ResponseEntity<Resource> layerFileAnswer(
       SubtitleLayerFile file, MediaType mediaType) {
     closeWhenRequestCompletes(SubtitleLayerFile.class, file::close);
+    var request = currentRequest();
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return layerFileHeaders(file, mediaType);
+    }
+
     var resource =
         OpenedFileResource.builder()
             .length(file.length())
             .streams(file::newInputStream)
             .description("subtitle layer file")
             .build();
-    var range = currentRequest().getHeader(HttpHeaders.RANGE);
+    var range = request.getHeader(HttpHeaders.RANGE);
     return unsatisfiableRangeAnswer(range, resource, file.length())
         .orElseGet(() -> ResponseEntity.ok().contentType(mediaType).body(resource));
+  }
+
+  // A range applies only to GET (RFC 9110 section 14.2), and Spring's implicit HEAD reads the
+  // whole file and discards it, so this answers the headers without a range and without a body.
+  private static ResponseEntity<Resource> layerFileHeaders(
+      SubtitleLayerFile file, MediaType mediaType) {
+    return ResponseEntity.ok()
+        .contentType(mediaType)
+        .contentLength(file.length())
+        .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+        .build();
   }
 
   private static MediaType mediaTypeOf(OriginalDocumentFormat format) {
