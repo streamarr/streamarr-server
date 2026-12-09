@@ -253,6 +253,11 @@ public class StreamSession {
     return variants.stream().anyMatch(variant -> variant.label().equals(variantLabel));
   }
 
+  /** Whether the stream session serves a subtitle rendition of the track at this position. */
+  public boolean servesSubtitleTrackAt(int position) {
+    return subtitles.renditions().stream().anyMatch(rendition -> rendition.position() == position);
+  }
+
   /** The stream session's subtitle rendition of the track with this number, if it serves one. */
   public Optional<SubtitleRendition> findSubtitleRendition(int trackNumber) {
     return subtitles.renditions().stream()

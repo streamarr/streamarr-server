@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.services.mutation.Outcome;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -60,16 +59,10 @@ public class SubtitleTrackSwitcher {
     var position = command.subtitleTrackPosition().getAsInt();
     if (session.getMediaProbe().burnedInSubtitleAt(position).isPresent()
         || replacementTracks.of(session).stream().anyMatch(track -> track.position() == position)
-        || serves(session, position)) {
+        || session.servesSubtitleTrackAt(position)) {
       return playbackSessions.switchSubtitleTrack(command);
     }
 
     return Outcome.rejected(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
-  }
-
-  private static boolean serves(StreamSession session, int position) {
-    return session.getSubtitles().renditions().stream()
-        .map(SubtitleRendition::position)
-        .anyMatch(served -> served == position);
   }
 }

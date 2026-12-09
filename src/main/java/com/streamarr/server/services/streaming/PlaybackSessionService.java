@@ -1051,8 +1051,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     return session.getDelivery() != StreamDelivery.DIRECT_PLAY
         && session.getBurnedInSubtitle().isEmpty()
-        && session.getSubtitles().renditions().stream()
-            .anyMatch(rendition -> rendition.position() == trackPosition);
+        && session.servesSubtitleTrackAt(trackPosition);
   }
 
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {
