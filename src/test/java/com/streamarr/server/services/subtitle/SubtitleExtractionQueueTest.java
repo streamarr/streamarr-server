@@ -25,6 +25,7 @@ import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
+import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
@@ -499,6 +500,81 @@ class SubtitleExtractionQueueTest {
 
     private static SubtitleFileChangedEvent changed(Path subtitleFile) {
       return new SubtitleFileChangedEvent(FilepathCodec.encode(subtitleFile));
+    }
+  }
+
+  @Nested
+  @DisplayName("Request after an extraction finishes")
+  class FinishedExtractionRequest {
+
+    @TempDir private Path folder;
+
+    @Test
+    @DisplayName(
+        "Should request the media file's extraction at the probed priority and count it as"
+            + " requested when a subtitle file changed after the finished extraction read it")
+    void shouldRequestTheMediaFilesExtractionWhenASubtitleFileChangedAfterTheExtractionReadIt()
+        throws IOException {
+      var movie = extractedFileIn(folder, "Movie.mkv");
+      Files.writeString(folder.resolve("Movie.en.srt"), CUE);
+
+      queue.onSubtitleExtractionFinished(finished(movie));
+      meters.awaitCounted("requested");
+
+      assertThat(scheduler.scheduledFor(movie.mediaFileId())).contains(scheduledAt(movie, PROBED));
+      assertThat(countOf("completion", "requested")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should schedule nothing and count the request as not needed when the finished extraction"
+            + " read the current inputs")
+    void shouldScheduleNothingWhenTheFinishedExtractionReadTheCurrentInputs() throws IOException {
+      Files.writeString(folder.resolve("Movie.en.srt"), CUE);
+      var movie = extractedFileIn(folder, "Movie.mkv");
+
+      queue.onSubtitleExtractionFinished(finished(movie));
+      meters.awaitCounted("not_needed");
+
+      assertThat(scheduler.scheduledFor(movie.mediaFileId())).isEmpty();
+      assertThat(countOf("completion", "not_needed")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should schedule nothing and count the request as not needed when the media file was"
+            + " removed")
+    void shouldScheduleNothingWhenTheFinishedExtractionsMediaFileWasRemoved() {
+      var file = probedFile();
+      mediaFiles.deleteById(file.mediaFileId());
+
+      queue.onSubtitleExtractionFinished(finished(file));
+      meters.awaitCounted("not_needed");
+
+      assertThat(scheduler.scheduledFor(file.mediaFileId())).isEmpty();
+      assertThat(countOf("completion", "not_needed")).isOne();
+    }
+
+    @Test
+    @DisplayName("Should count the request as failed when the extraction cannot be scheduled")
+    void shouldCountTheRequestAsFailedWhenTheFinishedExtractionCannotBeScheduledAgain() {
+      var file = probedFile();
+      replaceQueue(
+          queueBuilder()
+              .requester(
+                  requesterWith(
+                      (_, _) -> {
+                        throw new IllegalStateException("The scheduler table is unavailable");
+                      })));
+
+      queue.onSubtitleExtractionFinished(finished(file));
+      meters.awaitCounted("failed");
+
+      assertThat(countOf("completion", "failed")).isOne();
+    }
+
+    private static SubtitleExtractionFinishedEvent finished(ProbedMediaFile file) {
+      return new SubtitleExtractionFinishedEvent(file.mediaFileId());
     }
   }
 

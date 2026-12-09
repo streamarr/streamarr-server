@@ -11,6 +11,7 @@ import com.streamarr.server.repositories.media.SubtitleExtractionPriorityReposit
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
+import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -33,9 +34,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Requests subtitle extractions after a probe publication commits or a subtitle file changes, for
- * every probed file at startup, and ahead of the rest for a played file. Each request runs on a
- * thread of its own, outside any transaction, and counts its outcome; nothing that triggers waits.
+ * Requests subtitle extractions after a probe publication or an execution's removal commits or a
+ * subtitle file changes, for every probed file at startup, and ahead of the rest for a played file.
+ * Each request runs on a thread of its own, outside any transaction, and counts its outcome.
  */
 @Slf4j
 @Component
@@ -52,6 +53,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   private static final String BACKFILL_TRIGGER = "backfill";
   private static final String PLAYBACK_TRIGGER = "playback";
   private static final String WATCHER_TRIGGER = "watcher";
+  private static final String COMPLETION_TRIGGER = "completion";
   // PostgreSQL orders every other UUID after this one.
   private static final UUID BEFORE_EVERY_ID = new UUID(0, 0);
   // A cancelled run ends within milliseconds and then counts its outcome. Without this wait the
@@ -112,6 +114,17 @@ public class SubtitleExtractionQueue implements AutoCloseable {
     runAside(WATCHER_TRIGGER, () -> subtitleFileRequest(filepathUri));
   }
 
+  /**
+   * Once an extraction execution's removal commits, requests the file's extraction again at the
+   * probed priority when a subtitle file changed after the execution last read the folder.
+   */
+  // That change's request found the execution's row and scheduled nothing.
+  @EventListener
+  public void onSubtitleExtractionFinished(SubtitleExtractionFinishedEvent event) {
+    var mediaFileId = event.mediaFileId();
+    runAside(COMPLETION_TRIGGER, () -> completionRequest(mediaFileId));
+  }
+
   private void runAside(String trigger, Supplier<String> run) {
     try {
       work.execute(() -> count(trigger, run.get()));
@@ -126,6 +139,25 @@ public class SubtitleExtractionQueue implements AutoCloseable {
       return requester.requestIfNeeded(mediaFileId, filepathUri, SubtitleExtractionPriority.PROBED)
           ? REQUESTED
           : NOT_NEEDED;
+    } catch (RuntimeException failure) {
+      return failedUnlessCancelled(
+          "request the subtitle extraction of media file " + mediaFileId, failure);
+    }
+  }
+
+  private String completionRequest(UUID mediaFileId) {
+    try {
+      var requested =
+          mediaFiles
+              .findById(mediaFileId)
+              .map(
+                  mediaFile ->
+                      requester.requestIfNeeded(
+                          mediaFileId,
+                          mediaFile.getFilepathUri(),
+                          SubtitleExtractionPriority.PROBED))
+              .orElse(false);
+      return requested ? REQUESTED : NOT_NEEDED;
     } catch (RuntimeException failure) {
       return failedUnlessCancelled(
           "request the subtitle extraction of media file " + mediaFileId, failure);
