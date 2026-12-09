@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.streamarr.server.domain.streaming.AssumedSourceMatrix;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ChromaticityCoordinates;
 import com.streamarr.server.domain.streaming.ContentLightLevel;
@@ -314,13 +315,27 @@ final class RemoteVariantJobMapper {
 
     plannedCopyOutput(video, decision.plannedVideoOutput());
     plannedEncodeOutput(video, decision);
-    return com.streamarr.transcode.v1.TranscodeDecision.newBuilder()
-        .setMode(mode(decision.transcodeMode()))
-        .setVideo(video)
-        .setAudio(audio(decision))
-        .setSubtitle(subtitle(decision.subtitleDecision()))
-        // Every HLS variant is fMP4 (ADR 0037); the additive contract keeps the field.
-        .setContainer(ContainerFormat.CONTAINER_FORMAT_FMP4)
+    var projection =
+        com.streamarr.transcode.v1.TranscodeDecision.newBuilder()
+            .setMode(mode(decision.transcodeMode()))
+            .setVideo(video)
+            .setAudio(audio(decision))
+            // Every HLS variant is fMP4 (ADR 0037); the additive contract keeps the field.
+            .setContainer(ContainerFormat.CONTAINER_FORMAT_FMP4);
+    var burnedIn = decision.burnedInSubtitle();
+    if (burnedIn.isPresent()) {
+      return projection.setBurnedInSubtitle(burnedInSubtitle(burnedIn.get())).build();
+    }
+
+    return projection.setSubtitle(subtitle(decision.subtitleDecision())).build();
+  }
+
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.BurnedInSubtitle burnedInSubtitle(
+      BurnedInSubtitle burnedIn) {
+    return com.streamarr.transcode.v1.BurnedInSubtitle.newBuilder()
+        .setStreamIndex(burnedIn.streamIndex())
+        .setFormat(RemoteImageSubtitleFormatMapper.toProto(burnedIn.format()))
         .build();
   }
 

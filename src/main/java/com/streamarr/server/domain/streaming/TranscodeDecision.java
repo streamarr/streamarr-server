@@ -29,7 +29,8 @@ public record TranscodeDecision(
     boolean softwareEncoder,
     @NonNull EncodeFormat videoEncodeFormat,
     @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix,
-    @NonNull SessionAudioDelivery audioDelivery) {
+    @NonNull SessionAudioDelivery audioDelivery,
+    @NonNull Optional<BurnedInSubtitle> burnedInSubtitle) {
 
   public TranscodeDecision {
     var copiesVideo = transcodeMode != null && transcodeMode.copiesVideo();
@@ -56,6 +57,11 @@ public record TranscodeDecision(
     if (!copiesVideo && videoDolbyVisionOutput.isPresent()) {
       throw new IllegalArgumentException(
           "A decision that encodes the video cannot hold a Dolby Vision output");
+    }
+
+    if (copiesVideo && burnedInSubtitle.isPresent()) {
+      throw new IllegalArgumentException(
+          "A decision that copies the video cannot burn in a subtitle");
     }
 
     videoBitstreamRewrites = List.copyOf(videoBitstreamRewrites);
@@ -168,5 +174,6 @@ public record TranscodeDecision(
     private EncodeFormat videoEncodeFormat = EncodeFormat.SDR_8_BIT;
     private Optional<AssumedSourceMatrix> assumedSourceMatrix = Optional.empty();
     private SessionAudioDelivery audioDelivery = new SessionAudioDelivery.Multiplexed();
+    private Optional<BurnedInSubtitle> burnedInSubtitle = Optional.empty();
   }
 }
