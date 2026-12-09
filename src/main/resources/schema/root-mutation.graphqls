@@ -30,14 +30,20 @@ type Mutation {
     keeps the playback choice, and Original that reaches an encode plays it in Auto with
     SUBTITLE_TRACK_SWITCHED. It counts none against the format-attempt budget (ADR 0043), and every later
     format attempt starts on the chosen track. The mutation returns once the new stream session has started.
-    A replaced stream session that plays directly or copies the video plays until then, and plays on when the
-    new one does not start. A replaced stream session that encodes ends first, because its encode holds the
-    transcode slot that the new one needs. When the new one then does not start, the server starts a stream
-    session on the earlier subtitle choice at positionSeconds, and the client reads it from the playback
-    session. In both cases the payload holds the error. The playback session stays as it is when
-    streamSessionId is not its current stream session, when that stream session already serves the chosen
-    track, when no subtitleTrackNumber is given and a replacement would serve no more tracks, or while an
-    earlier switch still starts its stream session.
+
+    A replaced stream session that plays directly or copies the video plays until then. It plays on when the
+    new one does not start or lacks the chosen track, and the payload holds the error.
+
+    A replaced stream session that encodes ends first, because its encode holds the transcode slot that the
+    new one needs. The payload then holds an error in two cases, and the client reads the current stream
+    session from the playback session. When the new one is refused, the server starts a stream session on
+    the earlier subtitle choice at positionSeconds. When the new one lacks the chosen track, it plays on and
+    later format attempts keep the earlier subtitle choice. When the new one fails as it starts, playback
+    ends as after any failed format attempt, and the payload holds the playback session with that failure.
+
+    The playback session stays as it is when streamSessionId is not its current stream session, when that
+    stream session already serves the chosen track, when no subtitleTrackNumber is given and a replacement
+    would serve no more tracks, or while an earlier switch still starts its stream session.
     """
     switchPlaybackSubtitleTrack(input: SwitchPlaybackSubtitleTrackInput!): SwitchPlaybackSubtitleTrackPayload
     destroyPlaybackSession(input: DestroyPlaybackSessionInput!): DestroyPlaybackSessionPayload
