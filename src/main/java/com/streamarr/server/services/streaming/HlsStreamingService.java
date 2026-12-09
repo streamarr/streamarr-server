@@ -122,7 +122,7 @@ public class HlsStreamingService implements StreamingService {
     if (directPlay instanceof DirectPlayChoice.Accepted(var container, var audioTrackPosition)) {
       return startDirectPlay(
           command,
-          directPlaySession(command, mediaFile, probe)
+          directPlaySession(command, mediaFile, media)
               .sourceContainer(container)
               .directPlayAudioTrackPosition(audioTrackPosition)
               .build());
@@ -316,15 +316,16 @@ public class HlsStreamingService implements StreamingService {
   }
 
   // A direct-play stream session starts no job attempt, so it has no transcode decision, producer
-  // or segments.
+  // or segments. It names its subtitle extraction attempt, whose files a subtitle layer reads.
   private static StreamSession.StreamSessionBuilder directPlaySession(
-      CreateStreamSessionCommand command, MediaFile mediaFile, MediaProbe probe) {
+      CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return StreamSession.builder()
         .sessionId(command.streamSessionId())
         .mediaFileId(command.mediaFileId())
         .authority(command.identity().playbackAuthority())
         .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
-        .mediaProbe(probe)
+        .mediaProbe(media.probe())
+        .subtitles(media.subtitles())
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
         .createdAt(Instant.now())
