@@ -37,7 +37,9 @@ final class AudioRenditionPlanner {
 
     var source = plan.source();
     var defaultTrack = source.audioStreams().getFirst();
-    var defaultRendition = defaultRendition(plan, source, defaultTrack);
+    var defaultRendition =
+        defaultRendition(plan, source, defaultTrack)
+            .map(decision -> new AudioRendition(defaultTrack.index(), decision));
     if (defaultRendition.isEmpty()) {
       return new SessionAudioDelivery.Multiplexed();
     }
@@ -45,27 +47,10 @@ final class AudioRenditionPlanner {
     var renditions = new ArrayList<AudioRendition>();
     var replacementAudioTracks = new ArrayList<Integer>();
     for (var track : source.audioStreamsInStreamOrder()) {
-      if (isDependent(track)) {
-        continue;
+      if (!isDependent(track)) {
+        renditionForTrack(plan, defaultRendition.get(), track)
+            .ifPresentOrElse(renditions::add, () -> replacementAudioTracks.add(track.index()));
       }
-
-      if (track.index() == defaultTrack.index()) {
-        renditions.add(new AudioRendition(defaultTrack.index(), defaultRendition.get()));
-        continue;
-      }
-
-      if (isReplacementAudioTrack(plan, track, defaultTrack)) {
-        replacementAudioTracks.add(track.index());
-        continue;
-      }
-
-      var rendition = renditionOf(plan, source, track);
-      if (rendition.isEmpty()) {
-        replacementAudioTracks.add(track.index());
-        continue;
-      }
-
-      renditions.add(rendition.get());
     }
 
     return SessionAudioDelivery.Renditions.builder()
@@ -73,6 +58,21 @@ final class AudioRenditionPlanner {
         .renditions(renditions)
         .replacementAudioTrackStreamIndexes(replacementAudioTracks)
         .build();
+  }
+
+  // Empty when the track becomes a replacement audio track instead of a rendition.
+  private static Optional<AudioRendition> renditionForTrack(
+      AudioRenditionPlan plan, AudioRendition defaultRendition, StreamInfo track) {
+    if (track.index() == defaultRendition.streamIndex()) {
+      return Optional.of(defaultRendition);
+    }
+
+    var source = plan.source();
+    if (isReplacementAudioTrack(plan, track, source.audioStreams().getFirst())) {
+      return Optional.empty();
+    }
+
+    return renditionOf(plan, source, track);
   }
 
   // Empty for a dependent default track, and for a copy of the default track that ends early when
