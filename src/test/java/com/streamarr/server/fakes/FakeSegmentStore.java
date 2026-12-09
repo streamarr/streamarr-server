@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class FakeSegmentStore implements SegmentStore {
 
@@ -33,6 +34,7 @@ public class FakeSegmentStore implements SegmentStore {
   private final AtomicInteger heldReaders = new AtomicInteger();
   private final AtomicInteger releasedReaders = new AtomicInteger();
   private volatile CountDownLatch readRelease = new CountDownLatch(0);
+  private final AtomicReference<Runnable> afterNextMiss = new AtomicReference<>();
 
   @Override
   public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
@@ -48,7 +50,16 @@ public class FakeSegmentStore implements SegmentStore {
       releasedReaders.incrementAndGet();
     }
 
+    if (segment.isEmpty()) {
+      Optional.ofNullable(afterNextMiss.getAndSet(null)).ifPresent(Runnable::run);
+    }
+
     return segment;
+  }
+
+  /** Runs once right after the next read that finds nothing, as uploads that land then would. */
+  public void afterNextMiss(Runnable callback) {
+    afterNextMiss.set(callback);
   }
 
   /**

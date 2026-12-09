@@ -89,7 +89,7 @@ public class SegmentDeliveryCoordinator {
 
     var passedOver = passedOverDelivery(request);
     if (passedOver.isPresent()) {
-      return new Pass(request, passedOver);
+      return new Pass(request, Optional.of(completed(request, passedOver.get(), held)));
     }
 
     var recovery = producerLifecycle.recoverResolved(request);
@@ -111,8 +111,8 @@ public class SegmentDeliveryCoordinator {
   }
 
   // A job attempt that started at or before the segment passed it over, so no job attempt will
-  // store it (ADR 0043). The check precedes recovery, so a passed-over segment answers 404 instead
-  // of a wait, an exhaustion, a software fallback or an unrecoverable.
+  // store it (ADR 0043). A segment stored after the first read still wins, and a terminal answer
+  // checks again, because evidence can arrive while recovery runs.
   private Optional<SegmentDelivery> passedOverDelivery(SegmentRequest request) {
     if (!request.isAudioRendition()) {
       return Optional.empty();
@@ -129,6 +129,11 @@ public class SegmentDeliveryCoordinator {
       return Optional.empty();
     }
 
+    var stored = tryRead(request.sessionId(), request.segmentName());
+    if (stored != null) {
+      return Optional.of(stored);
+    }
+
     answeredWithoutSegment.countPassedOver();
     return Optional.of(new SegmentDelivery.PassedOver());
   }
@@ -137,8 +142,13 @@ public class SegmentDeliveryCoordinator {
       ProducerLifecycleService.RecoveryResult result, SegmentRequest examined) {
     return switch (result) {
       case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
-          Optional.of(unrecoverableDelivery(examined.sessionId(), examined.segmentName()));
-      case HARDWARE_ENCODER_FAILED -> Optional.of(continueInSoftware(examined));
+          passedOverDelivery(examined)
+              .or(
+                  () ->
+                      Optional.of(
+                          unrecoverableDelivery(examined.sessionId(), examined.segmentName())));
+      case HARDWARE_ENCODER_FAILED ->
+          passedOverDelivery(examined).or(() -> Optional.of(continueInSoftware(examined)));
       case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
       case WAITING, PAST_THE_NORMAL_END -> Optional.empty();
     };

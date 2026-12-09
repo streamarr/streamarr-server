@@ -89,6 +89,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private boolean healthy = true;
   private final AtomicReference<Runnable> beforeNextRunningExecutionTargetRead =
       new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
   private volatile List<WorkerVerifiedCodecFamilies> listedWorkers;
@@ -455,7 +456,13 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public Optional<TranscodeFailure> terminalFailure(UUID sessionId) {
+    Optional.ofNullable(beforeNextTerminalFailureRead.getAndSet(null)).ifPresent(Runnable::run);
     return Optional.ofNullable(terminalFailures.get(sessionId));
+  }
+
+  /** Runs once just before recovery next reads a terminal failure, as a worker's report would. */
+  public void beforeNextTerminalFailureRead(Runnable callback) {
+    beforeNextTerminalFailureRead.set(callback);
   }
 
   public void failTerminally(UUID sessionId, TranscodeFailure failure) {

@@ -933,10 +933,16 @@ final class LiveWorkerConnectionRegistry {
   ReportedJobAttemptEnd completeReportedJobAttempt(
       UUID workerId, UUID workerSessionId, JobAttemptCompleted completed) {
     var jobAttemptId = fromProto(completed.getJobAttemptId());
-    currentConnection(workerId, workerSessionId)
-        .flatMap(connection -> connection.activeJob(jobAttemptId))
-        .ifPresent(job -> publishCompletion(job, completed));
-    return endReportedJobAttempt(workerId, workerSessionId, jobAttemptId);
+    var completedJob =
+        currentConnection(workerId, workerSessionId)
+            .flatMap(connection -> connection.activeJob(jobAttemptId));
+    completedJob.ifPresent(job -> publishCompletion(job, completed));
+    var end = endReportedJobAttempt(workerId, workerSessionId, jobAttemptId);
+    // A seek can stop the job attempt while its completion is published, so its end wakes no
+    // request; the completion still answers held audio rendition requests (ADR 0043).
+    completedJob.ifPresent(
+        job -> heldRequests.wakeAudioRenditions(fromProto(job.getStreamSessionId())));
+    return end;
   }
 
   /**

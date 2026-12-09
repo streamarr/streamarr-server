@@ -354,6 +354,55 @@ class WorkerSessionGrpcServiceTest {
 
   @Test
   @DisplayName(
+      "Should wake the session's held audio rendition requests after publishing a completion when"
+          + " a seek stopped the job attempt during the publication")
+  void shouldWakeHeldAudioRenditionRequestsAfterACompletionWhenASeekStoppedTheAttemptDuringIt()
+      throws Exception {
+    var heldRequests = new HeldSegmentRequests(new SimpleMeterRegistry());
+    var heldAfterTheSeek = new AtomicReference<HeldSegmentRequests.Wake>();
+    var registryHolder = new AtomicReference<LiveWorkerConnectionRegistry>();
+    var registry =
+        LiveWorkerConnectionRegistry.builder()
+            .configuration(WorkerSessionServerConfiguration.builder().build())
+            .meterRegistry(new SimpleMeterRegistry())
+            .heldRequests(heldRequests)
+            .eventPublisher(
+                event -> {
+                  if (event instanceof JobAttemptCompletedEvent completion) {
+                    registryHolder
+                        .get()
+                        .stopVariant(completion.streamSessionId(), completion.variantLabel());
+                    heldAfterTheSeek.set(
+                        heldRequests.nextAudioRenditionWake(completion.streamSessionId(), 2));
+                  }
+                })
+            .build();
+    registryHolder.set(registry);
+    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var workerId = UUID.randomUUID();
+    var sourceNamespaceId = UUID.randomUUID();
+    var session =
+        workerSession(service, workerId, new CollectingResponseObserver(new ArrayList<>()));
+    session.onNext(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setRegistration(registration(worker(workerId), sourceNamespaceId))
+            .build());
+    var job = variantJob(sourceNamespaceId);
+    assertThat(registry.dispatch(job)).isPresent();
+
+    session.onNext(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setJobAttemptCompleted(
+                JobAttemptCompleted.newBuilder().setJobAttemptId(job.getJobAttemptId()))
+            .build());
+
+    try (var wake = heldAfterTheSeek.get()) {
+      assertThat(wake.await(Duration.ZERO)).isTrue();
+    }
+  }
+
+  @Test
+  @DisplayName(
       "Should publish where the source ended early when a worker reports it with the completion")
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   void shouldPublishWhereTheSourceEndedEarlyWhenAWorkerReportsItWithTheCompletion()

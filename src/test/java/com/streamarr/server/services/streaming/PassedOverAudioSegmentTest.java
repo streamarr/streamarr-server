@@ -396,6 +396,65 @@ class PassedOverAudioSegmentTest {
     assertThat(passedOverAnswers()).isEqualTo(1.0);
   }
 
+  @Test
+  @DisplayName(
+      "Should serve an audio rendition's segment, counting nothing, when it and a later segment of"
+          + " the rendition are stored right after the request looked for it")
+  void shouldServeAnAudioSegmentWhenItAndALaterOneAreStoredRightAfterTheRequestLooked()
+      throws Exception {
+    var sessionId = startedRenditionsSession().getSessionId();
+    segmentStore.afterNextMiss(
+        () -> {
+          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 3);
+          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 4);
+        });
+
+    var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
+
+    assertThat(StoredSegments.bytes(delivery)).isEqualTo("track 2 segment3.m4s".getBytes());
+    assertThat(passedOverAnswers()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer a request for an audio rendition's segment as passed over when the job"
+          + " attempt stores a later segment and fails terminally while recovery examines it")
+  void shouldAnswerAnAudioSegmentAsPassedOverWhenALaterOneAndATerminalFailureLandDuringRecovery()
+      throws Exception {
+    var sessionId = startedRenditionsSession().getSessionId();
+    transcodeExecutor.beforeNextTerminalFailureRead(
+        () -> {
+          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
+          transcodeExecutor.failTerminally(sessionId, TranscodeFailure.OUTPUT_MISMATCH);
+        });
+
+    var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.PassedOver.class);
+    assertThat(passedOverAnswers()).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer a request for an audio rendition's segment as passed over, and continue in no"
+          + " software encoder, when the job attempt stores a later segment and its hardware"
+          + " encoder fails while recovery examines it")
+  void shouldAnswerAnAudioSegmentAsPassedOverWhenALaterOneAndAnEncoderFailureLandDuringRecovery()
+      throws Exception {
+    var sessionId = startedRenditionsSession().getSessionId();
+    transcodeExecutor.beforeNextTerminalFailureRead(
+        () -> {
+          uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
+          transcodeExecutor.failHardwareEncoder(sessionId, VARIANT);
+        });
+
+    var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.PassedOver.class);
+    assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class)).isEmpty();
+    assertThat(passedOverAnswers()).isEqualTo(1.0);
+  }
+
   // ADR 0052: a copy that ran short stored its last media segment there, and a rendition's
   // segment up to it that the copy did not store has no producer.
   @ParameterizedTest
