@@ -247,14 +247,16 @@ class WorkerSessionConfigurationTest {
 
   @Test
   @DisplayName(
-      "Should state the configured subtitle document and font length limits when it accepts a"
-          + " worker session")
-  void shouldStateTheConfiguredSubtitleDocumentAndFontLengthLimitsWhenItAcceptsAWorkerSession() {
+      "Should state the configured subtitle document, PGS document and font length limits when it"
+          + " accepts a worker session")
+  void
+      shouldStateTheConfiguredSubtitleDocumentPgsDocumentAndFontLengthLimitsWhenItAcceptsAWorkerSession() {
     contextRunner
         .withPropertyValues(
             "streaming.worker-session.port=0",
             "subtitle-extraction.document-length-limit-bytes=1000",
-            "subtitle-extraction.font-length-limit-bytes=2000")
+            "subtitle-extraction.font-length-limit-bytes=2000",
+            "subtitle-extraction.pgs-document-length-limit-bytes=3000")
         .run(
             context -> {
               var port = context.getBean(WorkerSessionServer.class).port();
@@ -265,6 +267,8 @@ class WorkerSessionConfigurationTest {
                       .build()) {
                 assertThat(worker.accepted().getSubtitleDocumentLengthLimitBytes()).isEqualTo(1000);
                 assertThat(worker.accepted().getSubtitleFontLengthLimitBytes()).isEqualTo(2000);
+                assertThat(worker.accepted().getSubtitlePgsDocumentLengthLimitBytes())
+                    .isEqualTo(3000);
               }
             });
   }

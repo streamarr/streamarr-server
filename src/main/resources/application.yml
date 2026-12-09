@@ -145,6 +145,7 @@ subtitle-extraction:
   # 8 MB/s.
   timeout: ${SUBTITLE_EXTRACTION_TIMEOUT:6h}
   document-length-limit-bytes: ${SUBTITLE_DOCUMENT_LENGTH_LIMIT_BYTES:33554432}
+  pgs-document-length-limit-bytes: ${SUBTITLE_PGS_DOCUMENT_LENGTH_LIMIT_BYTES:268435456}
   font-length-limit-bytes: ${SUBTITLE_FONT_LENGTH_LIMIT_BYTES:67108864}
   # Once ready, the server requests the extraction of every probed file without a current one.
   backfill-at-startup: ${SUBTITLE_EXTRACTION_BACKFILL_AT_STARTUP:true}

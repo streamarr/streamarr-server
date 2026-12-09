@@ -165,7 +165,8 @@ Deploy the server with the larger cap before deploying workers that produce larg
 Set `TRANSCODE_WORKER_FFPROBE_PATH` to the worker's ffprobe binary. It defaults to `ffprobe` on `PATH`.
 `STREAMING_WORKER_SESSION_PROBE_TIMEOUT` bounds each probe on the server. It defaults to `1m`.
 `SUBTITLE_EXTRACTION_TIMEOUT` bounds each subtitle extraction attempt on the server. It defaults to `6h`, which covers a source of about 170 GB read at 8 MB/s. The worker applies no deadline of its own, so the server cancels an attempt that times out, and a timed-out attempt counts as a failed attempt.
-When the server accepts a worker session, it states the longest subtitle document and the longest font that a worker may report: `SUBTITLE_DOCUMENT_LENGTH_LIMIT_BYTES` defaults to 33,554,432 bytes (32 MiB), and `SUBTITLE_FONT_LENGTH_LIMIT_BYTES` defaults to 67,108,864 bytes (64 MiB).
+When the server accepts a worker session, it states the longest subtitle document, the longest PGS document and the longest font that a worker may report: `SUBTITLE_DOCUMENT_LENGTH_LIMIT_BYTES` defaults to 33,554,432 bytes (32 MiB), `SUBTITLE_PGS_DOCUMENT_LENGTH_LIMIT_BYTES` defaults to 268,435,456 bytes (256 MiB), and `SUBTITLE_FONT_LENGTH_LIMIT_BYTES` defaults to 67,108,864 bytes (64 MiB).
+Extraction version 1 writes no PGS document, so the server refuses a report that holds one and ends that attempt without a report. It states the PGS limit for the extraction version that will write PGS documents.
 When playback asks for a file that has no probe outcome, the server moves the file's probe to the front of the queue and waits for the outcome.
 `STREAMING_PROBE_WAIT_LIMIT` bounds that wait. It defaults to `15s`.
 `GRAPHQL_HTTP_REQUEST_TIMEOUT` sets how long a GraphQL request over HTTP may run. It defaults to `30s`.

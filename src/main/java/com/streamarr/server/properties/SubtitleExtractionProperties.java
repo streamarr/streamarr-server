@@ -6,8 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Subtitle extraction settings: how many extractions one server runs at once, how long an attempt
- * runs before the server cancels it as a failed attempt, the longest document and font that a
- * worker may report, and whether the server requests every missing extraction once it is ready.
+ * runs before the server cancels it as a failed attempt, the longest document, PGS document and
+ * font a worker may report, and whether the server requests every missing extraction when ready.
  */
 @Builder
 @ConfigurationProperties(prefix = "subtitle-extraction")
@@ -15,6 +15,7 @@ public record SubtitleExtractionProperties(
     Integer schedulerThreads,
     Duration timeout,
     Long documentLengthLimitBytes,
+    Long pgsDocumentLengthLimitBytes,
     Long fontLengthLimitBytes,
     Boolean backfillAtStartup) {
 
@@ -22,6 +23,7 @@ public record SubtitleExtractionProperties(
   // At 8 MB/s a worker reads about 170 GB in six hours.
   private static final Duration DEFAULT_TIMEOUT = Duration.ofHours(6);
   private static final long DEFAULT_DOCUMENT_LENGTH_LIMIT_BYTES = 32L * 1024 * 1024;
+  private static final long DEFAULT_PGS_DOCUMENT_LENGTH_LIMIT_BYTES = 256L * 1024 * 1024;
   private static final long DEFAULT_FONT_LENGTH_LIMIT_BYTES = 64L * 1024 * 1024;
 
   public SubtitleExtractionProperties {
@@ -48,6 +50,15 @@ public record SubtitleExtractionProperties(
     if (documentLengthLimitBytes < 1) {
       throw new IllegalArgumentException(
           "Subtitle extraction document length limit must be positive");
+    }
+
+    if (pgsDocumentLengthLimitBytes == null) {
+      pgsDocumentLengthLimitBytes = DEFAULT_PGS_DOCUMENT_LENGTH_LIMIT_BYTES;
+    }
+
+    if (pgsDocumentLengthLimitBytes < 1) {
+      throw new IllegalArgumentException(
+          "Subtitle extraction PGS document length limit must be positive");
     }
 
     if (fontLengthLimitBytes == null) {

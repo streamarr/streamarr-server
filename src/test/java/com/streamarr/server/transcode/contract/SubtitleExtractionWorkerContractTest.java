@@ -95,16 +95,18 @@ class SubtitleExtractionWorkerContractTest {
   @Test
   @DisplayName(
       "Should keep the field numbers and types that workers build against when the server states"
-          + " the subtitle document and font length limits")
+          + " the subtitle document, PGS document and font length limits")
   void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenServerStatesLengthLimits() {
     assertThat(
             wireShapes(
                 WorkerSessionAccepted.getDescriptor(),
                 "subtitle_document_length_limit_bytes",
-                "subtitle_font_length_limit_bytes"))
+                "subtitle_font_length_limit_bytes",
+                "subtitle_pgs_document_length_limit_bytes"))
         .containsExactly(
             tuple("subtitle_document_length_limit_bytes", 8, "UINT64", "optional"),
-            tuple("subtitle_font_length_limit_bytes", 9, "UINT64", "optional"));
+            tuple("subtitle_font_length_limit_bytes", 9, "UINT64", "optional"),
+            tuple("subtitle_pgs_document_length_limit_bytes", 14, "UINT64", "optional"));
   }
 
   @Test
@@ -368,7 +370,8 @@ class SubtitleExtractionWorkerContractTest {
             tuple("SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED", 0),
             tuple("SUBTITLE_DOCUMENT_FORMAT_WEBVTT", 1),
             tuple("SUBTITLE_DOCUMENT_FORMAT_SUBRIP", 2),
-            tuple("SUBTITLE_DOCUMENT_FORMAT_ASS", 3));
+            tuple("SUBTITLE_DOCUMENT_FORMAT_ASS", 3),
+            tuple("SUBTITLE_DOCUMENT_FORMAT_PGS", 4));
   }
 
   @Test
