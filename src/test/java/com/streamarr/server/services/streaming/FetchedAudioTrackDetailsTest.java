@@ -21,6 +21,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -200,6 +201,44 @@ class FetchedAudioTrackDetailsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should change only the fetched stream session's decision when an earlier format attempt"
+          + " has its own")
+  void shouldChangeOnlyTheFetchedStreamSessionsDecisionWhenAnEarlierFormatAttemptHasItsOwn() {
+    var first = startWith(renditionsDecision());
+    var recovered = service.reportFormatFailure(failureOf(first)).orElseThrow();
+    var earlier = recovered.decisions().getFirst();
+    events.clear();
+
+    service.onFetchedAudioTrackChanged(fetched(recovered, FRENCH_AC3));
+
+    var decisions = decisionsOf(service, recovered);
+    assertThat(decisions).hasSize(2);
+    assertThat(decisions.getFirst()).isEqualTo(earlier);
+    assertThat(decisions.getLast().audio().orElseThrow().source())
+        .isEqualTo(format("ac3", 6, 384_000L));
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("Should change nothing when the fetched stream session has not started yet")
+  void shouldChangeNothingWhenTheFetchedStreamSessionHasNotStartedYet() {
+    var queued = new ArrayList<Runnable>();
+    var queuing =
+        playbackServiceBuilder(streams).eventPublisher(events).executor(queued::add).build();
+    shapeSessionsWith(renditionsDecision());
+    var first = acceptedPlayback(queuing.start(command));
+    var pending = queuing.reportFormatFailure(failureOf(first)).orElseThrow();
+    events.clear();
+
+    queuing.onFetchedAudioTrackChanged(fetched(pending, FRENCH_AC3));
+
+    assertThat(pending.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(decisionsOf(queuing, pending)).isEqualTo(pending.decisions());
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should change nothing when no playback session owns the stream session")
   void shouldChangeNothingWhenNoPlaybackSessionOwnsTheStreamSession() {
     var playback = startWith(renditionsDecision());
@@ -288,8 +327,26 @@ class FetchedAudioTrackDetailsTest {
   }
 
   private PlaybackSessionSnapshot startWith(TranscodeDecision decision) {
-    streams.shapeSessions(session -> session.mediaProbe(SOURCE).transcodeDecision(decision));
+    shapeSessionsWith(decision);
     return acceptedPlayback(service.start(command));
+  }
+
+  private void shapeSessionsWith(TranscodeDecision decision) {
+    streams.shapeSessions(session -> session.mediaProbe(SOURCE).transcodeDecision(decision));
+  }
+
+  private ReportPlaybackFormatFailureCommand failureOf(PlaybackSessionSnapshot playback) {
+    return ReportPlaybackFormatFailureCommand.builder()
+        .playbackSessionId(playback.playbackSessionId())
+        .streamSessionId(playback.currentFormatAttempt().streamSessionId())
+        .identity(command.identity())
+        .reason(PlaybackFormatFailure.DECODE_ERROR)
+        .build();
+  }
+
+  private List<PlaybackDecision> decisionsOf(
+      PlaybackSessionService playbackService, PlaybackSessionSnapshot playback) {
+    return playbackService.access(playbackRequest(playback, command)).orElseThrow().decisions();
   }
 
   private static FetchedAudioTrackChangedEvent fetched(
@@ -299,13 +356,7 @@ class FetchedAudioTrackDetailsTest {
   }
 
   private PlaybackDecision.TrackDelivery<AudioFormat> audioOf(PlaybackSessionSnapshot playback) {
-    return service
-        .access(playbackRequest(playback, command))
-        .orElseThrow()
-        .decisions()
-        .getFirst()
-        .audio()
-        .orElseThrow();
+    return decisionsOf(service, playback).getFirst().audio().orElseThrow();
   }
 
   private static AudioFormat format(String codec, int channels, long bitrate) {
