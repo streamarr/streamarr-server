@@ -132,9 +132,9 @@ class BurnInWorkerEligibilityTest {
 
   @Test
   @DisplayName(
-      "Should restart a pinned burn-in variant on the pinned encoder's worker when it advertises"
-          + " the format")
-  void shouldRestartAPinnedBurnInVariantOnThePinnedEncodersWorkerWhenItAdvertisesTheFormat() {
+      "Should send a pinned burn-in variant to the pinned encoder's worker when it advertises the"
+          + " format")
+  void shouldSendAPinnedBurnInVariantToThePinnedEncodersWorkerWhenItAdvertisesTheFormat() {
     var pinned = WorkerVerifiedEncoderFixture.libx264();
     var job = burnInJob(ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS);
     registry.register(UUID.randomUUID(), worker(), collecting(new CopyOnWriteArrayList<>()));
