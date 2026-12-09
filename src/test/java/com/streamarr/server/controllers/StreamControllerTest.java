@@ -58,10 +58,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -790,6 +792,40 @@ class StreamControllerTest {
     assertThat(answer.getHeader(HttpHeaders.CONTENT_RANGE)).isEqualTo("bytes 4-5/7");
     assertThat(answer.getHeader(HttpHeaders.CONTENT_LENGTH)).isEqualTo("2");
     assertThat(answer.getContentAsByteArray()).containsExactly(0xFF, 0xFE);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the end of a font without reading the font whole when the font is larger than"
+          + " a byte array can hold")
+  void shouldServeTheEndOfAFontWithoutReadingItWholeWhenTheFontIsLargerThanAByteArrayCanHold()
+      throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
+    var length = Integer.MAX_VALUE + 8L;
+    growStoredFontTo(length);
+
+    var answer =
+        mockMvc
+            .perform(fontRequest().header(HttpHeaders.RANGE, "bytes=" + (length - 2) + "-"))
+            .andExpect(status().isPartialContent())
+            .andReturn()
+            .getResponse();
+
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_RANGE))
+        .isEqualTo("bytes %d-%d/%d".formatted(length - 2, length - 1, length));
+    assertThat(answer.getContentAsByteArray()).containsExactly(0xFE, 0x00);
+  }
+
+  // Writes the font's bytes at the end of a sparse file, so the file takes almost no disk space.
+  private void growStoredFontTo(long length) throws IOException {
+    try (var files = Files.walk(subtitleRoot);
+        var font = FileChannel.open(storedFontIn(files), StandardOpenOption.WRITE)) {
+      font.write(ByteBuffer.wrap(FONT_BYTES), length - FONT_BYTES.length);
+    }
+  }
+
+  private static Path storedFontIn(Stream<Path> files) {
+    return files.filter(file -> file.endsWith("font-" + FONT_STREAM)).findFirst().orElseThrow();
   }
 
   @Test
