@@ -4,6 +4,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.streamarr.server.domain.streaming.AssumedSourceMatrix;
+import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
@@ -341,7 +342,14 @@ final class RemoteVariantJobMapper {
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static com.streamarr.transcode.v1.AudioDecision audio(TranscodeDecision transcode) {
-    var decision = transcode.audioDecision();
+    var audio = audioDecision(transcode.audioDecision());
+    transcode.audioStreamIndex().ifPresent(audio::setStreamIndex);
+    return audio.build();
+  }
+
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.AudioDecision.Builder audioDecision(
+      AudioDecision decision) {
     var audio =
         com.streamarr.transcode.v1.AudioDecision.newBuilder()
             .setMode(audioMode(decision.mode()))
@@ -355,9 +363,8 @@ final class RemoteVariantJobMapper {
         .channelLayout()
         .map(RemoteVariantJobMapper::channelLayout)
         .ifPresent(audio::setChannelLayout);
-    transcode.audioStreamIndex().ifPresent(audio::setStreamIndex);
     decision.writtenSamples().map(WrittenSamples::bitDepth).ifPresent(audio::setOutputBitDepth);
-    return audio.build();
+    return audio;
   }
 
   private static AudioChannelLayout channelLayout(ChannelLayout layout) {
