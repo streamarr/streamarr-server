@@ -147,17 +147,14 @@ public class SubtitleExtractionQueue implements AutoCloseable {
 
   private String completionRequest(UUID mediaFileId) {
     try {
-      var requested =
-          mediaFiles
-              .findById(mediaFileId)
-              .map(
-                  mediaFile ->
-                      requester.requestIfNeeded(
-                          mediaFileId,
-                          mediaFile.getFilepathUri(),
-                          SubtitleExtractionPriority.PROBED))
-              .orElse(false);
-      return requested ? REQUESTED : NOT_NEEDED;
+      var mediaFile = mediaFiles.findById(mediaFileId);
+      if (mediaFile.isEmpty()
+          || !requester.requestIfNeeded(
+              mediaFileId, mediaFile.get().getFilepathUri(), SubtitleExtractionPriority.PROBED)) {
+        return NOT_NEEDED;
+      }
+
+      return REQUESTED;
     } catch (RuntimeException failure) {
       return failedUnlessCancelled(
           "request the subtitle extraction of media file " + mediaFileId, failure);
