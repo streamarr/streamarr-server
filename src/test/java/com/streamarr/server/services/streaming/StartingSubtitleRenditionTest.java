@@ -182,12 +182,32 @@ class StartingSubtitleRenditionTest {
     var full = englishRendition().trackNumber(1).build();
 
     var session =
-        sessionOf(
+        startedOn(
             always(Language.IT),
             Stream.of(englishRendition().forced(true).isDefault(true).build(), full),
-            originalQualityOptions());
+            directPlayableFileWith(
+                subtitleStream("eng").isForced(true).isDefault(true), subtitleStream("eng")));
 
     assertThat(session.getStartingSubtitleRendition()).contains(full);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a full track in the language of the file's default subtitle track when that"
+          + " track has no rendition")
+  void shouldStartAFullTrackInTheLanguageOfTheFilesDefaultTrackWhenThatTrackHasNoRendition() {
+    var french = frenchRendition().build();
+
+    var session =
+        startedOn(
+            always(Language.IT),
+            Stream.of(englishRendition().build(), french),
+            directPlayableFileWith(
+                subtitleStream("eng"),
+                subtitleStream("fre").codec(Optional.of("hdmv_pgs_subtitle")).isDefault(true),
+                subtitleStream("fre")));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(french);
   }
 
   @Test
@@ -239,12 +259,14 @@ class StartingSubtitleRenditionTest {
           + " the file flags default has no language")
   void shouldDirectPlayWithoutASubtitleWhenNoLanguageAppliesAndTheDefaultTrackHasNoLanguage() {
     var session =
-        sessionOf(
+        startedOn(
             always(Language.IT),
             Stream.of(
                 rendition(0, "Unknown").isDefault(true).build(),
                 englishRendition().trackNumber(1).build()),
-            originalQualityOptions());
+            directPlayableFileWith(
+                subtitleStream("eng").language(Optional.empty()).isDefault(true),
+                subtitleStream("eng")));
 
     assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
     assertThat(session.getStartingSubtitleRendition()).isEmpty();

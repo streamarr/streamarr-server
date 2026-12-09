@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import java.util.List;
@@ -17,42 +18,34 @@ import java.util.stream.Stream;
  */
 final class StartingSubtitleRendition {
 
-  private StartingSubtitleRendition() {}
+  private final List<SubtitleRendition> fullRenditions;
+  private final Optional<Language> fileDefaultLanguage;
 
-  static Optional<SubtitleRendition> chosenFrom(
-      List<SubtitleRendition> renditions, StreamingOptions options, LanguagePreference preference) {
-    var full = renditions.stream().filter(rendition -> !rendition.forced()).toList();
-    var fromClient =
-        Optional.ofNullable(options.subtitleLanguage())
-            .flatMap(language -> fullTrackIn(full, language));
+  StartingSubtitleRendition(List<SubtitleRendition> renditions, MediaProbe probe) {
+    fullRenditions = renditions.stream().filter(rendition -> !rendition.forced()).toList();
+    fileDefaultLanguage = probe.defaultSubtitleLanguage();
+  }
+
+  Optional<SubtitleRendition> chosenFor(StreamingOptions options, LanguagePreference preference) {
+    var fromClient = Optional.ofNullable(options.subtitleLanguage()).flatMap(this::fullTrackIn);
     if (fromClient.isPresent() || preference.subtitleMode() != SubtitlePreferenceMode.ALWAYS) {
       return fromClient;
     }
 
-    return Stream.concat(
-            preference.subtitleLanguages().stream(), fileDefaultLanguage(renditions).stream())
-        .flatMap(language -> fullTrackIn(full, language).stream())
+    return Stream.concat(preference.subtitleLanguages().stream(), fileDefaultLanguage.stream())
+        .flatMap(language -> fullTrackIn(language).stream())
         .findFirst();
   }
 
-  private static Optional<Language> fileDefaultLanguage(List<SubtitleRendition> renditions) {
-    return renditions.stream()
-        .filter(SubtitleRendition::isDefault)
-        .findFirst()
-        .flatMap(StartingSubtitleRendition::languageOf);
-  }
-
   // A track in the language itself wins over one in its base language, as the audio match does.
-  private static Optional<SubtitleRendition> fullTrackIn(
-      List<SubtitleRendition> full, Language language) {
-    return defaultFirst(full, tagged -> tagged == language)
-        .or(() -> defaultFirst(full, tagged -> tagged.base() == language.base()));
+  private Optional<SubtitleRendition> fullTrackIn(Language language) {
+    return defaultFirst(tagged -> tagged == language)
+        .or(() -> defaultFirst(tagged -> tagged.base() == language.base()));
   }
 
-  private static Optional<SubtitleRendition> defaultFirst(
-      List<SubtitleRendition> full, Predicate<Language> matches) {
+  private Optional<SubtitleRendition> defaultFirst(Predicate<Language> matches) {
     var inLanguage =
-        full.stream()
+        fullRenditions.stream()
             .filter(rendition -> languageOf(rendition).filter(matches).isPresent())
             .toList();
     return inLanguage.stream()

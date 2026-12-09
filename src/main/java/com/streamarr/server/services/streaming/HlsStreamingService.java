@@ -103,8 +103,8 @@ public class HlsStreamingService implements StreamingService {
     return new SessionMedia(
         sessionProbe,
         subtitles,
-        StartingSubtitleRendition.chosenFrom(
-            subtitles.renditions(), command.options(), preference));
+        new StartingSubtitleRendition(subtitles.renditions(), sessionProbe)
+            .chosenFor(command.options(), preference));
   }
 
   private LanguagePreference preferenceFor(CreateStreamSessionCommand command, MediaFile file) {
