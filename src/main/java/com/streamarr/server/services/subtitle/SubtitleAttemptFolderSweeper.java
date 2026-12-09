@@ -49,21 +49,26 @@ public class SubtitleAttemptFolderSweeper {
     var deletable = deletableFolders(cutoff);
     var deletableBefore = deletableAtLastSweep.getAndSet(deletable);
     deletable.stream().filter(deletableBefore::contains).forEach(this::deleteAttempt);
-    store.deleteEmptyMediaFileFoldersWrittenBefore(cutoff);
+    store.deleteEmptyMediaFileFoldersWrittenBefore(cutoff, this::leaveFolder);
   }
 
   private void deleteAttempt(SubtitleAttemptFolder folder) {
     try {
       store.deleteAttempt(folder);
     } catch (UncheckedIOException e) {
-      log.warn("Failed to delete the subtitle attempt folder {}", folder, e);
+      leaveFolder(e);
     }
+  }
+
+  // The folder stays, and the sweep goes on with the others.
+  private void leaveFolder(Exception failure) {
+    log.warn("The subtitle attempt folder sweep left a folder that it could not handle", failure);
   }
 
   private Set<SubtitleAttemptFolder> deletableFolders(Instant cutoff) {
     var accepted = repository.acceptedAttemptIds();
     var inUse = foldersInUse.attemptFoldersInUse();
-    return store.attemptFolders().stream()
+    return store.attemptFolders(this::leaveFolder).stream()
         .filter(stored -> stored.lastModified().isBefore(cutoff))
         .map(StoredAttemptFolder::folder)
         .filter(folder -> !folder.attemptId().equals(accepted.get(folder.mediaFileId())))

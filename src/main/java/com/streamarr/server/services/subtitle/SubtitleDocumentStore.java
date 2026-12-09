@@ -24,16 +24,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import lombok.NonNull;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
  * Stores subtitle documents and fonts on disk under {@code subtitle.storage-path}, one folder per
  * subtitle extraction attempt inside one folder per media file. Files never live in PostgreSQL.
  */
-@Slf4j
 @Component
 public class SubtitleDocumentStore {
 
@@ -104,13 +103,14 @@ public class SubtitleDocumentStore {
 
   /**
    * Lists every attempt folder with its last write, without following a symbolic link. Skips an
-   * entry whose name is not an id, an entry it cannot read, and a folder that a delete removes.
+   * entry whose name is not an id, a folder that a delete removes, and an entry it cannot read,
+   * whose failure goes to {@code failures}.
    */
-  public List<StoredAttemptFolder> attemptFolders() {
-    return idFolders(root).stream()
+  public List<StoredAttemptFolder> attemptFolders(@NonNull Consumer<Exception> failures) {
+    return idFolders(root, failures).stream()
         .flatMap(
             mediaFileFolder ->
-                idFolders(mediaFileFolder.path()).stream()
+                idFolders(mediaFileFolder.path(), failures).stream()
                     .map(
                         attemptFolder ->
                             new StoredAttemptFolder(
@@ -121,33 +121,33 @@ public class SubtitleDocumentStore {
 
   /**
    * Deletes each media file folder that holds nothing and whose last write is before the cutoff. A
-   * folder that it cannot read or delete stays.
+   * folder that it cannot read or delete stays, and the failure goes to {@code failures}.
    */
-  public void deleteEmptyMediaFileFoldersWrittenBefore(Instant cutoff) {
-    idFolders(root).stream()
+  public void deleteEmptyMediaFileFoldersWrittenBefore(
+      @NonNull Instant cutoff, @NonNull Consumer<Exception> failures) {
+    idFolders(root, failures).stream()
         .filter(folder -> folder.lastModified().isBefore(cutoff))
-        .map(IdFolder::path)
-        .forEach(SubtitleDocumentStore::deleteIfEmpty);
+        .forEach(folder -> deleteIfEmpty(folder.path(), failures));
   }
 
-  private static List<IdFolder> idFolders(Path parent) {
+  private static List<IdFolder> idFolders(Path parent, Consumer<Exception> failures) {
     try (var entries = Files.list(parent)) {
-      return entries.flatMap(entry -> idFolder(entry).stream()).toList();
+      return entries.flatMap(entry -> idFolder(entry, failures).stream()).toList();
     } catch (NoSuchFileException _) {
       return List.of();
     } catch (IOException | UncheckedIOException e) {
-      log.warn("Failed to list the subtitle folder {}", parent, e);
+      failures.accept(e);
       return List.of();
     }
   }
 
-  private static Optional<IdFolder> idFolder(Path entry) {
+  private static Optional<IdFolder> idFolder(Path entry, Consumer<Exception> failures) {
     var name = entry.getFileName().toString();
     if (!isId(name)) {
       return Optional.empty();
     }
 
-    return attributesOf(entry)
+    return attributesOf(entry, failures)
         .filter(BasicFileAttributes::isDirectory)
         .map(
             attributes ->
@@ -163,25 +163,26 @@ public class SubtitleDocumentStore {
     }
   }
 
-  private static Optional<BasicFileAttributes> attributesOf(Path entry) {
+  private static Optional<BasicFileAttributes> attributesOf(
+      Path entry, Consumer<Exception> failures) {
     try {
       return Optional.of(
           Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
     } catch (NoSuchFileException _) {
       return Optional.empty();
     } catch (IOException e) {
-      log.warn("Failed to read the subtitle folder {}", entry, e);
+      failures.accept(e);
       return Optional.empty();
     }
   }
 
-  private static void deleteIfEmpty(Path mediaFileFolder) {
+  private static void deleteIfEmpty(Path mediaFileFolder, Consumer<Exception> failures) {
     try {
       Files.deleteIfExists(mediaFileFolder);
     } catch (DirectoryNotEmptyException _) {
       // The media file folder still holds an attempt folder or another entry.
     } catch (IOException e) {
-      log.warn("Failed to delete the empty media file folder {}", mediaFileFolder, e);
+      failures.accept(e);
     }
   }
 
