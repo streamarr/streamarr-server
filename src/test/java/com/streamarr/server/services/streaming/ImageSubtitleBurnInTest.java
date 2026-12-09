@@ -10,6 +10,8 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.declaringALayerThatDraws;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayDeclarationBuilder;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayableFileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.fileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.libx264;
@@ -30,6 +32,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
@@ -52,8 +55,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// ADR 0097: no client declares a subtitle layer yet, so a selected image subtitle track is burned
-// into the video of every stream session. The file's video is H.264 that the client could copy.
+// ADR 0097: a selected image subtitle track is burned into the video unless the client's subtitle
+// layer draws its format. The file's video is H.264 that the client could copy.
 @Tag("UnitTest")
 @DisplayName("Image Subtitle Burn-In Tests")
 class ImageSubtitleBurnInTest {
@@ -129,6 +132,91 @@ class ImageSubtitleBurnInTest {
     var session = rig.createSession(directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle")));
 
     assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
+  // ADR 0097: a client whose subtitle layer draws PGS shows a selected PGS track itself, and ADR
+  // 0045 counts that track as covered.
+  @Test
+  @DisplayName(
+      "Should copy the video with nothing burned in when the subtitle layer draws the selected PGS"
+          + " track")
+  void shouldCopyTheVideoWithNothingBurnedInWhenTheSubtitleLayerDrawsTheSelectedPgsTrack() {
+    var session =
+        rig.createSession(
+            fileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .subtitleTrackChoice(first())
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+
+    var decision = session.getTranscodeDecision();
+    assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+    assertThat(decision.burnedInSubtitle()).isEmpty();
+    assertThat(decision.reasons()).doesNotContain(DecisionReason.IMAGE_SUBTITLE_BURNED_IN);
+  }
+
+  @Test
+  @DisplayName("Should direct-play the file when the subtitle layer draws the selected PGS track")
+  void shouldDirectPlayTheFileWhenTheSubtitleLayerDrawsTheSelectedPgsTrack() {
+    var session =
+        rig.createSession(
+            directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .subtitleTrackChoice(first())
+                .declaration(
+                    directPlayDeclarationBuilder()
+                        .subtitleLayerFormats(List.of(SubtitleLayerFormat.PGS))
+                        .build()));
+
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode without a burn-in when no worker burns in PGS and the subtitle layer draws"
+          + " the selected PGS track")
+  void shouldEncodeWithoutABurnInWhenNoWorkerBurnsInPgsAndTheSubtitleLayerDrawsTheSelectedTrack() {
+    rig.transcodeExecutor().setTargetEncoders(ExecutionTargetId.LOCAL, List.of(libx264(Set.of())));
+
+    var session =
+        rig.createSession(
+            fileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .subtitleTrackChoice(first())
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+
+    var decision = session.getTranscodeDecision();
+    assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.Encode.class);
+    assertThat(decision.burnedInSubtitle()).isEmpty();
+  }
+
+  // No document of a VobSub or DVB track exists, so no subtitle layer draws one.
+  @ParameterizedTest(name = "{1}")
+  @CsvSource({"dvd_subtitle, VOBSUB", "dvb_subtitle, DVB"})
+  @DisplayName(
+      "Should burn in the selected VobSub or DVB track when the subtitle layer lists every format")
+  void shouldBurnInTheSelectedVobSubOrDvbTrackWhenTheSubtitleLayerListsEveryFormat(
+      String codec, ImageSubtitleFormat format) {
+    var session =
+        rig.createSession(
+            fileWith(subtitleTrack(codec))
+                .subtitleTrackChoice(first())
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.values())));
+
+    assertThat(session.getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(2, format));
+  }
+
+  @Test
+  @DisplayName(
+      "Should burn in the selected PGS track when the subtitle layer draws only text formats")
+  void shouldBurnInTheSelectedPgsTrackWhenTheSubtitleLayerDrawsOnlyTextFormats() {
+    var session =
+        rig.createSession(
+            fileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .subtitleTrackChoice(first())
+                .declaration(
+                    declaringALayerThatDraws(SubtitleLayerFormat.SUBRIP, SubtitleLayerFormat.ASS)));
+
+    assertThat(session.getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(2, ImageSubtitleFormat.PGS));
   }
 
   // Two image tracks in one language remain separate choices, so a position names the track.

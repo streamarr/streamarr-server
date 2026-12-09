@@ -23,6 +23,7 @@ import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.To
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyCompatibleBases;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDirectPlaySampleEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDolbyVisionProfiles;
+import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManySubtitleLayerFormats;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoDirectPlayContainers;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.VideoDeliveryMissing;
@@ -78,6 +79,10 @@ class CapabilityDeclarationErrorsTest {
             new TooManyAudioEntries(32),
             CreateStreamSessionError.CapabilityListTooLongError.class,
             List.of("capabilities", "audio")),
+        Arguments.of(
+            new TooManySubtitleLayerFormats(32),
+            CreateStreamSessionError.CapabilityListTooLongError.class,
+            List.of("capabilities", "subtitleLayerFormats")),
         Arguments.of(
             new CodecProfilesMissing(1),
             CreateStreamSessionError.CapabilityValuesRequiredError.class,

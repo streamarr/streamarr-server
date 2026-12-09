@@ -27,6 +27,7 @@ import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.To
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyCompatibleBases;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDirectPlaySampleEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDolbyVisionProfiles;
+import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManySubtitleLayerFormats;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoDirectPlayContainers;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.VideoDeliveryMissing;
@@ -42,6 +43,7 @@ public final class CapabilityDeclarationErrors {
   private static final String CAPABILITIES = "capabilities";
   private static final String VIDEO = "video";
   private static final String AUDIO = "audio";
+  private static final String SUBTITLE_LAYER_FORMATS = "subtitleLayerFormats";
   private static final String CODEC_PROFILES = "codecProfiles";
   private static final String DOLBY_VISION_PROFILES = "dolbyVisionProfiles";
   private static final String MAX_LEVEL = "maxLevel";
@@ -69,6 +71,8 @@ public final class CapabilityDeclarationErrors {
               "Declare an AAC audio capability entry that applies to HLS.", path(AUDIO));
       case TooManyVideoEntries(var maximum) -> tooMany(maximum, path(VIDEO));
       case TooManyAudioEntries(var maximum) -> tooMany(maximum, path(AUDIO));
+      case TooManySubtitleLayerFormats(var maximum) ->
+          tooMany(maximum, path(SUBTITLE_LAYER_FORMATS));
       case CodecProfilesMissing(var entry) ->
           new CapabilityValuesRequiredError(
               "Declare at least one codec profile.", videoPath(entry, CODEC_PROFILES));

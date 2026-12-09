@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
@@ -13,6 +14,7 @@ import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -43,7 +45,6 @@ final class ImageSubtitleSessions {
 
   static SessionRequest.SessionRequestBuilder directPlayableFileWith(
       StreamInfo.StreamInfoBuilder... subtitleTracks) {
-    var matroska = List.of(SourceContainer.MATROSKA);
     var facts =
         VideoPlaybackFactsFixture.sdrH264FactsBuilder()
             .streamIndex(0)
@@ -57,12 +58,21 @@ final class ImageSubtitleSessions {
                 .videoPlaybackFacts(Optional.of(facts)))
         .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL))
         .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
-        .declaration(
-            ClientCapabilityDeclaration.builder()
-                .video(List.of(h264EntryBuilder().directPlayContainers(matroska).build()))
-                .audio(List.of(aacEntryBuilder().directPlayContainers(matroska).build()))
-                .selectsAudioTrackInDirectPlay(true)
-                .build());
+        .declaration(directPlayDeclarationBuilder().build());
+  }
+
+  // H.264 and AAC entries that direct-play Matroska, from a player that selects its audio track.
+  static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
+      directPlayDeclarationBuilder() {
+    var matroska = List.of(SourceContainer.MATROSKA);
+    return ClientCapabilityDeclaration.builder()
+        .video(List.of(h264EntryBuilder().directPlayContainers(matroska).build()))
+        .audio(List.of(aacEntryBuilder().directPlayContainers(matroska).build()))
+        .selectsAudioTrackInDirectPlay(true);
+  }
+
+  static ClientCapabilityDeclaration declaringALayerThatDraws(SubtitleLayerFormat... formats) {
+    return defaultDeclarationBuilder().subtitleLayerFormats(List.of(formats)).build();
   }
 
   static StreamInfo.StreamInfoBuilder subtitleTrack(String codec) {

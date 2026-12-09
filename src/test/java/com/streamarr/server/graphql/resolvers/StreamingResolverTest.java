@@ -67,6 +67,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -3141,6 +3142,43 @@ class StreamingResolverTest {
                             .build()))
                 .selectsAudioTrackInDirectPlay(true)
                 .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should pass the subtitle layer's formats to the playback session when the declaration lists"
+          + " them")
+  void shouldPassTheSubtitleLayersFormatsToThePlaybackSessionWhenTheDeclarationListsThem() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var capabilities =
+        CAPABILITIES.replace(
+            "selectsAudioTrackInDirectPlay: false}",
+            "selectsAudioTrackInDirectPlay: false, subtitleLayerFormats: [PGS, SUBRIP]}");
+
+    var result =
+        dgsQueryExecutor.execute(
+            """
+            mutation {
+              createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+                userErrors { __typename }
+              }
+            }
+            """
+                .formatted(UUID.randomUUID(), capabilities));
+
+    assertThat(result.getErrors()).isEmpty();
+    assertThat(STUB_SERVICE.getLastReceivedDeclaration().subtitleLayerFormats())
+        .containsExactly(SubtitleLayerFormat.PGS, SubtitleLayerFormat.SUBRIP);
+  }
+
+  @Test
+  @DisplayName("Should declare no subtitle layer when the declaration lists no format")
+  void shouldDeclareNoSubtitleLayerWhenTheDeclarationListsNoFormat() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+
+    startPlayback(VideoQuality.AUTO);
+
+    assertThat(STUB_SERVICE.getLastReceivedDeclaration().subtitleLayerFormats()).isEmpty();
   }
 
   @Test

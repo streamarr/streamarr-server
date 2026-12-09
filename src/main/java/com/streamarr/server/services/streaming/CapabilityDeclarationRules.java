@@ -25,6 +25,7 @@ import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.To
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyCompatibleBases;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDirectPlaySampleEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDolbyVisionProfiles;
+import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManySubtitleLayerFormats;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoDirectPlayContainers;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.VideoDeliveryMissing;
@@ -54,6 +55,10 @@ final class CapabilityDeclarationRules {
     var rejections = new ArrayList<CapabilityDeclarationRejection>();
     rejections.addAll(videoRejections(declaration.video()));
     rejections.addAll(audioRejections(declaration.audio()));
+    if (declaration.subtitleLayerFormats().size() > MAXIMUM_LIST_SIZE) {
+      rejections.add(new TooManySubtitleLayerFormats(MAXIMUM_LIST_SIZE));
+    }
+
     return List.copyOf(rejections);
   }
 

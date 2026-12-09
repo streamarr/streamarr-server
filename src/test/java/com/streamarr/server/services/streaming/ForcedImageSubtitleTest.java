@@ -8,6 +8,8 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.declaringALayerThatDraws;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayDeclarationBuilder;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayableFileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.fileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.libx264;
@@ -31,6 +33,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -209,6 +212,46 @@ class ForcedImageSubtitleTest {
     preferOnlyTheModeOff();
 
     var started = start(directPlayableFileWith(forced("hdmv_pgs_subtitle", "eng")));
+
+    assertThat(readySession(started).getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
+  // ADR 0097: the client selects a forced track that its subtitle layer draws by itself.
+  @Test
+  @DisplayName(
+      "Should copy the video with nothing burned in when the subtitle layer draws the forced PGS"
+          + " track")
+  void shouldCopyTheVideoWithNothingBurnedInWhenTheSubtitleLayerDrawsTheForcedPgsTrack() {
+    var started =
+        start(
+            fileWith(forced("hdmv_pgs_subtitle", "eng"))
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+
+    assertCopiesWithoutABurnedInTrack(readySession(started));
+  }
+
+  @Test
+  @DisplayName("Should burn in the forced VobSub track when the subtitle layer draws PGS")
+  void shouldBurnInTheForcedVobSubTrackWhenTheSubtitleLayerDrawsPgs() {
+    var started =
+        start(
+            fileWith(forced("dvd_subtitle", "eng"))
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+
+    assertThat(readySession(started).getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(2, ImageSubtitleFormat.VOBSUB));
+  }
+
+  @Test
+  @DisplayName("Should direct-play the file when the subtitle layer draws its forced PGS track")
+  void shouldDirectPlayTheFileWhenTheSubtitleLayerDrawsItsForcedPgsTrack() {
+    var started =
+        start(
+            directPlayableFileWith(forced("hdmv_pgs_subtitle", "eng"))
+                .declaration(
+                    directPlayDeclarationBuilder()
+                        .subtitleLayerFormats(List.of(SubtitleLayerFormat.PGS))
+                        .build()));
 
     assertThat(readySession(started).getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
   }
@@ -506,6 +549,23 @@ class ForcedImageSubtitleTest {
 
     assertThat(kept.currentFormatAttempt()).isEqualTo(playing.currentFormatAttempt());
     assertThat(kept.decisions()).isEqualTo(playing.decisions());
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start no job attempt when an audio change brings a forced PGS track that the"
+          + " subtitle layer draws")
+  void shouldStartNoJobAttemptWhenAnAudioChangeBringsAForcedPgsTrackThatTheSubtitleLayerDraws() {
+    var copy =
+        start(
+            englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra"))
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+    var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var kept = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    assertThat(kept.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
     assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
   }
 

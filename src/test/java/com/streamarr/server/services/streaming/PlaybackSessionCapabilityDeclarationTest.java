@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
@@ -49,6 +50,7 @@ import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.To
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyCompatibleBases;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDirectPlaySampleEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyDolbyVisionProfiles;
+import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManySubtitleLayerFormats;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoDirectPlayContainers;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.TooManyVideoEntries;
 import com.streamarr.server.services.streaming.CapabilityDeclarationRejection.VideoDeliveryMissing;
@@ -523,6 +525,30 @@ class PlaybackSessionCapabilityDeclarationTest {
                     new TooManyVideoDirectPlayContainers(0, 32),
                     new TooManyDirectPlaySampleEntries(0, 32),
                     new TooManyAudioEntries(32))));
+  }
+
+  @Test
+  @DisplayName("Should refuse the subtitle layer's formats when the list is overlong")
+  void shouldRefuseTheSubtitleLayersFormatsWhenTheListIsOverlong() {
+    var declaration =
+        defaultDeclarationBuilder()
+            .subtitleLayerFormats(Collections.nCopies(OVERLONG, SubtitleLayerFormat.PGS))
+            .build();
+
+    assertThat(start(declaration))
+        .isEqualTo(Outcome.rejected(List.of(new TooManySubtitleLayerFormats(32))));
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should start playback when the subtitle layer's list holds 32 formats")
+  void shouldStartPlaybackWhenTheSubtitleLayersListHolds32Formats() {
+    var declaration =
+        defaultDeclarationBuilder()
+            .subtitleLayerFormats(Collections.nCopies(32, SubtitleLayerFormat.PGS))
+            .build();
+
+    assertThat(start(declaration)).isInstanceOf(Outcome.Accepted.class);
   }
 
   // The server checks no value of an overlong list, so it cannot tell whether MP4 or MOV is listed.
