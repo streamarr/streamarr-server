@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import lombok.Builder;
@@ -38,11 +39,22 @@ public class SubtitleAttemptFolderSweeper {
 
   private final AtomicReference<Set<SubtitleAttemptFolder>> deletableAtLastSweep =
       new AtomicReference<>(Set.of());
+  private final AtomicBoolean sweeping = new AtomicBoolean();
 
-  // A short initial delay: an instance restarted more often than the delay would never sweep.
-  @Scheduled(initialDelayString = "PT5M", fixedDelayString = "${subtitle.sweep-interval:1h}")
+  // A fixed rate runs each firing on its own thread, so a stalled sweep never holds the scheduler's
+  // thread. A short initial delay: an instance restarted more often would never sweep.
+  @Scheduled(initialDelayString = "PT5M", fixedRateString = "${subtitle.sweep-interval:1h}")
   public void sweep() {
-    SystemWork.runAsSystemActor(this::deleteUnusedFolders);
+    // A firing that comes while a sweep still runs is skipped and does not count as a sweep.
+    if (!sweeping.compareAndSet(false, true)) {
+      return;
+    }
+
+    try {
+      SystemWork.runAsSystemActor(this::deleteUnusedFolders);
+    } finally {
+      sweeping.set(false);
+    }
   }
 
   private void deleteUnusedFolders() {

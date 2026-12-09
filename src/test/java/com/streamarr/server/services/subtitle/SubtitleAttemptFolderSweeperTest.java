@@ -30,7 +30,12 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -45,6 +50,7 @@ class SubtitleAttemptFolderSweeperTest {
   private static final Duration LESS_THAN_AN_HOUR_PAST_THE_TIMEOUT =
       ATTEMPT_TIMEOUT.plus(Duration.ofMinutes(59));
   private static final Duration LONG_AGO = Duration.ofDays(2);
+  private static final long BOUND_SECONDS = 10;
   private static final String OPEN = "rwx------";
   private static final String UNWRITABLE = "r-x------";
   private static final String UNLISTABLE = "-wx------";
@@ -417,6 +423,33 @@ class SubtitleAttemptFolderSweeperTest {
   }
 
   @Test
+  @DisplayName(
+      "Should neither sweep nor change the remembered folders when a firing comes while a sweep"
+          + " still runs")
+  void shouldNeitherSweepNorChangeTheRememberedFoldersWhenAFiringComesWhileASweepStillRuns()
+      throws Exception {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(writtenAttempt(mediaFileId, LONG_AGO));
+    var reads = new FirstReadParked(new StreamSessionSubtitleAttempts(sessions));
+    var sweeper = sweeperBuilder().foldersInUse(reads).build();
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var parkedSweep = executor.submit(sweeper::sweep);
+      assertThat(reads.parked.await(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
+      sweeper.sweep();
+      reads.release.countDown();
+      parkedSweep.get(BOUND_SECONDS, TimeUnit.SECONDS);
+    }
+
+    var keptAfterTheParkedSweep = Files.isDirectory(pathOf(superseded));
+    sweeper.sweep();
+
+    assertThat(keptAfterTheParkedSweep).isTrue();
+    assertThat(pathOf(superseded)).doesNotExist();
+  }
+
+  @Test
   @DisplayName("Should read the live stream sessions as the System actor when the sweep runs")
   void shouldReadTheLiveStreamSessionsAsTheSystemActorWhenTheSweepRuns() {
     var actorOfTheRead = new AtomicReference<Optional<AuditActor>>(Optional.empty());
@@ -512,5 +545,34 @@ class SubtitleAttemptFolderSweeperTest {
 
   private static Path withPermissions(Path folder, String permissions) throws IOException {
     return Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(permissions));
+  }
+
+  // Parks the first sweep inside its read until the test releases it.
+  @RequiredArgsConstructor
+  private static final class FirstReadParked implements SubtitleAttemptFoldersInUse {
+
+    private final SubtitleAttemptFoldersInUse reads;
+    private final AtomicBoolean firstRead = new AtomicBoolean(true);
+    private final CountDownLatch parked = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+
+    @Override
+    public Set<SubtitleAttemptFolder> attemptFoldersInUse() {
+      if (firstRead.getAndSet(false)) {
+        parked.countDown();
+        awaitRelease();
+      }
+
+      return reads.attemptFoldersInUse();
+    }
+
+    private void awaitRelease() {
+      try {
+        assertThat(release.await(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+      }
+    }
   }
 }
