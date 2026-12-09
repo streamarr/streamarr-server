@@ -999,6 +999,45 @@ class ProbeWorkerContractTest {
 
   @Test
   @DisplayName(
+      "Should keep the field number and type that workers build against when publishing whether"
+          + " a video stream carries caption data")
+  void shouldKeepTheFieldNumberAndTypeThatWorkersBuildAgainstWhenPublishingCaptionData() {
+    var captionData = ProbeStreamInfo.getDescriptor().findFieldByName("caption_data");
+
+    assertThat(captionData).isNotNull();
+    assertThat(captionData.getNumber()).isEqualTo(50);
+    assertThat(captionData.getEnumType()).isEqualTo(Presence.getDescriptor());
+    assertThat(captionData.hasPresence()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell caption data found apart from caption data looked for and not found, and from a"
+          + " stream whose keyframes the probe did not decode, when decoding a video stream")
+  void shouldTellFoundAbsentAndUndecodedCaptionDataApartWhenDecodingVideoStream() throws Exception {
+    var found =
+        ProbeStreamInfo.newBuilder()
+            .setIndex(0)
+            .setCodecType("video")
+            .setCaptionData(Presence.PRESENCE_PRESENT)
+            .build();
+    var notFound = found.toBuilder().setCaptionData(Presence.PRESENCE_ABSENT).build();
+    var undecoded = ProbeStreamInfo.newBuilder().setIndex(1).setCodecType("video").build();
+
+    var decoded =
+        List.of(
+            ProbeStreamInfo.parseFrom(found.toByteArray()),
+            ProbeStreamInfo.parseFrom(notFound.toByteArray()),
+            ProbeStreamInfo.parseFrom(undecoded.toByteArray()));
+
+    assertThat(decoded)
+        .extracting(ProbeStreamInfo::getCaptionData)
+        .containsExactly(
+            Presence.PRESENCE_PRESENT, Presence.PRESENCE_ABSENT, Presence.PRESENCE_UNSPECIFIED);
+  }
+
+  @Test
+  @DisplayName(
       "Should carry ffprobe's channel layout text of each audio stream when returning a probe version 7 result")
   void shouldCarryFfprobeChannelLayoutTextOfEachAudioStreamWhenReturningProbeVersion7Result()
       throws Exception {
