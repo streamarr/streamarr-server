@@ -137,15 +137,15 @@ class MediaProbeTest {
     assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
   }
 
-  // The probe can list streams out of index order, and a position must name one track for good.
+  // A position names one track for good, whatever order or flags the probe stores.
   @Test
   @DisplayName(
-      "Should name the subtitle track at each position in stream order when the probe lists the"
-          + " tracks out of order")
-  void shouldNameTheSubtitleTrackAtEachPositionInStreamOrderWhenTheProbeListsThemOutOfOrder() {
+      "Should name the subtitle track at each position in stream order when the probe lists a"
+          + " default forced track first")
+  void shouldNameTheSubtitleTrackAtEachPositionInStreamOrderWhenADefaultForcedTrackIsFirst() {
     var text = subtitle("subrip", "eng").index(2).build();
     var pgs = subtitle("hdmv_pgs_subtitle", "eng").index(4).build();
-    var vobSub = subtitle("dvd_subtitle", "fra").index(5).build();
+    var vobSub = subtitle("dvd_subtitle", "fra").index(5).isDefault(true).isForced(true).build();
     var probe = probe(vobSub, audioStreamBuilder("aac").index(3).build(), pgs, text);
 
     assertThat(

@@ -1,5 +1,10 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1EntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
@@ -8,20 +13,33 @@ import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.VideoCodecProfile;
+import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -78,7 +96,7 @@ class ImageSubtitleBurnInTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"subrip", "ass", "mov_text"})
+  @ValueSource(strings = {"subrip", "ass", "ssa", "webvtt", "mov_text"})
   @DisplayName("Should copy the video and burn in nothing when the viewer selects a text track")
   void shouldCopyTheVideoAndBurnInNothingWhenTheViewerSelectsATextTrack(String codec) {
     var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackPosition(first()));
@@ -86,6 +104,33 @@ class ImageSubtitleBurnInTest {
     var decision = session.getTranscodeDecision();
     assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.StreamCopy.class);
     assertThat(decision.burnedInSubtitle()).isEmpty();
+  }
+
+  // Direct play sends the file as it is, so it cannot show a subtitle that only an encode draws.
+  @Test
+  @DisplayName(
+      "Should play over HLS with the selected image track burned in when the client could"
+          + " direct-play the file")
+  void shouldPlayOverHlsWithTheSelectedImageTrackBurnedInWhenTheClientCouldDirectPlayTheFile() {
+    var session =
+        rig.createSession(
+            directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .subtitleTrackPosition(first()));
+
+    var decision = session.getTranscodeDecision();
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.Encode.class);
+    assertThat(decision.burnedInSubtitle())
+        .contains(new BurnedInSubtitle(2, ImageSubtitleFormat.PGS));
+    assertThat(decision.reasons()).containsExactly(DecisionReason.IMAGE_SUBTITLE_BURNED_IN);
+  }
+
+  @Test
+  @DisplayName("Should direct-play the same file when the viewer selects no subtitle")
+  void shouldDirectPlayTheSameFileWhenTheViewerSelectsNoSubtitle() {
+    var session = rig.createSession(directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
   }
 
   // Two image tracks in one language remain separate choices, so a position names the track.
@@ -196,6 +241,86 @@ class ImageSubtitleBurnInTest {
         .contains(burningIn);
   }
 
+  // A 10-bit encode that burns in a subtitle needs one encoder that writes 10 bits on a worker that
+  // burns in the format. Two workers that each offer one of the two cannot run it.
+  @Test
+  @DisplayName(
+      "Should burn the track into a 10-bit encode when the worker that burns in the format writes"
+          + " 10 bits")
+  void shouldBurnTheTrackIntoA10BitEncodeWhenTheWorkerThatBurnsInTheFormatWrites10Bits() {
+    var workers = rig.transcodeExecutor();
+    encodeAv1On(workers);
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL,
+        List.of(svtAv1(Set.of(VideoEncodeFeature.TEN_BIT, VideoEncodeFeature.BURN_IN_PGS))));
+
+    var session =
+        rig.createSession(
+            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+
+    assertThat(plannedEncode(session).bitDepth()).isEqualTo(10);
+    assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "Should burn the track into an 8-bit encode when one worker writes 10 bits and another burns"
+          + " in the format")
+  void shouldBurnTheTrackIntoAn8BitEncodeWhenOneWorkerWrites10BitsAndAnotherBurnsInTheFormat() {
+    var workers = rig.transcodeExecutor();
+    var burningIn = tenBitWorkerBesideAWorkerBurningIn(workers);
+
+    var session =
+        rig.createSession(
+            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+
+    assertThat(plannedEncode(session).bitDepth()).isEqualTo(8);
+    assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
+    assertThat(
+            workers.runningExecutionTarget(
+                session.getSessionId(), session.getVariants().getFirst().label()))
+        .contains(burningIn);
+  }
+
+  @Test
+  @DisplayName("Should encode the same file in 10 bits when the viewer selects no subtitle")
+  void shouldEncodeTheSameFileIn10BitsWhenTheViewerSelectsNoSubtitle() {
+    tenBitWorkerBesideAWorkerBurningIn(rig.transcodeExecutor());
+
+    var session = rig.createSession(tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+
+    assertThat(plannedEncode(session).bitDepth()).isEqualTo(10);
+    assertThat(session.getTranscodeDecision().burnedInSubtitle()).isEmpty();
+  }
+
+  // One worker's AV1 encoder writes 10 bits, and the other worker burns in PGS in 8 bits.
+  private static ExecutionTargetId tenBitWorkerBesideAWorkerBurningIn(
+      FakeTranscodeExecutor workers) {
+    var burningIn = new ExecutionTargetId("burning-in");
+    encodeAv1On(workers);
+    workers.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, burningIn));
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL, List.of(svtAv1(Set.of(VideoEncodeFeature.TEN_BIT))));
+    workers.setTargetEncoders(burningIn, List.of(svtAv1(Set.of(VideoEncodeFeature.BURN_IN_PGS))));
+    return burningIn;
+  }
+
+  private static void encodeAv1On(FakeTranscodeExecutor workers) {
+    workers.setEncodableVideoCodecFamilies(Set.of("av1"));
+    workers.setVerifiedVideoCodecFamiliesByWorker(
+        List.of(
+            WorkerVerifiedCodecFamilies.builder()
+                .workerId(UUID.randomUUID())
+                .codecFamilies(Set.of("av1"))
+                .build()));
+  }
+
+  private static PlannedVideoOutput.Encode plannedEncode(StreamSession session) {
+    var planned = session.getTranscodeDecision().plannedVideoOutput();
+    assertThat(planned).isInstanceOf(PlannedVideoOutput.Encode.class);
+    return (PlannedVideoOutput.Encode) planned;
+  }
+
   private static OptionalInt first() {
     return OptionalInt.of(0);
   }
@@ -209,6 +334,58 @@ class ImageSubtitleBurnInTest {
     return sessionWith(tracks).declaration(declaring());
   }
 
+  // The same tracks in a Matroska file whose video and audio the client declares for direct play.
+  private static SessionRequest.SessionRequestBuilder directPlayableFileWith(
+      StreamInfo.StreamInfoBuilder... subtitleTracks) {
+    var matroska = List.of(SourceContainer.MATROSKA);
+    var facts =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .streamIndex(0)
+            .videoProperties(
+                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
+            .build();
+    return fileWith(subtitleTracks)
+        .probe(
+            defaultProbeBuilder()
+                .containerFormat(Optional.of("matroska,webm"))
+                .videoPlaybackFacts(Optional.of(facts)))
+        .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL))
+        .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+        .declaration(
+            ClientCapabilityDeclaration.builder()
+                .video(List.of(h264EntryBuilder().directPlayContainers(matroska).build()))
+                .audio(List.of(aacEntryBuilder().directPlayContainers(matroska).build()))
+                .selectsAudioTrackInDirectPlay(true)
+                .build());
+  }
+
+  // The same tracks beside 10-bit SDR HEVC video, for a client that plays 10-bit AV1 and no HEVC,
+  // so the video is encoded to AV1.
+  private static SessionRequest.SessionRequestBuilder tenBitFileWith(
+      StreamInfo.StreamInfoBuilder... subtitleTracks) {
+    var facts =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .streamIndex(0)
+            .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
+            .bitDepth(OptionalInt.of(10))
+            .codecString(Optional.of("hvc1.2.4.L150.90"))
+            .videoProperties(
+                Optional.of(
+                    VideoStreamProperties.builder()
+                        .codecProfile(Optional.of(VideoCodecProfile.HEVC_MAIN_10))
+                        .codecLevel(OptionalInt.of(40))
+                        .codecTier(Optional.of(VideoCodecTier.MAIN))
+                        .firstFramesRead(true)
+                        .build()))
+            .build();
+    return fileWith(subtitleTracks)
+        .probe(defaultProbeBuilder().videoCodec("hevc").videoPlaybackFacts(Optional.of(facts)))
+        .declaration(
+            defaultDeclarationBuilder()
+                .video(List.of(av1EntryBuilder().maxBitDepth(10).build()))
+                .build());
+  }
+
   private static StreamInfo.StreamInfoBuilder subtitleTrack(String codec) {
     return StreamInfo.builder()
         .codecType("subtitle")
@@ -217,13 +394,19 @@ class ImageSubtitleBurnInTest {
   }
 
   private static WorkerVerifiedEncoder libx264(Set<VideoEncodeFeature> features) {
+    return softwareEncoder(
+        EncoderBackend.builder().codecFamily("h264").encoder("libx264"), features);
+  }
+
+  private static WorkerVerifiedEncoder svtAv1(Set<VideoEncodeFeature> features) {
+    return softwareEncoder(
+        EncoderBackend.builder().codecFamily("av1").encoder("libsvtav1"), features);
+  }
+
+  private static WorkerVerifiedEncoder softwareEncoder(
+      EncoderBackend.EncoderBackendBuilder backend, Set<VideoEncodeFeature> features) {
     return WorkerVerifiedEncoder.builder()
-        .backend(
-            EncoderBackend.builder()
-                .codecFamily("h264")
-                .encoder("libx264")
-                .kind(EncoderBackend.Kind.SOFTWARE)
-                .build())
+        .backend(backend.kind(EncoderBackend.Kind.SOFTWARE).build())
         .keyframeVerified(true)
         .encodeFeatures(features)
         .build();

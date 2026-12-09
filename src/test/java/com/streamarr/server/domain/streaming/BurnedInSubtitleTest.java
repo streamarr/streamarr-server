@@ -25,7 +25,7 @@ class BurnedInSubtitleTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"subrip", "ass", "webvtt", "mov_text", "dvb_teletext"})
+  @ValueSource(strings = {"subrip", "ass", "ssa", "webvtt", "mov_text", "dvb_teletext"})
   @DisplayName("Should burn in nothing when the track holds text")
   void shouldBurnInNothingWhenTheTrackHoldsText(String codec) {
     var track = track().codec(Optional.of(codec)).build();
