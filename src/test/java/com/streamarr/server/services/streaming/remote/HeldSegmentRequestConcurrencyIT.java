@@ -8,15 +8,18 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.ByteString;
+import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -40,6 +43,7 @@ import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
+import com.streamarr.transcode.v1.SourceStreamWithoutSamples;
 import com.streamarr.transcode.v1.TranscodeWorkerServiceGrpc;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
@@ -62,6 +66,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -73,14 +78,18 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Holds segment requests against a real worker session server while a loopback worker uploads
@@ -255,6 +264,65 @@ class HeldSegmentRequestConcurrencyIT {
         assertUploadRefused(dyingUpload.get());
       }
     }
+  }
+
+  static Stream<Arguments> failuresWithoutSamplesThatAReplacementAttemptRecovers() {
+    var copy = remuxDecisionBuilder().build();
+    var audioEncode =
+        remuxDecisionBuilder()
+            .transcodeMode(TranscodeMode.AUDIO_TRANSCODE)
+            .audioDecision(AudioDecision.stereoAac())
+            .audioStreamIndex(OptionalInt.of(1))
+            .build();
+    var withoutIndex = SourceStreamWithoutSamples.getDefaultInstance();
+    return Stream.of(
+        Arguments.of(Named.of("no stream", copy), List.of()),
+        Arguments.of(
+            Named.of("only entries without a stream index", copy),
+            List.of(withoutIndex, withoutIndex)),
+        Arguments.of(
+            Named.of("only the encoded audio", audioEncode),
+            List.of(SourceStreamWithoutSamples.newBuilder().setStreamIndex(1).build())));
+  }
+
+  // ADR 0094: a replacement attempt can pad a stream that it encodes, so only a copied stream
+  // without samples ends the stream session's recovery.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresWithoutSamplesThatAReplacementAttemptRecovers")
+  @DisplayName(
+      "Should answer a held request from the replacement attempt when a job attempt without samples"
+          + " names no copied stream")
+  void
+      shouldAnswerAHeldRequestFromTheReplacementAttemptWhenAJobAttemptWithoutSamplesNamesNoCopiedStream(
+          TranscodeDecision decision, List<SourceStreamWithoutSamples> named) throws Exception {
+    var session =
+        defaultSessionBuilder()
+            .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
+            .transcodeDecision(decision)
+            .build();
+    registry.save(session);
+    startedSessionIds.add(session.getSessionId());
+    rig.lifecycle().startFirstListedVariant(session);
+    var job = worker.nextJob();
+    var delivery = deliverAsync(session);
+    transcodeExecutor.awaitLooks(1);
+
+    var released =
+        server
+            .heldSegmentRequests()
+            .nextWake(session.getSessionId(), StreamSession.defaultVariant());
+    worker.reportFailedWithoutSamples(job, named);
+    assertThat(released.await(BOUND)).as("the server released the job attempt").isTrue();
+
+    var replacement = worker.nextJob();
+    var replacementAttempt = segmentBytes("the replacement attempt");
+    worker
+        .upload(replacement, SEGMENT_NAME, replacementAttempt)
+        .get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    assertThat(delivery.get(BOUND.toSeconds(), TimeUnit.SECONDS))
+        .extracting(StoredSegments::bytes)
+        .isEqualTo(replacementAttempt);
+    assertThat(replacement.getJobAttemptId()).isNotEqualTo(job.getJobAttemptId());
   }
 
   @Test
@@ -735,6 +803,18 @@ class HeldSegmentRequestConcurrencyIT {
                   JobAttemptFailed.newBuilder()
                       .setJobAttemptId(job.getJobAttemptId())
                       .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED))
+              .build());
+    }
+
+    private void reportFailedWithoutSamples(
+        VariantJob job, List<SourceStreamWithoutSamples> streams) {
+      requests.onNext(
+          EstablishWorkerSessionRequest.newBuilder()
+              .setJobAttemptFailed(
+                  JobAttemptFailed.newBuilder()
+                      .setJobAttemptId(job.getJobAttemptId())
+                      .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES)
+                      .addAllStreamsWithoutSamples(streams))
               .build());
     }
 
