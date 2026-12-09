@@ -1,6 +1,6 @@
 package com.streamarr.server.services.library;
 
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
@@ -16,7 +16,6 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.ProbeVersion;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -32,7 +31,6 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.probe.PersistedProbeReader;
-import com.streamarr.server.services.streaming.HlsStreamingService;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.QualityLadderService;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
@@ -211,8 +209,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
     var probeResults = new FakeMediaFileContainerInfoRepository();
     probeResults.setDefaultProbe(defaultProbeBuilder().build());
     var streamingService =
-        HlsStreamingService.builder()
-            .languagePreferences(noLanguagePreferences())
+        hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -227,7 +224,6 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
     return streamingService.createSession(

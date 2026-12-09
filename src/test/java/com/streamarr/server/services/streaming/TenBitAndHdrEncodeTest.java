@@ -4,7 +4,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -33,7 +33,6 @@ import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
@@ -1331,8 +1330,7 @@ class TenBitAndHdrEncodeTest {
             .runtimeRegistry(registry)
             .heldRequests(workers.heldSegmentRequests())
             .build();
-    return HlsStreamingService.builder()
-        .languagePreferences(noLanguagePreferences())
+    return hlsStreamingServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segments)
@@ -1346,7 +1344,6 @@ class TenBitAndHdrEncodeTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
-        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build();
   }
 

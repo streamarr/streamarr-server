@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -16,7 +16,6 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -120,8 +119,7 @@ class OnDemandVariantsIT {
             .bitrate(8_000_000L)
             .build());
     streamingService =
-        HlsStreamingService.builder()
-            .languagePreferences(noLanguagePreferences())
+        hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -136,7 +134,6 @@ class OnDemandVariantsIT {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
   }
 

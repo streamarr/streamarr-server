@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming;
 
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
@@ -18,7 +18,6 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -166,8 +165,7 @@ class HlsStreamingSmokeTest {
     workerFixture.creditUploadsTo(producerLifecycle);
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     streamingService =
-        HlsStreamingService.builder()
-            .languagePreferences(noLanguagePreferences())
+        hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
@@ -188,7 +186,6 @@ class HlsStreamingSmokeTest {
                     .unservedSegments(unservedSegments)
                     .build())
             .unservedSegments(unservedSegments)
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
 
     playlistService = new HlsPlaylistService(properties);

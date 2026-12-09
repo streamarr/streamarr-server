@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
@@ -89,7 +90,6 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -3644,7 +3644,7 @@ class HlsStreamingServiceTest {
             .sessionMutex(sessionMutex)
             .build();
     coordinator = rig.coordinator();
-    return HlsStreamingService.builder()
+    return hlsStreamingServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
         .segmentStore(segmentStore)
@@ -3664,7 +3664,6 @@ class HlsStreamingServiceTest {
         .meterRegistry(meters)
         .languagePreferences(
             (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file))
-        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build();
   }
 

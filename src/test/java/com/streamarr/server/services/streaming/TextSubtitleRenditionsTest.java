@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
@@ -595,7 +596,7 @@ class TextSubtitleRenditionsTest {
             .runtimeRegistry(registry)
             .heldRequests(workers.heldSegmentRequests())
             .build();
-    return HlsStreamingService.builder()
+    return hlsStreamingServiceBuilder()
         .languagePreferences(
             (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file))
         .mediaFileRepository(mediaFiles)

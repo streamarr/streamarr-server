@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming;
 
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -11,7 +11,6 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -115,8 +114,7 @@ class TranscodeLimitRaceTest {
     var probeResults = new FakeMediaFileContainerInfoRepository();
     probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
     service =
-        HlsStreamingService.builder()
-            .languagePreferences(noLanguagePreferences())
+        hlsStreamingServiceBuilder()
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)
@@ -130,7 +128,6 @@ class TranscodeLimitRaceTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
   }
 
