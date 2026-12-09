@@ -384,7 +384,7 @@ class AudioRenditionDeliveryTest {
 
       var video = videoAsync(sessionId, FIRST_LISTED_VARIANT, 100);
       var audio = audioAsync(sessionId, OTHER_TRACK, "segment100.m4s");
-      // Both requests find no segment before either recovers, so both recover the variant at once.
+      // No segment is stored until both requests have found theirs missing.
       segmentStore.awaitHeldReaders(2);
       segmentStore.releaseReads(2);
       transcodeExecutor.awaitStartedRequestCount(started + 1);
@@ -521,8 +521,8 @@ class AudioRenditionDeliveryTest {
   @Test
   @DisplayName(
       "Should replace a dead job attempt once, from an older held audio rendition's missing"
-          + " segment, when that request and a held video request recover it in either order")
-  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhenAudioAndVideoRecoverInAnyOrder()
+          + " segment, when that request and a held video request race to recover it")
+  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhenAudioAndVideoRaceToRecoverIt()
       throws Exception {
     for (var round = 0; round < RACE_ROUNDS; round++) {
       var sessionId = startedRenditionsSession();
@@ -541,9 +541,6 @@ class AudioRenditionDeliveryTest {
     }
   }
 
-  // An audio request for segment 101 relocates 480p there; a newer video request moves it back to
-  // 100. Video 100 and 101 and both tracks' audio for 100 are stored, but track 2's segment 101 is
-  // not, so the audio request stays held.
   private CompletableFuture<SegmentDelivery> audioBehindStoredVideo(UUID sessionId)
       throws Exception {
     var audio = relocatingAudio(sessionId, OTHER_TRACK, "segment101.m4s");
