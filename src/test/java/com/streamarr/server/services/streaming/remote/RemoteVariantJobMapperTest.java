@@ -63,6 +63,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.Stream;
+import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -445,7 +446,7 @@ class RemoteVariantJobMapperTest {
     var request =
         copyAttempt()
             .transcodeDecision(
-                withRenditions(
+                withDefaultTrackFirst(
                     copy,
                     new AudioRendition(1, copy.audioDecision()),
                     new AudioRendition(2, FLAC_FIVE_POINT_ONE_ENCODE)))
@@ -488,7 +489,7 @@ class RemoteVariantJobMapperTest {
     var request =
         copyAttempt()
             .transcodeDecision(
-                withRenditions(
+                withDefaultTrackFirst(
                     copy,
                     new AudioRendition(1, copy.audioDecision()),
                     new AudioRendition(2, FLAC_FIVE_POINT_ONE_ENCODE)))
@@ -513,57 +514,69 @@ class RemoteVariantJobMapperTest {
 
   // The job's mode names an audio encode exactly when a rendition encodes (#1025), although the
   // default track's own copy leaves the decision's mode without one.
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
   @ParameterizedTest(name = "{0}")
   @MethodSource("modesOfJobsWithAudioRenditions")
   @DisplayName(
       "Should name an audio encode in the job's mode exactly when an audio rendition encodes")
-  void shouldNameAnAudioEncodeInTheJobsModeExactlyWhenAnAudioRenditionEncodes(
-      String jobWithRenditions,
-      TranscodeMode videoMode,
-      AudioDecision otherTrack,
-      com.streamarr.transcode.v1.TranscodeMode jobMode) {
-    var decision = attemptIn(videoMode).build().transcodeDecision();
+  void shouldNameAnAudioEncodeInTheJobsModeExactlyWhenAnAudioRenditionEncodes(ModeCase modeCase) {
+    var decision = attemptIn(modeCase.videoMode()).build().transcodeDecision();
     var request =
-        attemptIn(videoMode)
+        attemptIn(modeCase.videoMode())
             .transcodeDecision(
-                withRenditions(
+                withDefaultTrackFirst(
                     decision,
                     new AudioRendition(1, decision.audioDecision()),
-                    new AudioRendition(2, otherTrack)))
+                    new AudioRendition(2, modeCase.otherTrack())))
             .build();
 
-    assertThat(mapper.map(request).getDecision().getMode()).isEqualTo(jobMode);
+    assertThat(mapper.map(request).getDecision().getMode()).isEqualTo(modeCase.jobMode());
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  static Stream<Arguments> modesOfJobsWithAudioRenditions() {
+  static Stream<ModeCase> modesOfJobsWithAudioRenditions() {
     var copiedTrack = copyDecisionBuilder().build().audioDecision();
     return Stream.of(
-        Arguments.of(
-            "a copied video beside two copied tracks",
-            TranscodeMode.REMUX,
-            copiedTrack,
-            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_REMUX),
-        Arguments.of(
-            "a copied video beside a copied default track and an encoded track",
-            TranscodeMode.REMUX,
-            FLAC_FIVE_POINT_ONE_ENCODE,
-            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE),
-        Arguments.of(
-            "an encoded video beside two copied tracks",
-            TranscodeMode.VIDEO_TRANSCODE,
-            copiedTrack,
-            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE),
-        Arguments.of(
-            "an encoded video beside a copied default track and an encoded track",
-            TranscodeMode.VIDEO_TRANSCODE,
-            FLAC_FIVE_POINT_ONE_ENCODE,
-            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE));
+        ModeCase.builder()
+            .name("a copied video beside two copied tracks")
+            .videoMode(TranscodeMode.REMUX)
+            .otherTrack(copiedTrack)
+            .jobMode(com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_REMUX)
+            .build(),
+        ModeCase.builder()
+            .name("a copied video beside a copied default track and an encoded track")
+            .videoMode(TranscodeMode.REMUX)
+            .otherTrack(FLAC_FIVE_POINT_ONE_ENCODE)
+            .jobMode(com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE)
+            .build(),
+        ModeCase.builder()
+            .name("an encoded video beside two copied tracks")
+            .videoMode(TranscodeMode.VIDEO_TRANSCODE)
+            .otherTrack(copiedTrack)
+            .jobMode(com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE)
+            .build(),
+        ModeCase.builder()
+            .name("an encoded video beside a copied default track and an encoded track")
+            .videoMode(TranscodeMode.VIDEO_TRANSCODE)
+            .otherTrack(FLAC_FIVE_POINT_ONE_ENCODE)
+            .jobMode(com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE)
+            .build());
   }
 
-  // The first rendition plays as the default track.
-  private static TranscodeDecision withRenditions(
+  @Builder
+  private record ModeCase(
+      String name,
+      TranscodeMode videoMode,
+      AudioDecision otherTrack,
+      @SuppressWarnings("checkstyle:fullyQualifiedName")
+          com.streamarr.transcode.v1.TranscodeMode jobMode) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  private static TranscodeDecision withDefaultTrackFirst(
       TranscodeDecision decision, AudioRendition... renditions) {
     return decision.toBuilder()
         .audioDelivery(

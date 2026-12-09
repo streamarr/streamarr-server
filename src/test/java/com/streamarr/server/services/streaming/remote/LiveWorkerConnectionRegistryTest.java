@@ -700,9 +700,9 @@ class LiveWorkerConnectionRegistryTest {
   // mode and refuses it (#1025).
   @Test
   @DisplayName(
-      "Should dispatch, count and offer a job with audio renditions only on a worker that lists"
-          + " audio renditions")
-  void shouldDispatchCountAndOfferAJobWithAudioRenditionsOnlyOnAWorkerThatListsAudioRenditions() {
+      "Should dispatch, count and offer a job with audio renditions on the worker that lists them"
+          + " when a worker without them is also connected")
+  void shouldDispatchCountAndOfferARenditionsJobOnTheListingWorkerWhenAnOlderWorkerIsConnected() {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var listingWorkerId = UUID.randomUUID();
     var otherResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
@@ -761,9 +761,9 @@ class LiveWorkerConnectionRegistryTest {
   // them (ADR 0043).
   @Test
   @DisplayName(
-      "Should report that a worker delivers audio renditions only for the source namespace of a"
-          + " connected worker that lists them, even without a free slot")
-  void shouldReportThatAWorkerDeliversAudioRenditionsOnlyForTheSourceOfAWorkerThatListsThem() {
+      "Should report that a worker delivers audio renditions for its own source namespace alone"
+          + " when a connected worker that lists them has no free slot")
+  void shouldReportRenditionsDeliveredForItsOwnSourceAloneWhenAListingWorkerHasNoFreeSlot() {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var listingWorkerId = UUID.randomUUID();
     registry.register(
@@ -2811,7 +2811,6 @@ class LiveWorkerConnectionRegistryTest {
         .build();
   }
 
-  // The video and the default track's audio are copied, and the second track is encoded to FLAC.
   private static VariantJob renditionsJob(AudioChannelLayout encodedLayout) {
     var copiedTrack =
         AudioDecision.newBuilder()

@@ -669,8 +669,8 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.encoded(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
   }
 
-  // The default track's rendition is encoded and padded (#511), so the copied track's early end
-  // does not end the stream session.
+  // The default track's rendition is encoded and padded (ADR 0037), so the copied track's early
+  // end does not end the stream session.
   @Test
   @DisplayName(
       "Should end the session at the video's end when its copied default track ends a segment or"
