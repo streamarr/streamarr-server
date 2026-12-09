@@ -44,6 +44,7 @@ import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedPayload;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedPayload;
+import com.streamarr.server.services.auth.AccessToken;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
@@ -583,14 +584,14 @@ public class StreamingResolver {
     var token =
         playbackTokenIssuer.issue(
             authorizationService.currentIdentity(), session, playbackTokenValidity(session));
-    return new StreamUrls(session.getSessionId(), token.value());
+    return new StreamUrls(session.getSessionId(), token);
   }
 
   /** The URLs of one stream session's resources, which all carry one playback token. */
-  private record StreamUrls(UUID sessionId, String token) {
+  private record StreamUrls(UUID sessionId, AccessToken token) {
 
     String of(String resource) {
-      return "/api/stream/" + sessionId + "/" + resource + "?t=" + token;
+      return "/api/stream/" + sessionId + "/" + resource + "?t=" + token.value();
     }
   }
 
