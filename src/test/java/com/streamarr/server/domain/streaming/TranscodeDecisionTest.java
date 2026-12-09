@@ -285,6 +285,53 @@ class TranscodeDecisionTest {
     assertThat(withAudio.videoSource()).isEqualTo(decision.videoSource());
   }
 
+  @Test
+  @DisplayName(
+      "Should take an audio step's renditions and name the lowered audio when the step keeps the"
+          + " default track's audio")
+  void shouldTakeAnAudioStepsRenditionsAndNameTheLoweredAudioWhenTheStepKeepsTheDefaultsAudio() {
+    var decision =
+        decisionBuilder(TranscodeMode.REMUX)
+            .audioDecision(COPIED_STEREO_AAC)
+            .videoSource(Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
+            .reasons(List.of())
+            .build();
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(1)
+            .renditions(
+                List.of(
+                    new AudioRendition(1, COPIED_STEREO_AAC),
+                    new AudioRendition(2, AudioDecision.stereoAac())))
+            .replacementAudioTrackStreamIndexes(List.of())
+            .build();
+
+    var stepped = decision.withAudioStep(COPIED_STEREO_AAC, renditions);
+
+    assertThat(stepped.audioDecision()).isEqualTo(COPIED_STEREO_AAC);
+    assertThat(stepped.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(stepped.audioDelivery()).isEqualTo(renditions);
+    assertThat(stepped.reasons()).containsExactly(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
+  }
+
+  @Test
+  @DisplayName("Should refuse an audio step when its audio or its delivery is missing")
+  void shouldRefuseAnAudioStepWhenItsAudioOrItsDeliveryIsMissing() {
+    var decision =
+        decisionBuilder(TranscodeMode.REMUX)
+            .audioDecision(COPIED_STEREO_AAC)
+            .videoSource(Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
+            .build();
+    var delivery = new SessionAudioDelivery.Multiplexed();
+
+    assertThatThrownBy(() -> decision.withAudioStep(null, delivery))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("audio");
+    assertThatThrownBy(() -> decision.withAudioStep(COPIED_STEREO_AAC, null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("delivery");
+  }
+
   // Each video path once with audio that starts or stops passing through.
   static Stream<AudioChange> modesAndTheirModeWithOtherAudio() {
     return Stream.of(

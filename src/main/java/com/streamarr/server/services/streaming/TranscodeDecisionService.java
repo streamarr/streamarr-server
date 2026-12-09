@@ -242,21 +242,20 @@ public class TranscodeDecisionService {
   }
 
   /**
-   * The decision after the audio step of ADR 0050, with its audio renditions planned again from the
-   * stepped audio per ADR 0043. The decision is unchanged when the step leaves its audio as it is.
+   * The decision after an audio step of ADR 0050 from its step track, which caps every audio
+   * rendition (ADR 0043). The decision is unchanged when the step is the step track's own audio.
    */
   public TranscodeDecision withAudioStep(
       @NonNull TranscodeDecisionRequest request,
       @NonNull TranscodeDecision decision,
       @NonNull AudioDecision audio) {
-    if (audio.equals(decision.audioDecision())) {
+    var stepTrack = stepTrack(request, decision.audioDecision(), decision.transcodeMode());
+    if (audio.equals(stepTrack.steps().sessionAudio())) {
       return decision;
     }
 
-    var stepped = decision.withAudioDecision(audio);
-    return stepped.toBuilder()
-        .audioDelivery(planAudioDelivery(request, stepped.audioDecision(), stepped.transcodeMode()))
-        .build();
+    var stepped = stepTrack.under(audio);
+    return decision.withAudioStep(stepped.audio(), stepped.delivery());
   }
 
   /**
@@ -273,26 +272,34 @@ public class TranscodeDecisionService {
   }
 
   /**
-   * The steps below a decision's audio under a maximum bitrate (ADR 0050), for an encode's ladder.
-   * The first step is the decision's audio.
+   * The steps below the audio of a decision's step track under a maximum bitrate (ADR 0050), for an
+   * encode's ladder. The first step leaves the decision's audio as it is.
    */
   public AudioSteps audioSteps(
       @NonNull TranscodeDecisionRequest request, @NonNull TranscodeDecision decision) {
-    return AudioSteps.below(
-        decision.audioDecision(),
-        AudioTrackChannels.of(request.source()),
-        request.capabilityDeclaration());
+    return stepTrack(request, decision.audioDecision(), decision.transcodeMode()).steps();
   }
 
-  // The renditions that a copy delivers with the step as its default track's audio (ADR 0043).
-  private List<CountedAudioRendition> renditionsBesideCopy(
-      TranscodeDecisionRequest request, AudioDecision step) {
-    return countedRenditions(request, step, deliveryBesideCopy(request, step));
+  private AudioStepTrack stepTrack(
+      TranscodeDecisionRequest request, AudioDecision sessionAudio, TranscodeMode mode) {
+    return AudioStepTrack.of(
+        AudioStepTrack.AudioStepPlan.builder()
+            .source(request.source())
+            .capabilityDeclaration(request.capabilityDeclaration())
+            .segment(properties.targetSegmentDuration())
+            .sessionAudio(sessionAudio)
+            .delivery(planAudioDelivery(request, sessionAudio, mode))
+            .deliveryOf(
+                audio ->
+                    planAudioDelivery(
+                        request, audio, TranscodeMode.of(mode.copiesVideo(), audio.mode())))
+            .copiedBitrateKnown(trackSource -> knownCopiedBitrate(trackSource).isPresent())
+            .build());
   }
 
-  private SessionAudioDelivery deliveryBesideCopy(
-      TranscodeDecisionRequest request, AudioDecision audio) {
-    return planAudioDelivery(request, audio, TranscodeMode.of(true, audio.mode()));
+  private List<CountedAudioRendition> countedRenditions(
+      TranscodeDecisionRequest request, SteppedAudio audio) {
+    return countedRenditions(request, audio.audio(), audio.delivery());
   }
 
   private List<CountedAudioRendition> countedRenditions(
@@ -475,7 +482,6 @@ public class TranscodeDecisionService {
     }
 
     var source = request.source();
-    var declaration = request.capabilityDeclaration();
     var limits = request.viewerLimits();
     // A copy keeps the source's range, so SDR for an HDR source needs an encode, and without one
     // the session finds no video format rather than playing HDR (ADR 0013).
@@ -483,20 +489,19 @@ public class TranscodeDecisionService {
       return new VideoCopyChoice.Refused(List.of(DecisionReason.VIEWER_CHOSE_SDR));
     }
 
-    var steps = AudioSteps.below(sessionAudio, AudioTrackChannels.of(source), declaration);
+    var stepTrack = stepTrack(request, sessionAudio, TranscodeMode.of(true, sessionAudio.mode()));
     var playlist = CopyMediaPlaylist.of(source, properties);
     var copyCost =
-        VideoCopyBandwidth.copyCost(source, playlist, step -> renditionsBesideCopy(request, step));
-    var stepWithinMaximum = limits.audioStepBesideCopyOf(steps, copyCost);
+        VideoCopyBandwidth.copyCost(
+            source, playlist, step -> countedRenditions(request, stepTrack.under(step)));
+    var stepWithinMaximum = limits.audioStepBesideCopyOf(stepTrack.steps(), copyCost);
     var limitRefusals = viewerLimitRefusals(limits.allowsCopyPictureOf(source), stepWithinMaximum);
     if (!limitRefusals.isEmpty() && hasVerifiedEncodeThatTheClientPlays(request)) {
       return new VideoCopyChoice.Refused(beforeViewerLimits(request, limitRefusals));
     }
 
-    var audio = stepWithinMaximum.orElse(sessionAudio);
-    var stepped =
-        new SteppedAudio(audio, deliveryBesideCopy(request, audio), !audio.equals(sessionAudio));
-    var countedRenditions = countedRenditions(request, audio, stepped.delivery());
+    var stepped = stepTrack.under(stepWithinMaximum.orElse(stepTrack.steps().sessionAudio()));
+    var countedRenditions = countedRenditions(request, stepped);
     return switch (acceptedVideoCopyPlan(request, countsRefusals)) {
       case PlanChoice.Refused(var reasons) -> new VideoCopyChoice.Refused(reasons);
       case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->
