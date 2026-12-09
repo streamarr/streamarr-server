@@ -18,7 +18,6 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
-import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +25,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -110,6 +110,13 @@ public class ProducerLifecycleService {
     // variant (ADR 0044).
     HARDWARE_ENCODER_FAILED
   }
+
+  /**
+   * A recovery answer with the request recovery examined under the session lock, which an audio
+   * rendition's request may resolve to the variant the player requests now, not the one it arrived
+   * with (ADR 0043).
+   */
+  public record Recovery(@NonNull RecoveryResult result, @NonNull SegmentRequest examined) {}
 
   private record VariantKey(UUID sessionId, String variantLabel) {}
 
@@ -228,11 +235,20 @@ public class ProducerLifecycleService {
    * variant (ADR 0019), yet still replaces a dead or stalled job attempt.
    */
   public RecoveryResult recover(SegmentRequest request) {
+    return recoverResolved(request).result();
+  }
+
+  /**
+   * {@link #recover}, which also answers the request recovery examined under the session lock: an
+   * audio rendition's request may resolve to the variant the player requests now, not the one it
+   * arrived with (ADR 0043).
+   */
+  public Recovery recoverResolved(@NonNull SegmentRequest request) {
     var reclaim = LeftVariantReclaim.allowed();
-    var result = withSessionLock(request.sessionId(), () -> doRecover(request, reclaim));
+    var recovery = withSessionLock(request.sessionId(), () -> doRecover(request, reclaim));
     var shortage = reclaim.requested();
     if (shortage.isEmpty()) {
-      return result;
+      return recovery;
     }
 
     try {
@@ -333,14 +349,22 @@ public class ProducerLifecycleService {
     seekPriority.forgetSession(sessionId);
   }
 
-  private RecoveryResult doRecover(SegmentRequest request, LeftVariantReclaim reclaim) {
+  // A gone session resolves to the default variant, so the lookup below still answers
+  // SESSION_GONE.
+  private Recovery doRecover(SegmentRequest prepared, LeftVariantReclaim reclaim) {
+    var request = resolvedToRequestedVariant(prepared);
+    return new Recovery(doRecoverOnResolved(request, reclaim), request);
+  }
+
+  private RecoveryResult doRecoverOnResolved(SegmentRequest request, LeftVariantReclaim reclaim) {
     var sessionId = request.sessionId();
-    var variantLabel = request.variantLabel();
     var segmentName = request.segmentName();
     var session = runtimeRegistry.findById(sessionId).orElse(null);
     if (session == null) {
       return RecoveryResult.SESSION_GONE;
     }
+
+    var variantLabel = request.variantLabel();
 
     // A held request is the viewer's access: a long merged segment must not let the reaper
     // suspend the producer the viewer waits on.
@@ -498,7 +522,7 @@ public class ProducerLifecycleService {
               .sessionId(request.sessionId())
               .variantLabel(request.variantLabel())
               .segmentName(request.segmentName())
-              .segmentIndex(replacementStart(state, pending))
+              .segmentIndex(replacementStart(state, pending, session))
               .expectedAttemptId(handle.attemptId())
               .reason(reason)
               .target(target.get())
@@ -547,9 +571,13 @@ public class ProducerLifecycleService {
   }
 
   // Before the player's first media-segment request, a request of the first-listed variant also
-  // makes room: the player requests its initialization segment first, and the creation of the
-  // stream session, which started that variant, may stop another stream session's left variant.
+  // makes room: the player requests its initialization segment first. An audio rendition's request
+  // never makes room: its writer is the requested variant's own job attempt (ADR 0043).
   private boolean makesRoomForRefusedCopy(StreamSession session, SegmentRequest request) {
+    if (request.isAudioRendition()) {
+      return false;
+    }
+
     if (isMediaSegmentRequestOfRequestedVariant(request)) {
       return true;
     }
@@ -558,10 +586,18 @@ public class ProducerLifecycleService {
         && request.variantLabel().equals(firstListedVariant(session));
   }
 
+  // A replacement that starts past an audio rendition's missing segment strands the player's held
+  // request for it: the new job attempt writes every rendition from its own start (ADR 0043).
+  private int replacementStart(
+      VariantDeliveryState state, PendingSegment pending, StreamSession session) {
+    var start = positioningStart(state, pending);
+    return Math.min(start, firstMissingRenditionSegment(session, state.runStart(), start));
+  }
+
   // Once a media-segment request positioned the variant, a replacement starts no later than that
   // segment until it is stored, then where the replaced attempt stopped: a later held request's
   // start would skip a superseded request's segment, which cannot move the variant back (ADR 0019).
-  private int replacementStart(VariantDeliveryState state, PendingSegment pending) {
+  private int positioningStart(VariantDeliveryState state, PendingSegment pending) {
     var requestedIndex = pending.requestedIndex();
     var newest = newestPositioningRequest(pending.request());
     if (newest.isEmpty()) {
@@ -578,6 +614,37 @@ public class ProducerLifecycleService {
     }
 
     return state.frontier();
+  }
+
+  // The earliest media segment index below `bound` whose audio rendition segment no job attempt
+  // stored, across every rendition the session delivers, scanned from the run's start. The
+  // replacement starts at `bound` anyway, so the scan cannot lower the start further (ADR 0043).
+  private int firstMissingRenditionSegment(StreamSession session, int runStart, int bound) {
+    var streamIndexes = session.getTranscodeDecision().audioRenditionStreamIndexes();
+    if (streamIndexes.isEmpty()) {
+      return Integer.MAX_VALUE;
+    }
+
+    var timeline = timelineOf(session);
+    var index = runStart;
+    while (index < bound
+        && timeline.advertises(index)
+        && everyRenditionSegmentStored(session, streamIndexes, index)) {
+      index++;
+    }
+
+    return index < bound && timeline.advertises(index) ? index : Integer.MAX_VALUE;
+  }
+
+  private boolean everyRenditionSegmentStored(
+      StreamSession session, List<Integer> streamIndexes, int index) {
+    return streamIndexes.stream()
+        .allMatch(
+            streamIndex ->
+                segmentStore.segmentExists(
+                    session.getSessionId(),
+                    SegmentNames.storedAudioRenditionSegmentName(
+                        streamIndex, SegmentNames.mediaSegmentName(index))));
   }
 
   // Every later job attempt of a pinned variant runs only where its encoder backend runs.
@@ -652,17 +719,25 @@ public class ProducerLifecycleService {
     };
   }
 
+  // The variant the request resolved to writes its video segments under its own label, so an
+  // audio rendition's request measures the variant's video progress, not its own track's (ADR
+  // 0043). A video request's stored name already sits under its variant's label.
   private int firstUnstoredSegmentFromTheStart(
       StreamSession session, ReplaceProducerCommand command) {
     var index = startWithSourceMedia(session, command.segmentIndex());
     while (segmentStore.segmentExists(
-        command.sessionId(), SegmentNames.siblingName(command.segmentName(), index))) {
+        command.sessionId(),
+        SegmentNames.storedSegmentName(
+            command.variantLabel(), SegmentNames.mediaSegmentName(index)))) {
       index++;
     }
 
     return index;
   }
 
+  // The frontier measures the variant's video progress under the variant the request resolved to,
+  // which an audio rendition's request measures too: its own track's segments say nothing of the
+  // variant's video progress (ADR 0043).
   private void syncProgress(
       VariantDeliveryState state, TranscodeHandle handle, PendingSegment pending) {
     state.syncProgress(
@@ -670,7 +745,8 @@ public class ProducerLifecycleService {
         index ->
             segmentStore.segmentExists(
                 pending.request().sessionId(),
-                SegmentNames.siblingName(pending.request().segmentName(), index)),
+                SegmentNames.storedSegmentName(
+                    pending.request().variantLabel(), SegmentNames.mediaSegmentName(index))),
         clock.instant());
   }
 
@@ -880,6 +956,52 @@ public class ProducerLifecycleService {
   }
 
   /**
+   * Numbers an audio rendition's segment request under the session lock, as {@link
+   * #prepareRequestedVariant} numbers a variant's, without positioning any variant: the requested
+   * variant's job attempt writes every rendition (ADR 0043).
+   */
+  public SegmentRequest prepareAudioRenditionRequest(
+      @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
+    var storedName = SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName);
+    return withSessionLock(
+        sessionId,
+        () ->
+            SegmentRequest.builder()
+                .sessionId(sessionId)
+                .variantLabel(requestedVariantOr(sessionId))
+                .segmentName(storedName)
+                .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
+                .arrival(requestArrivals.incrementAndGet())
+                .build());
+  }
+
+  // An audio rendition's request belongs to the variant the player requests now, keeping its
+  // arrival and its rendition; a video request's variant is the request's own. Recovery resolves
+  // under the session lock, so the resolution holds through the look (ADR 0043).
+  private SegmentRequest resolvedToRequestedVariant(SegmentRequest request) {
+    if (!request.isAudioRendition()) {
+      return request;
+    }
+
+    return SegmentRequest.builder()
+        .sessionId(request.sessionId())
+        .variantLabel(requestedVariantOr(request.sessionId()))
+        .segmentName(request.segmentName())
+        .audioRenditionStreamIndex(request.audioRenditionStreamIndex())
+        .arrival(request.arrival())
+        .build();
+  }
+
+  // The requested variant of the session, or the default variant once the session is gone, so a
+  // stored rendition segment still serves and recovery then answers SESSION_GONE.
+  private String requestedVariantOr(UUID sessionId) {
+    return runtimeRegistry
+        .findById(sessionId)
+        .map(this::requestedVariant)
+        .orElse(StreamSession.defaultVariant());
+  }
+
+  /**
    * Stops another stream session's left variant when no slot is free for a producer with this
    * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds no
    * session mutex. Answers whether it stopped one.
@@ -1015,8 +1137,13 @@ public class ProducerLifecycleService {
   }
 
   // Any media-segment request of the requested variant makes room for its replacement, so the
-  // replacement does not depend on which of them looks first. An initialization request never does.
+  // replacement does not depend on which of them looks first. An initialization or audio
+  // rendition's request never does (ADR 0043).
   private boolean isMediaSegmentRequestOfRequestedVariant(SegmentRequest request) {
+    if (request.isAudioRendition()) {
+      return false;
+    }
+
     var newest = newestMediaSegmentRequests.get(request.sessionId());
     return SegmentNames.indexOf(request.segmentName()).isPresent()
         && newest != null
@@ -1081,11 +1208,6 @@ public class ProducerLifecycleService {
     runtimeRegistry
         .findById(waiting.sessionId())
         .ifPresent(session -> seekPriority.segmentRequestWaits(session, waiting.variantLabel()));
-  }
-
-  /** A job attempt's upload stored the media segment, which counts as that job attempt's output. */
-  public void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
-    seekPriority.mediaSegmentPublished(published);
   }
 
   /** The player received the request's segment, which ends a seek that waited for it. */

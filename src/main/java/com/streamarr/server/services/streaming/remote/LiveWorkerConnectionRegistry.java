@@ -962,7 +962,7 @@ final class LiveWorkerConnectionRegistry {
     }
 
     // A rendition's segment is no output of the variant, so it reports no progress of the
-    // variant and wakes no held request (#1025).
+    // variant and wakes no request held on the variant (#1025).
     if (metadata.hasAudioRenditionSegment()) {
       return;
     }
@@ -1131,21 +1131,25 @@ final class LiveWorkerConnectionRegistry {
     return outcome;
   }
 
-  // A rendition's segment is no output of the variant, so it wakes no held request and credits
-  // no production speed; it only announces that this job attempt stored it (#1025).
+  // A rendition's segment is no output of the variant, so it wakes no request held on the
+  // variant and credits no production speed; it announces the store and wakes the rendition's
+  // holders (#1025).
   private void announceRenditionSegmentStored(
       Optional<SegmentPublication> outcome, SegmentUploadMetadata metadata) {
-    outcome
-        .filter(SegmentPublication.PUBLISHED::equals)
-        .ifPresent(
-            _ ->
-                eventPublisher.publishEvent(
-                    AudioRenditionSegmentStoredEvent.builder()
-                        .streamSessionId(fromProto(metadata.getStreamSessionId()))
-                        .jobAttemptId(fromProto(metadata.getJobAttemptId()))
-                        .streamIndex(metadata.getAudioRenditionSegment().getStreamIndex())
-                        .segmentName(metadata.getSegmentName())
-                        .build()));
+    if (outcome.filter(SegmentPublication.PUBLISHED::equals).isEmpty()) {
+      return;
+    }
+
+    var streamSessionId = fromProto(metadata.getStreamSessionId());
+    var streamIndex = metadata.getAudioRenditionSegment().getStreamIndex();
+    eventPublisher.publishEvent(
+        AudioRenditionSegmentStoredEvent.builder()
+            .streamSessionId(streamSessionId)
+            .jobAttemptId(fromProto(metadata.getJobAttemptId()))
+            .streamIndex(streamIndex)
+            .segmentName(metadata.getSegmentName())
+            .build());
+    heldRequests.wakeAudioRendition(streamSessionId, streamIndex);
   }
 
   // The store keeps a rendition's segment under its stream index and a variant's under the

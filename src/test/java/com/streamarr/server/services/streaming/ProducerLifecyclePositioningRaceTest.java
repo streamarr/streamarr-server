@@ -36,6 +36,7 @@ class ProducerLifecyclePositioningRaceTest {
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private PositioningRaceGate raceGate;
   private ProducerLifecycleService lifecycle;
+  private MediaSegmentPublicationListener publications;
 
   @BeforeEach
   void setUp() {
@@ -43,6 +44,13 @@ class ProducerLifecyclePositioningRaceTest {
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     raceGate = new PositioningRaceGate();
+    var seekPriority =
+        seekPriorityBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(runtimeRegistry)
+            .properties(StreamingProperties.builder().build())
+            .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
@@ -57,14 +65,9 @@ class ProducerLifecyclePositioningRaceTest {
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(raceGate.mutexFactory())
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
-            .seekPriority(
-                seekPriorityBuilder()
-                    .transcodeExecutor(transcodeExecutor)
-                    .segmentStore(segmentStore)
-                    .runtimeRegistry(runtimeRegistry)
-                    .properties(StreamingProperties.builder().build())
-                    .build())
+            .seekPriority(seekPriority)
             .build();
+    publications = new MediaSegmentPublicationListener(seekPriority);
   }
 
   @Test
@@ -152,7 +155,7 @@ class ProducerLifecyclePositioningRaceTest {
         raceGate.awaitBlocked();
         segmentStore.addSegment(session.getSessionId(), "segment96.m4s", new byte[] {0x47});
         publishedByRunningJobAttempt(session, "segment96.m4s", transcodeExecutor)
-            .ifPresent(lifecycle::mediaSegmentPublished);
+            .ifPresent(publications::onMediaSegmentPublished);
       } finally {
         raceGate.release();
       }

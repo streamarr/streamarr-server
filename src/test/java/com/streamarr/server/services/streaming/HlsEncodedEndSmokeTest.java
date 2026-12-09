@@ -100,6 +100,13 @@ class HlsEncodedEndSmokeTest {
             .sessionTimeout(Duration.ofSeconds(120))
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
+    var seekPriority =
+        seekPriorityBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(runtimeRegistry)
+            .properties(properties)
+            .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
@@ -109,15 +116,9 @@ class HlsEncodedEndSmokeTest {
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
-            .seekPriority(
-                seekPriorityBuilder()
-                    .transcodeExecutor(transcodeExecutor)
-                    .segmentStore(segmentStore)
-                    .runtimeRegistry(runtimeRegistry)
-                    .properties(properties)
-                    .build())
+            .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(lifecycle);
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)

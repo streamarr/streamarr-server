@@ -315,6 +315,44 @@ class TranscodeDecisionTest {
   }
 
   @Test
+  @DisplayName(
+      "Should deliver an audio rendition for each stream that its renditions list and for no other"
+          + " stream when the session delivers renditions")
+  void shouldDeliverAnAudioRenditionForEachListedStreamWhenTheSessionDeliversRenditions() {
+    var decision =
+        decisionBuilder(TranscodeMode.REMUX)
+            .audioDecision(COPIED_STEREO_AAC)
+            .videoSource(Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
+            .audioDelivery(
+                SessionAudioDelivery.Renditions.builder()
+                    .defaultTrackStreamIndex(1)
+                    .renditions(
+                        List.of(
+                            new AudioRendition(1, COPIED_STEREO_AAC),
+                            new AudioRendition(2, AudioDecision.stereoAac())))
+                    .replacementAudioTrackStreamIndexes(List.of(3))
+                    .build())
+            .build();
+
+    assertThat(decision.deliversAudioRendition(1)).isTrue();
+    assertThat(decision.deliversAudioRendition(2)).isTrue();
+    assertThat(decision.deliversAudioRendition(3)).isFalse();
+    assertThat(decision.deliversAudioRendition(0)).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should deliver no audio rendition when the session multiplexes its audio")
+  void shouldDeliverNoAudioRenditionWhenTheSessionMultiplexesItsAudio() {
+    var decision =
+        decisionBuilder(TranscodeMode.REMUX)
+            .audioDecision(COPIED_STEREO_AAC)
+            .videoSource(Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
+            .build();
+
+    assertThat(decision.deliversAudioRendition(1)).isFalse();
+  }
+
+  @Test
   @DisplayName("Should refuse an audio step when its audio or its delivery is missing")
   void shouldRefuseAnAudioStepWhenItsAudioOrItsDeliveryIsMissing() {
     var decision =

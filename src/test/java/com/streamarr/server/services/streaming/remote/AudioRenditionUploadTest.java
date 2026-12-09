@@ -283,6 +283,26 @@ class AudioRenditionUploadTest {
     assertThat(wake.await(Duration.ZERO)).isFalse();
   }
 
+  @Test
+  @DisplayName(
+      "Should wake the requests held on an audio rendition, and on no other rendition, when a job"
+          + " attempt stores that rendition's segment")
+  void shouldWakeTheRequestsHeldOnAnAudioRenditionWhenAJobAttemptStoresThatRenditionsSegment()
+      throws Exception {
+    var worker = RenditionWorker.connect(segmentFolder);
+    var job = worker.dispatch(ENCODED_VARIANT);
+    var surround = worker.heldRequests().nextAudioRenditionWake(worker.streamSessionId(), 2);
+    var stereo = worker.heldRequests().nextAudioRenditionWake(worker.streamSessionId(), 1);
+
+    var answer =
+        worker.upload(
+            rendition(worker, job, 2).setSegmentName("segment0.m4s"), "moof mdat".getBytes());
+
+    assertThat(answer.acceptedLengthBytes()).isEqualTo("moof mdat".length());
+    assertThat(surround.await(Duration.ZERO)).isTrue();
+    assertThat(stereo.await(Duration.ZERO)).isFalse();
+  }
+
   private static SegmentUploadMetadata.Builder rendition(
       RenditionWorker worker, VariantJob job, int streamIndex) {
     return worker

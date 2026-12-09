@@ -265,6 +265,70 @@ public class StreamController {
         sessionId, variantLabel, SegmentNames.storedSegmentName(variantLabel, segmentName));
   }
 
+  @GetMapping("/{sessionId}/audio/{streamIndex}/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "video/mp4", schema = @Schema(type = "string", format = "binary")))
+  @ApiResponse(
+      responseCode = "206",
+      description = "The requested byte range",
+      content =
+          @Content(mediaType = "video/mp4", schema = @Schema(type = "string", format = "binary")))
+  @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
+  @ApiResponse(
+      responseCode = "416",
+      description = "The requested range lies outside the segment",
+      content = @Content)
+  @ApiResponse(responseCode = "503", description = "Segment unavailable", content = @Content)
+  public ResponseEntity<Resource> getAudioRenditionInitSegment(
+      @PathVariable UUID sessionId, @PathVariable int streamIndex) {
+    return serveAudioRendition(sessionId, streamIndex, SegmentNames.INITIALIZATION_SEGMENT_NAME);
+  }
+
+  @GetMapping("/{sessionId}/audio/{streamIndex}/" + MEDIA_SEGMENT_PATH_VARIABLE)
+  @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
+  @ApiResponse(responseCode = "503", description = "Segment unavailable", content = @Content)
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "video/mp4", schema = @Schema(type = "string", format = "binary")))
+  @ApiResponse(
+      responseCode = "206",
+      description = "The requested byte range",
+      content =
+          @Content(mediaType = "video/mp4", schema = @Schema(type = "string", format = "binary")))
+  @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(
+      responseCode = "416",
+      description = "The requested range lies outside the segment",
+      content = @Content)
+  public ResponseEntity<Resource> getAudioRenditionSegment(
+      @PathVariable UUID sessionId,
+      @PathVariable int streamIndex,
+      @PathVariable String segmentName) {
+    validatePathSegment(segmentName);
+    return serveAudioRendition(sessionId, streamIndex, segmentName);
+  }
+
+  private ResponseEntity<Resource> serveAudioRendition(
+      UUID sessionId, int streamIndex, String segmentName) {
+    var session = findSession(sessionId);
+    if (session.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    // The coordinator trusts its caller to have checked that the stream is one of the session's
+    // renditions (ADR 0043).
+    if (!session.get().getTranscodeDecision().deliversAudioRendition(streamIndex)) {
+      return ResponseEntity.notFound().build();
+    }
+
+    return serveDelivery(
+        deliveryCoordinator.deliverAudioRendition(sessionId, streamIndex, segmentName));
+  }
+
   /**
    * Serves the media playlist of the stream session's WebVTT rendition of a text subtitle track.
    */
@@ -566,7 +630,11 @@ public class StreamController {
 
   private ResponseEntity<Resource> serveSegment(
       UUID sessionId, String variantLabel, String segmentName) {
-    return switch (deliveryCoordinator.deliver(sessionId, variantLabel, segmentName)) {
+    return serveDelivery(deliveryCoordinator.deliver(sessionId, variantLabel, segmentName));
+  }
+
+  private static ResponseEntity<Resource> serveDelivery(SegmentDelivery delivery) {
+    return switch (delivery) {
       case SegmentDelivery.Ready(var segment) -> segmentAnswer(segment);
       case SegmentDelivery.SessionEnded() -> ResponseEntity.notFound().build();
       case SegmentDelivery.Cancelled() ->

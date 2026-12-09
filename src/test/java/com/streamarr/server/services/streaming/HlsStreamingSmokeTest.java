@@ -145,6 +145,13 @@ class HlsStreamingSmokeTest {
 
     mediaFileRepository = new FakeMediaFileRepository();
     var sessionRegistry = new InMemoryStreamSessionRegistry();
+    var seekPriority =
+        seekPriorityBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(sessionRegistry)
+            .properties(properties)
+            .build();
     var producerLifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
@@ -154,15 +161,9 @@ class HlsStreamingSmokeTest {
             .runtimeRegistry(sessionRegistry)
             .sessionMutex(new MutexFactory<>())
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
-            .seekPriority(
-                seekPriorityBuilder()
-                    .transcodeExecutor(transcodeExecutor)
-                    .segmentStore(segmentStore)
-                    .runtimeRegistry(sessionRegistry)
-                    .properties(properties)
-                    .build())
+            .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(producerLifecycle);
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     streamingService =
         hlsStreamingServiceBuilder()

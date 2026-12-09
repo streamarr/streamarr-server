@@ -16,8 +16,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -280,7 +283,9 @@ class StreamControllerTest {
         "subtitles/0/stream.m3u8",
         "subtitles/0/segment0.vtt",
         "subtitles/0/original",
-        "fonts/7"
+        "fonts/7",
+        "audio/2/init.mp4",
+        "audio/2/segment0.m4s"
       })
   @DisplayName("Should reject stream request when token is bound to another stream session")
   void shouldRejectStreamRequestWhenTokenIsBoundToAnotherStreamSession(String path) {
@@ -307,7 +312,9 @@ class StreamControllerTest {
         "subtitles/0/stream.m3u8",
         "subtitles/0/segment0.vtt",
         "subtitles/0/original",
-        "fonts/7"
+        "fonts/7",
+        "audio/2/init.mp4",
+        "audio/2/segment0.m4s"
       })
   @DisplayName("Should return 404 when session not found")
   void shouldReturn404WhenSessionNotFound(String path) throws Exception {
@@ -542,6 +549,77 @@ class StreamControllerTest {
 
   private StreamSession buildSession() {
     return defaultSessionBuilder().sessionId(SESSION_ID).build();
+  }
+
+  private StreamSession buildRenditionsSession() {
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(1)
+            .renditions(
+                List.of(
+                    new AudioRendition(1, AudioDecision.stereoAac()),
+                    new AudioRendition(2, AudioDecision.stereoAac())))
+            .replacementAudioTrackStreamIndexes(List.of())
+            .build();
+    return defaultSessionBuilder()
+        .sessionId(SESSION_ID)
+        .transcodeDecision(
+            fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions).build())
+        .build();
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve an audio rendition's initialization and media segments when the stream session"
+          + " delivers that rendition")
+  void shouldServeAnAudioRenditionsSegmentsWhenTheStreamSessionDeliversThatRendition()
+      throws Exception {
+    streamingService.setSession(buildRenditionsSession());
+    var initialization = new byte[] {0x66, 0x74, 0x79, 0x70};
+    segmentStore.addSegment(SESSION_ID, "audio/2/init.mp4", initialization);
+    segmentStore.addSegment(SESSION_ID, "audio/2/segment0.m4s", SEGMENT_BYTES);
+
+    var init =
+        mockMvc
+            .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/init.mp4", SESSION_ID, 2))
+            .andExpect(status().isOk())
+            .andReturn();
+    var media =
+        mockMvc
+            .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
+            .andExpect(status().isOk())
+            .andReturn();
+
+    assertThat(init.getResponse().getContentAsByteArray()).isEqualTo(initialization);
+    assertThat(media.getResponse().getContentAsByteArray()).isEqualTo(SEGMENT_BYTES);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer not found for an audio rendition's segment when the stream session multiplexes"
+          + " its audio")
+  void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheStreamSessionMultiplexesItsAudio()
+      throws Exception {
+    streamingService.setSession(buildAbrSession());
+    segmentStore.addSegment(SESSION_ID, "audio/2/segment0.m4s", SEGMENT_BYTES);
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer not found for an audio rendition's segment when the stream is not one of the"
+          + " stream session's audio renditions")
+  void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheStreamIsNotOneOfTheRenditions()
+      throws Exception {
+    streamingService.setSession(buildRenditionsSession());
+    segmentStore.addSegment(SESSION_ID, "audio/3/init.mp4", SEGMENT_BYTES);
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
+        .andExpect(status().isNotFound());
   }
 
   // --- Variant routing tests ---

@@ -31,29 +31,86 @@ public class SegmentDeliveryCoordinator {
     }
 
     var request = producerLifecycle.prepareRequestedVariant(sessionId, variantLabel, segmentName);
-    while (true) {
-      try (var wake = heldRequests.nextWake(sessionId, variantLabel)) {
-        var outcome = deliverOnce(request);
-        if (outcome != null) {
-          return completed(request, outcome);
-        }
+    return deliverUntilStored(request, new VideoHold(sessionId, variantLabel));
+  }
 
-        producerLifecycle.segmentRequestWaits(request);
-        if (!tryAwait(wake, request)) {
-          return new SegmentDelivery.Cancelled();
-        }
+  /**
+   * Answers one audio rendition's segment request, held while the requested variant's job attempt
+   * will write the segment (ADR 0043). Its delivery completes no video variant switch.
+   */
+  public SegmentDelivery deliverAudioRendition(
+      @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
+    var refusal = refusal(sessionId, segmentName);
+    if (refusal.isPresent()) {
+      return refusal.get();
+    }
+
+    var request =
+        producerLifecycle.prepareAudioRenditionRequest(sessionId, streamIndex, segmentName);
+    return deliverUntilStored(request, new AudioRenditionHold(sessionId, streamIndex, request));
+  }
+
+  private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
+    try (held) {
+      var pass = nextPass(request, held);
+      while (pass.outcome().isEmpty()) {
+        pass = nextPass(pass.request(), held);
       }
+
+      return pass.outcome().get();
     }
   }
 
-  private SegmentDelivery completed(SegmentRequest request, SegmentDelivery outcome) {
+  private Pass nextPass(SegmentRequest request, HeldRequest held) {
+    try (var wake = held.nextWake()) {
+      return deliverPass(request, wake, held);
+    }
+  }
+
+  private Pass deliverPass(
+      SegmentRequest request, HeldSegmentRequests.Wake wake, HeldRequest held) {
+    var stored = tryRead(request.sessionId(), request.segmentName());
+    if (stored != null) {
+      return new Pass(request, Optional.of(completed(request, stored, held)));
+    }
+
+    var recovery = producerLifecycle.recoverResolved(request);
+    var examined = recovery.examined();
+    // Seek priority reconsiders a variant's holds when a request of it waits, so the demand must
+    // name the variant recovery examined by then (ADR 0043).
+    held.examined(examined);
+    var terminal = terminalDelivery(recovery.result(), examined);
+    if (terminal.isPresent()) {
+      return new Pass(examined, Optional.of(completed(examined, terminal.get(), held)));
+    }
+
+    producerLifecycle.segmentRequestWaits(examined);
+    if (!tryAwait(wake, examined)) {
+      return new Pass(examined, Optional.of(new SegmentDelivery.Cancelled()));
+    }
+
+    return new Pass(examined, Optional.empty());
+  }
+
+  private Optional<SegmentDelivery> terminalDelivery(
+      ProducerLifecycleService.RecoveryResult result, SegmentRequest examined) {
+    return switch (result) {
+      case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
+          Optional.of(unrecoverableDelivery(examined.sessionId(), examined.segmentName()));
+      case HARDWARE_ENCODER_FAILED -> Optional.of(continueInSoftware(examined));
+      case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
+      case WAITING, PAST_THE_NORMAL_END -> Optional.empty();
+    };
+  }
+
+  private SegmentDelivery completed(
+      SegmentRequest request, SegmentDelivery outcome, HeldRequest held) {
     if (!(outcome instanceof SegmentDelivery.Ready(var segment))) {
       return outcome;
     }
 
     try {
-      producerLifecycle.segmentDelivered(request);
-      producerLifecycle.completeVariantSwitch(request);
+      held.complete(request);
       return outcome;
     } catch (RuntimeException e) {
       segment.close();
@@ -79,25 +136,6 @@ public class SegmentDeliveryCoordinator {
     }
 
     return Optional.empty();
-  }
-
-  /**
-   * One delivery pass. Returns a terminal {@link SegmentDelivery} outcome, or {@code null} to mean
-   * "re-observe after the next wake".
-   */
-  private SegmentDelivery deliverOnce(SegmentRequest request) {
-    var ready = tryRead(request.sessionId(), request.segmentName());
-    if (ready != null) {
-      return ready;
-    }
-
-    return switch (producerLifecycle.recover(request)) {
-      case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
-          unrecoverableDelivery(request.sessionId(), request.segmentName());
-      case HARDWARE_ENCODER_FAILED -> continueInSoftware(request);
-      case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> new SegmentDelivery.SessionEnded();
-      case WAITING, PAST_THE_NORMAL_END -> null;
-    };
   }
 
   // Only the variant that the player requests continues on the software encoder; the player reads
@@ -162,5 +200,95 @@ public class SegmentDeliveryCoordinator {
     }
 
     wake.await(producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel()));
+  }
+
+  // The outcome is empty while the request waits for its next wake.
+  private record Pass(SegmentRequest request, Optional<SegmentDelivery> outcome) {}
+
+  private interface HeldRequest extends AutoCloseable {
+
+    HeldSegmentRequests.Wake nextWake();
+
+    void examined(SegmentRequest examined);
+
+    void complete(SegmentRequest delivered);
+
+    @Override
+    void close();
+  }
+
+  private final class VideoHold implements HeldRequest {
+
+    private final UUID sessionId;
+    private final String variantLabel;
+
+    private VideoHold(UUID sessionId, String variantLabel) {
+      this.sessionId = sessionId;
+      this.variantLabel = variantLabel;
+    }
+
+    @Override
+    public HeldSegmentRequests.Wake nextWake() {
+      return heldRequests.nextWake(sessionId, variantLabel);
+    }
+
+    @Override
+    public void examined(SegmentRequest examined) {
+      // A video request's recovery examines the request itself, so nothing moves.
+    }
+
+    @Override
+    public void complete(SegmentRequest delivered) {
+      producerLifecycle.segmentDelivered(delivered);
+      producerLifecycle.completeVariantSwitch(delivered);
+    }
+
+    @Override
+    public void close() {
+      // A video request holds no demand to release.
+    }
+  }
+
+  // An audio rendition's request holds its rendition's next wake and counts as demand on the
+  // variant recovery examined, which the player may have switched to while it waited (ADR 0043).
+  private final class AudioRenditionHold implements HeldRequest {
+
+    private final UUID sessionId;
+    private final int streamIndex;
+    private String demanded;
+
+    private AudioRenditionHold(UUID sessionId, int streamIndex, SegmentRequest arrived) {
+      this.sessionId = sessionId;
+      this.streamIndex = streamIndex;
+      this.demanded = arrived.variantLabel();
+      heldRequests.holdRenditionDemand(sessionId, this.demanded);
+    }
+
+    @Override
+    public HeldSegmentRequests.Wake nextWake() {
+      return heldRequests.nextAudioRenditionWake(sessionId, streamIndex);
+    }
+
+    @Override
+    public void examined(SegmentRequest examined) {
+      if (demanded.equals(examined.variantLabel())) {
+        return;
+      }
+
+      heldRequests.releaseRenditionDemand(sessionId, demanded);
+      demanded = examined.variantLabel();
+      heldRequests.holdRenditionDemand(sessionId, demanded);
+    }
+
+    // No variant switch completes with a rendition's segment (ADR 0043).
+    @Override
+    public void complete(SegmentRequest delivered) {
+      producerLifecycle.segmentDelivered(delivered);
+    }
+
+    @Override
+    public void close() {
+      heldRequests.releaseRenditionDemand(sessionId, demanded);
+    }
   }
 }

@@ -1,5 +1,7 @@
 package com.streamarr.server.fakes;
 
+import static org.awaitility.Awaitility.await;
+
 import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -10,23 +12,74 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class FakeSegmentStore implements SegmentStore {
 
+  private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
   private final Map<UUID, Map<String, byte[]>> sessions = new ConcurrentHashMap<>();
   private final Set<StoredSegment> openSegments = ConcurrentHashMap.newKeySet();
+  private final Set<String> heldReadNames = ConcurrentHashMap.newKeySet();
+  private final AtomicInteger heldReaders = new AtomicInteger();
+  private final AtomicInteger releasedReaders = new AtomicInteger();
+  private volatile CountDownLatch readRelease = new CountDownLatch(0);
 
   @Override
   public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-    return Optional.ofNullable(sessions.getOrDefault(sessionId, Map.of()).get(segmentName))
-        .map(this::opened);
+    var held = heldReadNames.contains(segmentName);
+    if (held) {
+      awaitReadRelease();
+    }
+
+    var segment =
+        Optional.ofNullable(sessions.getOrDefault(sessionId, Map.of()).get(segmentName))
+            .map(this::opened);
+    if (held) {
+      releasedReaders.incrementAndGet();
+    }
+
+    return segment;
+  }
+
+  /**
+   * Holds each read of the named segments until {@link #releaseReads}, so that racing requests have
+   * all looked for their segments before a test stores one.
+   */
+  public void holdReads(Set<String> segmentNames) {
+    readRelease = new CountDownLatch(1);
+    heldReaders.set(0);
+    releasedReaders.set(0);
+    heldReadNames.addAll(segmentNames);
+  }
+
+  public void awaitHeldReaders(int count) {
+    await().atMost(READ_TIMEOUT).until(() -> heldReaders.get() >= count);
+  }
+
+  /** Lets the held reads look, then returns once that many have found what the store holds. */
+  public void releaseReads(int count) {
+    heldReadNames.clear();
+    readRelease.countDown();
+    await().atMost(READ_TIMEOUT).until(() -> releasedReaders.get() >= count);
+  }
+
+  private void awaitReadRelease() {
+    heldReaders.incrementAndGet();
+    try {
+      readRelease.await();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   /** The segments that were opened and not yet closed. */

@@ -133,7 +133,7 @@ class SeekPriorityIT {
             .seekPriorityClock(clock)
             .build();
     coordinator = rig.coordinator();
-    publications = new MediaSegmentPublicationListener(rig.lifecycle());
+    publications = rig.mediaSegmentPublications();
 
     var mediaFiles = new FakeMediaFileRepository();
     mediaFile =

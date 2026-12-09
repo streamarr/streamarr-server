@@ -6,6 +6,7 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.AudioRenditionWakeListener;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.HardwareEncoderFailureListener;
 import com.streamarr.server.services.streaming.HeldSegmentRequests;
@@ -148,8 +149,14 @@ public class StreamingConfig {
 
   @Bean
   public MediaSegmentPublicationListener mediaSegmentPublicationListener(
-      ProducerLifecycleService producerLifecycleService) {
-    return new MediaSegmentPublicationListener(producerLifecycleService);
+      SeekPriority seekPriority) {
+    return new MediaSegmentPublicationListener(seekPriority);
+  }
+
+  @Bean
+  public AudioRenditionWakeListener audioRenditionWakeListener(
+      HeldSegmentRequests heldSegmentRequests) {
+    return new AudioRenditionWakeListener(heldSegmentRequests);
   }
 
   @Bean

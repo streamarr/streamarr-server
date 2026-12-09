@@ -12,10 +12,10 @@ import org.springframework.context.event.EventListener;
 @RequiredArgsConstructor
 public class MediaSegmentPublicationListener {
 
-  @NonNull private final ProducerLifecycleService producerLifecycle;
+  @NonNull private final SeekPriority seekPriority;
 
   @EventListener
   public void onMediaSegmentPublished(@NonNull MediaSegmentPublishedEvent event) {
-    producerLifecycle.mediaSegmentPublished(event);
+    seekPriority.mediaSegmentPublished(event);
   }
 }

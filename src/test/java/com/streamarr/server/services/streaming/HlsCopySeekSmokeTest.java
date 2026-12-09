@@ -195,6 +195,13 @@ class HlsCopySeekSmokeTest {
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
     var sessionRegistry = new InMemoryStreamSessionRegistry();
+    var seekPriority =
+        seekPriorityBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(sessionRegistry)
+            .properties(properties)
+            .build();
     var producerLifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
@@ -204,15 +211,9 @@ class HlsCopySeekSmokeTest {
             .runtimeRegistry(sessionRegistry)
             .sessionMutex(new MutexFactory<>())
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
-            .seekPriority(
-                seekPriorityBuilder()
-                    .transcodeExecutor(transcodeExecutor)
-                    .segmentStore(segmentStore)
-                    .runtimeRegistry(sessionRegistry)
-                    .properties(properties)
-                    .build())
+            .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(producerLifecycle);
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
     progressListener = new JobAttemptProgressListener(producerLifecycle);
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     coordinator =

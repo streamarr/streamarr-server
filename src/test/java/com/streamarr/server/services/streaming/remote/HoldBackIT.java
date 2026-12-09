@@ -121,7 +121,7 @@ class HoldBackIT {
             .build();
     lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
-    publicationListener = new MediaSegmentPublicationListener(lifecycle);
+    publicationListener = rig.mediaSegmentPublications();
 
     var mediaFiles = new FakeMediaFileRepository();
     mediaFile =
