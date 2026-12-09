@@ -78,6 +78,7 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
+import reactor.core.publisher.Flux;
 
 @DgsComponent
 @RequiredArgsConstructor
@@ -317,9 +318,9 @@ public class StreamingResolver {
                 invalidPlaybackId(PLAYBACK_SESSION_ID), DestroyPlaybackSessionPayload::new));
   }
 
-  // Each delivery reads the playback session as its caller, so another caller's operation
-  // receives nothing, as for an id that no playback session has (ADR 0042). Only that read's
-  // refusal ends the operation.
+  // Only the playback session's own caller registers for its notices. Any other operation stays
+  // open and holds none, so no notice can end it and tell its caller that the session exists.
+  // Each delivery reads the session as its caller again (ADR 0042), and only a refusal ends it.
   @DgsSubscription
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
@@ -330,6 +331,10 @@ public class StreamingResolver {
             .playbackSessionId(parseUuid(playbackSessionId))
             .identity(identity)
             .build();
+    if (playbackSessions.access(request).isEmpty()) {
+      return Flux.never();
+    }
+
     return finishedSubtitleExtractions
         .register(request.playbackSessionId())
         .handle(
