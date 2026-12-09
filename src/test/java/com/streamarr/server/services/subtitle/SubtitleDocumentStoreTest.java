@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -226,6 +227,29 @@ class SubtitleDocumentStoreTest {
 
     assertThat(attemptFolderPath(attempt)).doesNotExist();
     assertThat(outsideFile).hasContent("media");
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a media file folder and report no failure when an attempt writes into it after"
+          + " the listing")
+  void shouldKeepAMediaFileFolderAndReportNoFailureWhenAnAttemptWritesIntoItAfterTheListing()
+      throws IOException {
+    var file = new SubtitleAttemptFile.WebVttDocument(0);
+    write(attempt, file, WEBVTT_DOCUMENT);
+    store.deleteAttempt(attempt);
+    var failures = new ArrayList<Exception>();
+    var listed = store.storedFolders(failures::add);
+    var laterAttempt = new SubtitleAttemptFolder(mediaFileId, UUID.randomUUID());
+    write(laterAttempt, file, WEBVTT_DOCUMENT);
+
+    store.deleteEmptyMediaFileFolder(mediaFileId, failures::add);
+
+    assertThat(listed.emptyMediaFileFolders())
+        .extracting(StoredMediaFileFolder::mediaFileId)
+        .containsExactly(mediaFileId);
+    assertThat(read(laterAttempt, file)).isEqualTo(WEBVTT_DOCUMENT);
+    assertThat(failures).isEmpty();
   }
 
   private static Stream<SubtitleAttemptFile> everyKindOfFile() {
