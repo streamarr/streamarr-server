@@ -38,6 +38,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -149,12 +150,14 @@ public class PlaybackSessionService implements AutoCloseable {
       @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull PlayingChoice choice,
       @NonNull PlayingChoice choiceWhenEncoding,
-      @NonNull Optional<String> softwareEncodeCodecFamily) {
+      @NonNull Optional<String> softwareEncodeCodecFamily,
+      boolean spendsAFormatAttempt) {
 
     // Lombok builder defaults — its generated setters assign them
     @SuppressWarnings("java:S9438")
     private static class ReservedFormatAttemptBuilder {
       private Optional<String> softwareEncodeCodecFamily = Optional.empty();
+      private boolean spendsAFormatAttempt = true;
     }
   }
 
@@ -995,7 +998,8 @@ public class PlaybackSessionService implements AutoCloseable {
                 .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
                 .choice(playback.choice)
                 .choiceWhenEncoding(playback.choice)
-                .softwareEncodeCodecFamily(Optional.of(codecFamily))));
+                .softwareEncodeCodecFamily(Optional.of(codecFamily))
+                .spendsAFormatAttempt(false)));
   }
 
   // A failed HDR or 10-bit encode keeps its format out of every later format attempt, in every
@@ -1087,7 +1091,7 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.softwareEncodeCodecFamily = next.softwareEncodeCodecFamily();
     playback.lastAccessedAt = clock.instant();
     playback.current = new PlaybackFormatAttempt.Pending(childId);
-    if (next.softwareEncodeCodecFamily().isEmpty()) {
+    if (next.spendsAFormatAttempt()) {
       playback.formatAttemptCount++;
     }
 
@@ -1143,6 +1147,17 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void startFormatAttempt(FormatAttemptReservation work) {
+    startFormatAttempt(
+        work,
+        (refusedId, rejection) ->
+            failCurrent(
+                work.playback(),
+                refusedId,
+                new PlaybackSessionFailure.CreationRejected(rejection)));
+  }
+
+  private void startFormatAttempt(
+      FormatAttemptReservation work, BiConsumer<UUID, CreateStreamSessionRejection> whenRefused) {
     try {
       if (!allowsRecovery(work.playback())) {
         return;
@@ -1167,10 +1182,7 @@ public class PlaybackSessionService implements AutoCloseable {
         case Outcome.Accepted(var session) ->
             settle(work.playback(), session, next.choiceWhenEncoding());
         case Outcome.Rejected(var rejections) -> {
-          failCurrent(
-              work.playback(),
-              streamId,
-              new PlaybackSessionFailure.CreationRejected(rejections.getFirst()));
+          whenRefused.accept(streamId, rejections.getFirst());
           streamingService.destroySession(streamId);
         }
       }
