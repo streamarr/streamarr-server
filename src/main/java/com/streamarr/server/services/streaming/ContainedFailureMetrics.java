@@ -18,12 +18,14 @@ public class ContainedFailureMetrics {
   private final Counter segmentUploadDiscardFailures;
   private final Counter retentionReadFailures;
   private final Counter diskSpaceReadFailures;
+  private final Counter subtitleExtractionNoticeFailures;
 
   public ContainedFailureMetrics(@NonNull MeterRegistry meterRegistry) {
     learnedStreamEndStoreFailures = failuresOf("learned_stream_end_store", meterRegistry);
     segmentUploadDiscardFailures = failuresOf("segment_upload_discard", meterRegistry);
     retentionReadFailures = failuresOf("retention_read", meterRegistry);
     diskSpaceReadFailures = failuresOf("disk_space_read", meterRegistry);
+    subtitleExtractionNoticeFailures = failuresOf("subtitle_extraction_notice", meterRegistry);
   }
 
   private static Counter failuresOf(String operation, MeterRegistry meterRegistry) {
@@ -49,5 +51,10 @@ public class ContainedFailureMetrics {
 
   void countDiskSpaceReadFailure() {
     diskSpaceReadFailures.increment();
+  }
+
+  /** The announcer could not check a stream session for its finished subtitle extraction. */
+  void countSubtitleExtractionNoticeFailure() {
+    subtitleExtractionNoticeFailures.increment();
   }
 }
