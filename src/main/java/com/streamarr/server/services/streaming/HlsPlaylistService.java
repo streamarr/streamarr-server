@@ -201,7 +201,7 @@ public class HlsPlaylistService {
   }
 
   private static String codecs(StreamSession session, String videoCodecString) {
-    var audioCodecString = session.getTranscodeDecision().audioDecision().hlsCodecString();
+    var audioCodecString = session.getTranscodeDecision().defaultTrackAudio().hlsCodecString();
     if (audioCodecString.isEmpty()) {
       return videoCodecString;
     }

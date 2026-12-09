@@ -741,6 +741,30 @@ class AudioRenditionDecisionTest {
     assertThat(playlist).contains("CHANNELS=\"6\"").doesNotContain("CHANNELS=\"8\"");
   }
 
+  // An AAC encode is AAC-LC whatever the copied track's profile.
+  @Test
+  @DisplayName(
+      "Should advertise the codec of the default track's encode when its copied HE-AAC default track"
+          + " ends a segment or more before the video")
+  void shouldAdvertiseTheCodecOfTheDefaultTracksEncodeWhenItsCopiedHeAacDefaultTrackEndsEarly() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("aac", STEREO)
+                        .codecString(Optional.of("mp4a.40.5"))
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    track("fre", "aac", STEREO).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring()));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, "t");
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.encoded(1, "aac", 2), Delivered.copied(2, "aac", 2));
+    assertThat(playlist).contains(",mp4a.40.2\"").doesNotContain("mp4a.40.5");
+  }
+
   @Test
   @DisplayName(
       "Should list a track as a replacement audio track when it ends a segment or more after both"
