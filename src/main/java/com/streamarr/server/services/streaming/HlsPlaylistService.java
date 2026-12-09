@@ -291,6 +291,7 @@ public class HlsPlaylistService {
     if (tag.defaultTrack()) {
       sb.append(",DEFAULT=YES");
     }
+
     sb.append(",AUTOSELECT=").append(tag.autoSelect() ? "YES" : "NO");
     appendCharacteristics(sb, tag.characteristics());
     sb.append(",CHANNELS=\"").append(tag.channels()).append("\"");
