@@ -323,7 +323,7 @@ class SubtitleExtractionInputsReaderTest {
           + " file's name carries its replacement characters")
   void shouldListNoSubtitleFileWhenTheMediaFilesNameIsNotValidUtf8() throws IOException {
     var mediaFile = Files.writeString(Path.of(URI.create(folder.toUri() + "Movie%FF.mkv")), CUE);
-    write("Movie\uFFFD.en.srt");
+    Files.writeString(Path.of(URI.create(folder.toUri() + "Movie%EF%BF%BD.en.srt")), CUE);
     outcomes.publish(probedWith(mediaFileId, SNAPSHOT));
 
     var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
