@@ -36,6 +36,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -611,7 +612,14 @@ class AudioRenditionBandwidthTest {
 
   // The 1080p variant at 5,000,000 b/s and the 720p variant at 3,000,000 b/s.
   private static StreamSession encodedLadder(AudioRendition... renditions) {
+    var source = StreamSessionFixture.defaultProbeBuilder();
+    var streams =
+        Stream.concat(
+                Stream.of(ProbeFixture.videoStreamBuilder(source.build()).build()),
+                Arrays.stream(renditions).map(AudioRenditionBandwidthTest::probedTrackOf))
+            .toList();
     return StreamSessionFixture.abrSessionBuilder()
+        .mediaProbe(source.streams(streams).build())
         .transcodeDecision(
             withRenditions(StreamSessionFixture.fullTranscodeDecision("h264"), renditions))
         .build();
@@ -626,6 +634,15 @@ class AudioRenditionBandwidthTest {
                 .renditions(List.of(renditions))
                 .replacementAudioTrackStreamIndexes(List.of())
                 .build())
+        .build();
+  }
+
+  private static StreamInfo probedTrackOf(AudioRendition rendition) {
+    var decision = rendition.decision();
+    return ProbeFixture.audioStreamBuilder(decision.codec())
+        .index(rendition.streamIndex())
+        .channels(OptionalInt.of(decision.channels()))
+        .bitrate(OptionalLong.of(decision.bitrate()))
         .build();
   }
 

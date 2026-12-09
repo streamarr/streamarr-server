@@ -265,6 +265,25 @@ public class StreamController {
         sessionId, variantLabel, SegmentNames.storedSegmentName(variantLabel, segmentName));
   }
 
+  @GetMapping("/{sessionId}/audio/{streamIndex}/stream.m3u8")
+  @ApiResponse(responseCode = "200")
+  @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
+  @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
+  public ResponseEntity<String> getAudioRenditionPlaylist(
+      @PathVariable UUID sessionId, @PathVariable int streamIndex) {
+    var session =
+        findSession(sessionId)
+            .filter(found -> found.getTranscodeDecision().deliversAudioRendition(streamIndex));
+    if (session.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    var playlist = playlistService.generateAudioRenditionPlaylist(session.get(), playbackToken());
+
+    return ResponseEntity.ok().contentType(HLS_MEDIA_TYPE).body(playlist);
+  }
+
   @GetMapping("/{sessionId}/audio/{streamIndex}/" + SegmentNames.INITIALIZATION_SEGMENT_NAME)
   @ApiResponse(
       responseCode = "200",

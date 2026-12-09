@@ -20,4 +20,26 @@ public final class AudioTrackMarks {
   public static boolean isNamedMusicAndEffects(@NonNull StreamInfo stream) {
     return WrittenNames.writtenName(stream).filter(WrittenNames::isMusicAndEffects).isPresent();
   }
+
+  /**
+   * The music and effects mark: the clean-effects disposition, or the written name's word when no
+   * disposition marks the track (ADR 0114).
+   */
+  public static boolean isMusicAndEffects(@NonNull StreamInfo stream) {
+    return stream.audioProperties().filter(AudioStreamProperties::cleanEffects).isPresent()
+        || (!hasMarkingDisposition(stream) && isNamedMusicAndEffects(stream));
+  }
+
+  /** Whether a disposition marks the track, so that no word of its written name does (ADR 0114). */
+  public static boolean hasMarkingDisposition(@NonNull StreamInfo stream) {
+    return stream.comment().orElse(false)
+        || stream
+            .audioProperties()
+            .filter(
+                properties ->
+                    properties.visualImpaired()
+                        || properties.descriptions()
+                        || properties.cleanEffects())
+            .isPresent();
+  }
 }
