@@ -279,7 +279,9 @@ class MediaProbeTest {
         "English (Forced)",
         "FORCED SUBS",
         "Signs-forced",
-        "Songs Non-Forced, Signs Forced"
+        "Songs Non-Forced, Signs Forced",
+        "Piano Forced",
+        "Not Signs, Forced"
       })
   @DisplayName("Should find a forced image subtitle when only its title says forced")
   void shouldFindAForcedImageSubtitleWhenOnlyItsTitleSaysForced(String title) {
@@ -297,6 +299,9 @@ class MediaProbeTest {
         "Not Forced",
         "English (NOT-FORCED)",
         "No Forced",
+        "Non\u00A0Forced",
+        "Non\u2010Forced",
+        "not\tforced",
         "Reinforced",
         "Forcedly",
         "Unforced"

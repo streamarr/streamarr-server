@@ -30,7 +30,7 @@ final class WrittenNames {
   private static final Pattern FORCED = Pattern.compile("\\bforced\\b", MARK_FLAGS);
 
   private static final Pattern NEGATED_FORCED =
-      Pattern.compile("\\b(?:no|non|not)[ -]+forced\\b", MARK_FLAGS);
+      Pattern.compile("\\b(?:no|non|not)[\\s\\p{Pd}]+forced\\b", MARK_FLAGS);
 
   private WrittenNames() {}
 
