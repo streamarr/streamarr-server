@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -82,7 +83,7 @@ class UnmeasuredCopyStartTest {
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .languagePreferences((_, _) -> List.of())
-            .subtitleRenditions((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
     probeResults.setDefaultProbe(defaultProbeBuilder().build());
     file =

@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -28,7 +29,6 @@ import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -130,7 +130,7 @@ class TranscodeLimitRaceTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
-            .subtitleRenditions((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
   }
 

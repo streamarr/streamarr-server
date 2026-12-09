@@ -20,6 +20,7 @@ import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.task.ProbePublication;
@@ -568,7 +569,7 @@ class WorkerPlaybackRecoveryIT {
               .producerLifecycle(lifecycle.lifecycle())
               .deliveryCoordinator(delivery)
               .unservedSegments(lifecycle.unservedSegments())
-              .subtitleRenditions((_, _) -> List.of())
+              .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
               .build();
       sessions =
           PlaybackSessionService.builder()

@@ -36,6 +36,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
@@ -1146,7 +1147,7 @@ class HdrFormatRecoveryTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
-        .subtitleRenditions((_, _) -> List.of())
+        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build();
   }
 

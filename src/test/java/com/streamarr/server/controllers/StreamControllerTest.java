@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -594,7 +595,7 @@ class StreamControllerTest {
     streamingService.setSession(
         directPlaySessionBuilder()
             .sessionId(SESSION_ID)
-            .subtitleRenditions(List.of(subtitleRendition(UUID.randomUUID())))
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(subtitleRendition())))
             .build());
 
     mockMvc
@@ -608,7 +609,7 @@ class StreamControllerTest {
     var session =
         defaultSessionBuilder()
             .sessionId(SESSION_ID)
-            .subtitleRenditions(List.of(subtitleRendition(attemptId)))
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(subtitleRendition())))
             .build();
     var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
     try (var output =
@@ -623,12 +624,11 @@ class StreamControllerTest {
     return session;
   }
 
-  private static SubtitleRendition subtitleRendition(UUID attemptId) {
+  private static SubtitleRendition subtitleRendition() {
     return SubtitleRendition.builder()
         .trackNumber(0)
         .name(new RenditionName("French", Set.of()))
         .languageTag(Optional.of("fr"))
-        .attemptId(attemptId)
         .build();
   }
 

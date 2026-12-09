@@ -32,6 +32,7 @@ import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -195,7 +196,7 @@ class HdrStreamCopySmokeTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .languagePreferences(noLanguagePreferences())
-            .subtitleRenditions((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
     playlistService = new HlsPlaylistService(properties);
   }

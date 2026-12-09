@@ -18,6 +18,7 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
@@ -386,7 +387,7 @@ class AdversarialPlaybackTest {
           .producerLifecycle(rig.lifecycle())
           .deliveryCoordinator(rig.coordinator())
           .unservedSegments(rig.unservedSegments())
-          .subtitleRenditions((_, _) -> List.of())
+          .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
           .build();
     }
   }

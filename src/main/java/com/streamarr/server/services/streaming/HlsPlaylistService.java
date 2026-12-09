@@ -62,7 +62,7 @@ public class HlsPlaylistService {
     if (hasAudio) {
       appendAudioRendition(sb, audio.channels());
     }
-    appendSubtitleRenditions(sb, session.getSubtitleRenditions(), token);
+    appendSubtitleRenditions(sb, session.getSubtitles().renditions(), token);
 
     // Only a copy runs without a ladder. It keeps the source's video bitrate, the displayed source
     // dimensions and, when it is known, the source's frame rate.
@@ -243,7 +243,7 @@ public class HlsPlaylistService {
   }
 
   private static void appendSubtitleGroupReference(StringBuilder sb, StreamSession session) {
-    if (!session.getSubtitleRenditions().isEmpty()) {
+    if (!session.getSubtitles().renditions().isEmpty()) {
       sb.append(",SUBTITLES=\"").append(SUBTITLES_GROUP_ID).append("\"");
     }
   }

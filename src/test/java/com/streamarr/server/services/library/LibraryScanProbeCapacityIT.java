@@ -16,6 +16,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -226,7 +227,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
-            .subtitleRenditions((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
     return streamingService.createSession(

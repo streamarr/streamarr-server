@@ -30,6 +30,7 @@ import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
@@ -510,7 +511,7 @@ class EarlyEndBesideOtherAudioTracksTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
-        .subtitleRenditions((_, _) -> List.of())
+        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build();
   }
 

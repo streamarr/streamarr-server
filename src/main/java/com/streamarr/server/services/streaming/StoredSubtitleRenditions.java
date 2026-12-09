@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.RenditionNames;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
@@ -30,12 +31,14 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
   private final SubtitleExtractionReader extractions;
 
   @Override
-  public List<SubtitleRendition> renditionsOf(UUID mediaFileId, MediaProbe probe) {
+  public StreamSessionSubtitles subtitlesOf(UUID mediaFileId, MediaProbe probe) {
     return probe
         .sourceSnapshot()
         .flatMap(snapshot -> extractions.findCurrent(mediaFileId, snapshot))
-        .map(extraction -> renditionsOf(extraction, probe))
-        .orElse(List.of());
+        .map(
+            extraction ->
+                StreamSessionSubtitles.of(extraction.attemptId(), renditionsOf(extraction, probe)))
+        .orElseGet(StreamSessionSubtitles::none);
   }
 
   private List<SubtitleRendition> renditionsOf(SubtitleExtraction extraction, MediaProbe probe) {
@@ -46,7 +49,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     var kept = keptTracks(results, probe);
     var names = RenditionNames.forSubtitleTracks(kept.stream().map(KeptTrack::stream).toList());
     return IntStream.range(0, kept.size())
-        .mapToObj(index -> renditionOf(kept.get(index), names.get(index), extraction.attemptId()))
+        .mapToObj(index -> renditionOf(kept.get(index), names.get(index)))
         .toList();
   }
 
@@ -70,13 +73,12 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
         .findFirst();
   }
 
-  private static SubtitleRendition renditionOf(KeptTrack kept, RenditionName name, UUID attemptId) {
+  private static SubtitleRendition renditionOf(KeptTrack kept, RenditionName name) {
     return SubtitleRendition.builder()
         .trackNumber(kept.track().trackNumber())
         .name(name)
         .languageTag(kept.track().languageTag())
         .forced(kept.stream().isForced())
-        .attemptId(attemptId)
         .build();
   }
 

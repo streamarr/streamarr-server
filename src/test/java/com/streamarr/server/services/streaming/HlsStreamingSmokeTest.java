@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -187,7 +188,7 @@ class HlsStreamingSmokeTest {
                     .unservedSegments(unservedSegments)
                     .build())
             .unservedSegments(unservedSegments)
-            .subtitleRenditions((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
 
     playlistService = new HlsPlaylistService(properties);

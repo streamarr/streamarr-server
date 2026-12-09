@@ -229,7 +229,7 @@ public class HlsStreamingService implements StreamingService {
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
-            .subtitleRenditions(subtitleRenditions.renditionsOf(mediaFileId, rankedProbe))
+            .subtitles(subtitleRenditions.subtitlesOf(mediaFileId, rankedProbe))
             .startPosition(command.startPosition().orElse(null))
             .createdAt(now)
             .build();

@@ -1,17 +1,16 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.SubtitleRendition;
-import java.util.List;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import java.util.UUID;
 
-/** The subtitle renditions that an HLS stream session of a media file serves. */
+/** The subtitle extraction attempt that an HLS stream session of a media file reads. */
 @FunctionalInterface
 public interface SubtitleRenditionSource {
 
   /**
-   * One rendition for each extracted track of the media file's subtitle extraction of the probe's
-   * source snapshot, in track order. Empty while no such extraction is stored.
+   * The media file's subtitle extraction of the probe's source snapshot, with one rendition for
+   * each extracted track in track order. No attempt while no such extraction is stored.
    */
-  List<SubtitleRendition> renditionsOf(UUID mediaFileId, MediaProbe probe);
+  StreamSessionSubtitles subtitlesOf(UUID mediaFileId, MediaProbe probe);
 }

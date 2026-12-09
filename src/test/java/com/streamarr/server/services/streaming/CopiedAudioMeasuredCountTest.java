@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -540,7 +541,7 @@ class CopiedAudioMeasuredCountTest {
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
         .languagePreferences((_, _) -> List.of())
-        .subtitleRenditions((_, _) -> List.of())
+        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build();
   }
 }

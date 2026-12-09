@@ -1,7 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
 import java.util.Optional;
-import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -14,5 +13,4 @@ public record SubtitleRendition(
     int trackNumber,
     @NonNull RenditionName name,
     @NonNull Optional<String> languageTag,
-    boolean forced,
-    @NonNull UUID attemptId) {}
+    boolean forced) {}

@@ -66,8 +66,9 @@ public class StreamSession {
 
   @Builder.Default private final List<QualityVariant> variants = Collections.emptyList();
 
-  /** The text subtitle tracks that an HLS stream session serves as WebVTT renditions. */
-  @NonNull @Builder.Default private final List<SubtitleRendition> subtitleRenditions = List.of();
+  /** The subtitle extraction attempt that an HLS stream session reads, and its renditions. */
+  @NonNull @Builder.Default
+  private final StreamSessionSubtitles subtitles = StreamSessionSubtitles.none();
 
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
@@ -213,7 +214,7 @@ public class StreamSession {
 
   /** The stream session's subtitle rendition of the track with this number, if it serves one. */
   public Optional<SubtitleRendition> findSubtitleRendition(int trackNumber) {
-    return subtitleRenditions.stream()
+    return subtitles.renditions().stream()
         .filter(rendition -> rendition.trackNumber() == trackNumber)
         .findFirst();
   }

@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ExactSegmentStarts;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -157,7 +158,7 @@ class RemoteFormatFailureIT {
               .deliveryCoordinator(rig.streaming.coordinator())
               .unservedSegments(rig.streaming.unservedSegments())
               .segmentStore(rig.segments)
-              .subtitleRenditions((_, _) -> List.of())
+              .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
               .build();
 
       service.destroySession(rig.session.getSessionId());

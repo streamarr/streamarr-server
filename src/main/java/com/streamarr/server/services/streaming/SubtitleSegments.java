@@ -44,7 +44,9 @@ public class SubtitleSegments {
     }
 
     // The session reads the WebVTT document of the attempt it started with, never a later one.
-    var folder = new SubtitleAttemptFolder(session.getMediaFileId(), rendition.get().attemptId());
+    var folder =
+        new SubtitleAttemptFolder(
+            session.getMediaFileId(), session.getSubtitles().attemptId().orElseThrow());
     return documents
         .open(folder, new SubtitleAttemptFile.WebVttDocument(trackNumber))
         .map(stream -> cut(stream, timeline, index));

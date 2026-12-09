@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.WebVttDocument;
 import com.streamarr.server.fixtures.ProbeFixture;
@@ -95,7 +96,11 @@ class SubtitleSegmentsTest {
   void shouldCutEachWebVttSegmentOverItsMediaSegmentsIntervalWhenThePlayerReadsIt(
       SegmentCase segmentCase) {
     var attemptId = UUID.randomUUID();
-    var session = segmentCase.session().subtitleRenditions(List.of(rendition(attemptId))).build();
+    var session =
+        segmentCase
+            .session()
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
+            .build();
     writeDocument(session, attemptId, DOCUMENT);
     var intervals = segmentCase.intervals();
 
@@ -132,7 +137,10 @@ class SubtitleSegmentsTest {
   @DisplayName("Should cut no segment when the session has no rendition of the track")
   void shouldCutNoSegmentWhenTheSessionHasNoRenditionOfTheTrack() {
     var attemptId = UUID.randomUUID();
-    var session = copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(attemptId))).build();
+    var session =
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
+            .build();
     writeDocument(session, attemptId, DOCUMENT);
 
     assertThat(segments.segment(session, TRACK + 1, 0)).isEmpty();
@@ -142,7 +150,10 @@ class SubtitleSegmentsTest {
   @DisplayName("Should cut no segment when the index lies past the session's last media segment")
   void shouldCutNoSegmentWhenTheIndexLiesPastTheSessionsLastMediaSegment() {
     var attemptId = UUID.randomUUID();
-    var session = copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(attemptId))).build();
+    var session =
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
+            .build();
     writeDocument(session, attemptId, DOCUMENT);
 
     assertThat(segments.segment(session, TRACK, 2)).isPresent();
@@ -153,7 +164,9 @@ class SubtitleSegmentsTest {
   @DisplayName("Should cut no segment when the rendition's WebVTT document is missing")
   void shouldCutNoSegmentWhenTheRenditionsWebVttDocumentIsMissing() {
     var session =
-        copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(UUID.randomUUID()))).build();
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(rendition())))
+            .build();
 
     assertThat(segments.segment(session, TRACK, 0)).isEmpty();
   }
@@ -166,7 +179,9 @@ class SubtitleSegmentsTest {
     var sessionAttempt = UUID.randomUUID();
     var laterAttempt = UUID.randomUUID();
     var session =
-        copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition(sessionAttempt))).build();
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(sessionAttempt, List.of(rendition())))
+            .build();
     writeDocument(session, sessionAttempt, cueSaying("Read by the session's attempt"));
     writeDocument(session, laterAttempt, cueSaying("Read by a later attempt"));
 
@@ -189,12 +204,11 @@ class SubtitleSegmentsTest {
             .build());
   }
 
-  private static SubtitleRendition rendition(UUID attemptId) {
+  private static SubtitleRendition rendition() {
     return SubtitleRendition.builder()
         .trackNumber(TRACK)
         .name(new RenditionName("English", Set.of()))
         .languageTag(Optional.of("en"))
-        .attemptId(attemptId)
         .build();
   }
 

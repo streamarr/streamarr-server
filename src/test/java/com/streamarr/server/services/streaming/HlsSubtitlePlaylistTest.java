@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.RenditionCharacteristic;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
@@ -58,7 +59,9 @@ class HlsSubtitlePlaylistTest {
   @DisplayName("Should write each attribute of a subtitle rendition when the group lists it")
   void shouldWriteEachAttributeOfASubtitleRenditionWhenTheGroupListsIt(RenditionCase rendition) {
     var session =
-        copyOfUnevenKeyframes().subtitleRenditions(List.of(rendition.rendition())).build();
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(rendition.rendition())))
+            .build();
 
     var multivariant = service.generateMultivariantPlaylist(session, TOKEN);
 
@@ -119,7 +122,10 @@ class HlsSubtitlePlaylistTest {
       StreamSession.StreamSessionBuilder session) {
     var multivariant =
         service.generateMultivariantPlaylist(
-            session.subtitleRenditions(twoRenditions()).build(), TOKEN);
+            session
+                .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), twoRenditions()))
+                .build(),
+            TOKEN);
 
     assertThat(multivariant.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")))
         .isNotEmpty()
@@ -149,7 +155,11 @@ class HlsSubtitlePlaylistTest {
           + " follows the session")
   void shouldListTheVideosSegmentDurationsAndTargetDurationWhenASubtitlePlaylistFollowsTheSession(
       PlaylistCase playlistCase) {
-    var session = playlistCase.session().subtitleRenditions(twoRenditions()).build();
+    var session =
+        playlistCase
+            .session()
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), twoRenditions()))
+            .build();
     var video = service.generateMediaPlaylist(session, playlistCase.videoVariant(), TOKEN);
 
     var subtitles = service.generateSubtitlePlaylist(session, TOKEN);
@@ -186,7 +196,10 @@ class HlsSubtitlePlaylistTest {
       "Should point each segment at its WebVTT segment without an initialization segment when the"
           + " subtitle playlist lists it")
   void shouldPointEachSegmentAtItsWebVttSegmentWhenTheSubtitlePlaylistListsIt() {
-    var session = copyOfUnevenKeyframes().subtitleRenditions(twoRenditions()).build();
+    var session =
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), twoRenditions()))
+            .build();
 
     var subtitles = service.generateSubtitlePlaylist(session, TOKEN);
 
@@ -222,8 +235,7 @@ class HlsSubtitlePlaylistTest {
     return SubtitleRendition.builder()
         .trackNumber(trackNumber)
         .name(new RenditionName(name, Set.of()))
-        .languageTag(Optional.empty())
-        .attemptId(UUID.randomUUID());
+        .languageTag(Optional.empty());
   }
 
   // The attributes that every subtitle rendition carries, then these, by name.
