@@ -41,10 +41,9 @@ public class CredentialAttemptGate {
   }
 
   /**
-   * Reserves an attempt, runs the verifier after the reservation transaction ends, and journals the
-   * outcome: SUCCEEDED when it returns, FAILED when it throws a {@link
-   * CredentialVerificationException}, and left pending — abandoned after five minutes (ADR 0028) —
-   * when it fails for any other reason.
+   * Reserves an attempt, verifies after the reservation commits, and journals SUCCEEDED, or FAILED
+   * on a {@link CredentialVerificationException}. Any other failure leaves it pending until
+   * abandoned (ADR 0028).
    */
   public <T> T attempt(CredentialAttemptMetadata metadata, Supplier<T> verification) {
     var reservation = reserve(metadata);

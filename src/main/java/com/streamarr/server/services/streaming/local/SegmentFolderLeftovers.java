@@ -35,13 +35,9 @@ public class SegmentFolderLeftovers {
   @NonNull private final Path segmentFolder;
 
   /**
-   * Deletes the leftovers. Call it before the folder's segment store exists, so that the folder
-   * holds nothing of a running store.
-   *
-   * <p>It deletes only in a folder that carries its mark, and it marks only a folder that holds no
-   * other entry. A folder that held something else first therefore keeps everything. The mark holds
-   * the path of the folder that it marks, so a mark that was copied into another folder marks
-   * nothing there. It never throws: what it cannot delete stays.
+   * Deletes the leftovers; call it before the folder's segment store exists. It deletes only in a
+   * folder carrying a mark that names its own path, and marks only an empty folder, so a folder
+   * that held something else keeps everything. It never throws: what it cannot delete stays.
    */
   public void delete() {
     try {

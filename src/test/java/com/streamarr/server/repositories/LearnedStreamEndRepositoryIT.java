@@ -102,10 +102,8 @@ class LearnedStreamEndRepositoryIT extends AbstractIntegrationTest
     return probeOutcomes.publishKeyframePacketScan(packetScan(mediaFileId, snapshot, streamEnds));
   }
 
-  // A probe publication locks the media file's row and then replaces the file's outcome row. A
-  // scan publication that wrote the outcome row before it took the media file's row lock would
-  // wait for that lock while the probe publication waits for the outcome row, and PostgreSQL
-  // would end one of the two as a deadlock.
+  // A scan publication that wrote the outcome row before taking the media file's row lock would
+  // deadlock with a probe publication, which takes that lock and then replaces the outcome row.
   @Test
   @DisplayName(
       "Should let a probe publication replace the outcome when a keyframe packet scan publishes its"

@@ -78,11 +78,9 @@ enum QualityTier {
   }
 
   /**
-   * The playback choices that a source offers a client capability declaration, in the order that a
-   * quality control lists them: Original, Auto, then the fixed quality of each tier that the ladder
-   * offers for the source, largest first. A fixed quality larger than the source would not enlarge
-   * it, and one whose box no capability entry reaches would play a smaller tier's picture, so both
-   * are left out (ADR 0050).
+   * The playback choices a source offers a declaration, in quality-control order: Original, Auto,
+   * then each offered tier's fixed quality, largest first, leaving out tiers larger than the source
+   * or whose box no capability entry reaches (ADR 0050).
    */
   static List<VideoQuality> offeredChoicesFor(
       @NonNull MediaProbe source, @NonNull ClientCapabilityDeclaration declaration) {
@@ -97,13 +95,9 @@ enum QualityTier {
     return List.copyOf(choices);
   }
 
-  // A copy plays the source's own picture, so it reaches the tier when the source fits the tier's
-  // box. The keyframe check is left out: it refuses few sources, and the encode that replaces a
-  // refused copy of the source's own tier usually reaches it too. An encode reaches the tier when
-  // one capability entry fits the tier's picture, in the codec family and a format that the encode
-  // can take at its fastest frame rate with HDR permitted or with the viewer's SDR choice, without
-  // shrinking it into a smaller tier's box. The workers connected now do not count, because the
-  // offered choices last for the whole playback session.
+  // A copy reaches the tier when the source fits its box; the keyframe check is left out, as it
+  // refuses few sources and the encode replacing such a copy usually reaches the tier too.
+  // Connected workers do not count, because the offered choices last the whole playback session.
   private boolean isReachedIn(MediaProbe source, ClientCapabilityDeclaration declaration) {
     var picture = source.displayedSize();
     if (picture.fitsWithinEitherOrientation(box)

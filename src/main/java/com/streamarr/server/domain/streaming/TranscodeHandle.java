@@ -6,11 +6,9 @@ import java.util.UUID;
 import lombok.NonNull;
 
 /**
- * One producer run for a variant. The {@code attemptId} identifies the run the handle was minted
- * for and survives status transitions, so a handle observed later can be matched against the
- * attempt that produced it. {@code processId} is present only for a producer running as a local OS
- * process; a remote dispatch has none. {@code encoder} is the worker-verified encoder that the
- * accepting worker advertises for the run's codec family; it is absent for a copy.
+ * One producer run for a variant. {@code attemptId} survives status transitions, so a handle seen
+ * later matches the attempt that produced it. Only a local OS process has a {@code processId}, and
+ * a copy has no {@code encoder}.
  */
 public record TranscodeHandle(
     @NonNull OptionalLong processId,

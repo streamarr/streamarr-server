@@ -15,13 +15,8 @@ public final class CursorSortValues {
   private CursorSortValues() {}
 
   /**
-   * Reads an instant a client sent back. Upper bounds are PostgreSQL's timestamptz limit. Entities
-   * read dates through java.sql types, which use the Julian calendar before the 1582 Gregorian
-   * cutover, so earlier values cannot round-trip; no stored value is that early. PostgreSQL stores
-   * microseconds and rounds finer values when binding them, which would move the position.
-   *
-   * @throws IllegalArgumentException when the text is not a stored-precision instant inside that
-   *     range
+   * Reads an instant a client sent back, within PostgreSQL's timestamptz range from the Gregorian
+   * cutover and at microsecond precision, since a finer value would move the position when bound.
    */
   public static Instant readInstant(String text) {
     var instant = Instant.parse(text);

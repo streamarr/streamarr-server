@@ -11,10 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Normalizes a path to the names that its file system stores, so a folder that the server stores
- * and compares has one form. Where the file system ignores letter case or Unicode normalization,
- * each name becomes the stored name. Dot segments are removed by the path text, and symbolic links
- * stay unresolved. Where the file system gives no file key, as on Windows, the names stay as given.
+ * Normalizes a path to the names its file system stores, where it ignores case or Unicode
+ * normalization, so a stored folder has one form. Symbolic links stay unresolved.
  */
 public final class FilepathNameNormalizer {
 
@@ -34,10 +32,9 @@ public final class FilepathNameNormalizer {
     return normalized;
   }
 
-  // The JDK replaces names with the stored names only on macOS and Windows, and a Linux file system
-  // that ignores letter case answers to any spelling. So the given name is looked up among its
-  // folder's entries, and otherwise the one entry with the same file key is taken. A file key that
-  // several names share, as hard links do, names no single entry.
+  // The JDK stores names only on macOS and Windows, and a case-insensitive Linux file system
+  // answers to any spelling, so the entry with the same file key is taken. A key that several names
+  // share, as hard links do, names no single entry.
   private static Path storedEntry(Path folder, Path name) throws IOException {
     var given = folder.resolve(name);
     var key = fileKeyOf(given);

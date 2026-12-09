@@ -50,10 +50,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The row-lock races around a share's lifecycle, driven deterministically: a side connection holds
- * the row the racing request needs, {@code pg_stat_activity} confirms the request is blocked, the
- * competitor runs, the row is released, and the final state is asserted — no sleeps, no polling for
- * the outcome.
+ * Parks each racing request on a row a side connection holds, confirmed through {@code
+ * pg_stat_activity}, then runs the competitor and releases the row.
  */
 @Tag("IntegrationTest")
 @DisplayName("Profile Sharing Race Integration Tests")

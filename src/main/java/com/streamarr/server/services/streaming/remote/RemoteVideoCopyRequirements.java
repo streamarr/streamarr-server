@@ -7,10 +7,9 @@ import com.streamarr.transcode.v1.VideoMode;
 import java.util.Optional;
 import java.util.Set;
 
-// A worker that predates a copy feature refuses a copy that sets output_dynamic_range, and it
-// ignores
-// the other planned-output fields and would deliver the copy unchanged. Each such copy therefore
-// goes only to a worker that lists every feature it needs (ADR 0013, ADR 0036).
+// A worker predating a copy feature refuses a copy that sets output_dynamic_range and ignores the
+// other planned-output fields, delivering the copy unchanged, so each such copy goes only to a
+// worker listing every feature it needs (ADR 0013, ADR 0036).
 final class RemoteVideoCopyRequirements {
 
   private RemoteVideoCopyRequirements() {}

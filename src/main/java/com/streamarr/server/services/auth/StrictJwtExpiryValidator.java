@@ -7,15 +7,9 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Rejects tokens without an expiry and tokens at or past it, with zero leeway: a token is valid
- * only while {@code now < exp}. RFC 7519 §4.1.4 makes {@code exp} optional; Streamarr makes it
- * mandatory because access-token expiry is the outer bound of the revocation model — the default
- * timestamp validator's clock skew and missing-{@code exp} tolerance would silently extend it.
- *
- * <p>The failure descriptions determine the client error: {@code RestAuthenticationEntryPoint} maps
- * descriptions containing the substring "expired" (case-insensitive) to EXPIRED_TOKEN
- * (refresh-and-retry) and everything else to INVALID_TOKEN (route to login), so only the
- * past-expiry failure — here or in any other validator in the chain — may contain that substring.
+ * Requires {@code exp} and allows no leeway, because access-token expiry bounds revocation. Only a
+ * past-expiry failure in the chain may contain "expired": RestAuthenticationEntryPoint maps it to
+ * EXPIRED_TOKEN, and every other failure to INVALID_TOKEN.
  */
 public class StrictJwtExpiryValidator implements OAuth2TokenValidator<Jwt> {
 

@@ -65,9 +65,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Playback of Dolby Vision profiles 5 and 10.0, which have no compatible base, through the real
- * transcode decision and playlist (ADR 0013). A client that declares the profile at or above the
- * copy's level receives the copy under its Dolby Vision sample entry, dvh1 for profile 5 and dav1
- * for 10.0, when a connected worker writes that entry. Every other client receives an encode.
+ * transcode decision and playlist (ADR 0013): a copy under dvh1 or dav1 needs a declaring client
+ * and a worker writing that entry, and every other client receives an encode.
  */
 @Tag("UnitTest")
 @DisplayName("Dolby Vision Without A Compatible Base Tests")
@@ -227,11 +226,9 @@ class DolbyVisionWithoutACompatibleBaseTest {
                         client, VideoQuality.ORIGINAL, VideoQuality.AUTO, startedWithEncode)));
   }
 
-  // #401 and ADR 0052: profiles 5 and 10.0 have no compatible base that a stripped copy could
-  // play, so with the default budget of four an encode replaces a rejected Dolby Vision copy as the
-  // second format attempt. Original's encode plays in Auto, and a fixed quality keeps its choice.
-  // That encode names COPY_FAILED, not DOLBY_VISION_COPY_FAILED, because no stripped copy was
-  // possible.
+  // #401 and ADR 0052: profiles 5 and 10.0 have no base a stripped copy could play, so an encode
+  // replaces a rejected copy as the second format attempt, naming COPY_FAILED rather than
+  // DOLBY_VISION_COPY_FAILED. Original's encode plays in Auto; a fixed quality keeps its choice.
   @ParameterizedTest(name = "{0} in {1}")
   @MethodSource("rejectedDolbyVisionCopies")
   @DisplayName(

@@ -6,23 +6,14 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProbeVersion {
 
-  // Version 3 adds the chosen video stream's keyframe positions. Version 4 adds the dynamic range
-  // facts of streamarr/streamarr-server#501 and the other facts that ADR 0032 lists for version 4.
-  // Version 5 adds the frame facts below. Version 6 adds the video and audio bitrates that the
-  // worker reads from a Matroska file's trusted statistics tags, and whether a copy of an H.264 or
-  // HEVC video stream keeps every packet's bytes. Version 7 adds the audio facts and the source
-  // facts below. Version 8 adds the maximum frame rate and the RPU facts below. Version 9 adds the
-  // scanned stream ends below. Each version includes the facts of every earlier version. Version 2
-  // is unused. V097 deleted every result before version 4; an earlier result stays playable until
+  // Each version adds facts to every earlier version's; docs/architecture.adoc lists them. Version
+  // 2 is unused. V097 deleted every result before version 4; an earlier result stays playable until
   // the re-scan stores the file's current result.
   public static final int CURRENT = 9;
 
-  // The first probe version whose keyframe positions count from the current media time zero, the
-  // container start time that the probe reads (ADR 0032). Every version from this one through
-  // CURRENT places media time zero at the same instant, so the positions that a keyframe packet
-  // scan read under one of them stay valid under the others. A probe version that moves media time
-  // zero takes this constant, and the server then drops the positions that an earlier version's
-  // scan read. Version 3 is the first to report keyframe positions.
+  // Every version from this one through CURRENT counts keyframe positions from the same media time
+  // zero (ADR 0032), so scanned positions stay valid across them. A version that moves media time
+  // zero takes this constant, and the positions earlier versions' scans read are dropped.
   public static final int FIRST_ON_CURRENT_KEYFRAME_TIMELINE = 3;
 
   public static final int FIRST_TO_REPORT_CHAPTERS = 4;

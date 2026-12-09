@@ -58,10 +58,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Real-FFmpeg proof that a stream copy seeks to the keyframe that opens the requested segment. A
- * replacement attempt must deliver the same video samples as the attempt that copied the source
- * from its start, also when its segment merges slots without a keyframe (ADR 0037). A copy whose
- * audio runs on long after its video keeps its producer while it copies that audio.
+ * Real-FFmpeg proof that a stream copy seeks to the keyframe opening the requested segment, a
+ * replacement delivering the same video samples even across merged slots (ADR 0093), and that a
+ * copy whose audio long outlasts its video keeps its producer while copying that audio.
  */
 @Tag("SmokeTest")
 @DisplayName("HLS Stream Copy Seek Smoke Tests")
@@ -79,11 +78,9 @@ class HlsCopySeekSmokeTest {
           List.of("-force_key_frames", "0,7.5,13,20.5,26,31"),
           List.of("-f", "matroska"));
 
-  // 4 fps with two B-frames: each keyframe decodes 0.5 s before it presents. The keyframe that
-  // opens segment 2 presents at 12 s, on the boundary, and decodes at 11.5 s. A seek to 12 s
-  // reads past it. An MPEG-TS source would copy only once the probe stores its start time
-  // correction (ADR 0037, segment list), so the stream goes into Matroska, whose demuxer also
-  // seeks by decode time.
+  // 4 fps with two B-frames: each keyframe decodes 0.5 s before it presents, so segment 2's opens
+  // at 12 s, decodes at 11.5 s, and a seek to 12 s reads past it. MPEG-TS copies only once the
+  // probe stores its start time correction (ADR 0093), so this is Matroska.
   private static final List<String> BOUNDARY_B_FRAMES =
       source(
           "rate=4",
@@ -96,10 +93,9 @@ class HlsCopySeekSmokeTest {
   private static final List<String> LONG_GOP_MATROSKA =
       source("rate=24", List.of("-force_key_frames", "0,10,20,30"), List.of("-f", "matroska"));
 
-  // 10 s of a still picture with a keyframe every 2 s, and 70 s of stereo AAC at 256 kb/s: the 6 s
-  // slots from 12 s on hold no keyframe, so segment 1 runs from 6 s to the media end, and the 60 s
-  // of audio after the video's end join it. The muxer interleaves strictly by time: by default it
-  // writes the encoder's last video packets up to 10 s of audio later.
+  // 10 s of still picture with a keyframe every 2 s and 70 s of 256 kb/s stereo AAC: no keyframe
+  // from 12 s on, so segment 1 runs from 6 s to the end with 60 s of audio. The muxer interleaves
+  // strictly by time, writing the last video packets up to 10 s of audio late.
   private static final List<String> VIDEO_ENDS_LONG_BEFORE_AUDIO_MATROSKA =
       List.of(
           "-f",
@@ -486,8 +482,8 @@ class HlsCopySeekSmokeTest {
     return ((KeyframeKnowledge.Known) success.keyframes()).positions();
   }
 
-  // A source without an index makes the probe ask for a packet scan. The scan is a new attempt,
-  // so it carries a new attempt ID, as the worker contract requires.
+  // A source without an index makes the probe ask for a packet scan, a new probe attempt with its
+  // own ID: the server refuses a dispatch whose ID is still pending (ATTEMPT_IN_PROGRESS).
   private ProbeOutcome.Success probeWithKeyframes(Path source) {
     var requestBuilder =
         ProbeExecutionRequest.builder()

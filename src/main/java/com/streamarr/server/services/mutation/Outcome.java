@@ -5,11 +5,9 @@ import java.util.function.Function;
 import lombok.NonNull;
 
 /**
- * The protocol-independent result of a mutation service (ADR 0026): the work was accepted and
- * produced {@code T}, or it was rejected for one or more typed reasons {@code R} without producing
- * an accepted command result. A rejected playback request may enqueue background probe work without
- * creating a stream session (ADR 0032). Expected rejections are returned as results. Exceptions
- * indicate failures or request-wide denials.
+ * The protocol-independent result of a mutation service (ADR 0026). Expected rejections are
+ * results; exceptions are failures or request-wide denials. A rejected playback request may still
+ * enqueue probe work (ADR 0032).
  */
 public sealed interface Outcome<T, R> {
 

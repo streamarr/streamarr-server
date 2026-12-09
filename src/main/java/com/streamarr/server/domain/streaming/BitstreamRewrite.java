@@ -13,10 +13,8 @@ public enum BitstreamRewrite {
   /** Writes the Dolby Vision configuration record that the copy's output needs. */
   NORMALIZE_DOLBY_VISION_RECORD,
   /**
-   * Converts single-track Dolby Vision profile 7 to profile 8.1 (ADR 0036,
-   * streamarr/streamarr-server#651): removes every enhancement-layer unit and rewrites each
-   * picture's RPU without its residual, as libdovi's mode 2 does. The copy then carries profile 8.1
-   * on its PQ base and lists {@link #NORMALIZE_DOLBY_VISION_RECORD} for the profile 8.1 record.
+   * Converts single-track Dolby Vision profile 7 to 8.1 (ADR 0036, #651) as libdovi's mode 2 does,
+   * and lists {@link #NORMALIZE_DOLBY_VISION_RECORD} for the profile 8.1 record.
    */
   CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
   /** Names the assumed matrix in every H.264 SPS and the sample entry's colour box (ADR 0013). */

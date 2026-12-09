@@ -21,12 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/**
- * The subscription schema contract from ADR 0042: every field is nullable so a field error never
- * ends the operation, every field but the ServerAdmin fields requires a selected Profile with
- * ViewProfileActivity, a removed library is identified by id alone, and a watch-state change lists
- * its items, each nullable so a failed item leaves the others intact.
- */
+/** The subscription schema contract from ADR 0042. */
 @Tag("UnitTest")
 @DisplayName("Subscription Contract Tests")
 class SubscriptionContractTest {

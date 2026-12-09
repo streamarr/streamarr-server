@@ -9,18 +9,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One stream of a probed source. The facts from {@code dynamicRange} to {@code hearingImpaired}
- * come from probe version 4 and later. An earlier probe version leaves them empty. {@code
- * videoProperties} comes from probe version 5 and later, for video streams only. {@code comment},
- * ffprobe's commentary disposition, comes from probe version 7 and later, for audio and subtitle
- * streams only. {@code audioProperties} comes from probe version 7 and later, for audio streams
- * only. An empty {@code comment} counts as false, and so does each disposition of an empty {@code
- * audioProperties}. {@code sampleEntry} comes from probe version 7 and later, for video streams
- * whose MP4 or MOV file stores one. {@code maximumFrameRate}, the highest rate that the stream's
- * presentation times show, or the base rate its declared rates agree on when no time proves a
- * faster one, comes from probe version 8 and later, for the chosen progressive video stream; empty
- * means unknown. Probe version 9 reads a rate from presentation times only over 24 consecutive
- * picture intervals; a version 8 result read one from 1 to 24.
+ * {@code maximumFrameRate} is the highest rate that the stream's presentation times show, or the
+ * base rate its declared rates agree on when no time proves a faster one. Probe version 9 reads a
+ * rate from presentation times only over 24 consecutive picture intervals, version 8 from 1 to 24.
  */
 @Builder(toBuilder = true)
 public record StreamInfo(

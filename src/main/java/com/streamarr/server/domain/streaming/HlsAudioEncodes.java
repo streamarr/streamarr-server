@@ -98,10 +98,9 @@ public final class HlsAudioEncodes {
   }
 
   /**
-   * The encode of the track in the codec, by its probed name, or empty when the server does not
-   * encode the codec or the encode would keep at most two channels. A track of 3 or 4 channels
-   * keeps them in the track's own layout when the codec carries that layout exactly and its entry
-   * accepts that many channels; otherwise the encode would be stereo (ADR 0050).
+   * The track's encode in the codec, empty when the server does not encode it or the encode keeps
+   * at most two channels. A 3- or 4-channel track keeps its layout when the codec carries it
+   * exactly and its entry accepts that many channels; otherwise the encode is stereo (ADR 0050).
    */
   public static Optional<AudioDecision> multichannelEncode(
       @NonNull ClientCapabilityDeclaration declaration,
@@ -120,13 +119,9 @@ public final class HlsAudioEncodes {
   }
 
   /**
-   * The FLAC encode of the track's stream: the smallest FLAC layout that keeps every speaker, or
-   * otherwise ADR 0105's downmix layout for the track's channel count ({@link FlacLayouts}), at the
-   * stream's sample rate and its written bit depth, counted at 65 % of its PCM bitrate (#503). When
-   * that layout holds more channels than a FLAC entry of 6 or 7 accepts, a track of 7 or more
-   * channels downmixes to ADR 0105's layout under that maximum: FLAC's 5.1, or 5.0 for {@code 7.0}
-   * (#503). Empty when no audio capability entry for HLS accepts the written layout's channel count
-   * and the encode's frames, or when the probe knows no sample rate to count the encode by.
+   * The FLAC encode of the track's stream in its {@link FlacLayouts} layout, or, under a FLAC entry
+   * of 6 or 7, ADR 0105's downmix of a track of 7 or more channels (ADR 0115). Empty when no entry
+   * for HLS accepts the layout and the frames, or when the probe knows no sample rate.
    */
   public static Optional<AudioDecision> flacEncode(
       @NonNull ClientCapabilityDeclaration declaration,
@@ -186,11 +181,8 @@ public final class HlsAudioEncodes {
     return Optional.of(transcode(codec, channels));
   }
 
-  // A FLAC encode under a channel maximum writes the track's FLAC layout when it fits. Otherwise
-  // only a track of 7 or more channels under a maximum of 6 or 7 downmixes, to the channels that
-  // ADR 0105 keeps under that maximum (#503). Under a smaller maximum, the lossy encode keeps at
-  // least as many channels. A capped FLAC encode of a 3- or 4-channel track can keep fewer
-  // channels than the lossy encode.
+  // Past the maximum, only a track of 7 or more channels under a maximum of 6 or 7 downmixes in
+  // FLAC (ADR 0115); for any other track, ADR 0050's lossy encode keeps at least as many channels.
   private static Optional<ChannelLayout> flacLayoutWithin(AudioTrackChannels track, int maximum) {
     var layout = FlacLayouts.of(track);
     if (layout.getChannels() <= maximum) {

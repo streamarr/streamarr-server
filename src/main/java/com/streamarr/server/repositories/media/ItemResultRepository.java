@@ -31,11 +31,9 @@ public interface ItemResultRepository {
   void overwrite(ItemResult result);
 
   /**
-   * Stores the artwork results of one attempt together, so they commit all or none. A result never
-   * replaces one that a later attempt of the same generation stored, and a failure never replaces a
-   * saved image's result of the same generation. Returns {@code false} without writing when the
-   * attempt's generation is no longer the target's pending artwork request or the target no longer
-   * exists.
+   * Stores one attempt's artwork results all or none. A result never replaces a later attempt's,
+   * nor a failure a saved image's, of the same generation. False when the generation is stale or
+   * the target is gone.
    */
   boolean trySaveArtworkResults(ArtworkStepsAttempt attempt, List<ItemResult> results);
 

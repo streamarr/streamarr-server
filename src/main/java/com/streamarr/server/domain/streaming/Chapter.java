@@ -6,10 +6,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One chapter of a source's container, as the probe reported it. Both times are on the zero-based
- * media timeline of the keyframe positions and the segment grid: the demuxer time minus the
- * container's start time. A chapter that starts before the container's start time therefore has a
- * negative start time.
+ * Times lie on the zero-based media timeline of the keyframe positions and segment grid, so a
+ * chapter that starts before the container's start time has a negative start time.
  */
 @Builder
 public record Chapter(

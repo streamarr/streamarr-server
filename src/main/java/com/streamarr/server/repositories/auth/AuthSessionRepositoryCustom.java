@@ -47,10 +47,8 @@ public interface AuthSessionRepositoryCustom {
   boolean updateSelectionIfLive(AuthSession session);
 
   /**
-   * Asks the database whether the row exists, so a conditional update that matched nothing can say
-   * which of its two causes applied. Deliberately not JpaRepository.existsById: a JPA query
-   * auto-flushes the pending insert first and would answer about the persistence context rather
-   * than about what statements on this connection can already see.
+   * Says which of a missed conditional update's two causes applied. Not JpaRepository.existsById,
+   * whose auto-flush would answer about the persistence context instead of this connection.
    */
   boolean hasRow(UUID sessionId);
 

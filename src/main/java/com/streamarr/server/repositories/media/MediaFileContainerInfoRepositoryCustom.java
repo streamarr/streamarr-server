@@ -19,35 +19,22 @@ import java.util.UUID;
 public interface MediaFileContainerInfoRepositoryCustom {
 
   /**
-   * Replaces the stored outcome, its stream rows and its keyframe positions in one transaction, and
-   * clears the recorded failure of the requested inputs. An outcome whose keyframes require a
-   * packet scan keeps the positions that an earlier packet scan read for the same source snapshot
-   * and the same chosen video stream, while both probe versions are on the current keyframe
-   * timeline ({@link ProbeVersion#isOnCurrentKeyframeTimeline}). Such an outcome still requires its
-   * own packet scan, and reads as {@link KeyframeKnowledge.PacketScanRequiredWithKeptPositions}.
-   * Returns {@code false} without writing when the media file no longer exists or when a newer
-   * probe version already holds a result for the same source snapshot, or when the latest requested
-   * inputs differ.
+   * Replaces the stored outcome in one transaction, keeping scanned positions while {@link
+   * ProbeVersion#isOnCurrentKeyframeTimeline} holds for both versions. False without writing when
+   * the file is gone, a newer version holds the snapshot, or the inputs differ.
    */
   boolean publish(ProbePublication publication);
 
   /**
-   * Stores what a packet scan learned on the outcome that requires the scan, under the media file
-   * lock, in place of any positions that the outcome kept from an earlier scan. A {@link
-   * KeyframesUnavailableReason#PACKET_SCAN_MEDIA_ERROR} replaces them too: bytes that an earlier
-   * scan read and that no longer decode have changed under an unchanged size and modified time.
-   * Stores each scanned stream end (ADR 0037) and the scan's stream measurement (ADR 0054). Returns
-   * {@code false} without writing unless the stored outcome still requires a packet scan for the
-   * publication's source snapshot and probe version.
+   * Stores a scan's keyframes, stream ends (ADR 0094) and measurement (ADR 0054) over kept
+   * positions, which {@link KeyframesUnavailableReason#PACKET_SCAN_MEDIA_ERROR} replaces too: the
+   * bytes changed under the same size and time. False unless the outcome still requires the scan.
    */
   boolean publishKeyframePacketScan(KeyframePacketScanPublication publication);
 
   /**
-   * Stores that every packet scan of these inputs failed, so no further scan runs. Positions that
-   * the outcome kept from an earlier scan become its known positions, because failed scans say
-   * nothing about the bytes that the earlier scan read. An outcome without them stores unavailable
-   * keyframes. Returns {@code false} without writing unless the stored outcome still requires a
-   * packet scan for these inputs.
+   * Stores that every packet scan of these inputs failed, so none runs again. Kept positions become
+   * known, since failed scans say nothing about the bytes an earlier scan read.
    */
   boolean publishKeyframePacketScanFailure(UUID mediaFileId, ProbeInputs inputs);
 
@@ -80,10 +67,8 @@ public interface MediaFileContainerInfoRepositoryCustom {
   void withdrawProbeRequest(UUID mediaFileId);
 
   /**
-   * Reads what the stored outcome says about the source's keyframes, with the decoded positions
-   * when they are known. Empty when no outcome is stored. Throws {@link
-   * com.streamarr.server.exceptions.MalformedKeyframePositionsException} when the stored positions
-   * cannot be decoded, without marking the caller's transaction rollback-only.
+   * Reads the stored outcome's keyframe knowledge. Undecodable positions throw {@link
+   * com.streamarr.server.exceptions.MalformedKeyframePositionsException} without rollback-only.
    */
   Optional<KeyframeKnowledge> findKeyframeKnowledge(UUID mediaFileId);
 
@@ -95,10 +80,9 @@ public interface MediaFileContainerInfoRepositoryCustom {
   Map<UUID, ChapterKnowledge> findChapterKnowledge(Collection<UUID> mediaFileIds);
 
   /**
-   * Reads the measurement of the file's streams while it matches the stored outcome: the same
-   * source snapshot, the same keyframe positions and the current measurement version. Empty
-   * otherwise. Throws {@link com.streamarr.server.exceptions.MalformedStreamMeasurementException}
-   * when a stored stream cannot be decoded, without marking the caller's transaction rollback-only.
+   * Reads the measurement while its snapshot, positions and version match the stored outcome. An
+   * undecodable stream throws {@link
+   * com.streamarr.server.exceptions.MalformedStreamMeasurementException} without rollback-only.
    */
   Optional<StreamMeasurements> findStreamMeasurements(UUID mediaFileId);
 

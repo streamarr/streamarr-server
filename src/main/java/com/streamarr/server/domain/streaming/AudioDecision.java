@@ -8,10 +8,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * {@code channelLayout} names an encode's output layout (ADR 0050). A copy keeps the source's own
- * layout, so it names none. {@code writtenSamples} gives the rate and depth that a FLAC encode
- * writes, and only a FLAC encode gives them; its {@code bitrate} is the count of those samples
- * (#503).
+ * {@code channelLayout} names an encode's output layout (ADR 0105); a copy keeps the source's.
+ * {@code writtenSamples} gives the rate and depth that a FLAC encode writes, and its {@code
+ * bitrate} counts those samples (ADR 0115).
  */
 @Builder(toBuilder = true)
 public record AudioDecision(
@@ -26,10 +25,9 @@ public record AudioDecision(
   private static final int SEVEN_CHANNELS = 7;
   private static final String FLAC = "flac";
 
-  // Every HLS variant is multiplexed fragmented MP4, which carries exactly these audio codecs.
-  // Encodes use these codec strings; copies carry the source's probed codec string instead.
-  // MP3 is transcoded rather than copied: the muxer refuses it below 16 kHz and writes a different
-  // esds objectTypeIndication at or below 24 kHz than above.
+  // Every HLS variant is fragmented MP4, which carries exactly these codecs; copies carry the
+  // source's probed codec string. MP3 is encoded, not copied: the muxer refuses it below 16 kHz and
+  // writes a different esds objectTypeIndication at or below 24 kHz.
   private static final Map<String, String> HLS_CODEC_STRINGS =
       Map.of(
           "aac", "mp4a.40.2",
@@ -126,10 +124,8 @@ public record AudioDecision(
     };
   }
 
-  // AC-3 takes 640 kb/s, the most that FFmpeg's AC-3 encoder produces however much more it is asked
-  // for. E-AC-3 takes 768 kb/s, the highest 5.1 bitrate that streamed E-AC-3 commonly uses. Every
-  // other codec keeps 384 kb/s. A track of 7 or more channels never announces less than its codec's
-  // 5.1 bitrate.
+  // AC-3 takes 640 kb/s, the most FFmpeg's encoder produces; E-AC-3 takes 768 kb/s, the highest
+  // common streamed 5.1 rate; others keep 384 kb/s. Seven or more channels never announce less.
   private static long fivePointOneBitrate(String codec) {
     return switch (codec) {
       case "ac3" -> 640_000L;

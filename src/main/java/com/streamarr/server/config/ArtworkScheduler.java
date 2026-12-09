@@ -32,10 +32,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * One db-scheduler for artwork steps, with its own table and thread cap. It is deliberately not a
- * {@link Scheduler} bean: the db-scheduler starter would back off from its own probe scheduler, or
- * register the artwork task on it. Each start builds a new scheduler, because a stopped scheduler
- * cannot start again; requests are recorded through a client that works while it is stopped.
+ * Not a {@link Scheduler} bean: the db-scheduler starter would back off from its probe scheduler.
+ * Each start builds a new scheduler, because a stopped one cannot start again; requests go through
+ * a client that works while it is stopped.
  */
 public final class ArtworkScheduler {
 
@@ -119,10 +118,8 @@ public final class ArtworkScheduler {
   }
 
   /**
-   * Schedules the target's artwork steps to run now in the caller's transaction. A pending
-   * execution that waits to retry runs now instead. A running execution checks the target's request
-   * again when it completes, so it is left alone. Once the transaction commits, the running
-   * scheduler checks for due executions at once instead of at its next poll.
+   * Schedules the target's artwork steps to run now in the caller's transaction. A running
+   * execution is left alone, because it checks the target's request again when it completes.
    */
   public void scheduleSteps(ArtworkTarget target) {
     var instance = task.instance(ArtworkStepsTask.instanceId(target), target);

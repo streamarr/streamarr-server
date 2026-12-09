@@ -34,11 +34,9 @@ public class AccessTokenIssuer {
   }
 
   /**
-   * Mints a context-change token whose lifetime is capped by the token that authorized the change:
-   * {@code expiresAt = min(now + TTL, sourceExpiresAt)}. Selection changes context, never authority
-   * — an uncapped reissue would let repeated selection extend access indefinitely. Only {@link
-   * #issue} starts a fresh TTL; callers use it when they create a session or redeem a refresh
-   * token.
+   * Mints a context-change token capped at {@code min(now + TTL, sourceExpiresAt)}: selection
+   * changes context, never authority, so repeated selection cannot extend access. Only {@link
+   * #issue} starts a fresh TTL.
    */
   public AccessToken issueDerived(TokenContext context, Instant sourceExpiresAt) {
     var now = clock.instant().truncatedTo(ChronoUnit.SECONDS);

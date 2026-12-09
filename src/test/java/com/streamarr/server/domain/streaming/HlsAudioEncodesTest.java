@@ -237,12 +237,9 @@ class HlsAudioEncodesTest {
         .withMessageContaining("track");
   }
 
-  // ADR 0043: a FLAC encode writes the smallest FLAC layout that keeps every one of the track's
-  // speakers, padding it with silent channels where it is larger. The rows are FFmpeg 8.1's named
-  // layouts (`ffmpeg -layouts` in the pinned worker image) and a layout that ffprobe lists as "N
-  // channels (A+B+...)", which the worker's SpeakerLayout reads too. Each group names the stage
-  // that
-  // the worker's ChannelStage then runs.
+  // The rows (ADR 0043, ADR 0105) are FFmpeg 8.1's named layouts (`ffmpeg -layouts` in the pinned
+  // worker image) and one that ffprobe lists as "N channels (A+B+...)"; each group's comment names
+  // the stage that the worker's ChannelStage runs.
   @ParameterizedTest(name = "{0} as {2}")
   @CsvSource(
       delimiter = '|',
@@ -345,13 +342,9 @@ class HlsAudioEncodesTest {
     assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
   }
 
-  // ADR 0105: when no FLAC layout keeps every speaker, the encode downmixes a track of 1 or 2
-  // channels to mono or stereo, of 3 or 4 to stereo, and of 5 to 8 to FLAC's own layout for that
-  // count, with more going to 7.1. The worker's ChannelStage downmixes with ADR 0105's matrix.
-  // FLAC holds no front-of-centre, wide, height or second low-frequency speaker, and no FLAC
-  // layout holds a back centre beside both surround pairs. An ambisonic layout and a user channel
-  // have no speaker name, and FFmpeg has no default layout of 9 channels, so the server knows none
-  // of those tracks' speakers.
+  // ADR 0105's downmix layouts. FLAC holds no front-of-centre, wide, height or second LFE speaker,
+  // nor a back centre beside both surround pairs; an ambisonic layout and a user channel name no
+  // speaker, and FFmpeg has no default layout of 9 channels.
   @ParameterizedTest(name = "{0} as {2}")
   @CsvSource(
       delimiter = '|',

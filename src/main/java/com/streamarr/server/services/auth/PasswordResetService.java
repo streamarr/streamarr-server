@@ -17,10 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Redeems password-reset codes, including for disabled Accounts (ADR 0024 §Account). A reset
- * changes the password and revokes all refresh sessions. It does not enable the Account or create a
- * session. Code checks are throttled per credential ID and return the same error for all invalid
- * codes. Argon2 runs before the transaction; the Account row lock uses the configured lock timeout.
+ * Redeems password-reset codes, disabled Accounts included (ADR 0024 §Account): it changes the
+ * password and revokes refresh sessions, but neither enables the Account nor creates a session.
  */
 @Service
 @RequiredArgsConstructor

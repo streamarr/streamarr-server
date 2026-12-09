@@ -28,11 +28,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * ADR 0026's mutation schema contract, enforced structurally: one required {@code input} argument
- * typed {@code *Input}, a nullable mutation-specific {@code *Payload} whose {@code userErrors} is a
- * non-null list of a non-null union, every union member implementing {@code MutationError}, and
- * nothing returned bare. The legacy mutations below predate the ADR and are allowed by name until
- * each migrates; the list can only shrink.
+ * ADR 0026's mutation schema contract, enforced structurally. The legacy mutations below predate
+ * the ADR and pass by name until each migrates; the list can only shrink.
  */
 @Tag("UnitTest")
 @DisplayName("Mutation Contract Tests")

@@ -21,10 +21,12 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
+import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,12 +39,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 @Tag("UnitTest")
 @DisplayName("Subtitle extraction queue")
 class SubtitleExtractionQueueTest {
 
   private static final Duration BOUND = Duration.ofSeconds(10);
+
+  // The queue's extractions list no track, so no file of theirs lies on disk.
+  @TempDir private static Path storagePath;
 
   private final FakeMediaFileContainerInfoRepository outcomes =
       new FakeMediaFileContainerInfoRepository();
@@ -354,7 +360,10 @@ class SubtitleExtractionQueueTest {
   private SubtitleExtractionRequester requesterWith(SubtitleExtractionRequests requests) {
     return SubtitleExtractionRequester.builder()
         .inputs(inputs)
-        .extractions(extractions)
+        .extractions(
+            new SubtitleExtractionReader(
+                extractions,
+                new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()))))
         .requests(requests)
         .build();
   }

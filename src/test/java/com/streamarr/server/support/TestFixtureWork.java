@@ -4,13 +4,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Runs test code as the test fixture actor, so the transactions it begins name that actor in their
- * audit columns.
- *
- * <p>The binding covers the calling thread for the extent of the call. A thread that the work
- * starts does not inherit it, so a production thread that writes audited rows without system work
- * or a request still names no actor and is rejected, as in production. Test code that writes
- * audited rows from a thread it starts must run that work through this class.
+ * Runs test code as the test fixture actor on the calling thread only. A thread the work starts
+ * does not inherit it, so a production thread that writes audited rows still names no actor.
  */
 public final class TestFixtureWork {
 

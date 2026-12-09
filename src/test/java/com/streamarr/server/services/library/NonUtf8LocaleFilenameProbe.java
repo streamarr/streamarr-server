@@ -10,11 +10,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Reports how a JVM reads a filename whose bytes on disk are UTF-8, once through {@link Path} and
- * once through {@link FilepathCodec}.
- *
- * <p>Runs inside the container started by {@code NonUtf8LocaleFilenameIT} with only the compiled
- * classes on the classpath, so it must not reference Spring, JUnit, or any third-party library.
+ * Reports how a JVM reads a UTF-8 filename through {@link Path} and {@link FilepathCodec}. It runs
+ * in {@code NonUtf8LocaleFilenameIT}'s container with only compiled classes, so no libraries.
  */
 public final class NonUtf8LocaleFilenameProbe {
 

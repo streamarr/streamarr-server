@@ -3,12 +3,8 @@ package com.streamarr.server.domain.auth;
 import java.util.UUID;
 
 /**
- * The reserved identity recorded for work that no user requested, such as a scan, a refresh, the
- * file watcher or a scheduled task.
- *
- * <p>The System actor is not an account. No {@code user_account} row can take its id, so it has no
- * credentials, sessions or tokens, cannot sign in, holds no Household or Profile, and never appears
- * in account lists. A request made without a signed-in account never acts as the System actor.
+ * The identity recorded for work no user requested. Not an account: no {@code user_account} row can
+ * take its id, so it cannot sign in, and a request without a signed-in account never acts as it.
  */
 public final class SystemActor {
 

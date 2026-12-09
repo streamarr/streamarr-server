@@ -71,10 +71,9 @@ class RemoteRecoveryIT {
 
   @TempDir Path tempDir;
 
-  // The tests that need one worker share this server and worker, and each sets the worker's
-  // scripted FFmpeg body before it starts a job. The re-dispatch test connects its workers one
-  // after the other, and the two-worker test needs a server with exactly two eligible workers, so
-  // each starts its own.
+  // One-worker tests share this server and worker, each setting the scripted FFmpeg body before its
+  // job; the re-dispatch test connects workers in turn and the two-worker test needs exactly two,
+  // so each starts its own.
   @TempDir static Path sharedTempDir;
 
   private static Path sharedMediaRoot;
@@ -322,13 +321,9 @@ class RemoteRecoveryIT {
     }
   }
 
-  // The initial job attempt writes all but the last byte of the recording, so its output never
-  // completes segment 1 however late the test kills it: it delivers segment 0, then stays alive
-  // until the kill ends its output inside a box. Every other job attempt is a replacement attempt,
-  // which writes the given recording and exits cleanly; the worker discards the recording's segment
-  // 0 as preroll. The script knows an attempt by the id the worker names it with: an encoded
-  // replacement attempt for segment 1 runs the initial attempt's command (RecordedStream), and
-  // recovery may send a replacement attempt to a worker that has not run the initial attempt.
+  // The initial attempt writes all but the recording's last byte: it delivers segment 0, then lives
+  // until the kill. Replacements run its command on any worker, so the script tells them by attempt
+  // id; they write the whole recording, and the worker discards its segment 0 as preroll.
   private static String killableThenReplacedScript(
       UUID initialAttemptId, RecordedStream replacementRecording) {
     return """

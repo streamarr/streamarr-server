@@ -22,6 +22,9 @@ final class WrittenNames {
       Pattern.compile(
           "\\b(audio description|descriptive|described|dvs|visually impaired)\\b", MARK_FLAGS);
 
+  private static final Pattern MUSIC_AND_EFFECTS =
+      Pattern.compile("\\b(music and effects|music & effects|m&e)\\b", MARK_FLAGS);
+
   private static final Pattern SDH = Pattern.compile("\\b(SDH|CC|HoH)\\b", MARK_FLAGS);
 
   private WrittenNames() {}
@@ -44,6 +47,10 @@ final class WrittenNames {
 
   static boolean isAudioDescription(@NonNull String name) {
     return AUDIO_DESCRIPTION.matcher(name).find();
+  }
+
+  static boolean isMusicAndEffects(@NonNull String name) {
+    return MUSIC_AND_EFFECTS.matcher(name).find();
   }
 
   private static Optional<String> writtenTitle(StreamInfo stream) {

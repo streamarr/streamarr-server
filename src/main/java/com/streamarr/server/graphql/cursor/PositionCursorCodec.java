@@ -49,11 +49,8 @@ public class PositionCursorCodec {
   }
 
   /**
-   * Reads a cursor a client sent. Decoding is total: any cursor either yields a position or fails
-   * with {@link InvalidCursorException}, whatever step rejects it.
-   *
-   * @throws InvalidCursorException when the cursor is malformed, holds an unreadable position, or
-   *     belongs to another list or scope
+   * Reads a cursor a client sent. Decoding is total: any cursor yields a position or fails with
+   * {@link InvalidCursorException}, whatever step rejects it.
    */
   public Position decode(ListIdentity list, String cursor) {
     try {

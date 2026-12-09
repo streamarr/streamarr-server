@@ -13,13 +13,8 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 
 /**
- * The db-scheduler task definition that runs library operations. Each operation has one scheduled
- * task, whose instance id and data are the operation's id. An execution that ends removes the task.
- * A shutdown drains the execution: the scheduler's shutdown state ends the execution's admission,
- * and the scheduler interrupts what still runs after its shutdown wait. An execution that a
- * shutdown drained or interrupted is due again at once without counting a failure, so it runs when
- * a scheduler starts. An execution that throws runs again with backoff, and a crashed server's
- * execution runs again once db-scheduler finds it dead.
+ * One scheduled task per operation, keyed by its id (ADR 0027). A drained or interrupted execution
+ * is due again at once without a failure; one that throws runs again with backoff.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LibraryOperationTaskDefinition {

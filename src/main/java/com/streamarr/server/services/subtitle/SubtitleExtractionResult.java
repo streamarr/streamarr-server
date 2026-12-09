@@ -6,8 +6,14 @@ import lombok.NonNull;
 /** What one subtitle extraction execution left for its completion to decide. */
 public sealed interface SubtitleExtractionResult {
 
-  /** Nothing is left to do for the request's snapshot: stored, current already, or moot. */
+  /** Nothing is left to do for the request's snapshot: stored now, or moot. */
   record Completed() implements SubtitleExtractionResult {}
+
+  /**
+   * The stored extraction already read the request's inputs. Its completion removes the execution
+   * only while that extraction is still stored, and runs it again at once otherwise.
+   */
+  record AlreadyStored() implements SubtitleExtractionResult {}
 
   /** No worker took the attempt; it runs again after the busy retry delay and never counts. */
   record Deferred() implements SubtitleExtractionResult {}

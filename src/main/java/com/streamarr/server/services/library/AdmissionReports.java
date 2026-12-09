@@ -6,10 +6,9 @@ import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.services.concurrency.AdmittedTaskReport;
 
 /**
- * Decides what a scan's file task or a refresh's title task reports when it finishes (ADR 0041). A
- * task that did real processing reports its latency. A task that returned without real processing
- * reports that it was ignored, because its latency says nothing about capacity. A task whose
- * provider call failed temporarily reports a drop.
+ * What a finished file or title task reports to the adaptive limit (ADR 0041): its latency after
+ * real processing, ignored without it, since that latency says nothing about capacity, and a drop
+ * after a temporary provider failure.
  */
 final class AdmissionReports {
 

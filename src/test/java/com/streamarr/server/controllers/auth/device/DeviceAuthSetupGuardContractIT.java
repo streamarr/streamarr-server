@@ -23,10 +23,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * A code issued before the first Account exists could never be approved — the approval screen needs
- * a signed-in approver — so issuance refuses with a code the TV can turn into "finish setup on the
- * web first" guidance. Isolated: it briefly removes the shared database's bootstrap claim and
- * restores the exact rows afterwards.
+ * Before the first Account exists, issuance refuses with a code the TV turns into "finish setup on
+ * the web first". Isolated: it removes the shared bootstrap claim and restores the exact rows.
  */
 @Tag("IntegrationTest")
 @SpringBootTest

@@ -141,10 +141,9 @@ public class StreamMeasurementFixture {
   }
 
   /**
-   * A copied source whose keyframes count milliseconds and whose keyframe interval {@code i} holds
-   * {@code videoBytes[i]} in 24 video samples. When {@code audioBytes} is set, the interval also
-   * holds {@code audioBytes[i]} AC-3 bytes in {@code audioPackets[i]} frames of 1,536 samples at 48
-   * kHz, 32 ms each.
+   * A copied source whose keyframe interval {@code i} holds {@code videoBytes[i]} in 24 video
+   * samples and, when set, {@code audioBytes[i]} AC-3 bytes in {@code audioPackets[i]} 32 ms
+   * frames.
    */
   @Builder
   public record CopySource(

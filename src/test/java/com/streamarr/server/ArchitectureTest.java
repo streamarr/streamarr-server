@@ -293,10 +293,8 @@ class ArchitectureTest {
           .resideInAPackage("org.jooq..")
           .as("Services must not depend on jOOQ; DSLContext stays in repositories");
 
-  // Transaction boundaries belong in services. A transactional controller/resolver would run
-  // several service calls in one persistence context, where a JPA read can return Hibernate's
-  // stale first-level-cache copy of a row a jOOQ write already changed (see AGENTS.md,
-  // Persistence).
+  // A transactional controller or resolver would run several service calls in one persistence
+  // context, where a JPA read can return a row's stale copy after a jOOQ write (AGENTS.md).
   private static final String TRANSACTION_BOUNDARY_REASON =
       "Controllers and resolvers must not be @Transactional — transaction boundaries belong in"
           + " services so each call gets its own persistence context";

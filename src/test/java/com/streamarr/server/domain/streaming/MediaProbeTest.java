@@ -66,7 +66,16 @@ class MediaProbeTest {
   // ISO 639-2 gives 20 languages a bibliographic and a terminological code, and files carry either,
   // or the ISO 639-1 code.
   @ParameterizedTest(name = "audio {0}, subtitle {1}")
-  @CsvSource({"fra, fre", "fre, fra", "deu, ger", "zho, chi", "en, eng", "eng, en", "fr, fre"})
+  @CsvSource({
+    "fra, fre",
+    "fre, fra",
+    "deu, ger",
+    "zho, chi",
+    "en, eng",
+    "eng, en",
+    "fr, fre",
+    "pt-BR, pt_br"
+  })
   @DisplayName(
       "Should find a forced image subtitle when its language code is an alias of the audio's")
   void shouldFindAForcedImageSubtitleWhenItsLanguageCodeIsAnAliasOfTheAudios(
@@ -595,10 +604,9 @@ class MediaProbeTest {
         .isEqualTo(Optional.of(Duration.ofSeconds(30)));
   }
 
-  // Packet times are not sample times. A Matroska file counts them in whole milliseconds, and an
-  // AC-3 track's last packet can state less than its frame holds: a scan read 5.009 s where the
-  // last decoded sample ends at 5.01356 s and the container states 5.014 s. A container that ends
-  // less than 1 s after the scanned end is therefore not cut short, and its duration stands.
+  // Packet times are not sample times: a Matroska AC-3 scan read 5.009 s where the last sample ends
+  // at 5.01356 s and the container states 5.014 s, so a container ending less than 1 s after the
+  // scanned end is not cut short.
   @ParameterizedTest
   @CsvSource({"5014, 5009, 5014", "6008, 5009, 6008", "6009, 5009, 5009", "30000, 5009, 5009"})
   @DisplayName(
@@ -689,10 +697,8 @@ class MediaProbeTest {
     assertThat(learned.videoEndTime()).contains(Duration.ofMillis(14_167));
   }
 
-  // The margin is one 6 s segment (ADR 0037, early ends). Every media playlist of the session runs
-  // to its media end, and a container's duration that runs past every stream's end never makes a
-  // stream end early by itself, so a stream ends early only when the media end and another
-  // stream's end both lie past it.
+  // The margin is one 6 s segment (ADR 0094). A stream ends early only when the media end and
+  // another stream's end both lie past it, so an overstated container duration alone never does.
   @ParameterizedTest(name = "{0}")
   @MethodSource("videoEnds")
   @DisplayName(

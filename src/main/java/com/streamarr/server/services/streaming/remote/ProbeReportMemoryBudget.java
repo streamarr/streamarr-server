@@ -6,12 +6,9 @@ import java.util.Deque;
 import java.util.List;
 
 /**
- * The bytes of probe reports that the server reads at once, apart from the byte budget of segment
- * uploads. A probe report that does not fit waits. The waiting probe reports of playback probes get
- * room before the waiting probe reports of other probes, and within each of the two groups the
- * probe reports get room in the order in which they asked. A small probe report therefore overtakes
- * a large one only when it is the probe report of a playback probe and the large one is not. A
- * probe report keeps the room that it holds until its reservation closes.
+ * The bytes of probe reports the server reads at once, apart from segment uploads' budget. A report
+ * that does not fit waits; playback probes' reports get room first, each group in asking order, and
+ * a report keeps its room until its reservation closes.
  */
 final class ProbeReportMemoryBudget {
 
@@ -25,10 +22,9 @@ final class ProbeReportMemoryBudget {
   }
 
   /**
-   * Reserves room for a probe report of this length, of a probe of this kind. The reservation holds
-   * its room at once when the bytes fit and no probe report that goes before it waits: none of a
-   * playback probe, and none of its own group. Otherwise it waits its turn, and {@code
-   * whenGrantedLater} runs once it holds its room, on the thread that released the room.
+   * Reserves room for a report of this length and probe kind, at once when it fits and nothing
+   * ahead of it waits; otherwise {@code whenGrantedLater} runs on the releasing thread once it
+   * does.
    */
   synchronized Reservation reserve(ProbeKind kind, long bytes, Runnable whenGrantedLater) {
     if (bytes <= 0 || bytes > budgetBytes) {

@@ -21,10 +21,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The {@code NAME} and characteristics of each rendition in one audio or subtitle group (ADR 0043).
- * Each method takes the group's tracks in file order and returns one {@link RenditionName} per
- * track, in the same order. Every name is unique within the group and safe to write into a quoted
- * string.
+ * The {@code NAME} and characteristics of each rendition in one audio or subtitle group (ADR 0114),
+ * one per track in the given file order. Every name is unique within the group and safe to write
+ * into a quoted string.
  */
 public final class RenditionNames {
 

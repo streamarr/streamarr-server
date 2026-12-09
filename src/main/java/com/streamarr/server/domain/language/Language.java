@@ -9,11 +9,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The languages that a Profile's language preferences name (ADR 0043). The table lists every ISO
- * 639-1 language with the codes that files tag a stream with: its ISO 639-1 code, its ISO 639-2
- * code and, where it differs, its ISO 639-2 bibliographic code or its withdrawn ISO 639-1 code. A
- * variant names its BCP 47 tag and its base language. The GraphQL {@code Language} enum is
- * generated from this table.
+ * The languages a Profile's preferences name (ADR 0043), with each code files tag a stream with:
+ * ISO 639-1, ISO 639-2, and a differing bibliographic or withdrawn code. A variant names its BCP 47
+ * tag and base language. The GraphQL {@code Language} enum is generated from this table.
  */
 public enum Language {
   AA("aa", "aar"),

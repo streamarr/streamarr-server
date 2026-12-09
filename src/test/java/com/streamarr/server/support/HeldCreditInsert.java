@@ -11,13 +11,9 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 
 /**
- * Another media title's open save: a dedicated transaction that issues the same {@code INSERT ...
- * ON CONFLICT (source_id) DO NOTHING} as the credit repositories and keeps its rows uncommitted
- * until {@link #commitAfterSaveWaits}. Closing rolls an uncommitted transaction back.
- *
- * <p>The transaction raises its own {@code deadlock_timeout} so that, when a wait-for cycle forms,
- * PostgreSQL aborts the other transaction rather than this one. Its {@code lock_timeout} bounds a
- * wait that no deadlock check resolves.
+ * Another media title's open save: the credit repositories' {@code INSERT ... ON CONFLICT DO
+ * NOTHING}, uncommitted until {@link #commitAfterSaveWaits}. Its raised {@code deadlock_timeout}
+ * makes PostgreSQL abort the other transaction of a cycle; {@code lock_timeout} bounds the rest.
  */
 public final class HeldCreditInsert implements AutoCloseable {
 
@@ -89,10 +85,8 @@ public final class HeldCreditInsert implements AutoCloseable {
   }
 
   /**
-   * Takes the row lock that renaming an existing credit holds until commit. A real rename would
-   * also write a new row version, which makes a later insert of the same source id wait here. The
-   * lock alone plays a media title that renamed the credit after the save checked that the row
-   * exists.
+   * Takes the row lock a credit rename holds until commit, playing a media title that renamed the
+   * credit after the save checked that the row exists.
    */
   public void lockForRename(CreditTable table, String sourceId) throws SQLException {
     try (var statement = connection.prepareStatement(table.lockForRenameSql())) {

@@ -51,10 +51,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * PostgreSQL enforcement of the probe version 8 facts that V121 stores. Each case starts from a
- * published outcome whose Dolby Vision video stream 0 stores a maximum frame rate of 60 fps, a MEL
- * enhancement layer and level 6 values of 1,000 and 400 cd/m², and whose audio stream 1 stores none
- * of them, and changes one value so that the row breaks one invariant.
+ * PostgreSQL enforcement of the probe version 8 facts V121 stores. Each case changes one value of a
+ * valid published outcome so the row breaks one invariant.
  */
 @Tag("IntegrationTest")
 @DisplayName("Probe Version 8 Facts Invariants Integration Tests")

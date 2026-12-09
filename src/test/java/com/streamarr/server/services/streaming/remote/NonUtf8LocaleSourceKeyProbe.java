@@ -8,11 +8,8 @@ import java.nio.file.Path;
 import java.util.UUID;
 
 /**
- * Reports the source key {@link RemoteMediaSourceMapper} derives for a file whose bytes on disk are
- * UTF-8, and the key {@link Path} text would give.
- *
- * <p>Runs inside the container started by {@code NonUtf8LocaleFilenameIT} with only the compiled
- * classes and the protobuf jars on the classpath.
+ * Reports the source key {@link RemoteMediaSourceMapper} derives for a UTF-8-named file, and the
+ * key {@link Path} text would give, inside {@code NonUtf8LocaleFilenameIT}'s container.
  */
 public final class NonUtf8LocaleSourceKeyProbe {
 

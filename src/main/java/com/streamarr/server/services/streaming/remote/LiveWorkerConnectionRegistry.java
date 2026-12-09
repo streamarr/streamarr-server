@@ -367,10 +367,9 @@ final class LiveWorkerConnectionRegistry {
     return new ProbeDispatch.Refused(refusal);
   }
 
-  // A playback probe goes first to a worker with a free playback unit, and so leaves background
-  // units to the background probes claimed beside it. Each worker's free playback unit is read
-  // once: probes start and finish concurrently, and a sort whose keys change mid-sort may throw
-  // instead of ordering the workers.
+  // A playback probe goes first to a worker with a free playback unit, leaving background units to
+  // background probes. Each worker's free unit is read once, as probes start and finish
+  // concurrently and a sort whose keys change mid-sort may throw.
   private List<WorkerConnection> candidatesFor(ProbeKind kind) {
     var candidates = List.copyOf(connections.values());
     if (kind != ProbeKind.PLAYBACK) {
@@ -460,10 +459,9 @@ final class LiveWorkerConnectionRegistry {
   }
 
   /**
-   * Decides whether a report call may report the probe attempt that its first message names: an
-   * attempt that the authenticated worker's live session runs and that no other report call
-   * reports. {@code endReportCall} ends the admitted call with a status when the attempt ends
-   * without it. Takes no monitor, so a report call never waits for a publication or a dispatch.
+   * Decides whether a report call may report the probe attempt its first message names: one the
+   * worker's live session runs and no other call reports. Takes no monitor, so a report call never
+   * waits for a publication or a dispatch.
    */
   ProbeReportAdmission admitProbeReport(
       UUID authenticatedWorkerId,
@@ -479,11 +477,9 @@ final class LiveWorkerConnectionRegistry {
   }
 
   /**
-   * Ends the probe attempt that a worker reports ended without a probe report. The worker session
-   * stops counting the probe, the wait that follows a cancel command ends, and an open report call
-   * for the attempt ends. A probe whose probe report the server still waited for fails for a retry,
-   * as when its worker is lost. Returns false, and changes nothing, when the worker session that
-   * sent the event did not start the attempt, or when the attempt has already ended.
+   * Ends a probe attempt a worker reports ended without a probe report, as a lost worker's would: a
+   * probe still awaiting its report fails for a retry. Returns false and changes nothing when the
+   * reporting session did not start the attempt or it already ended.
    */
   boolean endProbeAttemptWithoutReport(UUID workerId, UUID workerSessionId, UUID probeAttemptId) {
     var connection = currentConnection(workerId, workerSessionId);
@@ -555,12 +551,9 @@ final class LiveWorkerConnectionRegistry {
         .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
-  // A worker with a hardware encoder for the decision's codec family takes each variant first, and
-  // a software encoder takes it only when no such worker has a free slot (ADR 0009). Each worker's
-  // encoder is read once: a start report that names another backend can withdraw it concurrently,
-  // and a sort whose keys change mid-sort may throw instead of ordering the workers.
-  // A software encode after a hardware encoder failure goes first to the worker whose hardware
-  // encoder failed, which leaves the other workers' room to their own stream sessions (ADR 0044).
+  // A hardware encoder's worker takes each variant first, a software one only when no such worker
+  // has a free slot (ADR 0009), and after a hardware failure the failed worker goes first (ADR
+  // 0100). Each encoder is read once, as a start report can withdraw it mid-sort.
   private static Stream<WorkerConnection> preferredWorkersFirst(
       Stream<WorkerConnection> connections, TranscodeDecision decision) {
     var byPreference =
@@ -902,10 +895,9 @@ final class LiveWorkerConnectionRegistry {
   }
 
   /**
-   * Ends the job attempt that a worker reports completed or stopped. The worker reports the end of
-   * a job attempt that the server told it to stop, so that report is expected; a failure report can
-   * stand in for it ({@link #failJobAttempt}). Every other report for a job attempt that the
-   * session does not run counts as unknown.
+   * Ends the job attempt a worker reports completed or stopped. A report for an attempt the server
+   * told to stop is expected, and a failure report can stand in for it ({@link #failJobAttempt});
+   * any other report for an attempt the session does not run counts as unknown.
    */
   ReportedJobAttemptEnd endReportedJobAttempt(
       UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
@@ -1608,12 +1600,9 @@ final class LiveWorkerConnectionRegistry {
       return pinnedEncoder.map(this::runsEncoder).orElse(true);
     }
 
-    // The keyframe-verified flag must match too: a playlist that carries
-    // EXT-X-INDEPENDENT-SEGMENTS for the pin needs closed GOPs from every attempt. The encode
-    // features need not match, because dispatch and the pinned queries check those that the
-    // attempt's output needs. A worker runs its software encoder whichever encoder it prefers, so a
-    // variant pinned to the software encoder keeps it once a hardware encoder is offered again
-    // (ADR 0044).
+    // The keyframe-verified flag must match too, as EXT-X-INDEPENDENT-SEGMENTS for the pin needs
+    // closed GOPs from every attempt; dispatch checks the encode features. A software pin keeps the
+    // software encoder once hardware returns, as every worker runs it (ADR 0100).
     private Optional<WorkerVerifiedEncoder> advertisedEncoder(WorkerVerifiedEncoder pinnedEncoder) {
       var family = pinnedEncoder.backend().codecFamily();
       return Stream.of(countedEncoders.get(family), softwareEncoders.get(family))
@@ -1731,11 +1720,9 @@ final class LiveWorkerConnectionRegistry {
           new RefusedCopyStart(fromProto(job.getStreamSessionId()), executionTargetId()));
     }
 
-    // A replacement attempt with the same decision repeats an output mismatch on the same encoder
-    // backend, an invalid specification on every worker, a Dolby Vision conversion failure on the
-    // same picture, and a first segment that opened late on the same read of the source. Every
-    // attempt of a copy cuts the same keyframe-merged segments, so it repeats a segment over the
-    // cap too (ADR 0037).
+    // A replacement with the same decision repeats an output mismatch on the same backend, an
+    // invalid specification anywhere, a Dolby Vision conversion failure, a late first segment on
+    // the same read, and a copy's over-cap segment, as copy attempts cut the same segments.
     private static Optional<TranscodeFailure> terminalFailure(
         VariantJob job, JobAttemptFailed failed) {
       return switch (failed.getFailure()) {
@@ -2053,10 +2040,9 @@ final class LiveWorkerConnectionRegistry {
     }
 
     private void refuseDifferingInitialization(SegmentUploadMetadata metadata) {
-      // Stopping under the monitor that authorized this upload fences the attempt's later uploads,
-      // so recovery finds no running producer and moves on. Workers upload an attempt's
-      // initialization segment first and await its acknowledgement (ADR 0037), so none of its
-      // media segments is published yet. A concurrent disconnect may already have ended it.
+      // Stopping under the monitor that authorized this upload fences the attempt's later uploads.
+      // Its initialization segment comes first (ADR 0037), so no media segment of it is published
+      // yet; a concurrent disconnect may have ended it.
       var jobAttemptId = fromProto(metadata.getJobAttemptId());
       var stopped = tryStop(jobAttemptId);
       initializationSegmentMismatches.increment();

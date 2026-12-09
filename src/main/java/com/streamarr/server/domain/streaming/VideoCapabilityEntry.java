@@ -12,13 +12,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One video capability entry (ADR 0049): one group of values and maximums that the player accepts
- * together for one codec family. The player accepts every combination that takes one value from
- * each list and stays within every maximum. {@code compatibleBases} names only SDR, PQ or HLG.
- * {@code hls} tells whether the entry applies to HLS delivery, and {@code directPlayContainers}
- * lists the source containers from which the player opens such a stream by direct play. {@code
- * directPlaySampleEntries} lists the sample entries that the player opens from MP4 or MOV (ADR
- * 0045).
+ * One video capability entry (ADR 0049): values and maximums the player accepts in any combination
+ * for one codec family. {@code compatibleBases} names only SDR, PQ or HLG; the direct-play lists
+ * name the containers and MP4 or MOV sample entries the player opens (ADR 0045).
  */
 @Builder
 public record VideoCapabilityEntry(
@@ -37,10 +33,9 @@ public record VideoCapabilityEntry(
 
   private static final EnumSet<CompatibleBase> DECLARABLE_COMPATIBLE_BASES =
       EnumSet.of(CompatibleBase.SDR, CompatibleBase.PQ, CompatibleBase.HLG);
-  // A frame rate fits up to half a percent above the maximum. Timestamp rounding can put a measured
-  // rate slightly above the source's standard rate, such as 60.2 fps for a 60 fps stream with
-  // millisecond timestamps. Decimal arithmetic keeps a rate exactly at the margin inside it:
-  // 50 × 1.005 in binary floating point is 50.24999999999999.
+  // A frame rate fits up to half a percent over the maximum, as millisecond timestamps can measure
+  // 60.2 fps for 60. Decimal arithmetic keeps a rate exactly at the margin inside: 50 × 1.005 in
+  // binary floating point is 50.24999999999999.
   private static final BigDecimal FRAME_RATE_MARGIN = new BigDecimal("1.005");
   // Every encode is 8-bit SDR video without Dolby Vision or HDR10+ information.
   // ADR 0037's frame-rate rule chooses no output frame rate below 10 fps.
@@ -95,11 +90,9 @@ public record VideoCapabilityEntry(
   }
 
   /**
-   * Whether this entry accepts direct play of the video stream from the source container (ADR
-   * 0049): the entry lists the container and accepts every property of the stream as it is. In MP4
-   * or MOV, the entry also lists the stream's sample entry (ADR 0045). A stream that a probe
-   * version 4 outcome describes has no codec profile to check, and an MP4 or MOV stream without a
-   * reported sample entry has none to match, so neither plays directly.
+   * Whether this entry accepts direct play of the stream from the container (ADR 0049), listing its
+   * MP4 or MOV sample entry too (ADR 0045). A stream without a probed codec profile, or an MP4 or
+   * MOV one without a reported sample entry, never plays directly.
    */
   public boolean acceptsDirectPlay(
       @NonNull VideoStreamCopy video, @NonNull SourceContainer container) {
@@ -171,12 +164,9 @@ public record VideoCapabilityEntry(
   }
 
   /**
-   * The largest encoded output within the request's bounds that this entry accepts over HLS (ADR
-   * 0049), or empty when this entry accepts no encode of the request. The output keeps the source's
-   * aspect ratio, and the entry's maximums bound it in the source's orientation. A frame rate above
-   * the maximum is divided by the smallest whole number that fits, never below 10 fps. A picture
-   * whose codec level is above the profile's maximum level steps down in size until the level fits,
-   * and a bitrate above what that level allows is capped at it.
+   * The largest encode within the request's bounds this entry accepts over HLS (ADR 0049), empty if
+   * none. A rate above the maximum divides by the smallest whole number that fits, a picture over
+   * its level shrinks until the level fits, and the bitrate caps at that level's.
    */
   public Optional<EncodedVideoOutput> fitHlsEncode(@NonNull EncodedVariantRequest request) {
     if (!acceptsHlsEncode(request.codecProfile(), request.format())) {
@@ -220,10 +210,9 @@ public record VideoCapabilityEntry(
     return Optional.of(rate.dividedBy(divisor.intValueExact()));
   }
 
-  // Every segment interval needs a frame to start it, and the segment list stays the same however
-  // slow a variant runs (ADR 0037). Dividing never goes below the frame-rate rule's lowest rate, so
-  // the divided denominator also stays within an int. The floor takes the same margin as the
-  // maximum, so an exact NTSC 30000/1001 divided by 3 still counts as 10 fps.
+  // Every segment interval needs a frame to start it, however slow a variant runs (ADR 0093), and
+  // the floor keeps the divided denominator within an int. It takes the maximum's margin, so NTSC
+  // 30000/1001 divided by 3 still counts as 10 fps.
   private static boolean isBelowLowestEncodedFrameRate(Fraction rate, BigDecimal divisor) {
     var lowestNumerator =
         LOWEST_ENCODED_FRAME_RATE

@@ -6,11 +6,8 @@ import com.puppycrawl.tools.checkstyle.api.TokenTypes;
 import java.util.stream.IntStream;
 
 /**
- * Enforces the CLAUDE.md "Flat Control Flow" rule that a completed control-flow block ({@code if},
- * {@code for}, {@code while}, {@code do}, {@code switch}, {@code try}, {@code synchronized}) is
- * followed by a blank line when another statement follows it in the same body. Comment lines are
- * not separation; nothing is required before {@code else}, {@code catch}, {@code finally}, a {@code
- * do}/{@code while} tail, or the enclosing closing brace.
+ * Enforces AGENTS.md's "Flat Control Flow" blank line after a completed control-flow block. Comment
+ * lines are not separation.
  */
 public final class ControlFlowBlockSeparationCheck extends AbstractCheck {
 

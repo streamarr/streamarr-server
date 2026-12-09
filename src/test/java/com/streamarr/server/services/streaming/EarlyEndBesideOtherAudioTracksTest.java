@@ -65,15 +65,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The early-end rule (ADR 0037) through playback with the real transcode decision. A stream session
- * delivers the chosen video stream and its own audio track, and every media playlist of the session
- * runs to its media end, so a delivered stream ends early when that end lies at least one segment
- * past the stream's own end. Where a keyframe packet scan read the ends, the media end is the later
- * end of the two delivered streams, so another audio track of the file never makes either one end
- * early. Where only the header states the ends, the media end is the container's duration, which
- * the longest track sets. The files are synthetic: video and audio tracks that end at 10 s or 17 s,
- * in the default 6 s segments, so a stream that ends 7 s before another ends more than one segment
- * before it.
+ * The early-end rule (ADR 0094) through playback with the real transcode decision. The synthetic
+ * files' tracks end at 10 s or 17 s in the default 6 s segments, so a stream ending 7 s before
+ * another ends more than one segment before it.
  */
 @Tag("UnitTest")
 @DisplayName("Early End Beside Other Audio Tracks Tests")

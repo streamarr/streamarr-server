@@ -12,12 +12,9 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 /**
- * Scans each library that still holds a file probed under an earlier probe version, so the file
- * gets the current version's facts. A scan requests the current version for every file it lists. A
- * library whose scan could not start still holds such a file, so the next startup scans it again. A
- * library that already runs an operation refuses the scan; that operation's scan, or the next
- * startup, requests the current version. Each file keeps its earlier outcome for playback until its
- * new outcome is stored.
+ * Scans each library that still holds a file probed under an earlier version. A library whose scan
+ * could not start or was refused is scanned at the next startup; files keep their earlier outcome
+ * for playback until the new one is stored.
  */
 @Service
 @RequiredArgsConstructor

@@ -3,16 +3,14 @@ package com.streamarr.server.services.auth;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.DeviceBoundSessionException;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
-import lombok.NonNull;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 /**
- * Password verification and hashing are deliberately slow, CPU-bound work; inside a transaction
- * they would pin a pooled connection for their whole duration — the Hikari-exhaustion failure
- * class. Only the short completion step transacts: revoke old sessions, mint replacements (ADR
- * 0016).
+ * Verifies and hashes outside a transaction, which slow Argon2 would otherwise pin to a pooled
+ * connection; only the completion transacts (ADR 0016).
  */
 @Service
 @RequiredArgsConstructor
@@ -34,7 +32,9 @@ public class PasswordChangeService {
             .findById(identity.accountId())
             .orElseThrow(AuthenticationRequiredException::new);
     passwordVerifier.verify(account, command.currentPassword(), command.ipAddress());
-    @NonNull var newPasswordHash = passwordEncoder.encode(command.newPassword());
+    var newPasswordHash =
+        Optional.ofNullable(passwordEncoder.encode(command.newPassword()))
+            .orElseThrow(() -> new IllegalStateException("The password encoder returned no hash"));
 
     return completionService.complete(
         PasswordChangeCompletionCommand.builder()

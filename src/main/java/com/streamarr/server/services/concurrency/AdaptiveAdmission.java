@@ -27,10 +27,8 @@ import lombok.NonNull;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
 /**
- * Admits the tasks of one library operation through a concurrency limit that adjusts to their
- * latency (ADR 0041). The walking thread acquires an admission before it pulls the next subject, so
- * the walk never runs ahead of admission, and each admitted task reports exactly one outcome, which
- * returns its admission.
+ * Admits one library operation's tasks through a latency-adjusted limit (ADR 0041). The walk takes
+ * an admission before it pulls the next subject, and each task's one outcome returns it.
  */
 public final class AdaptiveAdmission implements AutoCloseable {
 
@@ -50,9 +48,7 @@ public final class AdaptiveAdmission implements AutoCloseable {
   private final AtomicBoolean closed = new AtomicBoolean();
 
   /**
-   * @param limit the limit that decides how many tasks run at once; {@link #learnedLimit()} in
-   *     production
-   * @param nanoClock the clock that measures each task's latency
+   * @param limit decides how many tasks run at once; {@link #learnedLimit()} in production
    * @param listener receives admissions and reports; none when unset
    */
   @Builder
@@ -81,14 +77,9 @@ public final class AdaptiveAdmission implements AutoCloseable {
   }
 
   /**
-   * Admits a task for each subject in turn and forks it on a thread from {@code threads}, then
-   * joins the tasks in the order they were admitted. A task that throws ends admission: no further
-   * subject is pulled, and the tasks already admitted finish. One task's failure cancels no other
-   * task.
-   *
-   * @return the failures of the tasks that threw, in admission order
-   * @throws InterruptedException if the calling thread is interrupted; the admitted tasks are
-   *     interrupted and joined first
+   * Forks each admitted subject's task and joins them in admission order, returning the failures. A
+   * task that throws ends admission but cancels no other task; an interrupt interrupts and joins
+   * the admitted tasks first.
    */
   public <S> List<Throwable> forkAdmittedTasks(
       @NonNull Iterator<S> subjects, @NonNull AdmittedTask<S> task, @NonNull ThreadFactory threads)

@@ -207,10 +207,8 @@ public final class PostgresLockTestSupport {
   }
 
   /**
-   * Starts a virtual thread that waits for a backend that {@code blockerPid} blocks and whose
-   * current statement matches {@code queryPattern} (ILIKE), then cancels that statement. It fails
-   * at once with SQLSTATE 57014, so a test of how a failed statement is handled need not wait out a
-   * lock timeout. The future fails when no such backend waits within the wait's bound.
+   * Cancels the statement matching {@code queryPattern} (ILIKE) once {@code blockerPid} blocks it,
+   * so a test of a failed statement fails at once with SQLSTATE 57014 instead of a lock timeout.
    */
   public static CompletableFuture<Void> cancelOnceBlocked(
       DataSource dataSource, int blockerPid, String queryPattern) {

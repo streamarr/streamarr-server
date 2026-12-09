@@ -7,13 +7,8 @@ import java.util.ArrayList;
 import lombok.NonNull;
 
 /**
- * Applies ADR 0037's boundary rule to a source's keyframe positions, as the worker's producer
- * applies it to a stream copy on the stream session's segment list. Slot {@code k} covers {@code [k
- * × period, (k + 1) × period)} of media time. The first keyframe that presents at or after zero
- * opens segment 0, which starts at zero. Each later slot's first keyframe that presents at least
- * {@link MediaSegmentTimeline.StreamCopy#MINIMUM_SEGMENT_DURATION} after the start of the segment
- * before it opens the next segment. A slot without such a keyframe merges into the segment before
- * it.
+ * Applies ADR 0093's boundary rule to a source's keyframe positions, as the worker's producer
+ * applies it to a stream copy on the stream session's segment list.
  */
 final class KeyframeSegmentBoundaries {
 

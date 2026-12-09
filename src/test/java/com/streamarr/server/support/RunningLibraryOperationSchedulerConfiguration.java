@@ -7,10 +7,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 /**
- * Runs the library-operation scheduler in every integration test context, as production does. The
- * test profile turns db-scheduler off, which keeps the scheduler from starting with the context;
- * scans and refreshes run only as its executions. A paused context stops the scheduler and a
- * resumed one starts it again. {@link LibraryOperationDriver} runs an operation to its end.
+ * Runs the library-operation scheduler in every integration test context, as production does: the
+ * test profile turns db-scheduler off, and scans and refreshes run only as its executions.
  */
 @TestConfiguration(proxyBeanMethods = false)
 @Import(LibraryOperationDriver.class)

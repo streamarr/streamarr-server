@@ -17,13 +17,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.util.StringUtils;
 
 /**
- * Sends metrics to the OpenTelemetry starter's OTLP endpoint, so {@code
- * OTEL_EXPORTER_OTLP_ENDPOINT} moves metrics together with spans and logs. {@code
- * OTEL_EXPORTER_OTLP_METRICS_ENDPOINT}, when set, names the metrics URL as written, and {@code
- * OTEL_EXPORTER_OTLP_METRICS_HEADERS}, when set, replaces {@code OTEL_EXPORTER_OTLP_HEADERS}. It
- * takes the place of {@code management.otlp.metrics.export.url}; the SSL bundle still comes from
- * {@code management.otlp.metrics.export.ssl.bundle}, and {@code
- * management.otlp.metrics.export.headers}, when set, still names the headers.
+ * Sends metrics to the OpenTelemetry starter's OTLP endpoint and headers, so {@code
+ * OTEL_EXPORTER_OTLP_*} moves metrics with spans and logs. It replaces {@code
+ * management.otlp.metrics.export.url}; that prefix's SSL bundle and headers still apply.
  */
 @Configuration(proxyBeanMethods = false)
 class OtlpMetricsEndpointConfiguration {

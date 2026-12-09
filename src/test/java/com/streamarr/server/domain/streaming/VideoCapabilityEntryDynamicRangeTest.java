@@ -21,13 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/**
- * How a video capability entry judges the dynamic range of an HLS stream copy as it is (ADR 0049).
- * A copy with Dolby Vision fits only an entry that lists its Dolby Vision profile at or above its
- * Dolby Vision level, except a profile 8.2 or 9 copy, which keeps its RPUs under an SDR base. A
- * profile 5 or 10.0 copy needs no compatible base in the entry. A copy with HDR10+ fits only an
- * entry that declares HDR10+.
- */
+/** How a video capability entry judges the dynamic range of an HLS stream copy (ADR 0049). */
 @Tag("UnitTest")
 @DisplayName("Video Capability Entry Dynamic Range Tests")
 class VideoCapabilityEntryDynamicRangeTest {
@@ -187,10 +181,8 @@ class VideoCapabilityEntryDynamicRangeTest {
             true));
   }
 
-  // ADR 0049: a profile 5 or 10.0 copy matches through its Dolby Vision profile and level alone, so
-  // the entry needs no compatible base. Whether a worker writes the copy's dvh1 or dav1 sample
-  // entry
-  // is for the transcode decision to check.
+  // ADR 0049: a profile 5 or 10.0 copy matches through its Dolby Vision profile and level alone.
+  // Whether a worker writes its dvh1 or dav1 sample entry is for the transcode decision to check.
   @ParameterizedTest(name = "{0}")
   @MethodSource("baselessDolbyVisionCopies")
   @DisplayName(

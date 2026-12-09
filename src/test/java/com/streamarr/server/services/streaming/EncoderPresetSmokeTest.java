@@ -153,11 +153,9 @@ class EncoderPresetSmokeTest {
         .containsAll(List.of(expectedX264Options.split(" ")));
   }
 
-  // Automatic resolves to SVT-AV1 preset 9, and veryfast is preset 11. SVT-AV1 writes no preset
-  // into its sequence header, so the encoded packets show it. The worker rebuilds the MP4
-  // fragments, so compare packet hashes independently of their container headers. The packets must
-  // also differ from an encode at SVT-AV1's default preset, which a worker that passes no preset
-  // produces.
+  // Automatic resolves to SVT-AV1 preset 9 and veryfast to 11. SVT-AV1 writes no preset into its
+  // sequence header and the worker rebuilds the fragments, so compare packet hashes, which must
+  // also differ from an encode at SVT-AV1's default preset, as a worker passing no preset makes.
   @ParameterizedTest(name = "{0}")
   @CsvSource({"AUTOMATIC, 9", "VERYFAST, 11"})
   @DisplayName("Should reach FFmpeg when an AV1 job carries the server's encoder preset")

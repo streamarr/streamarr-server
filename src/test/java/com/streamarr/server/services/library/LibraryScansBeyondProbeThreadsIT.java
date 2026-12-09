@@ -53,10 +53,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Runs more library scans at once than the probe and primary artwork schedulers have threads. Each
- * scan holds a thread of the library-operation scheduler while it waits for its probes and its
- * artwork, so the probe and artwork threads stay free to produce the results that every scan waits
- * for.
+ * Runs more scans at once than the probe and artwork schedulers have threads: each scan waits on a
+ * library-operation thread, so the probe and artwork threads stay free to produce its results.
  */
 @Tag("IntegrationTest")
 @DisplayName("Library scans beyond the probe threads")

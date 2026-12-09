@@ -394,10 +394,9 @@ class HlsPlaylistServiceTest {
         .isEqualByComparingTo("14.25");
   }
 
-  // A keyframe packet scan read that the picture ends at 14 s and the session's audio at 16 s. A
-  // copy cannot pad, so its playlist lists the audio after the last picture. The second audio track
-  // runs to 19 s, as the container does, but the session does not deliver it. No stream ends a
-  // whole segment before another, so the transcode decision copies this source.
+  // A scan read the picture's end at 14 s and the session audio's at 16 s; a copy cannot pad, so
+  // its playlist lists the audio past the last picture. The undelivered second track runs to 19 s,
+  // as the container does, and no stream ends a whole segment early, so the source is copied.
   @Test
   @DisplayName(
       "Should end a stream copy's last segment at the audio's end when the session's audio"
@@ -2064,10 +2063,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=5553600,AVERAGE-BANDWIDTH=4628000,");
     }
 
-    // ADR 0054: over the 2-hour default media playlist, 4,050,000,000 measured video bytes average
-    // 4.5 Mb/s and 576,000,000 AC-3 bytes 640 kb/s, below the probed 6 Mb/s video and the 8 Mb/s
-    // container. The 1,200 segments add 192,032 bytes of framing, 214 b/s: 32 bytes each, 64 bytes
-    // for each track in each, and 16 bytes for each track's one packet.
+    // ADR 0054: over the 2-hour playlist, 4,050,000,000 video bytes average 4.5 Mb/s and
+    // 576,000,000 AC-3 bytes 640 kb/s, below the probed 6 Mb/s video and 8 Mb/s container. 1,200
+    // segments add 192,032 bytes (214 b/s) of framing: 32 each, 64 per track, 16 per packet.
     @Test
     @DisplayName(
         "Should advertise the copied video's measured average plus the copied audio's average"
@@ -2099,10 +2097,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains(",AVERAGE-BANDWIDTH=4820214,");
     }
 
-    // A stream copy segment opens at each keyframe of a 1/10,000,000 time base, at 6.0000004 s and
-    // 12.0000008 s, so the media playlist writes EXTINF durations of 6.000000, 6.000000 and
-    // 5.999999 s, 17.999999 s in all. 2,246,256 video bytes in 216 packets and 3,744 bytes of
-    // framing are 18,000,000 bits, which average 1,000,000.06 b/s over those durations.
+    // Segments open at keyframes of a 1/10,000,000 time base, at 6.0000004 s and 12.0000008 s, so
+    // EXTINF reads 6.000000, 6.000000 and 5.999999 s; 2,246,256 video bytes in 216 packets and
+    // 3,744 framing bytes are 18,000,000 bits, 1,000,000.06 b/s over those 17.999999 s.
     @Test
     @DisplayName(
         "Should advertise a measured copy's average over the EXTINF durations that its media"
@@ -2241,12 +2238,9 @@ class HlsPlaylistServiceTest {
             .sourceCodecString(Optional.of("ac-3"))
             .build();
 
-    // RFC 8216 §4.1 over 6 s segments: a run lasts 3 to 9 s, so each run is one segment. Segment 2
-    // holds 6 video intervals of 150,000 bytes, three times the others: 900,000 bytes plus 32 + 64
-    // bytes and 16 for each of its 144 samples, 902,400 bytes, 1,203,200 b/s. Each AC-3 interval
-    // holds 80,000 bytes in 32 frames of 32 ms. A middle segment's audio spans its own 6 intervals
-    // and, widened by one frame, one neighbouring interval on each side: 8 × (80,000 + 16 × 32)
-    // + 64 = 644,160 bytes, 858,880 b/s. The copy averages 1,180,715 b/s.
+    // RFC 8216 §4.1, 6 s segments: each 3 to 9 s run is one segment. Segment 2's six dense video
+    // intervals hold 900,000 + 32 + 64 + 16 × 144 = 902,400 bytes, 1,203,200 b/s; AC-3 widened by
+    // a frame each side spans 8 × (80,000 + 16 × 32) + 64 = 644,160 bytes. Mean 1,180,715 b/s.
     @Test
     @DisplayName(
         "Should advertise the measured video peak plus the copied audio peak when one segment holds"
@@ -2267,10 +2261,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=2062080,AVERAGE-BANDWIDTH=1180715,");
     }
 
-    // One measurement serves any segment length. On 6 s segments, segment 2 holds the 3 dense
-    // intervals of 150,000 bytes beside 3 of 50,000: 602,400 bytes with framing, 803,200 b/s. On
-    // 3 s segments, segment 4 holds only the dense intervals: 451,248 bytes, 1,203,328 b/s. Each
-    // run is one segment, since two segments last longer than 1.5 target durations.
+    // One measurement serves any segment length: on 6 s segments, segment 2 holds 3 dense and 3
+    // sparse intervals, 602,400 bytes, 803,200 b/s; on 3 s, segment 4 holds the dense ones alone,
+    // 451,248 bytes, 1,203,328 b/s. Two segments outlast 1.5 targets, so each run is one segment.
     @ParameterizedTest(name = "{0}")
     @MethodSource("segmentLengthsThatOneMeasurementServes")
     @DisplayName(
@@ -2312,10 +2305,9 @@ class HlsPlaylistServiceTest {
     @Builder
     record SegmentLengthPeak(int segmentSeconds, String bandwidthAttributes) {}
 
-    // With four-second keyframe intervals, the 6 s grid merges to 8/4/8/4/8/4 s and the
-    // 3 s grid merges to nine 4 s segments. Each synthetic interval holds 24 samples. At 6 s
-    // the dense interval shares its segment with a sparse one: 700,000 payload bytes plus
-    // 96 + 48 * 16 framing bytes over 8 s. At 3 s it stands alone: 600,480 bytes over 4 s.
+    // Four-second keyframe intervals merge the 6 s grid to 8/4/8/4/8/4 s and the 3 s grid to nine 4
+    // s segments, with 24 samples per interval. At 6 s the dense interval shares a segment: 700,000
+    // + 96 + 48 × 16 bytes over 8 s. At 3 s it stands alone: 600,480 bytes over 4 s.
     @ParameterizedTest(name = "{0} second slots")
     @CsvSource({"6, 700864", "3, 1200960"})
     @DisplayName(
@@ -2342,10 +2334,9 @@ class HlsPlaylistServiceTest {
           .contains("BANDWIDTH=" + expectedBandwidth + ",");
     }
 
-    // RFC 8216 §4.1: a run lasts 3 to 9 s under a 6 s target. The last segment lasts 2.5 s, as the
-    // last keyframe presents 2.5 s before the media end, and holds 500,000 bytes, so it counts only
-    // with the 6 s segment before it: 302,400 + 500,480 bytes over 8.5 s, 755,651.8 b/s. Alone it
-    // would advertise 1,601,536 b/s.
+    // RFC 8216 §4.1: a run lasts 3 to 9 s under a 6 s target, so the 2.5 s last segment, with
+    // 500,000 bytes, counts with the 6 s one before it: 302,400 + 500,480 bytes over 8.5 s,
+    // 755,651.8 b/s, not the 1,601,536 b/s it would advertise alone.
     @Test
     @DisplayName(
         "Should count a segment shorter than half the target duration only with its neighbour when"
@@ -2364,10 +2355,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=755652,AVERAGE-BANDWIDTH=481015,");
     }
 
-    // Keyframes 10 s apart leave the 6 s slots [12 s, 18 s) and [24 s, 30 s) without one, so the
-    // list holds segments of 10, 10, 10 and 6 s under a 10 s target. A run lasts 5 to 15 s, so each
-    // segment is a run of its own: segment 1 holds 400,000 bytes and 480 bytes of framing over 10
-    // s, 320,384 b/s.
+    // Keyframes 10 s apart leave the slots [12 s, 18 s) and [24 s, 30 s) without one, giving 10,
+    // 10, 10 and 6 s segments under a 10 s target; each is its own 5 to 15 s run, and segment 1
+    // holds 400,000 bytes and 480 of framing over 10 s, 320,384 b/s.
     @Test
     @DisplayName(
         "Should take each merged segment's size from the segment list when it measures the peak")
@@ -2425,12 +2415,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=1202176,AVERAGE-BANDWIDTH=801920,");
     }
 
-    // ADR 0054 bounds a segment's audio by the keyframe intervals that overlap its interval
-    // widened by one 32 ms AC-3 frame on each side. Segment 1 runs from 6 to 12 s, and the 20 ms
-    // interval from 12 s is shorter than a frame, so segment 1's audio also spans the interval from
-    // 12.02 s with its 400,000 bytes: intervals 0 to 4, 803,864 bytes with framing, 1,071,818.7
-    // b/s. The video's busiest segment adds 7,509.3 b/s. Without the frame, segment 1 would end its
-    // audio at 12.02 s and the peak would be segment 2's 406,024 bytes.
+    // ADR 0054 widens a segment's audio by one 32 ms AC-3 frame each side. The 20 ms interval from
+    // 12 s is shorter, so segment 1 (6 to 12 s) also spans the 400,000 bytes from 12.02 s: 803,864
+    // bytes, 1,071,818.7 b/s, plus the video's 7,509.3. Without it, segment 2's 406,024 bytes peak.
     @Test
     @DisplayName(
         "Should widen a segment's audio by one audio frame when a neighbouring keyframe interval is"
@@ -2450,11 +2437,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=1079329,AVERAGE-BANDWIDTH=362795,");
     }
 
-    // ADR 0037: the worker puts an audio sample in the last segment that starts at or before the
-    // sample's start, so segment 1, which opens at 8 s, late in slot 1, holds the audio up to
-    // segment 2's start at 14 s. Widened by one 32 ms frame on each side, that span overlaps all
-    // three intervals: 1,440,000 bytes, 9,008 bytes for 563 frames and 64, over 6 s, 1,932,096
-    // b/s, the audio peak. The video's last segment adds 2,960 b/s.
+    // ADR 0093: segment 1 opens at 8 s, late in slot 1, and holds audio up to segment 2's start at
+    // 14 s; widened a 32 ms frame each side it overlaps all three intervals: 1,440,000 + 9,008 for
+    // 563 frames + 64 bytes over 6 s, 1,932,096 b/s, the audio peak, plus the video's 2,960 b/s.
     @Test
     @DisplayName(
         "Should bound a segment's copied audio by its exact start and the next segment's when its"
@@ -2495,12 +2480,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=1201750,AVERAGE-BANDWIDTH=801750,");
     }
 
-    // ADR 0054: an encoded audio rendition's peak is 1.2 × its bitrate plus its framing. The AAC
-    // encoder runs at its highest rate, 96 kHz, since the source names none. A 6 s segment holds
-    // 6 × 96,000 / 1,024 frames rounded up, plus 1 for a frame that crosses an edge; segment 0
-    // also holds the 1,024 priming samples: 565 frames of 1,024 samples. Each frame carries
-    // 1.2 × 128,000 / 8 bytes a second over its 10.67 ms, 204.8 bytes, and 16 bytes of framing,
-    // and the segment 64: 124,816 bytes, 166,421.3 b/s. The video's segment 2 adds 1,203,200 b/s.
+    // ADR 0054: encoded audio peaks at 1.2 × its bitrate plus framing. AAC runs at 96 kHz, as the
+    // source names none: segment 0 holds 6 × 96,000 / 1,024 rounded up, + 1, + priming = 565 frames
+    // of 204.8 + 16 bytes, + 64 = 124,816 bytes, 166,421.3 b/s, beside the video's 1,203,200 b/s.
     @Test
     @DisplayName(
         "Should add 1.2 times the encoded audio's bitrate plus its framing when the session encodes"
@@ -2521,10 +2503,9 @@ class HlsPlaylistServiceTest {
       assertThat(playlist).contains("BANDWIDTH=1369622,AVERAGE-BANDWIDTH=676623,");
     }
 
-    // ADR 0037: encoded audio, like copied audio, fills each segment from its exact start to the
-    // next one's. Segments open at 0, 8 and 14 s, so the last segment carries its own 4 s of audio:
-    // 376 frames of 204.8 bytes and 16 bytes of framing each, and 64 bytes, 83,084.8 bytes over
-    // 4 s, 166,169.6 b/s, the audio peak. The video's last segment adds 2,960 b/s.
+    // ADR 0093: encoded audio fills each segment from its exact start to the next's. Segments open
+    // at 0, 8 and 14 s, so the last carries 4 s: 376 frames of 204.8 + 16 bytes, + 64 = 83,084.8
+    // bytes, 166,169.6 b/s, the audio peak, plus the video's last segment's 2,960 b/s.
     @Test
     @DisplayName(
         "Should size each segment's encoded audio by its exact start and the next segment's when"

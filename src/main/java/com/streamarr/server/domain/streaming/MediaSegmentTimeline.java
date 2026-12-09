@@ -10,11 +10,9 @@ import java.util.stream.LongStream;
 import lombok.NonNull;
 
 /**
- * The media segments a variant's playlist advertises, numbered from zero on slots of the target
- * segment duration, which counts in whole seconds. Slot {@code k} covers {@code [k × target, (k +
- * 1) × target)} of media time. On the plain grid, segment {@code N}'s interval is slot {@code N}. A
- * stream copy's segment list starts each segment at a slot of its own and can merge several slots
- * into one segment (ADR 0037).
+ * The segments a playlist advertises, numbered from zero on whole-second slots: slot {@code k}
+ * covers {@code [k × target, (k + 1) × target)}, and the plain grid's segment N is slot N. A stream
+ * copy's list starts each segment at a slot of its own and can merge slots (ADR 0093).
  */
 public sealed interface MediaSegmentTimeline {
 
@@ -31,11 +29,9 @@ public sealed interface MediaSegmentTimeline {
   Optional<Duration> keyframeSeekPosition(int index);
 
   /**
-   * The time, on the attempt's own timeline, at or before which the source keyframe presents that
-   * an encoded job attempt starting at this segment reads from, and by which its read must show a
-   * picture: the worker checks the read from a stored keyframe's seek position against it, or finds
-   * the keyframe in the source when its keyframes are not stored. Empty for an attempt that starts
-   * at segment 0 and for a stream copy (ADR 0037, seek).
+   * The latest time, on the attempt's own timeline, of the source keyframe an encoded attempt from
+   * this segment reads from; the worker checks its read shows a picture by then. Empty at segment 0
+   * and for a stream copy (ADR 0095).
    */
   Optional<Duration> lastKeyframeReadTime(int index);
 
@@ -109,11 +105,9 @@ public sealed interface MediaSegmentTimeline {
   }
 
   /**
-   * Segment {@code N} covers media time {@code [N × target, (N + 1) × target)}, and the last
-   * segment ends at the media duration, counted in whole milliseconds. A final slot that the media
-   * ends less than {@link #MINIMUM_LAST_SEGMENT_DURATION} into merges into the segment before it,
-   * and every job attempt then carries the grid's {@link #exactStarts()} so that it groups that
-   * slot into the last segment (ADR 0037, segment list).
+   * Segment {@code N} covers {@code [N × target, (N + 1) × target)}, the last ending at the media
+   * duration in whole milliseconds. A final slot under {@link #MINIMUM_LAST_SEGMENT_DURATION}
+   * merges into the one before, and attempts carry {@link #exactStarts()} (ADR 0093).
    */
   record PlainGrid(@NonNull Duration mediaDuration, @NonNull Duration targetSegmentDuration)
       implements MediaSegmentTimeline {
@@ -190,10 +184,9 @@ public sealed interface MediaSegmentTimeline {
     }
 
     /**
-     * This grid's segments as a stream copy cuts them at the source keyframes that open each one. A
-     * keyframe that presents at or after the media end opens no segment, and neither does a later
-     * segment's keyframe that presents less than {@link StreamCopy#MINIMUM_SEGMENT_DURATION} before
-     * it.
+     * This grid's segments as a stream copy cuts them at their opening keyframes. No keyframe at or
+     * past the media end opens one, nor does a later one less than {@link
+     * StreamCopy#MINIMUM_SEGMENT_DURATION} before it.
      */
     public StreamCopy openedAt(
         @NonNull KeyframePositions positions, StreamCopySegments.@NonNull Starts starts) {
@@ -238,10 +231,9 @@ public sealed interface MediaSegmentTimeline {
   }
 
   /**
-   * An encode's segments on the plain grid when the source's keyframes are known. A job attempt
-   * after segment 0 reads from the last keyframe that presents at least half a second before its
-   * first segment starts, and the worker decodes up to that start without encoding
-   * (streamarr/streamarr-server#502).
+   * An encode's segments on the plain grid when the source's keyframes are known. An attempt after
+   * segment 0 reads from the last keyframe at least half a second before its first segment and
+   * decodes up to that start without encoding (ADR 0095).
    */
   record KeyframeSeekingGrid(
       @NonNull PlainGrid grid,
@@ -300,12 +292,9 @@ public sealed interface MediaSegmentTimeline {
   }
 
   /**
-   * A stream copy's segments, which open at source keyframes under ADR 0037's boundary rule.
-   * Segment {@code N} opens at the presentation time of its keyframe and runs until the next
-   * segment opens. Segment 0 opens at zero instead, because it also holds the media that presents
-   * before its keyframe. The last segment runs to the media duration. Segment {@code N}'s interval
-   * starts at the slot that holds its keyframe, and segment 0's at slot 0, so a slot that holds no
-   * opening keyframe merges into the segment before it.
+   * A stream copy's segments, opening at source keyframes (ADR 0093). Segment 0 opens at zero to
+   * hold the media before its keyframe, and each segment's interval starts at the slot holding its
+   * keyframe, so a slot with no opening keyframe merges into the segment before it.
    */
   record StreamCopy(
       @NonNull Duration mediaDuration,
@@ -314,10 +303,9 @@ public sealed interface MediaSegmentTimeline {
       implements MediaSegmentTimeline {
 
     /**
-     * The least time between two consecutive segment starts, and between the last start and the
-     * media end: longer than a frame at the slowest output frame rate and than a frame of every
-     * audio codec a segment carries, so that every segment holds a frame of every variant and
-     * rendition (ADR 0037, segment list).
+     * The least time between consecutive segment starts and from the last start to the media end:
+     * longer than a frame at the slowest output rate and than a frame of every audio codec (ADR
+     * 0093).
      */
     public static final Duration MINIMUM_SEGMENT_DURATION = Duration.ofSeconds(2);
 
@@ -363,11 +351,9 @@ public sealed interface MediaSegmentTimeline {
     }
 
     /**
-     * The latest media segment that ends at most one slot after the slot the given distance before
-     * segment {@code index}'s start, counted in whole target segment durations, and at least one
-     * segment back. On the plain grid that is the segment that starts at that slot. A long merged
-     * segment that ends later than that is still being produced toward the requested segment, so it
-     * is not the one to look for. The index falls below zero when no segment ends that early.
+     * The latest segment, at least one back, that ends at most one slot after the slot {@code
+     * distance} before segment {@code index}'s start; a longer merged segment is still being
+     * produced toward the requested one. Below zero when no segment ends that early.
      */
     @Override
     public int mediaSegmentIndexBefore(int index, @NonNull Duration distance) {

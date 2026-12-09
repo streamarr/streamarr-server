@@ -9,11 +9,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The copy rule that still holds for what the playlist cannot describe yet (ADR 0013,
- * streamarr/streamarr-server#396). A PQ or HLG source, or Dolby Vision without a compatible base,
- * that probe version 5 or later described may be copied, and its capability entry decides whether
- * the client accepts it. Any HDR base of an earlier probe version is refused. A source that the
- * rule refuses is encoded to 8-bit SDR.
+ * The copy rule for what the playlist cannot describe yet (ADR 0013, #396). Probe version 5 or
+ * later lets PQ, HLG or baseless Dolby Vision copy when an entry accepts it; an earlier version's
+ * HDR is refused, and a refused source encodes to 8-bit SDR.
  */
 final class InterimVideoCopyRule {
 

@@ -26,11 +26,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Initial setup is the one provisioning exception outside Cedar (ADR 0025): there is no Account
- * principal yet, so it atomically claims the "no Account exists" condition (the server_bootstrap
- * row) and creates the first Household, Personal Profile, Account, and structural share in that
- * claim. The first Account becomes HouseholdAdmin and ServerAdmin. No synthetic bootstrap principal
- * exists.
+ * Initial setup is the one provisioning exception outside Cedar (ADR 0025): with no Account yet, it
+ * claims the server_bootstrap row and creates the first identity, HouseholdAdmin and ServerAdmin.
  */
 @Slf4j
 @Service

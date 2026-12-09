@@ -11,17 +11,9 @@ import java.util.concurrent.Semaphore;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Admission control for worker segment uploads: a bounded number of concurrent upload slots, a
- * bounded total of declared segment bytes, and a per-worker allowance within both. {@link
- * #tryAdmit(UUID)} hands out a {@link Ticket} owning exactly one slot and at most one byte
- * reservation; closing the ticket releases whatever it holds and is idempotent, so capacity can
- * never be inflated by a repeated or unpaired release.
- *
- * <p>A ticket is also time-bounded. gRPC imposes no deadline on an inbound stream, so a worker that
- * sends metadata and then stops — its upload loop threw, or its process wedged — would otherwise
- * hold a slot and a full declared-length reservation for as long as the connection survives, and
- * enough such streams can exhaust the configured byte budget. Expired tickets are reclaimed at the
- * moment capacity is needed, which is the only moment the answer changes.
+ * Admits worker segment uploads within bounded slots and declared bytes, with a per-worker
+ * allowance; closing a {@link Ticket} is idempotent, so no release inflates capacity. gRPC sets no
+ * inbound deadline, so tickets expire and are reclaimed when capacity is needed.
  */
 @Slf4j
 final class SegmentUploadAdmission {

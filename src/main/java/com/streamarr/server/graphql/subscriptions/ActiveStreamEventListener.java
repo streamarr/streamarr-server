@@ -27,22 +27,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import reactor.core.scheduler.Scheduler;
 
 /**
- * Turns playback session changes into activeStreamsChanged payloads. Each change reads the stream
- * once, for every subscriber, and not at all while nobody subscribes. A change inside a transaction
- * is read after commit; a change without one is read at once. The read runs on a thread of {@code
- * publicationScheduler}, so the transaction that published the change neither waits for the read
- * nor holds its connection while the read runs.
- *
- * <p>A stored media segment or a switch of the requested variant changes nothing but the stream's
- * produced range, so it reads the stream only when that range differs from the one that the last
- * broadcast carried. That check runs on {@code taskScheduler} no sooner than {@link
- * #PRODUCED_RANGE_INTERVAL} after a broadcast last moved the range, and never while a read of the
- * stream is in flight. One check runs at a time per stream, and segments stored while it waits join
- * it, so an encode that runs ahead of the player cannot flood subscribers.
- *
- * <p>Publication never fails the playback that triggered it: a failure is counted on {@value
- * LibraryEventListener#PUBLICATION_FAILURES_METRIC} instead, and subscribers recover current state
- * through the activeStreams query.
+ * Reads each playback session change once for every subscriber, after commit, on {@code
+ * publicationScheduler}; a segment or variant switch reads only when the produced range moved.
+ * Publication never fails playback: failures are counted, and subscribers re-query activeStreams.
  */
 @Slf4j
 @Component
@@ -65,11 +52,9 @@ public class ActiveStreamEventListener {
   private final ConcurrentHashMap<UUID, Instant> rangeBroadcastsAt = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<UUID, RangeCheck> rangeChecks = new ConcurrentHashMap<>();
 
-  // One reader at a time per playback session, so broadcasts follow read order. A change that
-  // arrives during a read asks for one more read, so the last broadcast carries the latest state,
-  // even while nobody subscribes: the read in flight may still broadcast to a subscriber that
-  // registers later. Only a new read waits for a subscriber, checked in the same map update that
-  // a finishing reader's removal contends on.
+  // One reader at a time per playback session, so broadcasts follow read order. A change during a
+  // read asks for one more, so the last broadcast carries the latest state; only a new read waits
+  // for a subscriber, checked in the map update a finishing reader's removal contends on.
   private enum Publication {
     READING,
     READ_AGAIN

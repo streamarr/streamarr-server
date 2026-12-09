@@ -241,10 +241,8 @@ public class StreamController {
   }
 
   /**
-   * Serves the source file of a direct-play stream session. Spring answers a {@code Range} request
-   * with 206 and the requested bytes, streamed from disk. Each request passes the live
-   * playback-authority check when it starts; a response already streaming is not cut when the
-   * authority ends, and the next request is denied.
+   * Serves a direct-play session's source file, ranges included. Each request checks live playback
+   * authority when it starts; a response already streaming is not cut when the authority ends.
    */
   @GetMapping(SOURCE_PATH)
   @ApiResponse(
@@ -429,10 +427,8 @@ public class StreamController {
   }
 
   /**
-   * Serves the file that the request opened. Spring reads one stream for each range, and each
-   * stream starts at the first byte of that same file, so no range opens a name again. Spring
-   * labels each part of a multi-range answer by the resource's name, so the source takes the name
-   * its container gives it, and the file's own name never sets a media type.
+   * Serves the file the request opened: every range reads from that file, so no range opens a name
+   * again. It takes its container's name, because Spring labels multi-range parts by that name.
    */
   private static final class OpenedSourceResource extends AbstractResource {
 

@@ -16,10 +16,9 @@ public sealed interface DirectPlayChoice {
   List<DecisionReason> refusals();
 
   /**
-   * The format attempt direct-plays the source file from its source container. {@code
-   * audioTrackPosition} names the audio track that a player that selects audio tracks selects: its
-   * position, counting from 0, among the file's audio tracks in stream order. It is empty for a
-   * file without audio.
+   * The format attempt direct-plays the source from its container. {@code audioTrackPosition} is
+   * the track a player that selects audio tracks selects, from 0 in stream order; empty without
+   * audio.
    */
   record Accepted(@NonNull SourceContainer container, @NonNull OptionalInt audioTrackPosition)
       implements DirectPlayChoice {

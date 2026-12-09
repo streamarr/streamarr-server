@@ -8,10 +8,8 @@ import lombok.NonNull;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * Routes artwork steps to the scheduler of their priority. Primary and background artwork run on
- * separate schedulers with separate threads, so a backlog of person photos and company logos never
- * takes the threads of posters and backdrops, and neither takes the threads that run probes. The
- * schedulers start with the application only while db-scheduler is enabled.
+ * Routes artwork steps to the scheduler of their priority, so a backlog of person photos and
+ * company logos never takes the threads of posters and backdrops, nor the threads that run probes.
  */
 @Builder
 public class ArtworkPrioritySchedulers implements ArtworkScheduling, SmartLifecycle {

@@ -9,16 +9,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The video that a stream copy of the chosen video stream would deliver, described by the probe
- * outcome's facts. {@code videoProperties} is empty for a probe version 4 outcome, which stores no
- * codec profile, codec level or codec tier. {@code decodedSize} is the size of the frames that a
- * decoder outputs, before the container's cropping and the rotation, because decoder limits bound
- * decoded frames. It is empty when the probe could not read a width or a height. {@code frameRate}
- * is the rate at which the copied frames run, empty when the frame-rate rule refused one. {@code
- * maximumFrameRate} is the stream's maximum frame rate ({@link StreamInfo}), empty when the probe
- * stores none, as before probe version 8. {@code frameRate} is never a maximum. {@code sampleEntry}
- * is the sample entry that an MP4 or MOV file stores for the stream, which direct play delivers as
- * it is, empty in other source containers and before probe version 7.
+ * The video a stream copy of the chosen video stream would deliver. {@code decodedSize} is the
+ * decoder's output before cropping and rotation, which decoder limits bound; {@code frameRate} is
+ * the copied frames' rate, never a maximum, and empty when the frame-rate rule refused one.
  */
 @Builder(toBuilder = true)
 public record VideoStreamCopy(

@@ -13,14 +13,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The caller reserves the session identifier before a worker can report a startup failure. The
- * stream session starts at {@code startPosition}, at the beginning of the media when it is empty.
- * {@code audioTrackPosition} names the audio track that the viewer chose, by its position, counting
- * from 0, among the file's audio tracks in stream order. When it is empty, the stream session plays
- * its own choice of track. {@code softwareEncodeCodecFamily} names the codec family that the stream
- * session encodes with the software encoder after a hardware encoder failure (ADR 0044). {@code
- * fixedMediaEnd} carries a prior format attempt's copied-audio boundary so a different segment grid
- * does not move the playback end.
+ * The caller reserves the session identifier before a worker can report a startup failure. {@code
+ * fixedMediaEnd} carries a prior format attempt's copied-audio boundary, so a different segment
+ * grid does not move the playback end.
  */
 @Builder
 public record CreateStreamSessionCommand(

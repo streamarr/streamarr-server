@@ -3,10 +3,8 @@ package com.streamarr.server.services.auth;
 import java.util.Arrays;
 
 /**
- * The shared format validation for an email address, applied wherever one is stored or looked up:
- * one local part, one @, a domain of dot-separated non-empty labels, no whitespace — the format,
- * not deliverability. A valid address is returned with surrounding whitespace removed and its case
- * kept; every lookup already ignores case.
+ * Validates an email address's format, not its deliverability, wherever one is stored or looked up.
+ * A valid address is trimmed and keeps its case; every lookup ignores case.
  */
 public final class EmailAddressValidator {
 

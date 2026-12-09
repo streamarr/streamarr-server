@@ -18,11 +18,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Moves a file's bitrate scan ahead of every other bitrate scan when a stream session copies the
- * file's video without a measurement, so the viewer's next stream session of the file gets the
- * measured cost (ADR 0054). The scan stays behind keyframe packet scans and still waits for the
- * keyframe packet scan capacity. Only the scan's priority changes, and the change runs on its own
- * thread, so no stream session waits for a bitrate scan.
+ * Moves a file's bitrate scan ahead of the other bitrate scans when a session copies its video
+ * unmeasured (ADR 0054), on its own thread, so no stream session waits for a bitrate scan.
  */
 @Slf4j
 @Component
@@ -104,12 +101,9 @@ public class UnmeasuredCopyListener implements AutoCloseable {
   }
 
   /**
-   * Interrupts every raise already started, so a shutdown never waits for a scan's row or for a
-   * pooled connection, and returns once they have ended or after one second. A later unmeasured
-   * copy moves no scan.
-   *
-   * <p>An interrupted raise counts as cancelled. PostgreSQL does not notice the interrupt while it
-   * waits for the scan's row, so that raise can still move the scan once the row is free.
+   * Interrupts every started raise, so a shutdown never waits for a scan's row or a connection, and
+   * waits up to one second. PostgreSQL ignores the interrupt while waiting, so a raise can still
+   * land.
    */
   @Override
   public void close() {

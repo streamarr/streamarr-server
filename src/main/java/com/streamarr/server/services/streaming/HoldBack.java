@@ -18,14 +18,9 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Holds back the job attempts that run far ahead of their viewers (ADR 0044, hold-back). A job
- * attempt whose own media stored ahead of its viewer outlasts the high-water mark is held until
- * that media falls to the low-water mark. Each hold tells the worker to resume the job attempt by
- * the time a viewer playing at real time reaches the low-water mark, so a hold ends even when no
- * later command arrives. A later command moves a held job attempt's release only earlier, so a late
- * command never extends a hold; a job attempt that the worker released is held again at its next
- * stored segment, by a command that follows one without it. Seek priority hands each stream
- * session's leads to this class under its own monitor, which guards this class's state.
+ * Holds back job attempts running far ahead of their viewers (ADR 0099). Each hold names when the
+ * worker resumes, which later commands only move earlier, so a hold ends without another command.
+ * Seek priority hands each session's leads in under its own monitor, which guards this state.
  */
 @Slf4j
 final class HoldBack {

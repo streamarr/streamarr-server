@@ -63,6 +63,8 @@ public class SubtitleExtractionCompletion {
 
     switch (result) {
       case SubtitleExtractionResult.Completed _ -> operations.remove();
+      case SubtitleExtractionResult.AlreadyStored _ ->
+          removeWhileStored(request, complete, operations);
       case SubtitleExtractionResult.Deferred _ ->
           retryAfter(complete, request, properties.busyWorkerRetryDelay());
       case SubtitleExtractionResult.InputsChanged _ -> retryAfter(complete, request, Duration.ZERO);
@@ -82,6 +84,20 @@ public class SubtitleExtractionCompletion {
             CappedExponentialBackoff.delayAfter(attempts - 1));
       }
     }
+  }
+
+  // A request that drops a stored extraction whose files are missing finds this execution still
+  // scheduled and schedules none, so the execution runs again when its extraction is gone.
+  private void removeWhileStored(
+      SubtitleExtractionTaskRequest request,
+      ExecutionComplete complete,
+      ExecutionOperations<SubtitleExtractionTaskRequest> operations) {
+    if (repository.findCurrent(request.mediaFileId(), request.snapshot()).isPresent()) {
+      operations.remove();
+      return;
+    }
+
+    retryAfter(complete, request, Duration.ZERO);
   }
 
   // Counts a failure with the earlier ones only when they read the same inputs.

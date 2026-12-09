@@ -8,11 +8,8 @@ import java.util.List;
 import lombok.experimental.UtilityClass;
 
 /**
- * The stored form of keyframe positions. The first byte names the format. Format 1 then holds two
- * zigzag varints for each keyframe, in decode-time order: the decode time minus the previous
- * keyframe's decode time (zero before the first keyframe), and the presentation time minus the
- * keyframe's own decode time. Both differences wrap around on overflow, so every pair of long
- * values round-trips.
+ * Format 1 holds two zigzag varints per keyframe in decode order: the decode-time delta and the
+ * presentation offset. Both wrap on overflow, so every pair of long values round-trips.
  */
 @UtilityClass
 public class KeyframePositionsCodec {

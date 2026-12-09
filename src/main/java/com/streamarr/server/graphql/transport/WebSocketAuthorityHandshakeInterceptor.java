@@ -14,11 +14,9 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
 /**
- * Captures the authority that opened a WebSocket. It stores the access token's expiry for {@link
- * AccessBoundWebSocketHandler} and, for the rest of the handshake, replaces the security context
- * with one whose token carries the same claims but no raw value. The GraphQL handler snapshots the
- * context during the handshake and keeps it for the connection's lifetime, so the raw access token
- * would otherwise live as long as the socket.
+ * Replaces the handshake's security context with one whose token has no raw value: the GraphQL
+ * handler keeps that context for the connection, so the access token would live as long as the
+ * socket. Stores the token's expiry for {@link AccessBoundWebSocketHandler}.
  */
 class WebSocketAuthorityHandshakeInterceptor implements HandshakeInterceptor {
 

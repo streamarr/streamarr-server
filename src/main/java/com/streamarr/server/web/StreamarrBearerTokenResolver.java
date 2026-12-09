@@ -9,10 +9,9 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.web.util.UrlPathHelper;
 
 /**
- * Path-aware token resolution. The permitAll auth, health, and public-key endpoints resolve
- * nothing: the Path=/ access cookie rides every same-origin request, and an expired one would
- * otherwise 401 before the public endpoint runs. Stream endpoints resolve only their playback query
- * token. Everywhere else the Authorization header wins, falling back to the access cookie.
+ * The permitAll auth, health and public-key endpoints resolve nothing, so an expired Path=/ access
+ * cookie cannot 401 them. Stream endpoints resolve only their playback query token; elsewhere the
+ * Authorization header wins over the access cookie.
  */
 public final class StreamarrBearerTokenResolver implements BearerTokenResolver {
 

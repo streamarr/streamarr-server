@@ -21,11 +21,8 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The six clients of the Dolby Vision conformance matrix (streamarr/streamarr-server#399). Each
- * declaration is the one that the client's code on its main branch sends from its platform with an
- * HDR display, under the platform answers that {@link #provenance()} states. The server keeps no
- * copy of the clients' code, so a change on a client's main branch does not change these
- * declarations: update the declaration and its provenance together.
+ * The six clients of the Dolby Vision conformance matrix (#399), each as its main branch declares
+ * it under the answers {@link #provenance()} states. Update a declaration with its provenance.
  */
 @Getter
 @RequiredArgsConstructor

@@ -7,11 +7,8 @@ import java.nio.file.Path;
 import java.util.Base64;
 
 /**
- * Shared by the probes that {@code NonUtf8LocaleFilenameIT} runs inside its ASCII-locale container.
- *
- * <p>Every value is printed as base64 of its UTF-8 bytes. Under an ASCII locale {@code System.out}
- * uses {@code stdout.encoding}, which would turn the U+FFFD characters the probes exist to observe
- * into plain question marks before the test could see them.
+ * Prints every value as base64 of its UTF-8 bytes: under an ASCII locale {@code System.out} would
+ * turn the U+FFFD characters the probes observe into question marks.
  */
 public final class NonUtf8LocaleProbeSupport {
 

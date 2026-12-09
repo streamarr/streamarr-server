@@ -12,10 +12,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * ADR 0024 §Restricted Profile supervision, read live: the principal supervises the resource
- * Profile while the Profile is restricted, actively shared into the principal's live membership
- * Household, and the principal is an eligible HouseholdAdmin there. Derived authority — it ends
- * with the share and never creates a portable relationship.
+ * ADR 0024 §Restricted Profile supervision, read live. Derived authority: it ends with the share
+ * and never creates a portable relationship.
  */
 @Component
 @RequiredArgsConstructor

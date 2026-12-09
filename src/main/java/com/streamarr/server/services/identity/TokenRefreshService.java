@@ -21,11 +21,8 @@ public class TokenRefreshService {
   private final UserAccountRepository userAccountRepository;
 
   /**
-   * The whole refresh use case is one transaction: redemption joins it, so the session lock taken
-   * during redemption is held through issuance — a concurrent logout waits, and a logout that
-   * committed first refuses redemption. Any failure after rotation (disabled account, revalidation,
-   * token encoding) rolls the rotation back instead of stranding the client's token family. Refresh
-   * reloads live state and never starts a token with a reauthentication claim.
+   * One transaction holds redemption's session lock through issuance, so a concurrent logout waits,
+   * and a failure after rotation rolls it back instead of stranding the token family.
    */
   @Transactional
   public RefreshedTokens refresh(String rawToken) {

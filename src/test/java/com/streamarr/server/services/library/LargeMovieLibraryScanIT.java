@@ -49,13 +49,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * Scans a library with far more files than database connections. TMDB answers after a delay, so
- * every file that a scan starts at once waits for a connection at the same moment, and each movie
- * transaction holds its connection for at least {@link #MOVIE_INSERT_DELAY}.
- *
- * <p>The pool holds one connection for each task that the scan admits before its limit has learned
- * from any latency, and one for each artwork and probe thread, which are not admitted. Without
- * admission, all 200 files would wait for those connections at once.
+ * Scans far more files than database connections while TMDB answers late, so without admission all
+ * 200 files would wait for a connection at once. The pool fits the tasks admitted before the limit
+ * learns, plus the artwork and probe threads.
  */
 @Isolated
 @Tag("IntegrationTest")

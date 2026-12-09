@@ -47,10 +47,8 @@ public class LibraryQueryService {
   }
 
   /**
-   * Reads the library's latest committed row in a new read-only transaction. The new transaction
-   * suspends the caller's, so the caller's persistence context cannot supply its own copy of the
-   * library. An after-commit listener still holds that context, and its copy can predate a status
-   * that jOOQ wrote. The returned library is detached.
+   * Reads the library's latest committed row in a new transaction, so an after-commit listener's
+   * persistence context cannot supply a copy that predates a jOOQ status write. It is detached.
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
   public Optional<Library> findLatestCommitted(UUID libraryId) {

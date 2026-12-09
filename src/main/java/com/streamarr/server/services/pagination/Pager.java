@@ -11,11 +11,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Reads pages of any {@link PagedList}. A page reads one row past its limit to learn whether more
- * follow. A request that continues from a position also reads the row at that position, which
- * proves rows precede the page; when that item has left the list, one row read the other way
- * decides instead. A removed item's position still separates the rows before it from the rows after
- * it.
+ * Reads pages of any {@link PagedList}, one row past the limit. A continuation also reads the row
+ * at its position, or one row the other way when that item left the list; a removed item's position
+ * still separates the rows before it from the rows after it.
  */
 public final class Pager {
 

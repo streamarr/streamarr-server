@@ -9,11 +9,8 @@ import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 
 /**
- * The stream end times that a keyframe packet scan read, stored among the learned stream end times
- * (ADR 0037, early ends). The scan read every packet of the stream, so its end time replaces one
- * that a job attempt learned for the same stream, and each row says that a scan read it. The caller
- * holds the media file's row lock and has verified that the stored probe outcome holds the
- * publication's snapshot.
+ * A scan read every packet, so its end time replaces a job attempt's for the same stream (ADR
+ * 0037). The caller holds the media file's row lock and has checked the outcome's snapshot.
  */
 @RequiredArgsConstructor
 final class ScannedStreamEndRows {

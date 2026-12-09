@@ -108,6 +108,18 @@ public class HlsStreamingService implements StreamingService {
     return languages;
   }
 
+  // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
+  private TranscodeDecisionRequest withRankedDefaultTrack(
+      CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
+    if (command.audioTrackPosition().isPresent()) {
+      return request;
+    }
+
+    return request.toBuilder()
+        .source(transcodeDecisionService.withBestDefaultTrack(request))
+        .build();
+  }
+
   private Outcome<StreamSession, CreateStreamSessionRejection> startSession(
       CreateStreamSessionCommand command, MediaFile mediaFile, MediaProbe probe) {
     if (MediaSegmentTimelines.of(probe, properties).mediaSegmentCount() == 0) {
@@ -141,7 +153,7 @@ public class HlsStreamingService implements StreamingService {
     var authority = command.identity().playbackAuthority();
     var mediaFileId = command.mediaFileId();
     var options = command.options();
-    var request =
+    var unranked =
         TranscodeDecisionRequest.builder()
             .source(probe)
             .capabilityDeclaration(command.capabilityDeclaration())
@@ -160,6 +172,8 @@ public class HlsStreamingService implements StreamingService {
             .directPlayRefusals(directPlay.refusals())
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
             .build();
+    var request = withRankedDefaultTrack(command, unranked);
+    var rankedProbe = request.source();
     var candidate =
         transcodeDecisionService
             .decide(request)
@@ -181,7 +195,7 @@ public class HlsStreamingService implements StreamingService {
     var admission = admission(request, decisionWithSessionAudio);
     var sessionId = command.streamSessionId();
     var refusal =
-        resumesPastMediaEnd(command, probe, admission.decision())
+        resumesPastMediaEnd(command, rankedProbe, admission.decision())
             ? Optional.<CapacityRefusal>empty()
             : capacityRefusalFor(admission.decision());
     // A left variant only serves its own player's switch back, so it never keeps a new stream
@@ -206,8 +220,8 @@ public class HlsStreamingService implements StreamingService {
             .mediaFileId(mediaFileId)
             .authority(authority)
             .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
-            .mediaProbe(probe)
-            .fixedMediaEnd(fixedMediaEndFor(command, probe, decision))
+            .mediaProbe(rankedProbe)
+            .fixedMediaEnd(fixedMediaEndFor(command, rankedProbe, decision))
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
@@ -371,10 +385,9 @@ public class HlsStreamingService implements StreamingService {
     return Optional.empty();
   }
 
-  // An encode whose encoders all run on workers with no free slot is decided only once a slot is
-  // free. A left variant never keeps a new stream session out (ADR 0019), so the server stops one
-  // that frees a slot on such a worker and decides once more. An encode that no worker can run
-  // whatever slots are free stops nothing.
+  // An encode whose workers have no free slot is decided once one frees. A left variant never keeps
+  // a new stream session out (ADR 0019), so the server stops one on such a worker and decides
+  // again; an encode no worker can run stops nothing.
   private Optional<TranscodeDecision> decideAfterStoppingALeftVariant(
       UUID sessionId, TranscodeDecisionRequest request) {
     var excludedFamilies = new HashSet<>(request.excludedEncodeCodecFamilies());

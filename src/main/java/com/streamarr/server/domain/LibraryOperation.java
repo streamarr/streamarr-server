@@ -8,15 +8,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A stored scan or refresh of one library. It exists from the transaction that starts the work
- * until the transaction that ends the work.
- *
- * @param imageRefreshMode the refresh's image refresh mode; a scan has none
- * @param statusBeforeOperation the idle status the library showed when the operation started, which
- *     a stopped operation gives back to the library
- * @param stopRequested whether a ServerAdmin's stop is stored with the operation
- * @param createdBy the account, or the System actor, that requested the operation
- * @param createdOn when the transaction that started the operation began
+ * A stored scan or refresh of one library, from the transaction that starts it to the one that ends
+ * it. {@code statusBeforeOperation} is the idle status a stopped operation gives back.
  */
 @Builder(toBuilder = true)
 public record LibraryOperation(

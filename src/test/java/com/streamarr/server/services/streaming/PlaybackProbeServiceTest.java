@@ -200,10 +200,9 @@ class PlaybackProbeServiceTest {
           .isEqualTo(Optional.of(Duration.ofSeconds(14)));
     }
 
-    // A job attempt learns an end only for a stream whose header states none. A later probe of the
-    // same file can state an end that the earlier probe did not. The attempt's FFmpeg can stop at a
-    // read error and still complete, so the end that the attempt learned can lie before the end
-    // that the header states.
+    // A job attempt learns an end only where the header states none, and a later probe may state
+    // one; the attempt's FFmpeg can stop at a read error and still complete, so its learned end can
+    // lie before the stated one.
     @Test
     @DisplayName(
         "Should keep the header's end time when a job attempt learned an earlier end for the stream")

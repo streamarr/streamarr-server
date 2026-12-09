@@ -25,10 +25,8 @@ public class TokenReuseRevoker {
         new TransactionSynchronization() {
           @Override
           public void afterCompletion(int status) {
-            // Spring swallows afterCompletion exceptions on its own logger with no session
-            // context, so a failed write here would silently leave a detected-theft family
-            // live. Own the failure: the revoke is idempotent, so a retry (manual or via the
-            // next replay) is always safe.
+            // Spring would swallow an afterCompletion exception and leave a detected-theft family
+            // live, so the failure is logged here; the idempotent revoke makes a retry safe.
             try {
               writer.revoke(sessionId, detectedAt);
             } catch (RuntimeException e) {

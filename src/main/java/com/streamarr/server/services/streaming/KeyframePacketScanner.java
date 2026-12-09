@@ -7,11 +7,10 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 public interface KeyframePacketScanner {
 
   /**
-   * Probes the source like {@link FfprobeService#probe}, but finds the keyframe positions by
-   * scanning every packet of the chosen video stream instead of reading the container index.
+   * Probes the source like {@link FfprobeService#probe}, but scans every packet of the chosen video
+   * stream for keyframes instead of reading the container index.
    *
-   * @throws com.streamarr.server.exceptions.ProbeWorkersBusyException when no connected worker can
-   *     start the scan now, so the scan did not start
+   * @throws com.streamarr.server.exceptions.ProbeWorkersBusyException when no worker can start it
    */
   ProbeOutcome scanKeyframePackets(ProbeExecutionRequest request);
 }

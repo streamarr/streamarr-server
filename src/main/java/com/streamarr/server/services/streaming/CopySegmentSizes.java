@@ -46,14 +46,9 @@ final class CopySegmentSizes {
   }
 
   /**
-   * Each segment's copied audio. The worker puts an audio sample in the last segment that starts at
-   * or before the sample's start: segment 0 also takes the audio before zero, and the last segment
-   * the audio after the media end (ADR 0037, segment list). The copy can snap a sample across a
-   * segment's start, so a segment's audio is bounded by every keyframe interval that overlaps the
-   * segment widened by one audio frame on each side. Keyframe interval {@code i} holds the audio
-   * that presents from keyframe {@code i} to keyframe {@code i + 1}; the first is open below and
-   * the last above. The audio track's framing counts in every segment, even one without an audio
-   * sample.
+   * Each segment's copied audio: the worker puts a sample in the last segment starting at or before
+   * it, and the copy can snap a sample across a start, so the bound is every keyframe interval
+   * overlapping the segment widened by an audio frame each side, plus the track's framing.
    */
   static List<SegmentSize> copiedAudio(
       MeasuredStream audio, KeyframePositions positions, CopyMediaPlaylist playlist) {
@@ -115,10 +110,9 @@ final class CopySegmentSizes {
   }
 
   /**
-   * Segment {@code N} holds the keyframe intervals from its opening keyframe up to the next
-   * segment's. Segment 0 also holds the intervals before its opening keyframe, whose keyframes
-   * present before zero, and the last segment also holds the intervals of the keyframes that
-   * present at or after the media end, which open no segment.
+   * Segment {@code N} holds the keyframe intervals from its opening keyframe to the next segment's;
+   * segment 0 also holds those presenting before zero, and the last those at or after the media
+   * end.
    */
   private static Intervals videoIntervals(
       CopyMediaPlaylist playlist, int segment, int keyframeCount) {
@@ -192,9 +186,8 @@ final class CopySegmentSizes {
   }
 
   /**
-   * The keyframe intervals that a copied audio track's samples can fill, with one audio frame of
-   * slack on each side. Interval {@code i} runs from keyframe {@code i}'s presentation time to the
-   * next keyframe's; the first is open below and the last above. Times count ticks of the keyframe
+   * The keyframe intervals a copied audio track's samples can fill, with one audio frame of slack
+   * each side; the first is open below and the last above. Times count ticks of the keyframe
    * positions' time base times their numerator, as segment start edges do.
    */
   private record AudioIntervals(KeyframePositions positions, BigInteger frameTicks) {

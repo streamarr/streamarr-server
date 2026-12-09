@@ -153,10 +153,8 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
 
     var endingNumberGroupEndIndex = match.end("endingepnumber");
 
-    // Will only return value if the captured number is not followed by additional numbers
-    // or a 'p' or 'i' as what one would get with a pixel resolution specification.
-    // It avoids erroneous parsing of something like "series-s09e14-1080p.mkv" as a multi-episode
-    // from E14 to E108.
+    // An ending number followed by digits, 'p' or 'i' is a resolution, so "s09e14-1080p.mkv" is not
+    // a multi-episode from E14 to E108.
     if (endingNumberGroupEndIndex >= filename.length()
         || "0123456789iIpP".indexOf(filename.charAt(endingNumberGroupEndIndex)) < 0) {
       return endingEpisodeNumber;

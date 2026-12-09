@@ -61,10 +61,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Library administration is a whole-surface gate decided by Cedar from the Account's live
- * ServerAdmin authority (ADR 0025): the token's role claim is routing and display only, so a
- * revoked admin is denied and a freshly granted one is allowed on the very next request. Denials
- * surface as the FORBIDDEN machine code.
+ * Library administration is decided by Cedar from the Account's live ServerAdmin authority (ADR
+ * 0025), never the token's role claim.
  */
 @Tag("IntegrationTest")
 @DisplayName("Library Administration Integration Tests")

@@ -91,10 +91,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The whole credential loop against real PostgreSQL and Cedar: a ServerAdmin issues through GraphQL
- * (the code appears exactly once), the recipient's REST requests look up, accept or decline by code
- * alone, and password reset succeeds while the Account is disabled — changing the password,
- * revoking refresh authority, creating no session.
+ * The whole credential loop against real PostgreSQL and Cedar, from a ServerAdmin's GraphQL issue
+ * to the recipient's REST requests by code alone.
  */
 @Tag("IntegrationTest")
 @DisplayName("Credential Ceremony Endpoints Integration Tests")

@@ -4,10 +4,8 @@ import java.util.Iterator;
 import java.util.NoSuchElementException;
 
 /**
- * The end of one execution's admission: a stop stored with the library operation, or a shutdown
- * that drains the execution (ADR 0027). Once the end is reached, the execution admits no further
- * task, and a scan stops waiting for probes, which neither a stop nor a shutdown waits for. Tasks
- * that the execution admitted earlier still finish their foreground steps.
+ * A stored stop or a draining shutdown (ADR 0027): the execution admits no further task and a scan
+ * stops waiting for probes, while admitted tasks finish their foreground steps.
  */
 @FunctionalInterface
 public interface AdmissionEnd {
@@ -16,10 +14,8 @@ public interface AdmissionEnd {
   boolean isReached();
 
   /**
-   * Returns the subjects that remain until the end is reached. The end is read each time the
-   * admission asks whether a next subject exists, which happens only after the admission is
-   * granted. A subject that the admission found stays available to take, even if the end is reached
-   * in between.
+   * Reads the end each time the admission, once granted, asks for a next subject. A subject already
+   * found stays available, even if the end is reached in between.
    */
   default <S> Iterator<S> untilReached(Iterator<S> subjects) {
     return new Iterator<>() {

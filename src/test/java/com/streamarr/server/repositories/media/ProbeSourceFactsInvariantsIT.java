@@ -44,10 +44,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * PostgreSQL enforcement of the probe version 7 source facts that V113 stores. Each case starts
- * from a published MP4 outcome whose video stream 0 stores the sample entry hvc1, whose audio
- * stream 1 stores none, and whose container stores the major brand isom, and changes one value so
- * that the row breaks one invariant.
+ * PostgreSQL enforcement of the probe version 7 source facts V113 stores. Each case changes one
+ * value of a valid published MP4 outcome so the row breaks one invariant.
  */
 @Tag("IntegrationTest")
 @DisplayName("Probe Source Facts Invariants Integration Tests")

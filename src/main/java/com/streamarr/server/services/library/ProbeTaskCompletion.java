@@ -64,12 +64,9 @@ public class ProbeTaskCompletion {
   }
 
   /**
-   * Handles a failed attempt in one transaction. When no probe is requested any more, it removes
-   * the execution. When a newer request replaced the attempted inputs, it retries the requested
-   * inputs at once without recording a failure, because the failure says nothing about them.
-   * Otherwise it records why the attempt failed and lets {@code backoff} reschedule it. A cancelled
-   * attempt backs off without a recorded failure, and any other exception counts as a temporary
-   * failure so that it does not wait unrecorded.
+   * Handles a failed attempt in one transaction: removes an unrequested execution, retries replaced
+   * inputs at once without a failure, and otherwise records the reason and backs off. Unexpected
+   * exceptions count as temporary failures, so none waits unrecorded.
    */
   public FailureHandler<ProbeTaskRequest> failureHandler(FailureHandler<ProbeTaskRequest> backoff) {
     return (complete, operations) ->

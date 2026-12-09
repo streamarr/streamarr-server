@@ -27,18 +27,9 @@ public class QualityLadderService {
   private static final int STEREO = 2;
 
   /**
-   * The variants that an encode offers, each fitted to one capability entry (ADR 0049), and the
-   * audio step that every variant's cost includes (ADR 0050). When the session's audio leaves less
-   * than the 360p tier's video bitrate under the maximum bitrate, the ladder takes the first audio
-   * step that leaves it. A lower multichannel step is taken only when it lets a larger picture fit.
-   * Auto offers a standard tier when the source is larger than the next smaller tier's box, scaling
-   * the source to fit the tier's box without enlarging it, or one variant when the viewer's limits
-   * leave no tier. A fixed quality offers only the default variant, within its tier's box and at
-   * most the nominal bitrate of the smallest tier whose box holds the encoded picture; Original has
-   * no box. Sizes each variant from the picture that a player shows, after cropping and rotation. A
-   * tier that an entry shrinks into a smaller tier's box gives way to that tier. Auto labels each
-   * variant by the tier whose box it reaches, or else by its shorter side. Offers no variant when
-   * the viewer's limits leave no picture that the worker encodes.
+   * The variants an encode offers, each fitted to one capability entry (ADR 0049) and sized from
+   * the displayed picture into ADR 0103's tier boxes, and the audio step every variant's cost
+   * includes, a lower multichannel step only when it lets a larger picture fit (ADR 0050).
    */
   public QualityLadder generateVariants(@NonNull QualityLadderRequest request) {
     var audio = audioForTheLargestPicture(request, audioLeavingTheSmallestTier(request));
@@ -230,10 +221,9 @@ public class QualityLadderService {
         .map(output -> atNominalBitrate(output, request.codecProfile()));
   }
 
-  // The untiered variant asks for the source's bitrate within its video budget. A probe that
-  // names no source bitrate reports 0, so the variant then asks for the nominal bitrate of the
-  // smallest tier whose box holds the fitted picture, within the budget. The entry's codec level
-  // caps each.
+  // The untiered variant asks for the source's bitrate within its video budget or, when the probe
+  // names none (0), the nominal bitrate of the smallest tier whose box holds the fitted picture.
+  // The entry's codec level caps each.
   private static Optional<EncodedVideoOutput> fitUntiered(Sizing sizing, PictureSize bounds) {
     var request = sizing.request();
     var budget = videoBudget(sizing, bounds);
@@ -248,10 +238,9 @@ public class QualityLadderService {
 
   private record VideoBudget(PictureSize bounds, long bitrate) {}
 
-  // The viewer's maximum bitrate covers the video and the audio step. When less than the 360p
-  // tier's video bitrate remains, the variant takes the 360p box and the remainder, but never less
-  // than the lowest video bitrate of Apple's H.264 ladder, because an encoder reads a zero bitrate
-  // as no limit (ADR 0050).
+  // The viewer's maximum bitrate covers video and the audio step. Below the 360p tier's video
+  // bitrate, the variant takes the 360p box and the remainder, never under Apple's lowest H.264
+  // ladder bitrate, as an encoder reads zero as no limit (ADR 0050).
   private static VideoBudget videoBudget(Sizing sizing, PictureSize bounds) {
     var request = sizing.request();
     var maxBitrate = sizing.maxBitrate();

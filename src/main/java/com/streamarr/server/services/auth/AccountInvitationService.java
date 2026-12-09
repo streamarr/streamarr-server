@@ -44,10 +44,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Invitation operations authenticated by code (ADR 0024 §Invitations). Acceptance consumes the
- * pending invitation and creates the Account, Personal Profile, structural share, required manager
- * rows, and first session in one transaction. Deferred constraints validate these records at
- * commit. Password hashing runs before the transaction opens.
+ * Invitation operations authenticated by code (ADR 0024 §Invitations). Acceptance creates the
+ * Account and its records in one transaction that deferred constraints check at commit; password
+ * hashing runs before it opens.
  */
 @Service
 @RequiredArgsConstructor
@@ -300,10 +299,8 @@ public class AccountInvitationService {
 
   /**
    * Links the invitation's existing Profile as the new Account's Personal Profile (ADR 0024
-   * §Profile creation): the home availability becomes the structural share, every current visit
-   * ends — a share that admitted a Profile must never silently admit the person — pending offers
-   * are invalidated, and each recorded reoffer Household receives a fresh PENDING offer to consent
-   * to anew, made exactly once because exactly one acceptance wins the PENDING transition.
+   * §Profile creation): every current visit ends, so a share that admitted a Profile never silently
+   * admits the person, and each recorded reoffer Household gets one fresh PENDING offer.
    */
   private UserAccount linkAccount(
       AcceptInvitationCommand command, AccountInvitation invitation, String passwordHash) {

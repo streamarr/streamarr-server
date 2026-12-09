@@ -17,10 +17,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Pushes a library's counts to subscribers at most once per interval while the library's items
- * change. The first change after a quiet interval pushes at once, and the changes that commit
- * within an interval push once when the interval ends. Subscribers read the counts when a push
- * reaches them, so each push carries every change that committed before it.
+ * Pushes a library's counts at most once per interval while its items change: at once after a quiet
+ * interval, else once when the interval ends. Subscribers read the counts on arrival.
  */
 @Component
 @RequiredArgsConstructor

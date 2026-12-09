@@ -16,11 +16,9 @@ import reactor.core.publisher.Mono;
 @Component
 public class SecurityContextGraphQlInterceptor implements WebGraphQlInterceptor {
 
-  // Spring for GraphQL restores GraphQL context entries keyed by a ThreadLocalAccessor around every
-  // data fetcher. Its own copy of the request thread's context travels in the Reactor context,
-  // which the DGS interceptor drops when it blocks on the rest of the chain. Only the security
-  // context is carried: other thread-local state, such as the handshake's observation, ends with
-  // the request that opened the operation.
+  // The DGS interceptor drops Spring for GraphQL's Reactor-context copy of the request thread's
+  // context when it blocks, so the security context is carried here. Other thread-local state, such
+  // as the handshake's observation, ends with the request that opened the operation.
   private static final ContextSnapshotFactory SECURITY_CONTEXT_SNAPSHOTS =
       ContextSnapshotFactory.builder()
           .captureKeyPredicate(new SecurityContextHolderThreadLocalAccessor().key()::equals)

@@ -16,11 +16,9 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
- * Counts the statements Hibernate prepares and the entities it loads for one identity while work
- * runs. Hibernate's own statistics count every thread, so a scheduled job that reads the database
- * during the work adds to them. This counts only threads that act as the identity's session: every
- * data fetcher of a GraphQL operation acts as the identity that opened it, on whichever thread it
- * runs, and scheduled and system work acts as no Account.
+ * Counts Hibernate's statements and entity loads for one identity's work only. Hibernate's own
+ * statistics count every thread, scheduled jobs included; this counts threads acting as the
+ * identity's session, as every data fetcher of its GraphQL operation does.
  */
 public final class HibernateWorkCounter implements StatementInspector, PostLoadEventListener {
 

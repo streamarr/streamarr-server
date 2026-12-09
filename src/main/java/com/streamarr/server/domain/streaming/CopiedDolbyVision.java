@@ -33,29 +33,21 @@ sealed interface CopiedDolbyVision {
   record Undeclarable() implements CopiedDolbyVision {}
 
   /**
-   * Single-track profile 7 on a PQ base, whose RPUs ride in the video stream itself, at the level
-   * that the record names or the level table gives: a copy converts it to profile 8.1 (ADR 0036,
-   * streamarr/streamarr-server#651). No entry accepts the stream as it is, and a copy can still
-   * play its PQ base with the Dolby Vision stripped.
+   * Single-track profile 7 on a PQ base: a copy converts it to profile 8.1 (ADR 0036, #651). No
+   * entry accepts it as it is, and a copy can still play its PQ base with Dolby Vision stripped.
    */
   record ConvertibleToProfile81(int level) implements CopiedDolbyVision {}
 
   /**
-   * Dolby Vision that no entry accepts because the probe's facts leave it unknown: neither the
-   * record nor the first RPU header names a profile, or neither the record nor the level table
-   * gives a level. The table gives none when the probe stored no maximum frame rate, as before
-   * probe version 8. A copy on a PQ or HLG base can still play with the Dolby Vision stripped (ADR
-   * 0013).
+   * Dolby Vision whose profile or level the probe's facts leave unknown, as before probe version 8.
+   * A copy on a PQ or HLG base can still play with the Dolby Vision stripped (ADR 0013).
    */
   record Unknown() implements CopiedDolbyVision {}
 
   /**
-   * Profile 5 or 10.0, which has no compatible base. A copy fits an entry that lists the profile at
-   * or above its level, and only a worker that writes the Dolby Vision sample entry and
-   * configuration record that such a copy needs delivers it: dvh1 for profile 5, dav1 for 10.0 (ADR
-   * 0013). Without them, a picture with no compatible base shows wrong colours or is refused.
-   * {@code level} is empty when neither the record nor the level table gives one, and then no entry
-   * accepts the stream.
+   * Profile 5 or 10.0, with no compatible base: only a worker that writes the dvh1 or dav1 sample
+   * entry and record delivers a copy (ADR 0013), since without them the picture shows wrong
+   * colours.
    */
   record NeedsDolbyVisionSampleEntry(
       @NonNull DolbyVisionProfile profile, @NonNull OptionalInt level)

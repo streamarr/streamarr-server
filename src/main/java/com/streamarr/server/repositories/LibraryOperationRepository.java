@@ -19,21 +19,18 @@ import lombok.NonNull;
 public interface LibraryOperationRepository {
 
   /**
-   * Decides on the library's row, in the caller's transaction: an idle library shows the
-   * operation's busy status and stores the operation; a busy or missing library is refused.
+   * Decides on the library's row in the caller's transaction: an idle library shows the operation's
+   * busy status and stores it; a busy or missing library is refused.
    *
-   * @throws org.springframework.dao.PessimisticLockingFailureException when the library's row stays
-   *     locked past the bounded lock wait
+   * @throws org.springframework.dao.PessimisticLockingFailureException past the bounded lock wait
    */
   StoreOutcome storeLibraryOperation(NewLibraryOperation newLibraryOperation);
 
   /**
    * Stores a ServerAdmin's stop with the running operation of the requested kind and gives the
-   * library {@code STOPPING}, in the caller's transaction. A stop that is already stored changes
-   * nothing.
+   * library {@code STOPPING}, in the caller's transaction. A stop already stored changes nothing.
    *
-   * @throws org.springframework.dao.PessimisticLockingFailureException when the library's row stays
-   *     locked past the bounded lock wait
+   * @throws org.springframework.dao.PessimisticLockingFailureException past the bounded lock wait
    */
   StopOutcome stopLibraryOperation(LibraryOperationStop stop);
 
@@ -56,35 +53,25 @@ public interface LibraryOperationRepository {
   boolean hasStoredStop(UUID libraryOperationId);
 
   /**
-   * Shares the operation's key in the caller's transaction, as a finishing step does before it
-   * changes the library. No end can delete the operation until the transaction ends, and a stop can
-   * still be stored meanwhile.
+   * Shares the operation's key in the caller's transaction, so no end deletes it meanwhile while a
+   * stop can still be stored. False when an execution already ended the operation.
    *
-   * @return false when the operation no longer exists, because an execution ended it
-   * @throws org.springframework.dao.PessimisticLockingFailureException when the operation's row
-   *     stays locked past the bounded lock wait
+   * @throws org.springframework.dao.PessimisticLockingFailureException past the bounded lock wait
    */
   boolean tryLockLibraryOperation(UUID libraryOperationId);
 
   /**
-   * Shares the library's row in the caller's transaction and reads whether an operation runs. The
-   * share waits behind an end that holds the row, so it reads the operation only after the end
-   * commits or rolls back.
+   * Shares the library's row in the caller's transaction, behind any end that holds it, and returns
+   * true when the library exists and no operation runs.
    *
-   * @return true when the library exists and no operation runs
-   * @throws org.springframework.dao.PessimisticLockingFailureException when the library's row stays
-   *     locked past the bounded lock wait
+   * @throws org.springframework.dao.PessimisticLockingFailureException past the bounded lock wait
    */
   boolean tryLockLibraryWithoutLibraryOperation(UUID libraryId);
 
   /**
-   * Deletes the operation and gives the library the status of the conclusion that the operation
-   * ends with, in the caller's transaction. A stop stored with the operation turns a finished
-   * operation into a stopped one, which gives back the library's status from before the operation.
-   * A scan also stores the end time as the library's scan completion time.
-   *
-   * @return the conclusion that the operation ended with, or nothing when the operation no longer
-   *     exists, because another execution ended it
+   * Deletes the operation and gives the library its conclusion's status, in the caller's
+   * transaction; a stored stop turns a finished operation into a stopped one. Empty when another
+   * execution already ended it.
    */
   Optional<LibraryOperationConclusion> tryEndLibraryOperation(LibraryOperationEnd end);
 
