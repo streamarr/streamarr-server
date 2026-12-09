@@ -113,6 +113,8 @@ class RemoteSubtitleExtractionReportTest {
   private static final ByteString SUBRIP_TRACK_WEBVTT = content("WEBVTT track 8 ", 700);
   private static final ByteString SUBRIP_TRACK_ORIGINAL = content("1 00:00:01,000 ", 500);
   private static final ByteString FONT = content("OTTO ", FONT_LENGTH_LIMIT_BYTES);
+  // A document of cues alone, which lacks the WEBVTT signature.
+  private static final ByteString UNSIGNED_WEBVTT = content("00:00:01.000 --> 00:00:02.000 ", 700);
 
   @TempDir Path tempDir;
 
@@ -305,6 +307,41 @@ class RemoteSubtitleExtractionReportTest {
               reportedTrack(
                   track,
                   new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the other tracks' outcomes and the fonts when one track's WebVTT document lacks"
+          + " the signature")
+  void shouldKeepTheOtherTracksOutcomesAndTheFontsWhenOneTracksWebVttDocumentLacksTheSignature()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      sendFullReport(running.report(), UNSIGNED_WEBVTT);
+
+      assertThat(running.end())
+          .contains(
+              fullReportsEnd(
+                  new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer with the attempt and every accepted byte when one track's WebVTT document"
+          + " lacks the signature")
+  void shouldAnswerWithTheAttemptAndEveryAcceptedByteWhenOneTracksWebVttDocumentLacksTheSignature()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var answer = sendFullReport(running.report(), UNSIGNED_WEBVTT);
+
+      assertThat(answer)
+          .succeedsWithin(BOUND)
+          .isEqualTo(
+              ReportSubtitleExtractionAttemptResponse.newBuilder()
+                  .setSubtitleExtractionAttemptId(running.attemptId())
+                  .setAcceptedLengthBytes(fullReportsBytes(UNSIGNED_WEBVTT))
+                  .build());
     }
   }
 
