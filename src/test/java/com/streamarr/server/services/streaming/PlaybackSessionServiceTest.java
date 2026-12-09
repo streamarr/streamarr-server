@@ -2932,6 +2932,28 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands).hasSize(1);
   }
 
+  // One replacement at a time: the first change's stream session plays the track that it chose.
+  @Test
+  @DisplayName(
+      "Should start one replacement when a second audio change arrives while the first one's stream"
+          + " session starts")
+  void shouldStartOneReplacementWhenASecondAudioChangeArrivesWhileTheFirstStarts() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    var english = accepted(service.start(command));
+    var second = new AtomicReference<Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection>>();
+    streams.duringNextCreation =
+        _ -> second.set(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    var french = accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    assertThat(accepted(second.get()).currentFormatAttempt())
+        .isEqualTo(english.currentFormatAttempt());
+    assertThat(streams.createdCommands).hasSize(2);
+    assertThat(readySession(french).getSessionId())
+        .isEqualTo(streams.createdCommands.getLast().streamSessionId());
+  }
+
   // ADR 0064: a stream session for another audio track chooses an end for that track.
   @Test
   @DisplayName(
