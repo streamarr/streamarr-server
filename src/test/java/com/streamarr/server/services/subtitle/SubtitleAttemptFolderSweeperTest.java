@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import com.streamarr.server.config.persistence.SecurityAuditActorSource;
+import com.streamarr.server.domain.audit.AuditActor;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
@@ -27,6 +29,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -378,14 +381,35 @@ class SubtitleAttemptFolderSweeperTest {
     assertThat(inMediaFileFolder).isRegularFile();
   }
 
+  @Test
+  @DisplayName("Should read the live stream sessions as the System actor when the sweep runs")
+  void shouldReadTheLiveStreamSessionsAsTheSystemActorWhenTheSweepRuns() {
+    var actorOfTheRead = new AtomicReference<Optional<AuditActor>>(Optional.empty());
+    var sweeper =
+        sweeperBuilder()
+            .foldersInUse(
+                () -> {
+                  actorOfTheRead.set(new SecurityAuditActorSource().currentActor());
+                  return Set.of();
+                })
+            .build();
+
+    sweeper.sweep();
+
+    assertThat(actorOfTheRead.get()).contains(new AuditActor.System());
+  }
+
   private SubtitleAttemptFolderSweeper newSweeper() {
+    return sweeperBuilder().build();
+  }
+
+  private SubtitleAttemptFolderSweeper.SubtitleAttemptFolderSweeperBuilder sweeperBuilder() {
     return SubtitleAttemptFolderSweeper.builder()
         .store(store)
         .repository(extractions)
         .foldersInUse(new StreamSessionSubtitleAttempts(sessions))
         .extraction(SubtitleExtractionProperties.builder().timeout(ATTEMPT_TIMEOUT).build())
-        .clock(clock)
-        .build();
+        .clock(clock);
   }
 
   private SubtitleAttemptFolder writtenAttempt(UUID mediaFileId, Duration age) throws IOException {

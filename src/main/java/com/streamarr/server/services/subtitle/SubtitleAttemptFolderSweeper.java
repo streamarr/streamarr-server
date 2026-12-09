@@ -2,6 +2,7 @@ package com.streamarr.server.services.subtitle;
 
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import com.streamarr.server.services.audit.SystemWork;
 import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -40,6 +41,10 @@ public class SubtitleAttemptFolderSweeper {
   // A short initial delay: an instance restarted more often than the delay would never sweep.
   @Scheduled(initialDelayString = "PT5M", fixedDelayString = "${subtitle.sweep-interval:1h}")
   public void sweep() {
+    SystemWork.runAsSystemActor(this::deleteUnusedFolders);
+  }
+
+  private void deleteUnusedFolders() {
     var cutoff = clock.instant().minus(extraction.timeout()).minus(MARGIN);
     var deletable = deletableFolders(cutoff);
     var deletableBefore = deletableAtLastSweep.getAndSet(deletable);
