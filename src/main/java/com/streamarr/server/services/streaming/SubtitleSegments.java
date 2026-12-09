@@ -8,8 +8,10 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -53,9 +55,8 @@ public class SubtitleSegments {
   }
 
   private static String cut(InputStream stream, MediaSegmentTimeline timeline, int index) {
-    try (stream) {
-      var text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-      return WebVttDocument.parse(text).segment(intervalOf(timeline, index));
+    try (var document = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+      return WebVttDocument.segment(document, intervalOf(timeline, index));
     } catch (IOException e) {
       throw new UncheckedIOException("Failed to read the track's WebVTT document", e);
     }

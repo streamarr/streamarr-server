@@ -15,8 +15,10 @@ import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import com.sun.management.ThreadMXBean;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -162,6 +164,26 @@ class SubtitleSegmentsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should read the WebVTT document only up to the segment's end when the player reads an"
+          + " early segment")
+  void shouldReadTheWebVttDocumentOnlyUpToTheSegmentsEndWhenThePlayerReadsAnEarlySegment() {
+    var attemptId = UUID.randomUUID();
+    var session =
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
+            .build();
+    var document = documentWithCuesEverySecondFrom10Seconds(100_000);
+    writeDocument(session, attemptId, document);
+    // The first read loads the classes that cutting needs, which allocates too.
+    segments.segment(session, TRACK, 0);
+
+    var allocated = bytesAllocatedBy(() -> segments.segment(session, TRACK, 0));
+
+    assertThat(allocated).isLessThan(document.length() / 10L);
+  }
+
+  @Test
   @DisplayName("Should cut no segment when the session has no rendition of the track")
   void shouldCutNoSegmentWhenTheSessionHasNoRenditionOfTheTrack() {
     var attemptId = UUID.randomUUID();
@@ -264,6 +286,35 @@ class SubtitleSegmentsTest {
         .filter(line -> line.startsWith("#EXTINF:"))
         .map(line -> new BigDecimal(line.substring("#EXTINF:".length(), line.indexOf(','))))
         .toList();
+  }
+
+  // A cue inside the copy's first segment, then this many cues of a second each from 10 s on.
+  private static String documentWithCuesEverySecondFrom10Seconds(int count) {
+    var document = new StringBuilder(cueSaying("Inside the first segment"));
+    IntStream.range(0, count)
+        .forEach(
+            i ->
+                document
+                    .append('\n')
+                    .append(timestamp(10 + i))
+                    .append(" --> ")
+                    .append(timestamp(11 + i))
+                    .append("\nCue ")
+                    .append(i)
+                    .append('\n'));
+    return document.toString();
+  }
+
+  private static String timestamp(int seconds) {
+    return "%02d:%02d:%02d.000".formatted(seconds / 3600, seconds / 60 % 60, seconds % 60);
+  }
+
+  // The bytes that the current thread allocates while it runs the action.
+  private static long bytesAllocatedBy(Runnable action) {
+    var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+    var before = threads.getCurrentThreadAllocatedBytes();
+    action.run();
+    return threads.getCurrentThreadAllocatedBytes() - before;
   }
 
   private static List<BigDecimal> seconds(int... values) {

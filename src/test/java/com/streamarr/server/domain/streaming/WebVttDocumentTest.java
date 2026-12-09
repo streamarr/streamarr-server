@@ -3,6 +3,10 @@ package com.streamarr.server.domain.streaming;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -30,7 +34,7 @@ class WebVttDocumentTest {
       "Should write only the signature and the identity timestamp map when the document holds no"
           + " cue")
   void shouldWriteOnlyTheSignatureAndTheIdentityTimestampMapWhenTheDocumentHoldsNoCue(String text) {
-    var document = WebVttDocument.parse(text);
+    var document = documentOf(text);
 
     assertThat(document.segment(interval(0, 3_000))).isEqualTo(SEGMENT_HEADER);
   }
@@ -40,7 +44,7 @@ class WebVttDocumentTest {
       "Should hold only the cue that overlaps the interval when others lie before and after it")
   void shouldHoldOnlyTheCueThatOverlapsTheIntervalWhenOthersLieBeforeAndAfterIt() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -69,7 +73,7 @@ class WebVttDocumentTest {
   @DisplayName("Should repeat a cue in both segments when it spans their boundary")
   void shouldRepeatACueInBothSegmentsWhenItSpansTheirBoundary() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -93,7 +97,7 @@ class WebVttDocumentTest {
   @DisplayName("Should repeat a cue in every segment when it spans two boundaries")
   void shouldRepeatACueInEverySegmentWhenItSpansTwoBoundaries() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -122,7 +126,7 @@ class WebVttDocumentTest {
   @DisplayName("Should leave a cue out of the later segment when it ends at the boundary")
   void shouldLeaveACueOutOfTheLaterSegmentWhenItEndsAtTheBoundary() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -146,7 +150,7 @@ class WebVttDocumentTest {
   @DisplayName("Should leave a cue out of the earlier segment when it starts at the boundary")
   void shouldLeaveACueOutOfTheEarlierSegmentWhenItStartsAtTheBoundary() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -170,7 +174,7 @@ class WebVttDocumentTest {
   @DisplayName("Should keep a zero-length cue when it lies strictly inside the interval")
   void shouldKeepAZeroLengthCueWhenItLiesStrictlyInsideTheInterval() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -195,7 +199,7 @@ class WebVttDocumentTest {
   void shouldLeaveAZeroLengthCueOutWhenItLiesAtAnEndOfTheInterval(
       long startMillis, long endMillis) {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -210,7 +214,7 @@ class WebVttDocumentTest {
   @DisplayName("Should keep a cue unchanged when the segment holds it")
   void shouldKeepACueUnchangedWhenTheSegmentHoldsIt() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -237,8 +241,7 @@ class WebVttDocumentTest {
   @DisplayName(
       "Should keep a cue's payload byte for byte when its lines hold edge spaces or a timing arrow")
   void shouldKeepACuesPayloadByteForByteWhenItsLinesHoldEdgeSpacesOrATimingArrow() {
-    var document =
-        WebVttDocument.parse("WEBVTT\n\n00:01.000 --> 00:02.000\n  left --> right  \nend \n");
+    var document = documentOf("WEBVTT\n\n00:01.000 --> 00:02.000\n  left --> right  \nend \n");
 
     assertThat(document.segment(interval(0, 3_000)))
         .isEqualTo(SEGMENT_HEADER + "\n00:01.000 --> 00:02.000\n  left --> right  \nend \n");
@@ -248,7 +251,7 @@ class WebVttDocumentTest {
   @DisplayName("Should keep a cue's own times when the interval starts far from zero")
   void shouldKeepACuesOwnTimesWhenTheIntervalStartsFarFromZero() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -277,7 +280,7 @@ class WebVttDocumentTest {
   @DisplayName("Should read a cue time with hours when the cue lies past an hour")
   void shouldReadACueTimeWithHoursWhenTheCueLiesPastAnHour(
       String timing, long startMillis, long endMillis) {
-    var document = WebVttDocument.parse("WEBVTT\n\n" + timing + "\nText\n");
+    var document = documentOf("WEBVTT\n\n" + timing + "\nText\n");
 
     assertThat(document.segment(interval(0, 3_000))).isEqualTo(SEGMENT_HEADER);
     assertThat(document.segment(interval(startMillis, endMillis)))
@@ -289,7 +292,7 @@ class WebVttDocumentTest {
       "Should compare cue times exactly with the interval when it starts between two milliseconds")
   void shouldCompareCueTimesExactlyWithTheIntervalWhenItStartsBetweenTwoMilliseconds() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -323,7 +326,7 @@ class WebVttDocumentTest {
       "Should compare cue times exactly with the interval when it ends between two milliseconds")
   void shouldCompareCueTimesExactlyWithTheIntervalWhenItEndsBetweenTwoMilliseconds() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -350,7 +353,7 @@ class WebVttDocumentTest {
   @DisplayName("Should keep cues in document order when they start together")
   void shouldKeepCuesInDocumentOrderWhenTheyStartTogether() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -379,7 +382,7 @@ class WebVttDocumentTest {
   @DisplayName("Should keep a cue without text when its block holds only the timing line")
   void shouldKeepACueWithoutTextWhenItsBlockHoldsOnlyTheTimingLine() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -408,7 +411,7 @@ class WebVttDocumentTest {
           + " cue")
   void shouldRepeatEachRegionAndStyleBlockInEverySegmentWhenTheyComeBeforeTheFirstCue() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -465,7 +468,7 @@ class WebVttDocumentTest {
   void shouldLeaveAStyleBlockOutWhenItFollowsTheFirstCue() {
     // A WebVTT parser reads a region or style block only in the header, before the first cue.
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -497,7 +500,7 @@ class WebVttDocumentTest {
   @DisplayName("Should leave a note out when the document holds one")
   void shouldLeaveANoteOutWhenTheDocumentHoldsOne() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -534,7 +537,7 @@ class WebVttDocumentTest {
   @DisplayName("Should leave a block out when it holds no timing line of two WebVTT timestamps")
   void shouldLeaveABlockOutWhenItHoldsNoTimingLineOfTwoWebVttTimestamps() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -568,7 +571,7 @@ class WebVttDocumentTest {
   @DisplayName("Should leave a block out when its timing line follows two other lines")
   void shouldLeaveABlockOutWhenItsTimingLineFollowsTwoOtherLines() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -598,7 +601,7 @@ class WebVttDocumentTest {
           + " signature")
   void shouldWriteOnlyTheIdentityTimestampMapWhenTheDocumentsHeaderHoldsMoreThanTheSignature() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             BYTE_ORDER_MARK
                 + """
                 WEBVTT - Movie
@@ -636,7 +639,7 @@ class WebVttDocumentTest {
         Line two
         """;
 
-    var document = WebVttDocument.parse(text.replace("\n", lineEnd));
+    var document = documentOf(text.replace("\n", lineEnd));
 
     assertThat(document.segment(interval(0, 3_000)))
         .isEqualTo(
@@ -658,7 +661,7 @@ class WebVttDocumentTest {
   @DisplayName("Should read every block when more than one blank line separates them")
   void shouldReadEveryBlockWhenMoreThanOneBlankLineSeparatesThem() {
     var document =
-        WebVttDocument.parse(
+        documentOf(
             """
             WEBVTT
 
@@ -688,6 +691,26 @@ class WebVttDocumentTest {
             """);
   }
 
+  @Test
+  @DisplayName(
+      "Should stop at the first cue that starts at the interval's end when a later cue breaks"
+          + " start-time order")
+  void shouldStopAtTheFirstCueThatStartsAtTheIntervalsEndWhenALaterCueBreaksStartTimeOrder() {
+    var document =
+        documentOf(
+            """
+            WEBVTT
+
+            00:04.000 --> 00:05.000
+            After the interval
+
+            00:01.000 --> 00:02.000
+            Out of order
+            """);
+
+    assertThat(document.segment(interval(0, 3_000))).isEqualTo(SEGMENT_HEADER);
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -699,11 +722,29 @@ class WebVttDocumentTest {
       })
   @DisplayName("Should reject a text when it does not open with the WebVTT signature")
   void shouldRejectATextWhenItDoesNotOpenWithTheWebVttSignature(String text) {
-    assertThatThrownBy(() -> WebVttDocument.parse(text))
+    var document = documentOf(text);
+
+    assertThatThrownBy(() -> document.segment(interval(0, 3_000)))
         .isInstanceOf(NotAWebVttDocumentException.class);
   }
 
   private static MediaTimeRange interval(long startMillis, long endMillis) {
     return new MediaTimeRange(Duration.ofMillis(startMillis), Duration.ofMillis(endMillis));
+  }
+
+  private static StoredDocument documentOf(String text) {
+    return new StoredDocument(text);
+  }
+
+  /** A WebVTT document's text, which each segment reads from the start as a stored one is read. */
+  private record StoredDocument(String text) {
+
+    String segment(MediaTimeRange interval) {
+      try {
+        return WebVttDocument.segment(new BufferedReader(new StringReader(text)), interval);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
   }
 }

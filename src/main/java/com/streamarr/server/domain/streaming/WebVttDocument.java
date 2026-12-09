@@ -1,5 +1,7 @@
 package com.streamarr.server.domain.streaming;
 
+import java.io.BufferedReader;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,9 +11,9 @@ import java.util.regex.Pattern;
 import lombok.NonNull;
 
 /**
- * One text subtitle track's WebVTT document as a subtitle extraction stores it, with cue times in
- * media time (ADR 0112). A subtitle rendition cuts it into one WebVTT segment per media segment of
- * its stream session.
+ * Cuts a text subtitle track's stored WebVTT document, whose cue times are media time (ADR 0112),
+ * into WebVTT segments: the signature, an identity timestamp map, the region and style blocks, and
+ * every cue that overlaps the segment's interval, unchanged and in document order.
  */
 public final class WebVttDocument {
 
@@ -21,134 +23,107 @@ public final class WebVttDocument {
   private static final Pattern TIMESTAMP =
       Pattern.compile("(?:(\\d{2,12}):)?([0-5]\\d):([0-5]\\d)\\.(\\d{3})");
   private static final Pattern HEADER_BLOCK_START = Pattern.compile("(?:REGION|STYLE)[ \\t]*");
-  private static final char BYTE_ORDER_MARK = '\uFEFF';
+  private static final char BYTE_ORDER_MARK = '﻿';
   private static final String SEGMENT_HEADER =
       SIGNATURE + "\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n";
 
-  private final List<HeaderBlock> headerBlocks;
-  private final List<Cue> cues;
-
-  private WebVttDocument(List<HeaderBlock> headerBlocks, List<Cue> cues) {
-    this.headerBlocks = headerBlocks;
-    this.cues = cues;
-  }
+  private WebVttDocument() {}
 
   /**
-   * Reads a WebVTT document's region and style blocks before its first cue, and its cues; a note,
-   * or a block without a timing line of two WebVTT timestamps, is left out.
+   * The WebVTT segment of the interval. A WebVTT document lists its cues in order of start time, so
+   * reading stops at the first cue that starts at or after the interval's end.
    *
-   * @throws NotAWebVttDocumentException when the text lacks the {@code WEBVTT} signature
+   * @throws NotAWebVttDocumentException when the document lacks the {@code WEBVTT} signature
    */
-  public static WebVttDocument parse(@NonNull String text) {
-    var body = stripByteOrderMark(normalizeLineEndings(text));
-    requireWebVttSignature(body);
-    var lines = body.split("\n", -1);
-    var blocks = collectBlocks(lines, firstBlockIndex(lines));
-
-    return fromBlocks(blocks);
-  }
-
-  /**
-   * The WebVTT segment of one media segment's interval: the signature, the identity timestamp map,
-   * the region and style blocks, and every overlapping cue unchanged and in document order, so a
-   * cue that spans a boundary repeats in both segments with its own times.
-   */
-  public String segment(@NonNull MediaTimeRange interval) {
-    var segment = new StringBuilder();
-    segment.append(SEGMENT_HEADER);
-
-    for (var headerBlock : headerBlocks) {
-      appendBlock(segment, headerBlock.lines());
-    }
-
-    for (var cue : cues) {
-      if (overlaps(cue, interval)) {
-        appendBlock(segment, cue.lines());
-      }
-    }
-
+  public static String segment(@NonNull BufferedReader document, @NonNull MediaTimeRange interval)
+      throws IOException {
+    requireWebVttSignature(document.readLine());
+    skipHeader(document);
+    var segment = new StringBuilder(SEGMENT_HEADER);
+    var firstCueBlock = appendHeaderBlocks(document, segment);
+    appendOverlappingCues(document, firstCueBlock, interval, segment);
     return segment.toString();
   }
 
-  private static String normalizeLineEndings(String text) {
-    return text.replace("\r\n", "\n").replace("\r", "\n");
-  }
-
-  private static String stripByteOrderMark(String text) {
-    if (!text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK) {
-      return text.substring(1);
-    }
-
-    return text;
-  }
-
-  private static void requireWebVttSignature(String body) {
+  private static void requireWebVttSignature(String firstLine) {
+    var line = stripByteOrderMark(Optional.ofNullable(firstLine).orElse(""));
     var signed =
-        body.startsWith(SIGNATURE)
-            && (body.length() == SIGNATURE.length()
-                || isSignatureTerminator(body.charAt(SIGNATURE.length())));
+        line.startsWith(SIGNATURE)
+            && (line.length() == SIGNATURE.length()
+                || isSignatureTerminator(line.charAt(SIGNATURE.length())));
     if (!signed) {
       throw new NotAWebVttDocumentException("The text does not open with the WebVTT signature");
     }
   }
 
+  private static String stripByteOrderMark(String line) {
+    if (!line.isEmpty() && line.charAt(0) == BYTE_ORDER_MARK) {
+      return line.substring(1);
+    }
+
+    return line;
+  }
+
   private static boolean isSignatureTerminator(char character) {
-    return character == ' ' || character == '\t' || character == '\n';
+    return character == ' ' || character == '\t';
   }
 
-  private static int firstBlockIndex(String[] lines) {
-    for (int i = 0; i < lines.length; i++) {
-      if (lines[i].isEmpty()) {
-        return i + 1;
-      }
+  // The header runs from the signature to the first blank line; a segment repeats none of it.
+  private static void skipHeader(BufferedReader document) throws IOException {
+    var line = document.readLine();
+    while (line != null && !line.isEmpty()) {
+      line = document.readLine();
     }
-
-    return lines.length;
   }
 
-  private static List<List<String>> collectBlocks(String[] lines, int start) {
-    var blocks = new ArrayList<List<String>>();
-    var current = new ArrayList<String>();
-
-    for (int i = start; i < lines.length; i++) {
-      var line = lines[i];
-      if (!line.isEmpty()) {
-        current.add(line);
-        continue;
+  // Appends the region and style blocks before the first cue, and returns the first cue's block.
+  private static List<String> appendHeaderBlocks(BufferedReader document, StringBuilder segment)
+      throws IOException {
+    var block = nextBlock(document);
+    while (!block.isEmpty() && parseCue(block).isEmpty()) {
+      if (isHeaderBlock(block)) {
+        appendBlock(segment, block);
       }
 
-      if (!current.isEmpty()) {
-        blocks.add(List.copyOf(current));
-        current = new ArrayList<>();
-      }
+      block = nextBlock(document);
     }
 
-    if (!current.isEmpty()) {
-      blocks.add(List.copyOf(current));
-    }
-
-    return blocks;
+    return block;
   }
 
-  private static WebVttDocument fromBlocks(List<List<String>> blocks) {
-    var headerBlocks = new ArrayList<HeaderBlock>();
-    var cues = new ArrayList<Cue>();
-    var seenFirstCue = false;
-
-    for (var block : blocks) {
+  private static void appendOverlappingCues(
+      BufferedReader document,
+      List<String> firstCueBlock,
+      MediaTimeRange interval,
+      StringBuilder segment)
+      throws IOException {
+    for (var block = firstCueBlock; !block.isEmpty(); block = nextBlock(document)) {
       var cue = parseCue(block);
-      if (cue.isPresent()) {
-        cues.add(cue.get());
-        seenFirstCue = true;
+      if (cue.isPresent() && cue.get().start().compareTo(interval.end()) >= 0) {
+        return;
+      }
+
+      if (cue.filter(found -> overlaps(found, interval)).isPresent()) {
+        appendBlock(segment, block);
+      }
+    }
+  }
+
+  // The lines of the next block, after any blank lines; empty at the document's end.
+  private static List<String> nextBlock(BufferedReader document) throws IOException {
+    var block = new ArrayList<String>();
+    for (var line = document.readLine(); line != null; line = document.readLine()) {
+      if (!line.isEmpty()) {
+        block.add(line);
         continue;
       }
 
-      if (!seenFirstCue && isHeaderBlock(block)) {
-        headerBlocks.add(new HeaderBlock(block));
+      if (!block.isEmpty()) {
+        return block;
       }
     }
 
-    return new WebVttDocument(List.copyOf(headerBlocks), List.copyOf(cues));
+    return block;
   }
 
   private static Optional<Cue> parseCue(List<String> block) {
@@ -163,7 +138,7 @@ public final class WebVttDocument {
       return Optional.empty();
     }
 
-    return Optional.of(new Cue(start.get(), end.get(), block));
+    return Optional.of(new Cue(start.get(), end.get()));
   }
 
   // The timing line is a block's first line, or its second after a cue identifier.
@@ -201,7 +176,5 @@ public final class WebVttDocument {
     }
   }
 
-  private record HeaderBlock(List<String> lines) {}
-
-  private record Cue(Duration start, Duration end, List<String> lines) {}
+  private record Cue(Duration start, Duration end) {}
 }
