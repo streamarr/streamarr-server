@@ -306,8 +306,8 @@ class AudioRenditionDeliveryTest {
   @DisplayName(
       "Should stop no video variant when an audio rendition's segment is served while the player"
           + " switches to another variant")
-  void shouldStopNoVideoVariantWhenAnAudioRenditionsSegmentIsServedWhileThePlayerSwitchesVariants()
-      throws Exception {
+  void
+      shouldStopNoVideoVariantWhenAnAudioRenditionsSegmentIsServedWhileThePlayerSwitchesVariants() {
     var sessionId = startedRenditionsSession();
     uploadVideo(sessionId, FIRST_LISTED_VARIANT, 0);
     assertThat(coordinator.deliver(sessionId, FIRST_LISTED_VARIANT, "480p/segment0.m4s"))

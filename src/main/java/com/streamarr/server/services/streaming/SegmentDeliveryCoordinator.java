@@ -117,7 +117,7 @@ public class SegmentDeliveryCoordinator {
     producerLifecycle.completeVariantSwitch(request);
   }
 
-  // A rendition's segment is no video delivery, so it completes no variant switch (ADR 0043).
+  // A rendition's segment is no video delivery, so no variant switch completes with it (ADR 0043).
   private void completeAudioRendition(SegmentRequest request) {
     producerLifecycle.segmentDelivered(request);
   }
