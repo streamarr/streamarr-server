@@ -215,6 +215,27 @@ class LocalSegmentStoreSoftLinkTest {
 
   @Test
   @DisplayName(
+      "Should store no segment in the folder that a soft link points to when the soft link sits at"
+          + " the audio renditions' folder")
+  void shouldStoreNoSegmentInTheFolderASoftLinkPointsToWhenItSitsAtTheAudioRenditionsFolder()
+      throws IOException {
+    var store = new LocalSegmentStore(segmentFolder);
+    var sessionId = UUID.randomUUID();
+    store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
+    Files.createSymbolicLink(segmentFolder.resolve(sessionId.toString()).resolve("audio"), outside);
+
+    var failure =
+        catchThrowable(() -> store.storeSegment(sessionId, "audio/2/segment0.m4s", UPLOAD));
+
+    assertThat(outside).as("the folder that the soft link points to").isEmptyDirectory();
+    assertThat(failure).isInstanceOf(UncheckedIOException.class);
+    assertThat(entryNames(segmentFolder))
+        .as("no temporary upload file remains in the segment folder")
+        .containsExactly(sessionId.toString());
+  }
+
+  @Test
+  @DisplayName(
       "Should store no variant's segment in the folder that a soft link points to when the soft"
           + " link replaces a stream session's folder after the stream session stored a segment")
   void shouldStoreNoVariantSegmentInTheFolderASoftLinkPointsToWhenItReplacesAStreamSessionsFolder()

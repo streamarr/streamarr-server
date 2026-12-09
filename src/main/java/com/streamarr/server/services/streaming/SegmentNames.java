@@ -43,6 +43,12 @@ public final class SegmentNames {
     return variantLabel + "/" + segmentName;
   }
 
+  /** The name under which the segment store keeps an audio rendition's segment. */
+  public static String storedAudioRenditionSegmentName(
+      int streamIndex, @NonNull String segmentName) {
+    return "audio/" + streamIndex + "/" + segmentName;
+  }
+
   /** Whether the name carries the extension of a media segment or an initialization segment. */
   public static boolean hasFmp4Extension(String segmentName) {
     return segmentName.endsWith(MEDIA_SEGMENT_EXTENSION) || segmentName.endsWith(".mp4");

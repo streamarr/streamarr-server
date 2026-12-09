@@ -120,7 +120,7 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
   }
 
   private String storedSegmentName() {
-    return SegmentNames.storedSegmentName(metadata.getVariantLabel(), metadata.getSegmentName());
+    return LiveWorkerConnectionRegistry.storedSegmentName(metadata);
   }
 
   private void rejectStorageFailure(RuntimeException failure) {
@@ -199,10 +199,15 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
     return switch (metadata.getContentCase()) {
       case CONTENT_TYPE ->
           contentTypeMatchesName(metadata.getContentType(), metadata.getSegmentName());
-      // The server stores no audio rendition yet (#503). Its segment would otherwise be stored
-      // under the variant's segment name.
-      case AUDIO_RENDITION_SEGMENT, CONTENT_NOT_SET -> false;
+      case AUDIO_RENDITION_SEGMENT -> isStorableRenditionSegment(metadata);
+      case CONTENT_NOT_SET -> false;
     };
+  }
+
+  // A rendition's upload names its own stream and carries that track's fMP4 segment (#1025).
+  private static boolean isStorableRenditionSegment(SegmentUploadMetadata metadata) {
+    var rendition = metadata.getAudioRenditionSegment();
+    return rendition.hasStreamIndex() && SegmentNames.hasFmp4Extension(metadata.getSegmentName());
   }
 
   private static boolean isValidLength(long contentLength) {
