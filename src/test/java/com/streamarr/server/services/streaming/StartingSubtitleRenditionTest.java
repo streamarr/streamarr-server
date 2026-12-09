@@ -31,10 +31,13 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Issue #60's starting subtitle track: under the subtitle mode ALWAYS, ADR 0096's order picks a
- * full subtitle rendition, and the file plays over HLS so that the player can show it.
+ * Issue #60's starting subtitle track: the client's subtitle language, or ADR 0096's order under
+ * the subtitle mode ALWAYS, picks a full subtitle rendition, and the file plays over HLS so that
+ * the player can show it.
  */
 @Tag("UnitTest")
 @DisplayName("Starting Subtitle Rendition Tests")
@@ -101,20 +104,56 @@ class StartingSubtitleRenditionTest {
         .containsExactly(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(SubtitlePreferenceMode.class)
   @DisplayName(
-      "Should start on the client's subtitle language before the Profile's when the client sends"
-          + " one")
-  void shouldStartOnTheClientsSubtitleLanguageBeforeTheProfilesWhenTheClientSendsOne() {
+      "Should start on the client's subtitle language whatever the subtitle mode when the file"
+          + " holds a full track in it")
+  void shouldStartOnTheClientsSubtitleLanguageWhateverTheModeWhenTheFileHoldsAFullTrackInIt(
+      SubtitlePreferenceMode mode) {
     var english = englishRendition().build();
 
     var session =
         sessionOf(
-            always(Language.FR),
+            always(Language.FR).subtitleMode(mode),
             Stream.of(english, frenchRendition().build()),
             originalQualityOptions().subtitleLanguage(Language.EN));
 
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
     assertThat(session.getStartingSubtitleRendition()).contains(english);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start on the Profile's subtitle language when the file holds no full track in the"
+          + " client's")
+  void shouldStartOnTheProfilesSubtitleLanguageWhenTheFileHoldsNoFullTrackInTheClients() {
+    var french = frenchRendition().build();
+
+    var session =
+        sessionOf(
+            always(Language.FR),
+            Stream.of(englishRendition().forced(true).build(), french),
+            originalQualityOptions().subtitleLanguage(Language.EN));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(french);
+  }
+
+  @Test
+  @DisplayName(
+      "Should direct-play without a subtitle when the client's subtitle language has only a forced"
+          + " track and the subtitle mode is FORCED")
+  void shouldDirectPlayWithoutASubtitleWhenTheClientsLanguageHasOnlyAForcedTrackUnderForced() {
+    var preference = always(Language.FR).subtitleMode(SubtitlePreferenceMode.FORCED);
+
+    var session =
+        sessionOf(
+            preference,
+            Stream.of(englishRendition().forced(true).build(), frenchRendition().build()),
+            originalQualityOptions().subtitleLanguage(Language.EN));
+
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    assertThat(session.getStartingSubtitleRendition()).isEmpty();
   }
 
   @Test
