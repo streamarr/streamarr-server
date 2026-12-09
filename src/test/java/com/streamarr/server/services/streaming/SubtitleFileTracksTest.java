@@ -176,6 +176,25 @@ class SubtitleFileTracksTest {
 
   @Test
   @DisplayName(
+      "Should give a subtitle file's rendition the language its name gives when the language"
+          + " table lacks it")
+  void shouldGiveASubtitleFilesRenditionTheLanguageItsNameGivesWhenTheLanguageTableLacksIt() {
+    write("Movie.ckb.srt", "A line in Central Kurdish");
+
+    extract();
+    var session = sessionStartingNow();
+
+    assertThat(session.getSubtitles().renditions())
+        .last()
+        .satisfies(
+            rendition -> {
+              assertThat(rendition.name().name()).isEqualTo("Central Kurdish");
+              assertThat(rendition.languageTag()).contains("ckb");
+            });
+  }
+
+  @Test
+  @DisplayName(
       "Should list a new subtitle file from the next extraction when it appears after the stored"
           + " extraction")
   void shouldListANewSubtitleFileFromTheNextExtractionWhenItAppearsAfterTheStoredExtraction() {

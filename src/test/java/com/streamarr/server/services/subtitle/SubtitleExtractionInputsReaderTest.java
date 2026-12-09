@@ -142,6 +142,31 @@ class SubtitleExtractionInputsReaderTest {
                     .isEqualTo(rightToLeft));
   }
 
+  @ParameterizedTest(name = "{0} is right to left: {1}")
+  @CsvSource({
+    "Movie.ar.srt, true",
+    "Movie.ckb.srt, true",
+    "Movie.Central Kurdish.srt, true",
+    "Movie.en.srt, false"
+  })
+  @DisplayName("Should mark a subtitle file's track right to left from the language its name gives")
+  void shouldMarkASubtitleFilesTrackRightToLeftFromTheLanguageItsNameGives(
+      String subtitleFile, boolean rightToLeft) throws IOException {
+    var mediaFile = write("Movie.mkv");
+    write(subtitleFile);
+    outcomes.publish(probedWith(mediaFileId, SNAPSHOT));
+
+    var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
+
+    assertThat(inputs)
+        .hasValueSatisfying(
+            read ->
+                assertThat(read.tracks())
+                    .singleElement()
+                    .extracting(SubtitleExtractionTrack::rightToLeft)
+                    .isEqualTo(rightToLeft));
+  }
+
   @Test
   @DisplayName(
       "Should read inputs without a track when the stored outcome lists no text subtitle stream")

@@ -48,6 +48,18 @@ class SubtitleFileNameTest {
             "Movie.French.ass",
             SubtitleFileName.builder().language(Optional.of("fr"))),
         nameCase(
+            "the code of a language outside the table that Java has locale data for",
+            "Movie.ckb.srt",
+            SubtitleFileName.builder().language(Optional.of("ckb"))),
+        nameCase(
+            "the English name of a language outside the table that Java has locale data for",
+            "Movie.Central Kurdish.srt",
+            SubtitleFileName.builder().language(Optional.of("ckb"))),
+        nameCase(
+            "the code of a language that Java has no locale data for, which is an English word",
+            "Movie.alt.srt",
+            SubtitleFileName.builder().title(Optional.of("alt"))),
+        nameCase(
             "a language tag with a region",
             "Movie.pt-BR.vtt",
             SubtitleFileName.builder().language(Optional.of("pt-BR"))),

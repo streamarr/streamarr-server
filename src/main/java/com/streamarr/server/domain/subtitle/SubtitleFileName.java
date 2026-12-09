@@ -8,15 +8,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * What the name of a subtitle file beside a media file says about its track (ADR 0097). The
- * language is a language code as the name writes it, or the tag of an English language name.
+ * language is a code, as the name writes it, or the English name of a language in the language
+ * table or in Java's locale data.
  */
 @Builder
 public record SubtitleFileName(
@@ -35,18 +38,28 @@ public record SubtitleFileName(
 
   private static final Pattern LANGUAGE_TAG =
       Pattern.compile(
-          "\\p{Alpha}{2,3}(?:[-_](?<script>\\p{Alpha}{4}))?"
+          "(?<language>\\p{Alpha}{2,3})(?:[-_](?<script>\\p{Alpha}{4}))?"
               + "(?:[-_](?<region>\\p{Alpha}{2}|\\p{Digit}{3}))?");
   private static final Set<String> REGIONS = Set.of(Locale.getISOCountries());
 
+  // Java's locale data leaves out rare ISO 639 languages whose codes are English words, such as
+  // "alt" and "new".
+  private static final Set<String> LOCALE_DATA_LANGUAGES =
+      Arrays.stream(Locale.getAvailableLocales())
+          .map(Locale::getLanguage)
+          .filter(Predicate.not(String::isEmpty))
+          .collect(Collectors.toUnmodifiableSet());
+
   private static final Map<String, String> TAGS_BY_ENGLISH_NAME =
-      Arrays.stream(Language.values())
-          .filter(language -> language.base() == language)
+      Stream.concat(
+              Arrays.stream(Language.values())
+                  .filter(language -> language.base() == language)
+                  .map(Language::tag),
+              LOCALE_DATA_LANGUAGES.stream().sorted())
           .collect(
               Collectors.toUnmodifiableMap(
-                  language ->
-                      lowerCase(Locale.of(language.tag()).getDisplayLanguage(Locale.ENGLISH)),
-                  Language::tag,
+                  tag -> lowerCase(Locale.of(tag).getDisplayLanguage(Locale.ENGLISH)),
+                  Function.identity(),
                   (first, _) -> first));
 
   // Lombok skips its own builder() because this one exists.
@@ -105,12 +118,19 @@ public record SubtitleFileName(
   // A subtag that names no script or region, as in "in-full", makes the token a title word.
   private static boolean isLanguageCode(String word) {
     var tag = LANGUAGE_TAG.matcher(word);
-    if (!tag.matches() || Language.ofFileCode(word).isEmpty()) {
+    if (!tag.matches()) {
       return false;
     }
 
     return isTableVariant(word)
-        || (namesScript(tag.group("script")) && namesRegion(tag.group("region")));
+        || (namesLanguage(tag.group("language"))
+            && namesScript(tag.group("script"))
+            && namesRegion(tag.group("region")));
+  }
+
+  private static boolean namesLanguage(String subtag) {
+    return Language.ofFileCode(subtag).isPresent()
+        || LOCALE_DATA_LANGUAGES.contains(lowerCase(subtag));
   }
 
   private static boolean isTableVariant(String word) {

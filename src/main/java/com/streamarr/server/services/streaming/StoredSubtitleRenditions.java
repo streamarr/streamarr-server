@@ -110,8 +110,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
         switch (track.source()) {
           case SubtitleTrackSource.InFileStream(var streamIndex) ->
               probedStream(probe, streamIndex);
-          case SubtitleTrackSource.SubtitleFile(var uri) ->
-              subtitleFileStream(track, mediaFile, uri);
+          case SubtitleTrackSource.SubtitleFile(var uri) -> subtitleFileStream(mediaFile, uri);
         };
     return Optional.of(new KeptTrack(track, stream, extracted.originalDocument()));
   }
@@ -128,9 +127,8 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
   }
 
   // The extraction listed the subtitle file because its name belongs to the media file, whose path
-  // never changes. The name gives the track's title and flags.
-  private static StreamInfo subtitleFileStream(
-      SubtitleExtractionTrack track, MediaFile mediaFile, URI uri) {
+  // never changes. The name gives the track's language, title and flags.
+  private static StreamInfo subtitleFileStream(MediaFile mediaFile, URI uri) {
     var name =
         SubtitleFileName.belongingTo(
                 FilepathCodec.filenameOf(mediaFile.getFilepathUri()),
@@ -138,7 +136,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
             .orElseThrow();
     return StreamInfo.builder()
         .codecType("subtitle")
-        .language(track.languageTag())
+        .language(name.language())
         .title(name.title())
         .isDefault(name.isDefault())
         .isForced(name.isForced())
