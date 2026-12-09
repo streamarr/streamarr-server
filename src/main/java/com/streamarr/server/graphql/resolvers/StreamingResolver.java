@@ -98,6 +98,10 @@ public class StreamingResolver {
       "This video's file is no longer on the server. Go back to your library. If the video is still there, open it again.";
   private static final String INVALID_ITEM_ID = "Enter a valid item ID.";
   private static final String ITEM_NOT_FOUND = "This item no longer exists.";
+  private static final String AUDIO_TRACK_SWITCH_FAILED =
+      "The audio track can't change now. Keep the current audio track, or try again later.";
+  private static final String SUBTITLE_TRACK_SWITCH_FAILED =
+      "The subtitle track can't change now. Keep watching, or try again later.";
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
 
   private final PlaybackSessionService playbackSessions;
@@ -305,8 +309,7 @@ public class StreamingResolver {
               "This audio track ends before this point. Choose another audio track.",
               InputPath.of(POSITION_SECONDS));
       case AudioTrackSwitchRejection.StreamSessionFailed() ->
-          new PlaybackSessionError.PlaybackStartupFailedError(
-              "The audio track can't change now. Keep the current audio track, or try again later.");
+          new PlaybackSessionError.PlaybackStartupFailedError(AUDIO_TRACK_SWITCH_FAILED);
       case AudioTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
@@ -361,8 +364,7 @@ public class StreamingResolver {
               "This subtitle track isn't available. Choose another subtitle track.",
               InputPath.of("subtitleTrackPosition"));
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
-          new PlaybackSessionError.PlaybackStartupFailedError(
-              "The subtitle track can't change now. Keep watching, or try again later.");
+          new PlaybackSessionError.PlaybackStartupFailedError(SUBTITLE_TRACK_SWITCH_FAILED);
       case SubtitleTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
