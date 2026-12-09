@@ -115,7 +115,7 @@ class SdrEncodeColorSmokeTest {
                 new TranscodeDecisionService(properties, new SimpleMeterRegistry()))
             .qualityLadderService(new QualityLadderService())
             .properties(properties)
-            .authorityGate((_, _) -> true)
+            .authorityGate((_, _) -> PlaybackAuthorityDecision.ALLOWED)
             .runtimeRegistry(sessionRegistry)
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(coordinator)

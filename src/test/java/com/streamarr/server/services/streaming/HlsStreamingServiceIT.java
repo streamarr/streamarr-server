@@ -116,7 +116,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
   }
 
   static PlaybackAuthorityGate authorityGate() {
-    return (_, _) -> true;
+    return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
   }
 
   private MediaFile savedMediaFile;

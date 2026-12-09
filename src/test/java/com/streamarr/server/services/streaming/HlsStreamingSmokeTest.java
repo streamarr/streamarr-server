@@ -175,7 +175,7 @@ class HlsStreamingSmokeTest {
             .transcodeDecisionService(decisionService)
             .qualityLadderService(qualityLadderService)
             .properties(properties)
-            .authorityGate((_, _) -> true)
+            .authorityGate((_, _) -> PlaybackAuthorityDecision.ALLOWED)
             .runtimeRegistry(sessionRegistry)
             .producerLifecycle(producerLifecycle)
             .deliveryCoordinator(

@@ -33,6 +33,7 @@ import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -115,7 +116,7 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   static PlaybackAuthorityGate authorityGate() {
-    return (_, _) -> true;
+    return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
   }
 
   private record StartedScan(String kind, Path source) {}

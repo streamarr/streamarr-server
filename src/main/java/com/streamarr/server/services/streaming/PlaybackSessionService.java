@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -156,7 +155,7 @@ public class PlaybackSessionService implements AutoCloseable {
       throw new AuthenticationRequiredException();
     }
 
-    requireAuthority(command.identity(), command.identity().playbackAuthority());
+    authorityGate.requireAllowed(command.identity(), command.identity().playbackAuthority());
     var declarationRejections =
         CapabilityDeclarationRules.rejectionsOf(command.capabilityDeclaration());
     if (!declarationRejections.isEmpty()) {
@@ -534,7 +533,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
-    requireAuthority(identity, owner);
+    authorityGate.requireAllowed(identity, owner);
     return Optional.of(playback);
   }
 
@@ -1056,14 +1055,6 @@ public class PlaybackSessionService implements AutoCloseable {
         });
   }
 
-  private void requireAuthority(AuthenticatedIdentity identity, PlaybackAuthority authority) {
-    if (identity.profileId() == null
-        || !identity.playbackAuthority().equals(authority)
-        || !authorityGate.allows(identity, authority)) {
-      throw new AuthenticationRequiredException();
-    }
-  }
-
   private boolean allowsRecovery(PlaybackSession playback) {
     boolean owned = locked(playback, () -> owns(playback));
     if (!owned) {
@@ -1071,13 +1062,14 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     try {
-      if (authorityGate.allows(
+      return switch (authorityGate.decide(
           playback.command.identity(), playback.command.identity().playbackAuthority())) {
-        return true;
-      }
-
-      discard(playback);
-      return false;
+        case ALLOWED -> true;
+        case DENIED, UNAVAILABLE -> {
+          discard(playback);
+          yield false;
+        }
+      };
     } catch (RuntimeException failure) {
       discardAfterFailure(playback, failure);
       throw failure;

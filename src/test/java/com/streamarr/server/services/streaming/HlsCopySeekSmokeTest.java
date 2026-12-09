@@ -237,7 +237,7 @@ class HlsCopySeekSmokeTest {
                 new TranscodeDecisionService(properties, new SimpleMeterRegistry()))
             .qualityLadderService(new QualityLadderService())
             .properties(properties)
-            .authorityGate((_, _) -> true)
+            .authorityGate((_, _) -> PlaybackAuthorityDecision.ALLOWED)
             .runtimeRegistry(sessionRegistry)
             .producerLifecycle(producerLifecycle)
             .deliveryCoordinator(coordinator)

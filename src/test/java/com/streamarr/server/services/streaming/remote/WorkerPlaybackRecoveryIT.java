@@ -36,6 +36,7 @@ import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
 import com.streamarr.server.services.streaming.HlsStreamingService;
 import com.streamarr.server.services.streaming.LearnedStreamEndListener;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.PlaybackFormatChange;
 import com.streamarr.server.services.streaming.PlaybackProbeService;
@@ -562,7 +563,7 @@ class WorkerPlaybackRecoveryIT {
                   new TranscodeDecisionService(properties, new SimpleMeterRegistry()))
               .qualityLadderService(new QualityLadderService())
               .properties(properties)
-              .authorityGate((_, _) -> true)
+              .authorityGate((_, _) -> PlaybackAuthorityDecision.ALLOWED)
               .runtimeRegistry(registry)
               .producerLifecycle(lifecycle.lifecycle())
               .deliveryCoordinator(delivery)
@@ -572,7 +573,7 @@ class WorkerPlaybackRecoveryIT {
           PlaybackSessionService.builder()
               .eventPublisher(events)
               .streamingService(streams)
-              .authorityGate((_, _) -> true)
+              .authorityGate((_, _) -> PlaybackAuthorityDecision.ALLOWED)
               .maximumFormatAttempts(3)
               .build();
       events.listen(VideoCopyOutputMismatchEvent.class, sessions::onVideoCopyOutputMismatch);

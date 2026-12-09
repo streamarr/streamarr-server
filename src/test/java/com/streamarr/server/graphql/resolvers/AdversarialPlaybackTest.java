@@ -88,13 +88,15 @@ class AdversarialPlaybackTest {
   @Autowired DgsQueryExecutor queries;
   @Autowired FakeMediaFileRepository files;
   @Autowired FakeMediaFileContainerInfoRepository outcomes;
+  @Autowired FakePlaybackAuthorityGate authorityGate;
   @MockitoBean UserAccountRepository accounts;
   @MockitoBean PlaybackTokenIssuer tokens;
   @MockitoBean SessionProgressService progress;
   @MockitoBean WatchStatusService watched;
 
   @BeforeEach
-  void createSourceDirectory() throws IOException {
+  void setUp() throws IOException {
+    authorityGate.allow();
     directory =
         Files.createDirectories(sourceFileSystem.getPath("/media", UUID.randomUUID().toString()));
   }
@@ -158,6 +160,31 @@ class AdversarialPlaybackTest {
                   .containsEntry("errorType", "INTERNAL")
                   .containsEntry("code", "INTERNAL");
               assertThat(error.getExtensions().get("requestId")).asString().isNotBlank();
+            });
+    assertThat(
+            JsonPath.parse(result.toSpecification())
+                .read("data.createPlaybackSession", Object.class))
+        .isNull();
+  }
+
+  @Test
+  @DisplayName(
+      "Should return AUTHORIZATION_UNAVAILABLE when no playback authority decision is made")
+  void shouldReturnAuthorizationUnavailableWhenNoPlaybackAuthorityDecisionIsMade()
+      throws Exception {
+    var file = saveFile(Files.writeString(directory.resolve("movie.mkv"), "media"));
+    authorityGate.cannotDecide();
+
+    var result = requestSession(file);
+
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(
+            error -> {
+              assertThat(error.getPath()).containsExactly("createPlaybackSession");
+              assertThat(error.getExtensions())
+                  .containsEntry("errorType", "UNAVAILABLE")
+                  .containsEntry("code", "AUTHORIZATION_UNAVAILABLE");
             });
     assertThat(
             JsonPath.parse(result.toSpecification())
@@ -240,6 +267,7 @@ class AdversarialPlaybackTest {
     private final FakeMediaFileContainerInfoRepository outcomes =
         new FakeMediaFileContainerInfoRepository();
     private final FakeSegmentStore segments = new FakeSegmentStore();
+    private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
     private final StreamingProperties properties =
         StreamingProperties.builder()
             .maxConcurrentTranscodes(8)
@@ -252,10 +280,15 @@ class AdversarialPlaybackTest {
       return PlaybackSessionService.builder()
           .eventPublisher(_ -> {})
           .streamingService(streaming)
-          .authorityGate(new FakePlaybackAuthorityGate())
+          .authorityGate(authorityGate)
           .executor(Runnable::run)
           .maximumFormatAttempts(2)
           .build();
+    }
+
+    @Bean
+    FakePlaybackAuthorityGate authorityGate() {
+      return authorityGate;
     }
 
     @Bean
@@ -348,7 +381,7 @@ class AdversarialPlaybackTest {
               new TranscodeDecisionService(properties, new SimpleMeterRegistry()))
           .qualityLadderService(new QualityLadderService())
           .properties(properties)
-          .authorityGate(new FakePlaybackAuthorityGate())
+          .authorityGate(authorityGate)
           .runtimeRegistry(registry)
           .producerLifecycle(rig.lifecycle())
           .deliveryCoordinator(rig.coordinator())

@@ -50,6 +50,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.FfprobeService;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -136,7 +137,7 @@ class LibraryManagementServiceRemoveIT extends AbstractIntegrationTest {
   }
 
   static PlaybackAuthorityGate authorityGate() {
-    return (_, _) -> true;
+    return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
   }
 
   static AuthorizationService authorizationService() {

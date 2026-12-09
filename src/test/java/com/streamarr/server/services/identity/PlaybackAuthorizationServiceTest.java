@@ -8,10 +8,13 @@ import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Playback Authorization Service Tests")
@@ -28,7 +31,7 @@ class PlaybackAuthorizationServiceTest {
   void shouldAllowPlaybackWhenAuthorityMatchesAndCedarAllows() {
     var authority = identity.playbackAuthority();
 
-    assertThat(service.allows(identity, authority)).isTrue();
+    assertThat(service.decide(identity, authority)).isEqualTo(PlaybackAuthorityDecision.ALLOWED);
     assertThat(authorization.recordedIntents()).containsExactly(new Intent.Playback());
   }
 
@@ -44,7 +47,7 @@ class PlaybackAuthorizationServiceTest {
             .profileId(UUID.randomUUID())
             .build();
 
-    assertThat(service.allows(identity, other)).isFalse();
+    assertThat(service.decide(identity, other)).isEqualTo(PlaybackAuthorityDecision.DENIED);
     assertThat(authorization.recordedIntents()).isEmpty();
   }
 
@@ -56,18 +59,28 @@ class PlaybackAuthorizationServiceTest {
     var accountScoped = new PlaybackAuthorizationService(accountAuthorization);
     var authority = identity.playbackAuthority();
 
-    assertThat(accountScoped.allows(accountIdentity, authority)).isFalse();
+    assertThat(accountScoped.decide(accountIdentity, authority))
+        .isEqualTo(PlaybackAuthorityDecision.DENIED);
     assertThat(accountAuthorization.recordedIntents()).isEmpty();
   }
 
   @Test
-  @DisplayName("Should deny playback when Cedar denies or cannot decide")
-  void shouldDenyPlaybackWhenCedarDeniesOrCannotDecide() {
+  @DisplayName("Should deny playback when Cedar denies")
+  void shouldDenyPlaybackWhenCedarDenies() {
     var authority = identity.playbackAuthority();
-
     authorization.denyAll();
-    assertThat(service.allows(identity, authority)).isFalse();
-    authorization.failWith(Decision.FailureCause.ENGINE_FAILURE);
-    assertThat(service.allows(identity, authority)).isFalse();
+
+    assertThat(service.decide(identity, authority)).isEqualTo(PlaybackAuthorityDecision.DENIED);
+  }
+
+  @ParameterizedTest
+  @EnumSource(Decision.FailureCause.class)
+  @DisplayName("Should answer unavailable rather than deny when Cedar cannot decide")
+  void shouldAnswerUnavailableRatherThanDenyWhenCedarCannotDecide(Decision.FailureCause cause) {
+    var authority = identity.playbackAuthority();
+    authorization.failWith(cause);
+
+    assertThat(service.decide(identity, authority))
+        .isEqualTo(PlaybackAuthorityDecision.UNAVAILABLE);
   }
 }

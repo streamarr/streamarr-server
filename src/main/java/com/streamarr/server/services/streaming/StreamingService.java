@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Instant;
 import java.util.Collection;
@@ -12,6 +13,10 @@ public interface StreamingService {
   Outcome<StreamSession, CreateStreamSessionRejection> createSession(
       CreateStreamSessionCommand command);
 
+  /**
+   * Empty when the stream session is missing or live playback authority denies it; throws {@link
+   * AuthorizationUnavailableException} when no authority decision could be made.
+   */
   Optional<StreamSession> accessSession(PlaybackRequest request);
 
   /** System destroy — no caller identity; reserved for the reaper, cleanup, and shutdown. */

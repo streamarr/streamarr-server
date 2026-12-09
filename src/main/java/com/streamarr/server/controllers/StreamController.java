@@ -2,6 +2,7 @@ package com.streamarr.server.controllers;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.streaming.DirectPlayMetrics;
@@ -64,6 +65,7 @@ public class StreamController {
   @GetMapping("/{sessionId}/multivariant.m3u8")
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<String> getMultivariantPlaylist(@PathVariable UUID sessionId) {
     var session = findSession(sessionId);
     if (session.isEmpty()) {
@@ -78,6 +80,7 @@ public class StreamController {
   @GetMapping("/{sessionId}/stream.m3u8")
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<String> getMediaPlaylist(@PathVariable UUID sessionId) {
     var session = findSession(sessionId);
     if (session.isEmpty()) {
@@ -149,6 +152,7 @@ public class StreamController {
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(responseCode = "400", description = "Invalid segment path", content = @Content)
+  @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<String> getVariantMediaPlaylist(
       @PathVariable UUID sessionId, @PathVariable String variantLabel) {
     validatePathSegment(variantLabel);
@@ -259,6 +263,7 @@ public class StreamController {
       responseCode = "416",
       description = "The requested range lies outside the file",
       content = @Content)
+  @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<Resource> getSource(
       @PathVariable UUID sessionId,
       @PathVariable String extension,
@@ -300,6 +305,7 @@ public class StreamController {
   @RequestMapping(value = SOURCE_PATH, method = RequestMethod.HEAD)
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<Void> getSourceHeaders(
       @PathVariable UUID sessionId, @PathVariable String extension) {
     var answer = sourceHeaders(sessionId, extension);
@@ -424,6 +430,11 @@ public class StreamController {
   @ExceptionHandler(InvalidSegmentPathException.class)
   public ResponseEntity<Void> handleInvalidSegmentPath() {
     return ResponseEntity.badRequest().build();
+  }
+
+  @ExceptionHandler(AuthorizationUnavailableException.class)
+  public ResponseEntity<Void> handleAuthorizationUnavailable() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
   }
 
   /**

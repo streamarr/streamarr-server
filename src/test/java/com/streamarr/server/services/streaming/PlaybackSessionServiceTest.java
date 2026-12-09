@@ -47,6 +47,7 @@ import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -2858,6 +2859,31 @@ class PlaybackSessionServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should refuse playback creation as unavailable when no live authority decision is made")
+  void shouldRefusePlaybackCreationAsUnavailableWhenNoLiveAuthorityDecisionIsMade() {
+    authority.cannotDecide();
+    var start = startCommand().build();
+
+    assertThatThrownBy(() -> service.start(start))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse playback status as unavailable when no live authority decision is made")
+  void shouldRefusePlaybackStatusAsUnavailableWhenNoLiveAuthorityDecisionIsMade() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    authority.cannotDecide();
+    var statusRequest = request(initial, command);
+
+    assertThatThrownBy(() -> service.access(statusRequest))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  @Test
   @DisplayName("Should refuse pending status and reports when live authority is revoked")
   void shouldRefusePendingStatusAndReportsWhenLiveAuthorityIsRevoked() {
     var work = new ConcurrentLinkedQueue<Runnable>();
@@ -3290,24 +3316,29 @@ class PlaybackSessionServiceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
+  @MethodSource("authorityRefusals")
   @DisplayName("Should close logical playback when a worker mismatch cannot pass live authority")
-  void shouldCloseLogicalPlaybackWhenAWorkerMismatchCannotPassLiveAuthority(boolean throwsFailure) {
+  void shouldCloseLogicalPlaybackWhenAWorkerMismatchCannotPassLiveAuthority(
+      Consumer<FakePlaybackAuthorityGate> refusal) {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    if (throwsFailure) {
-      authority.failWith(new IllegalStateException("Authority unavailable"));
-    }
-
-    if (!throwsFailure) {
-      authority.deny();
-    }
+    refusal.accept(authority);
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
             initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+    authority.allow();
     assertThat(service.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  static Stream<Named<Consumer<FakePlaybackAuthorityGate>>> authorityRefusals() {
+    return Stream.of(
+        Named.of("a denial", FakePlaybackAuthorityGate::deny),
+        Named.of("no decision", FakePlaybackAuthorityGate::cannotDecide),
+        Named.of(
+            "a thrown failure",
+            gate -> gate.failWith(new IllegalStateException("Authority unavailable"))));
   }
 
   @Test
