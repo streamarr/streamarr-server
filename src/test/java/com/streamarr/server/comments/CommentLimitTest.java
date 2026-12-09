@@ -3,6 +3,7 @@ package com.streamarr.server.comments;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.comments.CommentLimit.LongComment;
+import com.streamarr.server.comments.CommentLimit.Syntax;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -30,6 +31,42 @@ class CommentLimitTest {
   void shouldReportACommentWhenItHoldsMoreThanThreeLinesOfText(
       String situation, String source, LongComment expected) {
     assertThat(CommentLimit.longCommentsIn(source)).as(situation).containsExactly(expected);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sqlCommentsWithinTheLimit")
+  @DisplayName("Should report nothing when every SQL comment holds at most three lines of text")
+  void shouldReportNothingWhenEverySqlCommentHoldsAtMostThreeLinesOfText(
+      String situation, String source) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.SQL)).as(situation).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sqlCommentsOverTheLimit")
+  @DisplayName("Should report an SQL comment when it holds more than three lines of text")
+  void shouldReportAnSqlCommentWhenItHoldsMoreThanThreeLinesOfText(
+      String situation, String source, LongComment expected) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.SQL))
+        .as(situation)
+        .containsExactly(expected);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("yamlCommentsWithinTheLimit")
+  @DisplayName("Should report nothing when every YAML comment holds at most three lines of text")
+  void shouldReportNothingWhenEveryYamlCommentHoldsAtMostThreeLinesOfText(
+      String situation, String source) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.YAML)).as(situation).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("yamlCommentsOverTheLimit")
+  @DisplayName("Should report a YAML comment when it holds more than three lines of text")
+  void shouldReportAYamlCommentWhenItHoldsMoreThanThreeLinesOfText(
+      String situation, String source, LongComment expected) {
+    assertThat(CommentLimit.longCommentsIn(source, Syntax.YAML))
+        .as(situation)
+        .containsExactly(expected);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -261,6 +298,15 @@ class CommentLimitTest {
             // four
             """),
         Arguments.of(
+            "block comment that ends at its first closing delimiter, since Java does not nest them",
+            """
+            /* one
+            /* two */
+            // three
+            // four
+            // five
+            """),
+        Arguments.of(
             "stacked block comments",
             """
             /* one */
@@ -309,6 +355,16 @@ class CommentLimitTest {
             }
             """,
             new LongComment(1, 4)),
+        Arguments.of(
+            "block comment whose edge lines hold two delimiters",
+            """
+            /* *
+             * one
+             * two
+             * three
+             * */
+            """,
+            new LongComment(1, 5)),
         Arguments.of(
             "block comment with text beside its opening and closing delimiters",
             """
@@ -421,6 +477,396 @@ class CommentLimitTest {
             // three
             // four""",
             new LongComment(1, 4)));
+  }
+
+  private static Stream<Arguments> sqlCommentsWithinTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "line comment run holding three lines of text",
+            """
+            -- one
+            -- two
+            -- three
+            CREATE TABLE example (id INT);
+            """),
+        Arguments.of(
+            "line comment run taken past three lines only by bare -- lines",
+            """
+            -- one
+            --
+            -- two
+            --\t
+            -- three
+            """),
+        Arguments.of(
+            "comment markers that a string literal spanning lines holds",
+            """
+            COMMENT ON TABLE example IS 'one
+            -- two
+            -- three
+            -- four
+            -- five';
+            """),
+        Arguments.of(
+            "comment markers that a quoted identifier spanning lines holds",
+            """
+            CREATE TABLE "one
+            -- two
+            -- three
+            -- four
+            -- five" (id INT);
+            """),
+        Arguments.of(
+            "license notice that is the migration's first comment",
+            """
+            -- SPDX-License-Identifier: MIT
+            -- one
+            -- two
+            -- three
+            CREATE TABLE example (id INT);
+            """),
+        Arguments.of(
+            "nested block comment whose delimiters stand on their own lines",
+            """
+            /*
+            one
+            /*
+            two
+            */
+            three
+            */
+            SELECT 1;
+            """),
+        Arguments.of(
+            "Java line comment markers, which SQL does not have",
+            """
+            // one
+            // two
+            // three
+            // four
+            """));
+  }
+
+  private static Stream<Arguments> sqlCommentsOverTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "line comment run holding four lines of text",
+            """
+            CREATE TABLE example (id INT);
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run with a decorative --- line",
+            """
+            -- one
+            ---
+            -- two
+            -- three
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "block comment holding four lines of text",
+            """
+            /*
+             * one
+             * two
+             * three
+             * four
+             */
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "block comment that holds a nested block comment",
+            """
+            /*
+            one
+            /* inner */
+            two
+            three
+            four
+            */
+            SELECT 1;
+            """,
+            new LongComment(1, 5)),
+        Arguments.of(
+            "nested block comment whose edge lines hold two delimiters",
+            """
+            /* /*
+            one
+            two
+            three
+            */ */
+            SELECT 1;
+            """,
+            new LongComment(1, 5)),
+        Arguments.of(
+            "line comment run after an escape string literal that holds an escaped quote",
+            """
+            SELECT E'it\\'s';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a lowercase escape string literal",
+            """
+            SELECT e'it\\'s';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after an escape string literal that holds a doubled quote",
+            """
+            SELECT E'it''s\\'ok';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after an ordinary literal that ends in a backslash",
+            """
+            SELECT 'C:\\';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a literal that a name ending in E types",
+            """
+            SELECT DATE'\\';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after literals that names ending in _E and $E type",
+            """
+            SELECT type_e'\\', type$e'\\';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a literal that a name ending in a supplementary-plane letter"
+                + " and e types",
+            """
+            SELECT 𐐀e'\\';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "block comment holding $$ after a name whose $$ follows a combining mark",
+            """
+            CREATE TABLE á$$ (id int);
+            /*
+            one
+            two
+            $$ three
+            four
+            */
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a dollar-quoted string that holds an apostrophe",
+            """
+            SELECT $$it's fine$$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a tagged dollar-quoted string that holds an apostrophe",
+            """
+            SELECT $note$it's fine$note$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a dollar quote whose tag holds a non-ASCII letter",
+            """
+            SELECT $é$it's fine$é$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run inside a dollar-quoted function body",
+            """
+            CREATE FUNCTION example() RETURNS trigger AS $body$
+            BEGIN
+              -- one
+              -- two
+              -- three
+              -- four
+              RETURN NEW;
+            END;
+            $body$ LANGUAGE plpgsql;
+            """,
+            new LongComment(3, 4)),
+        Arguments.of(
+            "line comment run after a dollar quote whose body holds -- and a literal that holds its tag",
+            """
+            SELECT $$--$$;
+            SELECT '$$';
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(3, 4)),
+        Arguments.of(
+            "line comment run after a dollar quote whose body ends in an escape string's backslash",
+            """
+            SELECT $body$ E'\\$body$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run after a dollar quote whose body opens a block comment",
+            """
+            SELECT $$/*$$;
+            -- one
+            -- two
+            -- three
+            -- four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "line comment run in a function body after a nested dollar quote that holds an apostrophe",
+            """
+            DO $outer$
+            BEGIN
+              RAISE NOTICE $inner$it's fine$inner$;
+              -- one
+              -- two
+              -- three
+              -- four
+            END;
+            $outer$;
+            """,
+            new LongComment(4, 4)),
+        Arguments.of(
+            "line comment run after a string literal that spans lines",
+            """
+            INSERT INTO example VALUES ('one
+            -- two');
+            -- three
+            -- four
+            -- five
+            -- six
+            """,
+            new LongComment(3, 4)));
+  }
+
+  private static Stream<Arguments> yamlCommentsWithinTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "comment run holding three lines of text",
+            """
+            # one
+            # two
+            # three
+            key: value
+            """),
+        Arguments.of(
+            "comment run taken past three lines only by bare # lines",
+            """
+            # one
+            #
+            # two
+              #\t
+            # three
+            """),
+        Arguments.of(
+            "trailing comment followed by a comment run",
+            """
+            key: value # one
+            # two
+            # three
+            # four
+            """),
+        Arguments.of(
+            "block comment markers, which YAML does not have",
+            """
+            glob: /media/*
+            # one
+            # two
+            # three
+            other: value */
+            """),
+        Arguments.of(
+            "license notice that is the file's first comment",
+            """
+            # Copyright 2026 Example
+            # one
+            # two
+            # three
+            key: value
+            """));
+  }
+
+  private static Stream<Arguments> yamlCommentsOverTheLimit() {
+    return Stream.of(
+        Arguments.of(
+            "comment run holding four lines of text",
+            """
+            key: value
+            # one
+            # two
+            # three
+            # four
+            """,
+            new LongComment(2, 4)),
+        Arguments.of(
+            "comment run with a decorative ## line",
+            """
+            # one
+            ##
+            # two
+            # three
+            """,
+            new LongComment(1, 4)),
+        Arguments.of(
+            "shell comment run at uneven indents in a block scalar",
+            """
+            run: |
+              # one
+              # two
+                # three
+              # four
+              echo done
+            """,
+            new LongComment(2, 4)));
   }
 
   private static Stream<Arguments> lineCommentRunsNamingALicense() {

@@ -175,6 +175,8 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
   enforcement over prose that can drift
 - Delete unused code rather than commenting it out; Git keeps it
 - Don't add Javadoc/comments to code you didn't change
+- The check also reads YAML files and new SQL migrations, where a line of nothing but whitespace and
+  a lone `#` (YAML) or `--` (SQL) is a delimiter line too
 - `.proto` files carry no comments. A field's name and type (`optional`, `oneof`, an enum) carry
   its meaning, and its decisions live in ADRs and issues (`WorkerContractCommentTest`)
 
