@@ -18,6 +18,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -112,6 +113,7 @@ class CopyWorkerSlotsIT {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
 
     worker = LoopbackWorker.register(channel, 1);

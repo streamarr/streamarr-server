@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -129,6 +130,7 @@ class TranscodeLimitRaceTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
   }
 

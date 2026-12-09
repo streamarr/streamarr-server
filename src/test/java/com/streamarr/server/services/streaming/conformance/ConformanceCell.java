@@ -10,6 +10,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
@@ -211,6 +212,7 @@ record ConformanceCell(
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
+        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build();
   }
 

@@ -26,6 +26,7 @@ import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
@@ -185,7 +186,8 @@ public class StreamingConfig {
       SegmentDeliveryCoordinator segmentDeliveryCoordinator,
       MeterRegistry meterRegistry,
       PlaybackLanguagePreferences languagePreferences,
-      UnservedSegments unservedSegments) {
+      UnservedSegments unservedSegments,
+      SubtitleRenditionSource subtitleRenditions) {
     return HlsStreamingService.builder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(transcodeExecutor)
@@ -201,6 +203,7 @@ public class StreamingConfig {
         .meterRegistry(meterRegistry)
         .languagePreferences(languagePreferences)
         .unservedSegments(unservedSegments)
+        .subtitleRenditions(subtitleRenditions)
         .build();
   }
 }

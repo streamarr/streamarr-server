@@ -66,6 +66,10 @@ public class StreamSession {
 
   @Builder.Default private final List<QualityVariant> variants = Collections.emptyList();
 
+  /** The subtitle extraction attempt that an HLS stream session reads, and its renditions. */
+  @NonNull @Builder.Default
+  private final StreamSessionSubtitles subtitles = StreamSessionSubtitles.none();
+
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
   private final AtomicInteger currentSegment = new AtomicInteger();
@@ -206,6 +210,13 @@ public class StreamSession {
     }
 
     return variants.stream().anyMatch(variant -> variant.label().equals(variantLabel));
+  }
+
+  /** The stream session's subtitle rendition of the track with this number, if it serves one. */
+  public Optional<SubtitleRendition> findSubtitleRendition(int trackNumber) {
+    return subtitles.renditions().stream()
+        .filter(rendition -> rendition.trackNumber() == trackNumber)
+        .findFirst();
   }
 
   /**

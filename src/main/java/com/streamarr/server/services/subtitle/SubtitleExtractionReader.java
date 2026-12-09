@@ -20,30 +20,34 @@ public class SubtitleExtractionReader {
   private final SubtitleDocumentStore store;
 
   /**
-   * Reads the media file's stored subtitle extraction of this source snapshot. Empty when none is
-   * stored, or the stored one read another snapshot or lacks a file, which drops it for a new one.
+   * Reads the media file's stored subtitle extraction of this source snapshot, without writing.
+   * Empty when none is stored, or the stored one read another snapshot or lacks a file.
    */
   public Optional<SubtitleExtraction> findCurrent(UUID mediaFileId, SourceFileSnapshot snapshot) {
-    var stored = repository.findCurrent(mediaFileId, snapshot);
-    if (stored.isEmpty() || store.holdsEveryFile(stored.get())) {
-      return stored;
-    }
-
-    if (repository.drop(mediaFileId, stored.get().attemptId())) {
-      log.info(
-          "Dropped the subtitle extraction of media file {}: a file of it is missing", mediaFileId);
-    }
-
-    return Optional.empty();
+    return repository.findCurrent(mediaFileId, snapshot).filter(store::holdsEveryFile);
   }
 
   /**
-   * Whether the media file's stored subtitle extraction read these inputs: their snapshot, their
-   * extraction version and their tracks, and every file that it lists is on disk.
+   * Whether the media file's stored subtitle extraction read these inputs and every file it lists
+   * is on disk. A stored one that lacks a file is dropped, so that a new extraction can replace it.
    */
   public boolean holdsExtractionOf(UUID mediaFileId, SubtitleExtractionInputs inputs) {
-    return findCurrent(mediaFileId, inputs.snapshot())
+    var stored = repository.findCurrent(mediaFileId, inputs.snapshot());
+    if (stored.isPresent() && !store.holdsEveryFile(stored.get())) {
+      drop(stored.get());
+      return false;
+    }
+
+    return stored
         .filter(extraction -> extraction.inputsDigest().equals(inputs.digest()))
         .isPresent();
+  }
+
+  private void drop(SubtitleExtraction extraction) {
+    if (repository.drop(extraction.mediaFileId(), extraction.attemptId())) {
+      log.info(
+          "Dropped the subtitle extraction of media file {}: a file of it is missing",
+          extraction.mediaFileId());
+    }
   }
 }

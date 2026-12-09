@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -104,6 +105,7 @@ class UnservedSegmentCountingTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(unservedSegments)
             .meterRegistry(meters)
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
   }
 

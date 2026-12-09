@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -110,6 +111,7 @@ class JobAttemptAdvertisedEndIT {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
 
     worker = LoopbackWorker.register(channel, 1);

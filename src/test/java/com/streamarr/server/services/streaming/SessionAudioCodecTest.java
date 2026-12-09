@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WrittenSamples;
@@ -109,6 +110,7 @@ class SessionAudioCodecTest {
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .languagePreferences((_, _) -> List.of())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
     file =
         mediaFiles.save(

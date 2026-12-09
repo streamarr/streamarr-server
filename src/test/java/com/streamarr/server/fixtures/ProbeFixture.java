@@ -127,10 +127,18 @@ public class ProbeFixture {
    * time base.
    */
   public static KeyframeKnowledge keyframesEvery(Duration spacing, Duration mediaDuration) {
-    var keyframes =
+    return keyframesAt(
         LongStream.iterate(
                 0, time -> time <= mediaDuration.toMillis(), time -> time + spacing.toMillis())
-            .mapToObj(time -> new KeyframePosition(time, time))
+            .mapToObj(Duration::ofMillis)
+            .toArray(Duration[]::new));
+  }
+
+  /** Keyframes at these times, in a millisecond time base. */
+  public static KeyframeKnowledge keyframesAt(Duration... times) {
+    var keyframes =
+        Stream.of(times)
+            .map(time -> new KeyframePosition(time.toMillis(), time.toMillis()))
             .toList();
     return new KeyframeKnowledge.Known(
         KeyframePositions.builder()

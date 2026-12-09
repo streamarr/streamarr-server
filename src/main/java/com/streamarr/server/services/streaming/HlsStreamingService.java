@@ -12,7 +12,6 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
-import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -60,6 +59,7 @@ public class HlsStreamingService implements StreamingService {
   private final MeterRegistry meterRegistry;
   private final PlaybackLanguagePreferences languagePreferences;
   @NonNull private final UnservedSegments unservedSegments;
+  @NonNull private final SubtitleRenditionSource subtitleRenditions;
 
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
@@ -228,6 +228,7 @@ public class HlsStreamingService implements StreamingService {
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
+            .subtitles(subtitleRenditions.subtitlesOf(mediaFileId, rankedProbe))
             .startPosition(command.startPosition().orElse(null))
             .createdAt(now)
             .build();
@@ -665,7 +666,7 @@ public class HlsStreamingService implements StreamingService {
     var request =
         QualityLadderRequest.builder()
             .probe(decisionRequest.source())
-            .viewerLimits(ladderLimits(decisionRequest))
+            .viewerLimits(decisionRequest.viewerLimits().forEncodedLadder())
             .capabilityDeclaration(declaration)
             .codecProfile(codecProfile)
             .encodeFormat(decision.videoEncodeFormat())
@@ -678,18 +679,7 @@ public class HlsStreamingService implements StreamingService {
                     AudioTrackChannels.of(decisionRequest.source()),
                     declaration))
             .build();
-    var ladder = qualityLadderService.generateVariants(request);
-    return new QualityLadder(
-        MultivariantPlaylistOrder.of(ladder.variants(), ladder.audio().bitrate()), ladder.audio());
-  }
-
-  // An encode that Original reaches plays Auto's ladder (ADR 0052).
-  private static ViewerLimits ladderLimits(TranscodeDecisionRequest request) {
-    if (request.viewerLimits().quality() == VideoQuality.ORIGINAL) {
-      return request.viewerLimits().inAuto();
-    }
-
-    return request.viewerLimits();
+    return qualityLadderService.generateVariants(request).inPlaylistOrder();
   }
 
   // Creating a stream session starts one job attempt, so a session needs one free slot whatever

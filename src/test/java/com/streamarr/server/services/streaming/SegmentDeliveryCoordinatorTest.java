@@ -18,6 +18,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -176,6 +177,7 @@ class SegmentDeliveryCoordinatorTest {
         .producerLifecycle(lifecycle)
         .deliveryCoordinator(coordinator)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
+        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build()
         .destroySession(sessionId);
   }
@@ -1268,6 +1270,7 @@ class SegmentDeliveryCoordinatorTest {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
 
     gatingExecutor.holdTargetedStarts();

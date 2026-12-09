@@ -88,6 +88,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -3662,6 +3663,7 @@ class HlsStreamingServiceTest {
         .meterRegistry(meters)
         .languagePreferences(
             (profileId, file) -> languagePreferences.audioLanguagesFor(profileId, file))
+        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build();
   }
 

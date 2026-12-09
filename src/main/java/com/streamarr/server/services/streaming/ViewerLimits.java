@@ -70,8 +70,15 @@ public record ViewerLimits(
     return OptionalInt.of(maximum);
   }
 
-  /** These limits in Auto: the same maximum width, height and bitrate, with no fixed quality. */
-  ViewerLimits inAuto() {
+  /**
+   * The limits that an encoded ladder applies. An encode that Original reaches plays Auto's ladder
+   * (ADR 0052): the same maximum width, height and bitrate, with no fixed quality.
+   */
+  ViewerLimits forEncodedLadder() {
+    if (quality != VideoQuality.ORIGINAL) {
+      return this;
+    }
+
     return ViewerLimits.builder()
         .maxWidth(maxWidth)
         .maxHeight(maxHeight)

@@ -1,0 +1,605 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.HlsPlaylistLines.subtitleRenditionLines;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static java.util.Map.entry;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.streamarr.server.domain.language.Language;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.subtitle.LostLineReason;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
+import com.streamarr.server.domain.subtitle.SubtitleTrackFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
+import com.streamarr.server.domain.task.ProbePublication;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import com.streamarr.server.services.subtitle.SubtitleExtractionReader;
+import com.streamarr.server.support.HlsPlaylistLines;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import lombok.Builder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * Issue #60's text subtitle renditions through playback, from the stored subtitle extraction to the
+ * WebVTT segments. The files are synthetic: 18 s of H.264 video with keyframes every 2 s.
+ */
+@Tag("UnitTest")
+@DisplayName("Text Subtitle Renditions Tests")
+class TextSubtitleRenditionsTest {
+
+  private static final StreamingProperties PROPERTIES =
+      StreamingProperties.builder()
+          .maxConcurrentTranscodes(3)
+          .targetSegmentDuration(Duration.ofSeconds(6))
+          .sessionTimeout(Duration.ofSeconds(60))
+          .build();
+  private static final Duration MEDIA_DURATION = Duration.ofSeconds(18);
+  private static final SourceFileSnapshot SNAPSHOT = SubtitleExtractionFixture.SNAPSHOT;
+  private static final String TOKEN = "playback-token";
+  private static final Pattern NAME = Pattern.compile("NAME=\"([^\"]*)\"");
+  private static final Pattern URI_ATTRIBUTE = Pattern.compile("URI=\"([^\"]*)\"");
+  private static final String SDH_CHARACTERISTICS =
+      "\"public.accessibility.transcribes-spoken-dialog,"
+          + "public.accessibility.describes-music-and-sound\"";
+
+  @TempDir private Path storagePath;
+
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
+  private final FakeMediaFileContainerInfoRepository probes =
+      new FakeMediaFileContainerInfoRepository();
+  private final FakeSubtitleExtractionRepository extractions =
+      new FakeSubtitleExtractionRepository();
+  private final HlsPlaylistService playlists = new HlsPlaylistService(PROPERTIES);
+  private final Map<UUID, List<StreamInfo>> subtitleStreams = new HashMap<>();
+  private SubtitleDocumentStore documents;
+  private HlsStreamingService streaming;
+  private SubtitleSegments segments;
+
+  @BeforeEach
+  void setUp() {
+    documents = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    streaming =
+        streaming(
+            new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents)));
+    segments = new SubtitleSegments(documents, PROPERTIES);
+  }
+
+  @Test
+  @DisplayName(
+      "Should list two subtitle renditions in one group when the file's extraction holds two text"
+          + " tracks")
+  void shouldListTwoSubtitleRenditionsInOneGroupWhenTheFilesExtractionHoldsTwoTextTracks() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    storeExtraction(file, extracted(0), extracted(1));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English", "French");
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
+        .containsExactly(
+            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
+    assertThat(streamInfLines(multivariant))
+        .isNotEmpty()
+        .allSatisfy(line -> assertThat(line).contains("SUBTITLES=\"subs\""));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tracksAndTheirAttributes")
+  @DisplayName(
+      "Should write each attribute of a subtitle rendition from the stored extraction when a"
+          + " session lists it")
+  void shouldWriteEachAttributeOfASubtitleRenditionFromTheStoredExtractionWhenASessionListsIt(
+      AttributeCase track) {
+    var file = probedFileWith(track.stream());
+    storeExtraction(file, extracted(0));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(subtitleRenditionLines(multivariant))
+        .singleElement()
+        .extracting(HlsPlaylistLines::attributesOf)
+        .isEqualTo(track.attributes());
+  }
+
+  static Stream<Arguments> tracksAndTheirAttributes() {
+    return Stream.of(
+        attributeCase(
+            "a forced track",
+            subtitle("eng").isForced(true),
+            attributes(
+                entry("NAME", "\"English Forced\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("FORCED", "YES"),
+                entry("AUTOSELECT", "YES"))),
+        attributeCase(
+            "a hearing-impaired track",
+            subtitle("eng").hearingImpaired(Optional.of(true)),
+            attributes(
+                entry("NAME", "\"English\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("AUTOSELECT", "NO"),
+                entry("CHARACTERISTICS", SDH_CHARACTERISTICS))),
+        attributeCase(
+            "a track without a language",
+            subtitle("eng").language(Optional.empty()).title(Optional.of("Signs and Songs")),
+            attributes(entry("NAME", "\"Signs and Songs\""), entry("AUTOSELECT", "NO"))),
+        attributeCase(
+            "a track in a language without a two-letter code",
+            subtitle("fil"),
+            attributes(
+                entry("NAME", "\"Filipino\""),
+                entry("LANGUAGE", "\"fil\""),
+                entry("AUTOSELECT", "NO"))));
+  }
+
+  @Test
+  @DisplayName("Should start no job attempt when the player turns a subtitle rendition on")
+  void shouldStartNoJobAttemptWhenThePlayerTurnsASubtitleRenditionOn() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    storeExtraction(file, extracted(0), extracted(1));
+    var session = startSession(file);
+    var attemptsOfTheSession = workers.getStartedRequests().size();
+
+    playlists.generateSubtitlePlaylist(session, TOKEN);
+    segments.segment(session, 1, 0);
+
+    assertThat(workers.getStartedRequests()).hasSize(attemptsOfTheSession);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve a cue in the WebVTT segment whose interval holds it when the player reads the"
+          + " track")
+  void shouldServeACueInTheWebVttSegmentWhoseIntervalHoldsItWhenThePlayerReadsTheTrack() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    storeExtraction(file, extracted(0), extracted(1));
+    var session = startSession(file);
+
+    var firstSegment = segments.segment(session, 1, 0);
+    var lastSegment = segments.segment(session, 1, 2);
+
+    assertThat(firstSegment).hasValueSatisfying(text -> assertThat(text).contains(cueOf(1)));
+    assertThat(lastSegment).hasValueSatisfying(text -> assertThat(text).doesNotContain(cueOf(1)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the stream session without subtitle renditions when the extraction has not"
+          + " finished")
+  void shouldStartTheStreamSessionWithoutSubtitleRenditionsWhenTheExtractionHasNotFinished() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(multivariant).doesNotContain("TYPE=SUBTITLES", "SUBTITLES=");
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the subtitle renditions from the next playback when the extraction finishes"
+          + " during a session")
+  void shouldListTheSubtitleRenditionsFromTheNextPlaybackWhenTheExtractionFinishesDuringASession() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    var earlier = startSession(file);
+
+    storeExtraction(file, extracted(0), extracted(1));
+    var next = startSession(file);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariantOf(next))))
+        .containsExactly("English", "French");
+    assertThat(multivariantOf(earlier)).doesNotContain("TYPE=SUBTITLES");
+  }
+
+  @Test
+  @DisplayName("Should list a damaged track when the extraction lost some of its lines")
+  void shouldListADamagedTrackWhenTheExtractionLostSomeOfItsLines() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    storeExtraction(
+        file,
+        extracted(0).outcome(lostLines(LostLineReason.NOT_UTF8)),
+        extracted(1).outcome(lostLines(LostLineReason.OTHER)));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English", "French");
+  }
+
+  @Test
+  @DisplayName("Should list a track without cues when the extraction found none in it")
+  void shouldListATrackWithoutCuesWhenTheExtractionFoundNoneInIt() {
+    var file = probedFileWith(subtitle("ger"));
+    storeExtraction(
+        file, extracted(0).outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(0).build()));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("German");
+  }
+
+  @Test
+  @DisplayName("Should leave out a failed track when the extraction failed only that track")
+  void shouldLeaveOutAFailedTrackWhenTheExtractionFailedOnlyThatTrack() {
+    var file = probedFileWith(subtitle("eng"), subtitle("ita"), subtitle("spa"));
+    storeExtraction(
+        file,
+        extracted(0),
+        extracted(1)
+            .outcome(new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)),
+        extracted(2));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English", "Spanish");
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
+        .containsExactly(
+            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/2/stream.m3u8?t=" + TOKEN);
+  }
+
+  @Test
+  @DisplayName("Should name the track by its language alone when the other track in it failed")
+  void shouldNameTheTrackByItsLanguageAloneWhenTheOtherTrackInItFailed() {
+    var file = probedFileWith(subtitle("eng"), subtitle("eng"));
+    storeExtraction(
+        file,
+        extracted(0)
+            .outcome(new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)),
+        extracted(1));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("English");
+  }
+
+  @Test
+  @DisplayName("Should list no subtitle rendition when the whole extraction failed")
+  void shouldListNoSubtitleRenditionWhenTheWholeExtractionFailed() {
+    var file = probedFileWith(subtitle("eng"));
+    extractions.publish(SubtitleExtractionFixture.failedBuilder(file.getId()).build());
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(multivariant).doesNotContain("TYPE=SUBTITLES");
+  }
+
+  @Test
+  @DisplayName("Should list no rendition of a subtitle file when the extraction read one")
+  void shouldListNoRenditionOfASubtitleFileWhenTheExtractionReadOne() {
+    var file = probedFileWith(subtitle("eng"));
+    storeExtraction(
+        file,
+        extracted(0),
+        extracted(1)
+            .subtitleFile(Optional.of(URI.create("file:///media/movies/subtitled.fr.srt"))));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
+        .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
+  }
+
+  @Test
+  @DisplayName("Should list no subtitle rendition when the probe has no source snapshot")
+  void shouldListNoSubtitleRenditionWhenTheProbeHasNoSourceSnapshot() {
+    var file = probedFileWith(subtitle("eng"));
+    storeExtraction(file, extracted(0));
+    var source = new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents));
+
+    var subtitles = source.subtitlesOf(file.getId(), defaultProbeBuilder().build());
+
+    assertThat(subtitles).isEqualTo(StreamSessionSubtitles.none());
+  }
+
+  @Test
+  @DisplayName("Should fail when the probe lacks a stream that the stored extraction read")
+  void shouldFailWhenTheProbeLacksAStreamThatTheStoredExtractionRead() {
+    var file = probedFileWith(subtitle("eng"));
+    storeExtraction(file, extracted(0));
+    var source = new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents));
+    var mediaFileId = file.getId();
+    var probeWithoutTheStream = defaultProbeBuilder().sourceSnapshot(Optional.of(SNAPSHOT)).build();
+
+    assertThatThrownBy(() -> source.subtitlesOf(mediaFileId, probeWithoutTheStream))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("stream 2");
+  }
+
+  @Test
+  @DisplayName(
+      "Should list no subtitle rendition when a WebVTT document of the stored extraction is"
+          + " missing")
+  void shouldListNoSubtitleRenditionWhenAWebVttDocumentOfTheStoredExtractionIsMissing() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    var extraction = storeExtraction(file, extracted(0), extracted(1));
+    documents.deleteAttempt(folderOf(extraction));
+    writeDocument(extraction, 0);
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(multivariant).doesNotContain("TYPE=SUBTITLES");
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the stored extraction when a session starts without one of its WebVTT"
+          + " documents")
+  void shouldKeepTheStoredExtractionWhenASessionStartsWithoutOneOfItsWebVttDocuments() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    var extraction = storeExtraction(file, extracted(0), extracted(1));
+    documents.deleteAttempt(folderOf(extraction));
+    writeDocument(extraction, 0);
+
+    startSession(file);
+
+    assertThat(extractions.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  private static Arguments attributeCase(
+      String name, StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {
+    return Arguments.of(
+        Named.of(name, AttributeCase.builder().stream(stream).attributes(attributes).build()));
+  }
+
+  // The attributes that the rendition of track 0 always carries, then these.
+  @SafeVarargs
+  private static Map<String, String> attributes(Map.Entry<String, String>... these) {
+    var attributes = new LinkedHashMap<String, String>();
+    attributes.put("TYPE", "SUBTITLES");
+    attributes.put("GROUP-ID", "\"subs\"");
+    attributes.put("URI", "\"subtitles/0/stream.m3u8?t=" + TOKEN + "\"");
+    Stream.of(these).forEach(attribute -> attributes.put(attribute.getKey(), attribute.getValue()));
+    return attributes;
+  }
+
+  private static StreamInfo.StreamInfoBuilder subtitle(String language) {
+    return StreamInfo.builder()
+        .codecType("subtitle")
+        .codec(Optional.of("subrip"))
+        .language(Optional.of(language));
+  }
+
+  private static ExtractedTrack.ExtractedTrackBuilder extracted(int trackNumber) {
+    return ExtractedTrack.builder()
+        .trackNumber(trackNumber)
+        .outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(1).build())
+        .subtitleFile(Optional.empty());
+  }
+
+  private static SubtitleTrackOutcome lostLines(LostLineReason reason) {
+    return SubtitleTrackOutcome.Extracted.builder()
+        .cueCount(40)
+        .lostLines(Map.of(reason, 3L))
+        .build();
+  }
+
+  // The video at stream 0, English AAC audio at stream 1, then the subtitle streams in this order.
+  private MediaFile probedFileWith(StreamInfo.StreamInfoBuilder... subtitleStreams) {
+    var mediaFile =
+        mediaFiles.save(
+            MediaFile.builder()
+                .filepathUri("file:///media/movies/" + UUID.randomUUID() + ".mkv")
+                .filename("subtitled.mkv")
+                .status(MediaFileStatus.MATCHED)
+                .size(SNAPSHOT.size())
+                .build());
+    var probe =
+        defaultProbeBuilder()
+            .duration(MEDIA_DURATION)
+            .keyframes(ProbeFixture.keyframesEvery(Duration.ofSeconds(2), MEDIA_DURATION))
+            .build();
+    var streams = new ArrayList<StreamInfo>();
+    streams.add(ProbeFixture.videoStreamBuilder(probe).build());
+    streams.add(
+        ProbeFixture.audioStreamBuilder("aac")
+            .index(1)
+            .channels(OptionalInt.of(2))
+            .language(Optional.of("eng"))
+            .build());
+    for (var subtitleStream : subtitleStreams) {
+      streams.add(subtitleStream.index(streams.size()).build());
+    }
+
+    this.subtitleStreams.put(mediaFile.getId(), streams.subList(2, streams.size()));
+
+    probes.publish(
+        ProbePublication.builder()
+            .mediaFileId(mediaFile.getId())
+            .snapshot(SNAPSHOT)
+            .probeVersion(ProbeVersion.CURRENT)
+            .outcome(ProbeFixture.completeProbe(probe.toBuilder().streams(streams).build()))
+            .build());
+    extractions.storeProbeOutcome(mediaFile.getId(), SNAPSHOT);
+    return mediaFile;
+  }
+
+  // Track n reads subtitle stream n of the file. Each extracted track's WebVTT document holds one
+  // cue from 1 s to 2 s that names the track.
+  private SubtitleExtraction storeExtraction(
+      MediaFile file, ExtractedTrack.ExtractedTrackBuilder... tracks) {
+    var results =
+        Stream.of(tracks)
+            .map(ExtractedTrack.ExtractedTrackBuilder::build)
+            .map(track -> new SubtitleTrackResult(extractionTrackOf(file, track), track.outcome()))
+            .toList();
+    var inputs =
+        SubtitleExtractionInputs.builder()
+            .snapshot(SNAPSHOT)
+            .extractionVersion(1)
+            .tracks(results.stream().map(SubtitleTrackResult::track).toList())
+            .build();
+    var extraction =
+        SubtitleExtraction.builder()
+            .mediaFileId(file.getId())
+            .attemptId(UUID.randomUUID())
+            .snapshot(SNAPSHOT)
+            .extractionVersion(1)
+            .inputsDigest(inputs.digest())
+            .outcome(new SubtitleExtractionOutcome.Extracted(results, List.of()))
+            .build();
+    assertThat(extractions.publish(extraction)).isTrue();
+    results.stream()
+        .filter(result -> result.outcome() instanceof SubtitleTrackOutcome.Extracted)
+        .forEach(result -> writeDocument(extraction, result.track().trackNumber()));
+    return extraction;
+  }
+
+  // The language tag is the one that the extraction's inputs give the stream.
+  private SubtitleExtractionTrack extractionTrackOf(MediaFile file, ExtractedTrack track) {
+    if (track.subtitleFile().isPresent()) {
+      return SubtitleExtractionTrack.builder()
+          .trackNumber(track.trackNumber())
+          .source(new SubtitleTrackSource.SubtitleFile(track.subtitleFile().get()))
+          .build();
+    }
+
+    var stream = subtitleStreams.get(file.getId()).get(track.trackNumber());
+    return SubtitleExtractionTrack.builder()
+        .trackNumber(track.trackNumber())
+        .source(new SubtitleTrackSource.InFileStream(stream.index()))
+        .languageTag(stream.language().flatMap(Language::ofFileCode).map(Language::tag))
+        .build();
+  }
+
+  private void writeDocument(SubtitleExtraction extraction, int trackNumber) {
+    var document = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n" + cueOf(trackNumber) + "\n";
+    try (var output =
+        documents.create(
+            folderOf(extraction), new SubtitleAttemptFile.WebVttDocument(trackNumber))) {
+      output.write(document.getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static String cueOf(int trackNumber) {
+    return "The cue of track " + trackNumber;
+  }
+
+  private static SubtitleAttemptFolder folderOf(SubtitleExtraction extraction) {
+    return new SubtitleAttemptFolder(extraction.mediaFileId(), extraction.attemptId());
+  }
+
+  private StreamSession startSession(MediaFile file) {
+    return accepted(
+        streaming.createSession(
+            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID()).build()));
+  }
+
+  private String multivariantOf(StreamSession session) {
+    return playlists.generateMultivariantPlaylist(session, TOKEN);
+  }
+
+  private static List<String> streamInfLines(String multivariant) {
+    return multivariant.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")).toList();
+  }
+
+  private static List<String> valuesOf(Pattern attribute, List<String> lines) {
+    return lines.stream()
+        .map(attribute::matcher)
+        .filter(Matcher::find)
+        .map(matcher -> matcher.group(1))
+        .toList();
+  }
+
+  private HlsStreamingService streaming(SubtitleRenditionSource subtitleRenditions) {
+    var segmentStore = new FakeSegmentStore();
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    var meters = new SimpleMeterRegistry();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(workers)
+            .segmentStore(segmentStore)
+            .properties(PROPERTIES)
+            .runtimeRegistry(registry)
+            .heldRequests(workers.heldSegmentRequests())
+            .build();
+    return HlsStreamingService.builder()
+        .languagePreferences(noLanguagePreferences())
+        .mediaFileRepository(mediaFiles)
+        .transcodeExecutor(workers)
+        .segmentStore(segmentStore)
+        .playbackProbeService(playbackProbeServiceBuilder(probes).build())
+        .transcodeDecisionService(new TranscodeDecisionService(PROPERTIES, meters))
+        .qualityLadderService(new QualityLadderService())
+        .properties(PROPERTIES)
+        .authorityGate(new FakePlaybackAuthorityGate())
+        .runtimeRegistry(registry)
+        .producerLifecycle(rig.lifecycle())
+        .deliveryCoordinator(rig.coordinator())
+        .unservedSegments(rig.unservedSegments())
+        .meterRegistry(meters)
+        .subtitleRenditions(subtitleRenditions)
+        .build();
+  }
+
+  /** One subtitle stream of a file, and the attributes of its rendition's EXT-X-MEDIA line. */
+  @Builder
+  private record AttributeCase(
+      StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {}
+
+  /**
+   * Track {@code trackNumber} of an extraction, which read subtitle stream {@code trackNumber} or
+   * the subtitle file beside the media file.
+   */
+  @Builder
+  private record ExtractedTrack(
+      int trackNumber, SubtitleTrackOutcome outcome, Optional<URI> subtitleFile) {}
+}

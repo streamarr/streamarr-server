@@ -9,7 +9,9 @@ import com.streamarr.server.domain.streaming.EncodedVideoOutput;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.RenditionCharacteristic;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoEncodeDecision;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.VideoStreamCopy;
@@ -17,8 +19,13 @@ import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
+import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -27,12 +34,17 @@ import org.springframework.stereotype.Service;
 public class HlsPlaylistService {
 
   private static final String AUDIO_GROUP_ID = "audio";
+  private static final String SUBTITLES_GROUP_ID = "subs";
   private static final int FRAME_RATE_DIGITS = 3;
 
+  private static final String HEADER_TAG = "#EXTM3U\n";
   private static final String INDEPENDENT_SEGMENTS_TAG = "#EXT-X-INDEPENDENT-SEGMENTS\n";
 
   // RFC 8216 section 7: EXT-X-MAP in a playlist that is not I-frame-only needs version 6.
   private static final int PLAYLIST_VERSION = 6;
+
+  // A WebVTT media playlist needs version 3, and carries no initialization segment.
+  private static final int SUBTITLE_PLAYLIST_VERSION = 3;
 
   private final StreamingProperties properties;
 
@@ -41,7 +53,7 @@ public class HlsPlaylistService {
     var hasAudio = audio.mode() != AudioMode.NONE;
 
     var sb = new StringBuilder();
-    sb.append("#EXTM3U\n");
+    sb.append(HEADER_TAG);
     if (isEveryVideoVariantKeyframeVerified(session)) {
       sb.append(INDEPENDENT_SEGMENTS_TAG);
     }
@@ -50,6 +62,7 @@ public class HlsPlaylistService {
     if (hasAudio) {
       appendAudioRendition(sb, audio.channels());
     }
+    appendSubtitleRenditions(sb, session.getSubtitles().renditions(), token);
 
     // Only a copy runs without a ladder. It keeps the source's video bitrate, the displayed source
     // dimensions and, when it is known, the source's frame rate.
@@ -62,6 +75,7 @@ public class HlsPlaylistService {
       appendCopiedFrameRate(sb, probe);
       appendVideoRange(sb, session);
       appendSupplementalCodecs(sb, session);
+      appendSubtitleGroupReference(sb, session);
       sb.append("\n");
       sb.append("stream.m3u8?t=").append(token).append("\n");
       return sb.toString();
@@ -73,6 +87,7 @@ public class HlsPlaylistService {
       appendStreamInf(sb, bandwidth, variant.width(), variant.height(), codecs, hasAudio);
       appendFrameRate(sb, variant);
       appendVideoRange(sb, session);
+      appendSubtitleGroupReference(sb, session);
       sb.append("\n");
       sb.append(variant.label()).append("/stream.m3u8?t=").append(token).append("\n");
     }
@@ -182,6 +197,57 @@ public class HlsPlaylistService {
     sb.append("\n");
   }
 
+  private static void appendSubtitleRenditions(
+      StringBuilder sb, List<SubtitleRendition> renditions, String token) {
+    for (var rendition : renditions) {
+      appendSubtitleRendition(sb, rendition, token);
+    }
+  }
+
+  private static void appendSubtitleRendition(
+      StringBuilder sb, SubtitleRendition rendition, String token) {
+    sb.append("#EXT-X-MEDIA:TYPE=SUBTITLES");
+    sb.append(",GROUP-ID=\"").append(SUBTITLES_GROUP_ID).append("\"");
+    sb.append(",NAME=\"").append(rendition.name().name()).append("\"");
+    rendition.languageTag().ifPresent(tag -> sb.append(",LANGUAGE=\"").append(tag).append("\""));
+    if (rendition.forced()) {
+      sb.append(",FORCED=YES");
+      sb.append(",AUTOSELECT=YES");
+    } else {
+      sb.append(",AUTOSELECT=NO");
+    }
+
+    appendCharacteristics(sb, rendition.name().characteristics());
+    sb.append(",URI=\"subtitles/")
+        .append(rendition.trackNumber())
+        .append("/stream.m3u8?t=")
+        .append(token)
+        .append("\"");
+    sb.append("\n");
+  }
+
+  // The identifiers follow the enum's declaration order, whatever the set's order.
+  private static void appendCharacteristics(
+      StringBuilder sb, Set<RenditionCharacteristic> characteristics) {
+    if (characteristics.isEmpty()) {
+      return;
+    }
+
+    sb.append(",CHARACTERISTICS=\"");
+    sb.append(
+        Arrays.stream(RenditionCharacteristic.values())
+            .filter(characteristics::contains)
+            .map(RenditionCharacteristic::identifier)
+            .collect(Collectors.joining(",")));
+    sb.append("\"");
+  }
+
+  private static void appendSubtitleGroupReference(StringBuilder sb, StreamSession session) {
+    if (!session.getSubtitles().renditions().isEmpty()) {
+      sb.append(",SUBTITLES=\"").append(SUBTITLES_GROUP_ID).append("\"");
+    }
+  }
+
   /** A variant's BANDWIDTH and AVERAGE-BANDWIDTH (RFC 8216 §4.3.4.2). */
   private record Bandwidth(long peak, long average) {
 
@@ -285,6 +351,45 @@ public class HlsPlaylistService {
   }
 
   /**
+   * A subtitle rendition's media playlist: one WebVTT segment for each media segment of the stream
+   * session, with the same {@code EXTINF} durations as its video, and no initialization segment.
+   */
+  public String generateSubtitlePlaylist(StreamSession session, String token) {
+    var timeline = MediaSegmentTimelines.of(session, properties);
+    var extinfDurations = ExtinfDurations.of(timeline);
+
+    var sb = new StringBuilder();
+    sb.append(HEADER_TAG);
+    sb.append("#EXT-X-VERSION:").append(SUBTITLE_PLAYLIST_VERSION).append("\n");
+    sb.append("#EXT-X-TARGETDURATION:")
+        .append(ExtinfDurations.targetDurationSeconds(timeline, extinfDurations))
+        .append("\n");
+    sb.append("#EXT-X-MEDIA-SEQUENCE:0\n");
+    sb.append("#EXT-X-PLAYLIST-TYPE:VOD\n");
+    appendExtinfSegments(sb, extinfDurations, token, HlsPlaylistService::subtitleSegmentName);
+    sb.append("#EXT-X-ENDLIST\n");
+
+    return sb.toString();
+  }
+
+  private static String subtitleSegmentName(int index) {
+    return "segment" + index + ".vtt";
+  }
+
+  // The video playlist and the subtitle playlist list the same media segments, each under its own
+  // segment name, so both share this loop.
+  private static void appendExtinfSegments(
+      StringBuilder sb,
+      List<BigDecimal> extinfDurations,
+      String token,
+      IntFunction<String> segmentNames) {
+    for (int i = 0; i < extinfDurations.size(); i++) {
+      sb.append("#EXTINF:").append(extinfDurations.get(i).toPlainString()).append(",\n");
+      sb.append(segmentNames.apply(i)).append("?t=").append(token).append("\n");
+    }
+  }
+
+  /**
    * The playlist covers the full media duration on an absolute timeline from zero, so player
    * position and duration match real media time.
    */
@@ -293,7 +398,7 @@ public class HlsPlaylistService {
     var extinfDurations = ExtinfDurations.of(timeline);
 
     var sb = new StringBuilder();
-    sb.append("#EXTM3U\n");
+    sb.append(HEADER_TAG);
     sb.append("#EXT-X-VERSION:").append(PLAYLIST_VERSION).append("\n");
     if (isKeyframeVerified(session, variantLabel)
         && !isEveryVideoVariantKeyframeVerified(session)) {
@@ -311,10 +416,7 @@ public class HlsPlaylistService {
         .append(token)
         .append("\"\n");
 
-    for (int i = 0; i < extinfDurations.size(); i++) {
-      sb.append("#EXTINF:").append(extinfDurations.get(i).toPlainString()).append(",\n");
-      sb.append(SegmentNames.mediaSegmentName(i)).append("?t=").append(token).append("\n");
-    }
+    appendExtinfSegments(sb, extinfDurations, token, SegmentNames::mediaSegmentName);
 
     sb.append("#EXT-X-ENDLIST\n");
 

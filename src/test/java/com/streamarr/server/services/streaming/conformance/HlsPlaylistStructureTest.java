@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.conformance;
 
+import static com.streamarr.server.support.HlsPlaylistLines.attributesOf;
+import static com.streamarr.server.support.HlsPlaylistLines.subtitleRenditionLines;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
@@ -10,17 +12,23 @@ import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
+import com.streamarr.server.support.HlsPlaylistLines;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -352,6 +360,113 @@ class HlsPlaylistStructureTest {
     }
 
     private record CopiedRange(String name, VideoDynamicRange range) {}
+  }
+
+  @Nested
+  @DisplayName("Subtitle rendition structure")
+  class SubtitleRenditionStructure {
+
+    // RFC 8216 §7: floating-point EXTINF requires version 3; a subtitle playlist carries no
+    // EXT-X-MAP, so its version need not reach 6.
+    @Test
+    @DisplayName(
+        "Should declare a version at least what its tags require when generating a subtitle playlist (§7)")
+    void shouldDeclareAVersionAtLeastWhatItsTagsRequireWhenGeneratingASubtitlePlaylist() {
+      var playlist =
+          MediaPlaylist.parse(service.generateSubtitlePlaylist(sessionWithSubtitles(30), TOKEN));
+
+      assertThat(playlist.version()).isPresent();
+      assertThat(playlist.version().getAsInt()).isGreaterThanOrEqualTo(playlist.requiredVersion());
+    }
+
+    // RFC 8216 §4.3.3.1 holds for a subtitle playlist, whose segments follow the video's.
+    @Test
+    @DisplayName("Should keep every subtitle EXTINF within TARGETDURATION when rounded (§4.3.3.1)")
+    void shouldKeepEverySubtitleExtinfWithinTargetDurationWhenRounded() {
+      var playlist =
+          MediaPlaylist.parse(service.generateSubtitlePlaylist(sessionWithSubtitles(16), TOKEN));
+
+      assertThat(playlist.targetDuration()).isPresent();
+      var targetDuration = playlist.targetDuration().getAsInt();
+      assertThat(playlist.extinfDurations())
+          .isNotEmpty()
+          .allSatisfy(extinf -> assertThat(Math.round(extinf)).isLessThanOrEqualTo(targetDuration));
+    }
+
+    // RFC 8216 §4.3.1.1, §4.3.3.4 and §4.3.3.5: EXTM3U opens the playlist, and a VOD playlist
+    // closes with EXT-X-ENDLIST.
+    @Test
+    @DisplayName(
+        "Should be a VOD playlist from EXTM3U to ENDLIST when generating a subtitle playlist (§4.3.3.5)")
+    void shouldBeAVodPlaylistFromExtm3uToEndListWhenGeneratingASubtitlePlaylist() {
+      var playlist =
+          MediaPlaylist.parse(service.generateSubtitlePlaylist(sessionWithSubtitles(30), TOKEN));
+
+      assertThat(playlist.firstLine()).isEqualTo("#EXTM3U");
+      assertThat(playlist.hasPlaylistTypeVod()).isTrue();
+      assertThat(playlist.endsWithEndList()).isTrue();
+    }
+
+    // RFC 8216 §4.3.4.1: an EXT-X-MEDIA tag of TYPE SUBTITLES carries GROUP-ID, NAME and URI, and
+    // the tags of one group have different NAMEs.
+    @Test
+    @DisplayName(
+        "Should give every subtitle rendition a GROUP-ID, a URI and a NAME unique in its group when generating a multivariant playlist (§4.3.4.1)")
+    void
+        shouldGiveEverySubtitleRenditionAGroupIdAUriAndANameUniqueInItsGroupWhenGeneratingAMultivariantPlaylist() {
+      var renditions =
+          subtitleRenditionLines(
+                  service.generateMultivariantPlaylist(sessionWithSubtitles(30), TOKEN))
+              .stream()
+              .map(HlsPlaylistLines::attributesOf)
+              .toList();
+
+      assertThat(renditions)
+          .isNotEmpty()
+          .allSatisfy(rendition -> assertThat(rendition).containsKeys("GROUP-ID", "NAME", "URI"));
+      assertThat(
+              renditions.stream()
+                  .map(rendition -> rendition.get("GROUP-ID") + rendition.get("NAME")))
+          .doesNotHaveDuplicates();
+    }
+
+    // RFC 8216 §4.3.4.2: a STREAM-INF's SUBTITLES value names the GROUP-ID of an EXT-X-MEDIA tag
+    // whose TYPE is SUBTITLES.
+    @Test
+    @DisplayName(
+        "Should name a subtitle rendition group on every STREAM-INF when the session has subtitle renditions (§4.3.4.2)")
+    void shouldNameASubtitleRenditionGroupOnEveryStreamInfWhenTheSessionHasSubtitleRenditions() {
+      var multivariant = service.generateMultivariantPlaylist(sessionWithSubtitles(30), TOKEN);
+      var groups =
+          subtitleRenditionLines(multivariant).stream()
+              .map(line -> attributesOf(line).get("GROUP-ID"))
+              .toList();
+
+      assertThat(multivariant.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")))
+          .isNotEmpty()
+          .allSatisfy(line -> assertThat(groups).contains(attributesOf(line).get("SUBTITLES")));
+    }
+
+    // A full and a forced English track of one extraction attempt.
+    private static StreamSession sessionWithSubtitles(int durationSeconds) {
+      return StreamSessionFixture.sessionWithDurationBuilder(durationSeconds)
+          .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("h264"))
+          .subtitles(
+              StreamSessionSubtitles.of(
+                  UUID.randomUUID(),
+                  List.of(
+                      englishRendition(0, "English").build(),
+                      englishRendition(1, "English Forced").forced(true).build())))
+          .build();
+    }
+
+    private static SubtitleRendition.SubtitleRenditionBuilder englishRendition(
+        int trackNumber, String name) {
+      return SubtitleRendition.builder()
+          .trackNumber(trackNumber)
+          .name(new RenditionName(name, Set.of()))
+          .languageTag(Optional.of("en"));
+    }
   }
 
   /** Minimal parser over the media playlist text Streamarr produces, for spec assertions. */

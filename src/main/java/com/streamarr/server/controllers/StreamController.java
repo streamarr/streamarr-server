@@ -15,6 +15,7 @@ import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleSegments;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -50,10 +51,14 @@ public class StreamController {
 
   private static final MediaType HLS_MEDIA_TYPE =
       MediaType.parseMediaType("application/vnd.apple.mpegurl");
+  private static final MediaType WEBVTT_MEDIA_TYPE =
+      MediaType.parseMediaType("text/vtt;charset=UTF-8");
   private static final MediaType MP4_MEDIA_TYPE = MediaType.parseMediaType("video/mp4");
   private static final String SOURCE_PATH = "/{sessionId}/source.{extension}";
   private static final String MEDIA_SEGMENT_PATH_VARIABLE =
       "{segmentName:.+\\Q" + SegmentNames.MEDIA_SEGMENT_EXTENSION + "\\E}";
+  // trackNumber is the track's number in the media file's subtitle extraction.
+  private static final String SUBTITLE_RENDITION_PATH = "/{sessionId}/subtitles/{trackNumber}";
 
   private final StreamingService streamingService;
   private final HlsPlaylistService playlistService;
@@ -61,6 +66,7 @@ public class StreamController {
   private final AuthorizationService authorizationService;
   private final DirectPlaySourceService directPlaySources;
   private final DirectPlayMetrics directPlayMetrics;
+  private final SubtitleSegments subtitleSegments;
 
   @GetMapping("/{sessionId}/multivariant.m3u8")
   @ApiResponse(responseCode = "200")
@@ -242,6 +248,47 @@ public class StreamController {
 
     return serveSegment(
         sessionId, variantLabel, SegmentNames.storedSegmentName(variantLabel, segmentName));
+  }
+
+  /**
+   * Serves the media playlist of the stream session's WebVTT rendition of a text subtitle track.
+   */
+  @GetMapping(SUBTITLE_RENDITION_PATH + "/stream.m3u8")
+  @ApiResponse(responseCode = "200")
+  @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  public ResponseEntity<String> getSubtitlePlaylist(
+      @PathVariable UUID sessionId, @PathVariable int trackNumber) {
+    var session =
+        findSession(sessionId)
+            .filter(found -> found.findSubtitleRendition(trackNumber).isPresent());
+    if (session.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    var playlist = playlistService.generateSubtitlePlaylist(session.get(), playbackToken());
+
+    return ResponseEntity.ok().contentType(HLS_MEDIA_TYPE).body(playlist);
+  }
+
+  /** Serves one WebVTT segment of the stream session's rendition of a text subtitle track. */
+  @GetMapping(SUBTITLE_RENDITION_PATH + "/segment{segmentIndex:\\d+}.vtt")
+  @ApiResponse(
+      responseCode = "200",
+      content = @Content(mediaType = "text/vtt", schema = @Schema(type = "string")))
+  @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  public ResponseEntity<String> getSubtitleSegment(
+      @PathVariable UUID sessionId, @PathVariable int trackNumber, @PathVariable int segmentIndex) {
+    var session = findSession(sessionId);
+    if (session.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    var segment = subtitleSegments.segment(session.get(), trackNumber, segmentIndex);
+    if (segment.isEmpty()) {
+      return ResponseEntity.notFound().build();
+    }
+
+    return ResponseEntity.ok().contentType(WEBVTT_MEDIA_TYPE).body(segment.get());
   }
 
   /**

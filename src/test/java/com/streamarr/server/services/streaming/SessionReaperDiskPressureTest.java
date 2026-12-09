@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerS
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -83,6 +84,7 @@ class SessionReaperDiskPressureTest {
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
+            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
   }
 

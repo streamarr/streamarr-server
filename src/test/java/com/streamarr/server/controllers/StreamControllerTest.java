@@ -15,7 +15,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
+import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -27,6 +30,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.DirectPlayMetrics;
 import com.streamarr.server.services.streaming.DirectPlaySourceService;
@@ -36,11 +40,17 @@ import com.streamarr.server.services.streaming.HlsPlaylistService;
 import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
+import com.streamarr.server.services.streaming.SubtitleSegments;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
+import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
+import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -95,6 +105,7 @@ class StreamControllerTest {
   private DirectPlayMetrics directPlayMetrics;
 
   @TempDir private Path mediaRoot;
+  @TempDir private Path subtitleRoot;
 
   @BeforeEach
   void setUp() {
@@ -120,7 +131,8 @@ class StreamControllerTest {
             coordinatorOver(segmentStore),
             new FakeAuthorizationService(this::boundIdentity, VALIDATED_TOKEN),
             directPlaySources(),
-            directPlayMetrics);
+            directPlayMetrics,
+            subtitleSegments());
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 
@@ -129,6 +141,14 @@ class StreamControllerTest {
         streamingService,
         new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()),
         directPlayMetrics);
+  }
+
+  private SubtitleSegments subtitleSegments() {
+    return new SubtitleSegments(subtitleDocuments(), properties);
+  }
+
+  private SubtitleDocumentStore subtitleDocuments() {
+    return new SubtitleDocumentStore(new SubtitleProperties(subtitleRoot.toString()));
   }
 
   private SegmentDeliveryCoordinator coordinatorOver(SegmentStore store) {
@@ -212,7 +232,15 @@ class StreamControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"multivariant.m3u8", "stream.m3u8", "segment0.m4s", "init.mp4"})
+  @ValueSource(
+      strings = {
+        "multivariant.m3u8",
+        "stream.m3u8",
+        "segment0.m4s",
+        "init.mp4",
+        "subtitles/0/stream.m3u8",
+        "subtitles/0/segment0.vtt"
+      })
   @DisplayName("Should reject stream request when token is bound to another stream session")
   void shouldRejectStreamRequestWhenTokenIsBoundToAnotherStreamSession(String path) {
     streamingService.setSession(buildSession());
@@ -234,7 +262,9 @@ class StreamControllerTest {
         "init.mp4",
         "720p/stream.m3u8",
         "720p/init.mp4",
-        "720p/segment0.m4s"
+        "720p/segment0.m4s",
+        "subtitles/0/stream.m3u8",
+        "subtitles/0/segment0.vtt"
       })
   @DisplayName("Should return 404 when session not found")
   void shouldReturn404WhenSessionNotFound(String path) throws Exception {
@@ -495,6 +525,111 @@ class StreamControllerTest {
                         .build()))
             .build();
     return withActiveVariantHandles(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve the subtitle playlist with the validated token when the session has the"
+          + " rendition")
+  void shouldServeTheSubtitlePlaylistWithTheValidatedTokenWhenTheSessionHasTheRendition()
+      throws Exception {
+    streamingService.setSession(buildSubtitledSession());
+
+    var result =
+        mockMvc
+            .perform(
+                get("/api/stream/{sessionId}/subtitles/{trackNumber}/stream.m3u8", SESSION_ID, 0)
+                    .param("t", SPOOFED_PARAM))
+            .andExpect(status().isOk())
+            .andReturn();
+
+    assertThat(result.getResponse().getContentType()).isEqualTo("application/vnd.apple.mpegurl");
+    assertThat(result.getResponse().getContentAsString())
+        .contains("segment0.vtt?t=" + VALIDATED_TOKEN)
+        .doesNotContain(SPOOFED_PARAM, "#EXT-X-MAP");
+  }
+
+  @Test
+  @DisplayName("Should serve a WebVTT segment as UTF-8 text when the session has the rendition")
+  void shouldServeAWebVttSegmentAsUtf8TextWhenTheSessionHasTheRendition() throws Exception {
+    streamingService.setSession(buildSubtitledSession());
+
+    var result =
+        mockMvc
+            .perform(
+                get("/api/stream/{sessionId}/subtitles/{trackNumber}/segment0.vtt", SESSION_ID, 0)
+                    .param("t", "unit-token"))
+            .andExpect(status().isOk())
+            .andReturn();
+
+    assertThat(result.getResponse().getContentType()).isEqualTo("text/vtt;charset=UTF-8");
+    assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+        .startsWith("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n")
+        .contains("Bonjour à tous");
+  }
+
+  // The default media lasts 120 minutes, so it has 1,200 segments of 6 s.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "subtitles/1/stream.m3u8",
+        "subtitles/1/segment0.vtt",
+        "subtitles/0/segment1200.vtt",
+        "subtitles/0/segment0.srt"
+      })
+  @DisplayName(
+      "Should return 404 when the session serves no such subtitle rendition or WebVTT segment")
+  void shouldReturn404WhenTheSessionServesNoSuchSubtitleRenditionOrWebVttSegment(String path)
+      throws Exception {
+    streamingService.setSession(buildSubtitledSession());
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .andExpect(status().isNotFound());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"subtitles/0/stream.m3u8", "subtitles/0/segment0.vtt"})
+  @DisplayName("Should return 404 for a subtitle route when the session plays directly")
+  void shouldReturn404ForASubtitleRouteWhenTheSessionPlaysDirectly(String path) throws Exception {
+    streamingService.setSession(
+        directPlaySessionBuilder()
+            .sessionId(SESSION_ID)
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(subtitleRendition())))
+            .build());
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .andExpect(status().isNotFound());
+  }
+
+  // An HLS stream session with a rendition of track 0, whose WebVTT document is stored.
+  private StreamSession buildSubtitledSession() {
+    var attemptId = UUID.randomUUID();
+    var session =
+        defaultSessionBuilder()
+            .sessionId(SESSION_ID)
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(subtitleRendition())))
+            .build();
+    var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
+    try (var output =
+        subtitleDocuments().create(folder, new SubtitleAttemptFile.WebVttDocument(0))) {
+      output.write(
+          "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nBonjour à tous\n"
+              .getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+
+    return session;
+  }
+
+  private static SubtitleRendition subtitleRendition() {
+    return SubtitleRendition.builder()
+        .trackNumber(0)
+        .name(new RenditionName("French", Set.of()))
+        .languageTag(Optional.of("fr"))
+        .build();
   }
 
   @Test
@@ -947,7 +1082,8 @@ class StreamControllerTest {
                 coordinatorOver(store),
                 new FakeAuthorizationService(this::boundIdentity, VALIDATED_TOKEN),
                 directPlaySources(),
-                directPlayMetrics))
+                directPlayMetrics,
+                subtitleSegments()))
         .build();
   }
 
