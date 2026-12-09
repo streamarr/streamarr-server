@@ -6114,6 +6114,20 @@ class HlsStreamingServiceTest {
   }
 
   @Test
+  @DisplayName("Should require authentication when session creation carries no selected Profile")
+  void shouldRequireAuthenticationWhenSessionCreationCarriesNoSelectedProfile() {
+    var file = seedMediaFile();
+    var command =
+        createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+            .identity(AuthenticatedIdentityFixture.accountScopedBuilder().build())
+            .build();
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(service.getActiveSessionCount()).isZero();
+  }
+
+  @Test
   @DisplayName(
       "Should refuse session creation as unavailable when no playback authority decision is made")
   void shouldRefuseSessionCreationAsUnavailableWhenNoPlaybackAuthorityDecisionIsMade() {
