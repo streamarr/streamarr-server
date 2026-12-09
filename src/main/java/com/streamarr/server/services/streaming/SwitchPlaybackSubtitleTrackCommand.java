@@ -9,13 +9,13 @@ import lombok.NonNull;
 
 /**
  * The viewer's switch to a subtitle track of the media file's stored extraction. {@code
- * subtitleTrackNumber} names the track as the extraction numbers it, and an empty one lets the
- * Profile's preferences choose. {@code position} is where the viewer watches now.
+ * subtitleTrackPosition} names the track by its position, counting from 0 among every subtitle
+ * track, and an empty one turns subtitles off. {@code position} is where the viewer watches now.
  */
 @Builder
 public record SwitchPlaybackSubtitleTrackCommand(
     @NonNull UUID playbackSessionId,
     @NonNull UUID streamSessionId,
     @NonNull AuthenticatedIdentity identity,
-    @NonNull OptionalInt subtitleTrackNumber,
+    @NonNull OptionalInt subtitleTrackPosition,
     @NonNull Duration position) {}

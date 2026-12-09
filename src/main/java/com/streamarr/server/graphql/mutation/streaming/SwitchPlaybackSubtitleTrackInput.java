@@ -6,5 +6,5 @@ import lombok.Builder;
 public record SwitchPlaybackSubtitleTrackInput(
     String playbackSessionId,
     String streamSessionId,
-    Integer subtitleTrackNumber,
+    Integer subtitleTrackPosition,
     double positionSeconds) {}

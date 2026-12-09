@@ -110,8 +110,10 @@ public class PlaybackSessionService implements AutoCloseable {
     // The audio track that the viewer switched to during direct play, which every later format
     // attempt plays.
     @Builder.Default private OptionalInt audioTrackPosition = OptionalInt.empty();
-    // The subtitle track that the viewer switched to, which every later format attempt starts on.
-    @Builder.Default private OptionalInt subtitleTrackNumber = OptionalInt.empty();
+
+    // The subtitle choice that the viewer made, which every later format attempt starts on.
+    @Builder.Default
+    private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
 
     // The video operations of the current format attempt, which its replacement keeps.
     @Builder.Default
@@ -333,6 +335,32 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
+  /**
+   * Starts every later format attempt on no subtitle track and keeps the stream session, whose
+   * renditions the client hides. A stream session that is not current, or a replacement that still
+   * starts, leaves the choice as it is.
+   */
+  Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> turnSubtitlesOff(
+      @NonNull SwitchPlaybackSubtitleTrackCommand command) {
+    var accessible = accessibleSession(command.playbackSessionId(), command.identity());
+    if (accessible.isEmpty()) {
+      return Outcome.rejected(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
+    }
+
+    var playback = accessible.get();
+    locked(
+        playback,
+        () -> {
+          if (playback.replacement.isEmpty()
+              && isCurrentAttempt(playback, command.streamSessionId())) {
+            playback.subtitleTrackChoice = new SubtitleTrackChoice.Off();
+          }
+
+          return true;
+        });
+    return subtitleTrackSwitchOutcome(currentSnapshot(playback));
+  }
+
   private static Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection>
       subtitleTrackSwitchOutcome(Outcome<PlaybackSessionSnapshot, ReplacementFailure> outcome) {
     return outcome.fold(
@@ -360,12 +388,12 @@ public class PlaybackSessionService implements AutoCloseable {
 
     /**
      * The replaced stream session ends, and the replacement starts as the next format attempt. The
-     * choice of {@code earlierTrackNumber} returns when the replacement does not play the track.
+     * choice of {@code earlierChoice} returns when the replacement does not play the track.
      */
     record StartsAfter(
         FormatAttemptReservation replacement,
         ChosenTrack.Subtitle track,
-        OptionalInt earlierTrackNumber)
+        SubtitleTrackChoice earlierChoice)
         implements SubtitleTrackSwitch {}
   }
 
@@ -380,17 +408,18 @@ public class PlaybackSessionService implements AutoCloseable {
       return new SubtitleTrackSwitch.Unchanged();
     }
 
-    var track = new ChosenTrack.Subtitle(command.subtitleTrackNumber(), command.position());
+    var track =
+        new ChosenTrack.Subtitle(command.subtitleTrackPosition().getAsInt(), command.position());
     if (!(outputOf(session) instanceof FailedFormatAttempt.Encode)) {
       return new SubtitleTrackSwitch.StartsBeside(reserveReplacement(playback, session, track));
     }
 
-    var earlierTrackNumber = playback.subtitleTrackNumber;
-    playback.subtitleTrackNumber = track.number();
+    var earlierChoice = playback.subtitleTrackChoice;
+    playback.subtitleTrackChoice = new SubtitleTrackChoice.AtPosition(track.trackPosition());
     return new SubtitleTrackSwitch.StartsAfter(
         reserveFormatAttemptAt(playback, session.getSessionId(), track.position()),
         track,
-        earlierTrackNumber);
+        earlierChoice);
   }
 
   // A format attempt that spends none (ADR 0043) and starts at the viewer's position. It keeps
@@ -440,7 +469,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
-    playback.subtitleTrackNumber = switched.earlierTrackNumber();
+    playback.subtitleTrackChoice = switched.earlierChoice();
     return Optional.of(reserveFormatAttemptAt(playback, refusedId, switched.track().position()));
   }
 
@@ -457,7 +486,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return false;
     }
 
-    playback.subtitleTrackNumber = switched.earlierTrackNumber();
+    playback.subtitleTrackChoice = switched.earlierChoice();
     return true;
   }
 
@@ -492,10 +521,10 @@ public class PlaybackSessionService implements AutoCloseable {
     record Audio(int position) implements ChosenTrack {}
 
     /**
-     * The subtitle track with {@code number} in the stored extraction, or the one that the
-     * Profile's preferences choose. The replacement starts at the viewer's {@code position}.
+     * The subtitle track at {@code trackPosition}, counting from 0 among every subtitle track of
+     * the file. The replacement starts at the viewer's {@code position}.
      */
-    record Subtitle(OptionalInt number, Duration position) implements ChosenTrack {}
+    record Subtitle(int trackPosition, Duration position) implements ChosenTrack {}
   }
 
   /** Why a replacement did not complete. Each switch names it in a rejection of its own. */
@@ -601,8 +630,10 @@ public class PlaybackSessionService implements AutoCloseable {
             .softwareEncodeCodecFamily(pending.softwareEncodeCodecFamily());
     return switch (pending.track()) {
       case ChosenTrack.Audio(var position) -> command.audioTrackPosition(OptionalInt.of(position));
-      case ChosenTrack.Subtitle(var number, var position) ->
-          command.subtitleTrackNumber(number).startPosition(Optional.of(position));
+      case ChosenTrack.Subtitle(var trackPosition, var position) ->
+          command
+              .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(trackPosition))
+              .startPosition(Optional.of(position));
     };
   }
 
@@ -696,8 +727,9 @@ public class PlaybackSessionService implements AutoCloseable {
   private static boolean serves(StreamSession replacement, ChosenTrack track) {
     return switch (track) {
       case ChosenTrack.Audio _ -> true;
-      case ChosenTrack.Subtitle(var number, var _) ->
-          number.isEmpty() || replacement.findSubtitleRendition(number.getAsInt()).isPresent();
+      case ChosenTrack.Subtitle(var trackPosition, var _) ->
+          replacement.getSubtitles().renditions().stream()
+              .anyMatch(rendition -> rendition.position() == trackPosition);
     };
   }
 
@@ -705,8 +737,8 @@ public class PlaybackSessionService implements AutoCloseable {
     switch (track) {
       case ChosenTrack.Audio(var position) ->
           playback.audioTrackPosition = OptionalInt.of(position);
-      case ChosenTrack.Subtitle(var number, var position) -> {
-        playback.subtitleTrackNumber = number;
+      case ChosenTrack.Subtitle(var trackPosition, var position) -> {
+        playback.subtitleTrackChoice = new SubtitleTrackChoice.AtPosition(trackPosition);
         startLaterFormatAttemptsAt(playback, position);
       }
     }
@@ -1397,7 +1429,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .startPosition(playback.startPosition)
               .fixedMediaEnd(playback.fixedMediaEnd)
               .audioTrackPosition(playback.audioTrackPosition)
-              .subtitleTrackNumber(playback.subtitleTrackNumber);
+              .subtitleTrackChoice(playback.subtitleTrackChoice);
         });
   }
 

@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.services.mutation.Outcome;
-import java.util.OptionalInt;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,9 +19,9 @@ public class SubtitleTrackSwitcher {
   private final ReplacementSubtitleTracks replacementTracks;
 
   /**
-   * Replaces the named stream session when a replacement would serve the chosen track. The playback
-   * session stays as it is when the named stream session is not its current one, already serves the
-   * track, or would gain no track. A negative position or a track in no extraction is refused.
+   * Replaces the named stream session when a replacement serves the chosen position, turns
+   * subtitles off when the position is empty, and keeps the stream session otherwise. A negative
+   * position or a position that no extraction holds is refused.
    */
   public Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
@@ -31,6 +30,10 @@ public class SubtitleTrackSwitcher {
       return Outcome.rejected(
           new SubtitleTrackSwitchRejection.StreamSessionRefused(
               new CreateStreamSessionRejection.StartPositionOutOfRange()));
+    }
+
+    if (command.subtitleTrackPosition().isEmpty()) {
+      return playbackSessions.turnSubtitlesOff(command);
     }
 
     var snapshot =
@@ -48,31 +51,21 @@ public class SubtitleTrackSwitcher {
       return Outcome.accepted(snapshot.get());
     }
 
-    var chosen = command.subtitleTrackNumber();
-    if (replacementServes(session, chosen)) {
+    var position = command.subtitleTrackPosition().getAsInt();
+    if (replacementTracks.of(session).stream().anyMatch(track -> track.position() == position)) {
       return playbackSessions.switchSubtitleTrack(command);
     }
 
-    if (chosen.isEmpty() || serves(session, chosen.getAsInt())) {
+    if (serves(session, position)) {
       return Outcome.accepted(snapshot.get());
     }
 
     return Outcome.rejected(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
   }
 
-  // With no track chosen, the Profile's preferences choose among the tracks of the replacement.
-  private boolean replacementServes(StreamSession session, OptionalInt chosen) {
-    var gained = replacementTracks.of(session);
-    if (chosen.isEmpty()) {
-      return !gained.isEmpty();
-    }
-
-    return gained.stream().anyMatch(track -> track.trackNumber() == chosen.getAsInt());
-  }
-
-  private static boolean serves(StreamSession session, int trackNumber) {
+  private static boolean serves(StreamSession session, int position) {
     return session.getSubtitles().renditions().stream()
-        .map(SubtitleRendition::trackNumber)
-        .anyMatch(number -> number == trackNumber);
+        .map(SubtitleRendition::position)
+        .anyMatch(served -> served == position);
   }
 }

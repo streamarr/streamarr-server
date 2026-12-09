@@ -22,14 +22,13 @@ type Mutation {
     switchPlaybackAudioTrack(input: SwitchPlaybackAudioTrackInput!): SwitchPlaybackAudioTrackPayload
     """
     Replaces a playback session's stream session with one that plays the subtitle track that the viewer chose.
-    A client calls it for a track in StreamSession.replacementSubtitleTracks. It also calls it with no
-    subtitleTrackNumber after playbackSubtitleExtractionFinished delivers, so that the viewer's subtitle
-    preference applies. The new stream session plays over HLS, serves the media file's text subtitle tracks
-    as renditions, starts at positionSeconds, and names the track it starts on in startingSubtitleRendition.
-    It may copy or encode the video as the replaced stream session may, but it never direct-plays: a copy
-    keeps the playback choice, and Original that reaches an encode plays it in Auto with
-    SUBTITLE_TRACK_SWITCHED. It counts none against the format-attempt budget (ADR 0043), and every later
-    format attempt starts on the chosen track. The mutation returns once the new stream session has started.
+    A client calls it with the position of a track in StreamSession.replacementSubtitleTracks. The new stream
+    session plays over HLS, serves the media file's text subtitle tracks as renditions, starts at
+    positionSeconds, and names the track it starts on in startingSubtitleRendition. It may copy or encode the
+    video as the replaced stream session may, but it never direct-plays: a copy keeps the playback choice, and
+    Original that reaches an encode plays it in Auto with SUBTITLE_TRACK_SWITCHED. It counts none against the
+    format-attempt budget (ADR 0043), and every later format attempt starts on the chosen track. The mutation
+    returns once the new stream session has started.
 
     A replaced stream session that plays directly or copies the video plays until then. It plays on when the
     new one does not start or lacks the chosen track, and the payload holds the error.
@@ -48,8 +47,9 @@ type Mutation {
     ends as after any failed format attempt, and the payload holds the playback session with that failure.
 
     The playback session stays as it is when streamSessionId is not its current stream session, when that
-    stream session already serves the chosen track, when no subtitleTrackNumber is given and a replacement
-    would serve no more tracks, or while an earlier switch still starts its stream session.
+    stream session already serves the chosen track, or while an earlier switch still starts its stream
+    session. A null subtitleTrackPosition turns subtitles off: the stream session plays on, the client hides
+    its subtitle renditions, and every later format attempt starts on none.
     """
     switchPlaybackSubtitleTrack(input: SwitchPlaybackSubtitleTrackInput!): SwitchPlaybackSubtitleTrackPayload
     destroyPlaybackSession(input: DestroyPlaybackSessionInput!): DestroyPlaybackSessionPayload

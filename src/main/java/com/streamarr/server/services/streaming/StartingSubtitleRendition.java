@@ -8,14 +8,13 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * The subtitle rendition that a stream session starts on: the track that the viewer switched to,
- * else a full track by language (ADR 0096). The client's subtitle language applies in every
- * subtitle mode. Under ALWAYS the preference's languages and the file's default track's follow.
+ * The subtitle rendition that a stream session starts on: none once the viewer turned subtitles
+ * off, the track that the viewer switched to, else a full track in the client's subtitle language,
+ * or under ALWAYS in the preference's languages and then the file's default track's (ADR 0096).
  */
 final class StartingSubtitleRendition {
 
@@ -33,14 +32,17 @@ final class StartingSubtitleRendition {
   // serve leaves the choice to the languages.
   Optional<SubtitleRendition> chosenFor(
       CreateStreamSessionCommand command, LanguagePreference preference) {
-    return trackNumbered(command.subtitleTrackNumber())
-        .or(() -> chosenByLanguage(command.options(), preference));
+    return switch (command.subtitleTrackChoice()) {
+      case SubtitleTrackChoice.Off _ -> Optional.empty();
+      case SubtitleTrackChoice.AtPosition(var position) ->
+          atPosition(position).or(() -> chosenByLanguage(command.options(), preference));
+      case SubtitleTrackChoice.LanguagePreferences _ ->
+          chosenByLanguage(command.options(), preference);
+    };
   }
 
-  private Optional<SubtitleRendition> trackNumbered(OptionalInt trackNumber) {
-    return renditions.stream()
-        .filter(rendition -> OptionalInt.of(rendition.trackNumber()).equals(trackNumber))
-        .findFirst();
+  private Optional<SubtitleRendition> atPosition(int position) {
+    return renditions.stream().filter(rendition -> rendition.position() == position).findFirst();
   }
 
   private Optional<SubtitleRendition> chosenByLanguage(

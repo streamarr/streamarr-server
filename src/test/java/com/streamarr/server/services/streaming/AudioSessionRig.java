@@ -170,7 +170,7 @@ final class AudioSessionRig {
             .capabilityDeclaration(request.declaration())
             .videoFormatConstraint(request.videoFormatConstraint())
             .audioTrackPosition(request.audioTrackPosition())
-            .subtitleTrackNumber(request.subtitleTrackNumber())
+            .subtitleTrackChoice(request.subtitleTrackChoice())
             .subtitleTrackPosition(request.subtitleTrackPosition())
             .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
             .build());
@@ -290,7 +290,7 @@ final class AudioSessionRig {
       @NonNull StreamingOptions.StreamingOptionsBuilder options,
       @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull OptionalInt audioTrackPosition,
-      @NonNull OptionalInt subtitleTrackNumber,
+      @NonNull SubtitleTrackChoice subtitleTrackChoice,
       @NonNull OptionalInt subtitleTrackPosition,
       @NonNull Optional<String> softwareEncodeCodecFamily,
       boolean scannedEnds) {
@@ -305,7 +305,8 @@ final class AudioSessionRig {
           StreamingOptions.builder().quality(VideoQuality.AUTO);
       private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
       private OptionalInt audioTrackPosition = OptionalInt.empty();
-      private OptionalInt subtitleTrackNumber = OptionalInt.empty();
+      private SubtitleTrackChoice subtitleTrackChoice =
+          new SubtitleTrackChoice.LanguagePreferences();
       private OptionalInt subtitleTrackPosition = OptionalInt.empty();
       private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     }

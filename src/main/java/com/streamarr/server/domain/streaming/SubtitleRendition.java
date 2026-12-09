@@ -6,13 +6,14 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A text subtitle track of the subtitle extraction attempt that a stream session started with. An
- * HLS stream session serves it as a WebVTT rendition (ADR 0097), and every stream session serves
- * its original document when it has one (ADR 0112). {@code isDefault} is the file's default flag.
+ * A text subtitle track of the extraction attempt that a stream session started with (ADR 0097).
+ * {@code trackNumber} numbers it in the extraction and {@code position} among the file's subtitle
+ * tracks in stream order. {@code isDefault} is the file's default flag.
  */
 @Builder
 public record SubtitleRendition(
     int trackNumber,
+    int position,
     @NonNull RenditionName name,
     @NonNull Optional<OriginalDocumentFormat> originalDocument,
     @NonNull Optional<String> languageTag,

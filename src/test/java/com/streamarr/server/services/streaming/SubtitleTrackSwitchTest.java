@@ -59,6 +59,13 @@ class SubtitleTrackSwitchTest {
 
   private static final SubtitleRendition ENGLISH = rendition(0, "English");
   private static final SubtitleRendition FRENCH = rendition(1, "French");
+  private static final SubtitleRendition FRENCH_AFTER_AN_IMAGE_TRACK =
+      SubtitleRendition.builder()
+          .trackNumber(1)
+          .position(2)
+          .name(new RenditionName("French", Set.of()))
+          .languageTag(Optional.empty())
+          .build();
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
   private static final UnaryOperator<StreamSession.StreamSessionBuilder> AS_DIRECT_PLAY =
       session -> session.delivery(StreamDelivery.DIRECT_PLAY).sourceContainer(SourceContainer.MP4);
@@ -103,7 +110,8 @@ class SubtitleTrackSwitchTest {
     var replacement = streamSessionOf(switched);
     assertThat(replacement.getSessionId()).isNotEqualTo(streamIdOf(started));
     assertThat(replacement.getSubtitles().renditions()).containsExactly(ENGLISH, FRENCH);
-    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(1);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
   }
@@ -135,31 +143,81 @@ class SubtitleTrackSwitchTest {
     failTheCopyOf(switched);
 
     assertThat(creations).hasSize(3);
-    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(1);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
   }
 
+  // A stream session that serves text renditions lets the player hide them, and no stream session
+  // burns a subtitle in yet, so turning subtitles off replaces none.
   @Test
-  @DisplayName(
-      "Should let the Profile's preferences choose the subtitle track when the viewer names none")
-  void shouldLetTheProfilesPreferencesChooseTheSubtitleTrackWhenTheViewerNamesNone() {
+  @DisplayName("Should keep the stream session when the viewer turns subtitles off")
+  void shouldKeepTheStreamSessionWhenTheViewerTurnsSubtitlesOff() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
 
     var switched = accepted(switchTo(started, OptionalInt.empty()));
 
-    assertThat(streamSessionOf(switched).getSubtitles().renditions()).containsExactly(ENGLISH);
-    assertThat(creations.getLast().subtitleTrackNumber()).isEmpty();
+    assertThat(streamIdOf(switched)).isEqualTo(streamIdOf(started));
+    assertThat(creations).hasSize(1);
   }
 
   @Test
-  @DisplayName("Should keep the stream session when no subtitle extraction is stored")
-  void shouldKeepTheStreamSessionWhenNoSubtitleExtractionIsStored() {
+  @DisplayName(
+      "Should start no subtitle track in later format attempts when the viewer turned subtitles"
+          + " off after a switch")
+  void
+      shouldStartNoSubtitleTrackInLaterFormatAttemptsWhenTheViewerTurnedSubtitlesOffAfterASwitch() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(started, OptionalInt.of(1)));
+    accepted(switchTo(switched, OptionalInt.empty()));
+
+    failTheCopyOf(switched);
+
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().subtitleTrackChoice()).isEqualTo(new SubtitleTrackChoice.Off());
+  }
+
+  @Test
+  @DisplayName("Should refuse a subtitle track when no subtitle extraction is stored")
+  void shouldRefuseASubtitleTrackWhenNoSubtitleExtractionIsStored() {
     var started = acceptedPlayback(playback.start(command));
 
-    var switched = accepted(switchTo(started, OptionalInt.empty()));
+    var outcome = switchTo(started, OptionalInt.of(0));
 
-    assertThat(streamIdOf(switched)).isEqualTo(streamIdOf(started));
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
     assertThat(creations).hasSize(1);
+  }
+
+  // An image track holds position 1 between the two text tracks, which the extraction numbers 0
+  // and 1. Burn-in is not part of this switch yet.
+  @Test
+  @DisplayName("Should refuse a position that names an image subtitle track")
+  void shouldRefuseAPositionThatNamesAnImageSubtitleTrack() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH_AFTER_AN_IMAGE_TRACK);
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the replacement on the text track at the chosen position when an image track"
+          + " comes before it")
+  void shouldStartTheReplacementOnTheTextTrackAtTheChosenPositionWhenAnImageTrackComesBeforeIt() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH_AFTER_AN_IMAGE_TRACK);
+
+    accepted(switchTo(started, OptionalInt.of(2)));
+
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(2));
   }
 
   @Test
@@ -346,7 +404,8 @@ class SubtitleTrackSwitchTest {
     assertThat(creations).hasSize(3);
     assertThat(creations.getLast().videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(0));
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
@@ -416,7 +475,8 @@ class SubtitleTrackSwitchTest {
     assertThat(creations).hasSize(3);
     assertThat(creations.getLast().videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(0));
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
@@ -483,7 +543,8 @@ class SubtitleTrackSwitchTest {
 
     assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
-    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(0));
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
   }
 
@@ -501,7 +562,8 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
 
     assertThat(streamSessionOf(switched).getSubtitles().renditions()).containsExactly(ENGLISH);
-    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(0));
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(switched.formatAttemptCount()).isEqualTo(encoding.formatAttemptCount());
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
@@ -549,10 +611,10 @@ class SubtitleTrackSwitchTest {
   private static Stream<Arguments> switchesThatStartNoStreamSession() {
     return Stream.of(
         switchNaming("the track that the stream session serves", switched -> switched),
-        switchNaming("no track", switched -> switched.subtitleTrackNumber(OptionalInt.empty())),
+        switchNaming("no track", switched -> switched.subtitleTrackPosition(OptionalInt.empty())),
         switchNaming(
             "a track that no extraction holds",
-            switched -> switched.subtitleTrackNumber(OptionalInt.of(7))),
+            switched -> switched.subtitleTrackPosition(OptionalInt.of(7))),
         switchNaming(
             "a stream session that is not current",
             switched -> switched.streamSessionId(UUID.randomUUID())));
@@ -600,7 +662,8 @@ class SubtitleTrackSwitchTest {
         new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(current(encoding)), "default"));
 
     assertThat(creations).hasSize(4);
-    assertThat(creations.getLast().subtitleTrackNumber()).isEmpty();
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
   }
 
   // The encode ended to make room, so nothing plays once its replacement is refused. A stream
@@ -620,7 +683,8 @@ class SubtitleTrackSwitchTest {
     var restarted = current(encoding);
     assertThat(rejectionOf(outcome))
         .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionRefused(noCapacity));
-    assertThat(creations.getLast().subtitleTrackNumber()).isEmpty();
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(restarted.formatAttemptCount()).isEqualTo(encoding.formatAttemptCount());
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(restarted));
@@ -927,9 +991,9 @@ class SubtitleTrackSwitchTest {
   }
 
   private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchTo(
-      PlaybackSessionSnapshot snapshot, OptionalInt subtitleTrackNumber) {
+      PlaybackSessionSnapshot snapshot, OptionalInt subtitleTrackPosition) {
     return switcher.switchSubtitleTrack(
-        switchCommand(snapshot).subtitleTrackNumber(subtitleTrackNumber).build());
+        switchCommand(snapshot).subtitleTrackPosition(subtitleTrackPosition).build());
   }
 
   private SwitchPlaybackSubtitleTrackCommand.SwitchPlaybackSubtitleTrackCommandBuilder
@@ -938,7 +1002,7 @@ class SubtitleTrackSwitchTest {
         .playbackSessionId(snapshot.playbackSessionId())
         .streamSessionId(streamIdOf(snapshot))
         .identity(command.identity())
-        .subtitleTrackNumber(OptionalInt.of(0))
+        .subtitleTrackPosition(OptionalInt.of(0))
         .position(VIEWER_POSITION);
   }
 
@@ -1006,9 +1070,11 @@ class SubtitleTrackSwitchTest {
         List::getFirst);
   }
 
+  // A file without image tracks, where each track's position is its extraction number.
   private static SubtitleRendition rendition(int trackNumber, String name) {
     return SubtitleRendition.builder()
         .trackNumber(trackNumber)
+        .position(trackNumber)
         .name(new RenditionName(name, Set.of()))
         .languageTag(Optional.empty())
         .build();

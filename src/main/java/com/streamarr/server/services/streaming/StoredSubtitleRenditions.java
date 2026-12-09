@@ -56,8 +56,12 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
       List<SubtitleTrackResult> results, MediaProbe probe) {
     var kept = keptTracks(results, probe);
     var names = RenditionNames.forSubtitleTracks(kept.stream().map(KeptTrack::stream).toList());
+    var ordered = probe.subtitleTracksInStreamOrder();
     return IntStream.range(0, kept.size())
-        .mapToObj(index -> renditionOf(kept.get(index), names.get(index)))
+        .mapToObj(
+            index ->
+                renditionOf(
+                    kept.get(index), names.get(index), ordered.indexOf(kept.get(index).stream())))
         .toList();
   }
 
@@ -89,9 +93,10 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     return Optional.of(new KeptTrack(track, stream, extracted.originalDocument()));
   }
 
-  private static SubtitleRendition renditionOf(KeptTrack kept, RenditionName name) {
+  private static SubtitleRendition renditionOf(KeptTrack kept, RenditionName name, int position) {
     return SubtitleRendition.builder()
         .trackNumber(kept.track().trackNumber())
+        .position(position)
         .name(name)
         .originalDocument(kept.originalDocument())
         .languageTag(RenditionLanguage.of(kept.stream()).map(RenditionLanguage::tag))

@@ -485,10 +485,10 @@ input SwitchPlaybackSubtitleTrackInput {
     "The stream session that plays now."
     streamSessionId: ID!
     """
-    The subtitle track that the viewer chose: its number, as ReplacementSubtitleTrack.number counts. Null lets
-    the Profile's preferences choose the starting subtitle rendition, as at the start of a playback session.
+    The subtitle track that the viewer chose, by its position as ReplacementSubtitleTrack.position counts.
+    Null turns subtitles off.
     """
-    subtitleTrackNumber: Int
+    subtitleTrackPosition: Int
     """
     Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
     A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
@@ -503,7 +503,10 @@ type SwitchPlaybackSubtitleTrackPayload {
 
 union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
-"The media file's stored subtitle extraction has no text track with the number that the input names."
+"""
+The media file's stored subtitle extraction has no text track at the position that the input names. The
+position of an image track is refused the same way.
+"""
 type SubtitleTrackNotExtractedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!

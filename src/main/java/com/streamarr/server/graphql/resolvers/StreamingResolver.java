@@ -322,9 +322,9 @@ public class StreamingResolver {
 
   private SwitchPlaybackSubtitleTrackPayload switchSubtitleTrack(
       SwitchPlaybackSubtitleTrackInput input, UUID playbackId, UUID streamId) {
-    var trackNumber = OptionalInt.empty();
-    if (input.subtitleTrackNumber() != null) {
-      trackNumber = OptionalInt.of(input.subtitleTrackNumber());
+    var position = OptionalInt.empty();
+    if (input.subtitleTrackPosition() != null) {
+      position = OptionalInt.of(input.subtitleTrackPosition());
     }
 
     var outcome =
@@ -333,7 +333,7 @@ public class StreamingResolver {
                 .playbackSessionId(playbackId)
                 .streamSessionId(streamId)
                 .identity(authorizationService.currentIdentity())
-                .subtitleTrackNumber(trackNumber)
+                .subtitleTrackPosition(position)
                 .position(toPosition(input.positionSeconds()))
                 .build());
     return MutationPayloads.payload(
@@ -348,7 +348,7 @@ public class StreamingResolver {
       case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() ->
           new PlaybackSessionError.SubtitleTrackNotExtractedError(
               "This subtitle track isn't available. Choose another subtitle track.",
-              InputPath.of("subtitleTrackNumber"));
+              InputPath.of("subtitleTrackPosition"));
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(
               "The subtitle track can't change now. Keep watching, or try again later.");

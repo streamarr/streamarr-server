@@ -27,7 +27,7 @@ public class StreamSessionFieldResolver {
         .map(
             track ->
                 StreamSessionDto.ReplacementSubtitleTrack.builder()
-                    .number(track.trackNumber())
+                    .position(track.position())
                     .name(track.name().name())
                     .language(track.languageTag().orElse(null))
                     .forced(track.forced())

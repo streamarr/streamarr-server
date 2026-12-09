@@ -129,8 +129,11 @@ One text subtitle track of the media file's stored subtitle extraction that the 
 not play as a WebVTT rendition, and that a stream session replacing it would (ADR 0097).
 """
 type ReplacementSubtitleTrack {
-    "The track's number in the media file's subtitle extraction, as SubtitleTrack.number counts."
-    number: Int!
+    """
+    The track's position among the media file's subtitle tracks of every format, counting from 0 in stream
+    order. Subtitle files beside the media file come after every track inside it (ADR 0097).
+    """
+    position: Int!
     "The name for a subtitle menu, which is the NAME of the track's WebVTT rendition."
     name: String!
     "The track's language as a BCP 47 tag such as en or pt-BR. Null when the track has none."

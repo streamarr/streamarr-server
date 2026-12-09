@@ -26,7 +26,6 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -318,7 +317,8 @@ class StartingSubtitleRenditionTest {
     assertThat(session.getStartingSubtitleRendition()).contains(french);
   }
 
-  // Issue #508: the viewer's subtitle choice names its track by number.
+  // Issue #508: the viewer's subtitle choice names its track by its position among the file's
+  // subtitle tracks.
   @Test
   @DisplayName("Should start on the track that the viewer chose when the stream session serves it")
   void shouldStartOnTheTrackThatTheViewerChoseWhenTheStreamSessionServesIt() {
@@ -349,6 +349,39 @@ class StartingSubtitleRenditionTest {
     assertThat(session.getStartingSubtitleRendition()).contains(forced);
   }
 
+  // An image track holds position 1, so the French track's position differs from its number in
+  // the subtitle extraction.
+  @Test
+  @DisplayName(
+      "Should start on the track at the chosen position when its extraction number differs from"
+          + " its position")
+  void shouldStartOnTheTrackAtTheChosenPositionWhenItsExtractionNumberDiffersFromItsPosition() {
+    var french = rendition(1, "French").position(2).languageTag(Optional.of("fr")).build();
+
+    var session =
+        startedOn(
+            always(Language.EN),
+            Stream.of(englishRendition().build(), french),
+            fileWithTheViewersChoiceOf(2));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(french);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start no subtitle rendition when the viewer turned subtitles off, whatever the"
+          + " subtitle mode")
+  void shouldStartNoSubtitleRenditionWhenTheViewerTurnedSubtitlesOffWhateverTheSubtitleMode() {
+    var session =
+        startedOn(
+            always(Language.FR),
+            Stream.of(englishRendition().build(), frenchRendition().build()),
+            directPlayableFileWith(subtitleStream("eng"), subtitleStream("fre"))
+                .subtitleTrackChoice(new SubtitleTrackChoice.Off()));
+
+    assertThat(session.getStartingSubtitleRendition()).isEmpty();
+  }
+
   @Test
   @DisplayName(
       "Should follow the Profile's preferences when the stream session does not serve the track"
@@ -366,9 +399,9 @@ class StartingSubtitleRenditionTest {
   }
 
   private static AudioSessionRig.SessionRequest.SessionRequestBuilder fileWithTheViewersChoiceOf(
-      int subtitleTrackNumber) {
+      int subtitleTrackPosition) {
     return directPlayableFileWith(subtitleStream("eng"), subtitleStream("fre"))
-        .subtitleTrackNumber(OptionalInt.of(subtitleTrackNumber));
+        .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(subtitleTrackPosition));
   }
 
   private static StreamSession sessionOf(
@@ -446,10 +479,12 @@ class StartingSubtitleRenditionTest {
     return rendition(1, "French").languageTag(Optional.of("fr"));
   }
 
+  // A file without image tracks, where each track's position is its extraction number.
   private static SubtitleRendition.SubtitleRenditionBuilder rendition(
       int trackNumber, String name) {
     return SubtitleRendition.builder()
         .trackNumber(trackNumber)
+        .position(trackNumber)
         .name(new RenditionName(name, Set.of()))
         .languageTag(Optional.empty());
   }

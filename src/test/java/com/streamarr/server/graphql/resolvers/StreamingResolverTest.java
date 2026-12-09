@@ -101,6 +101,7 @@ import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -753,10 +754,11 @@ class StreamingResolverTest {
             List.of(
                 subtitleTrack(0, "English").languageTag(Optional.of("en")).build(),
                 subtitleTrack(2, "English Forced")
+                    .position(3)
                     .languageTag(Optional.of("en"))
                     .forced(true)
                     .build(),
-                subtitleTrack(3, "Signs").build()));
+                subtitleTrack(3, "Signs").position(4).build()));
 
     var created = startPlaybackReadingTheReplacementSubtitleTracks();
 
@@ -765,9 +767,9 @@ class StreamingResolverTest {
             json(
                 """
                 [
-                  {"number": 0, "name": "English", "language": "en", "forced": false},
-                  {"number": 2, "name": "English Forced", "language": "en", "forced": true},
-                  {"number": 3, "name": "Signs", "language": null, "forced": false}
+                  {"position": 0, "name": "English", "language": "en", "forced": false},
+                  {"position": 3, "name": "English Forced", "language": "en", "forced": true},
+                  {"position": 4, "name": "Signs", "language": null, "forced": false}
                 ]
                 """));
   }
@@ -796,7 +798,7 @@ class StreamingResolverTest {
               id
               currentFormatAttempt {
                 ... on ReadyPlaybackFormatAttempt {
-                  streamSession { id replacementSubtitleTracks { number name language forced } }
+                  streamSession { id replacementSubtitleTracks { position name language forced } }
                 }
               }
             }
@@ -861,7 +863,7 @@ class StreamingResolverTest {
                   .isEqualTo(
                       json(
                           """
-                          [{"number": 0, "name": "English", "language": "en", "forced": false}]
+                          [{"position": 0, "name": "English", "language": "en", "forced": false}]
                           """));
             });
     assertThat(operation.isOpen()).isTrue();
@@ -1097,7 +1099,7 @@ class StreamingResolverTest {
                 id
                 currentFormatAttempt {
                   ... on ReadyPlaybackFormatAttempt {
-                    streamSession { replacementSubtitleTracks { number name language forced } }
+                    streamSession { replacementSubtitleTracks { position name language forced } }
                   }
                 }
               }
@@ -1133,10 +1135,12 @@ class StreamingResolverTest {
     }
   }
 
+  // A file without image tracks, where each track's position is its extraction number.
   private static SubtitleRendition.SubtitleRenditionBuilder subtitleTrack(
       int trackNumber, String name) {
     return SubtitleRendition.builder()
         .trackNumber(trackNumber)
+        .position(trackNumber)
         .name(new RenditionName(name, Set.of()))
         .languageTag(Optional.empty());
   }
@@ -1358,7 +1362,7 @@ class StreamingResolverTest {
     storeExtractionOf(subtitleTrack(0, "English"), subtitleTrack(1, "French"));
     STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 1, positionSeconds: 95.5");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 1, positionSeconds: 95.5");
 
     assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
     assertThat(
@@ -1366,14 +1370,16 @@ class StreamingResolverTest {
                 SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
                 String.class))
         .isNotEqualTo(created.streamSessionId());
-    assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackNumber()).hasValue(1);
+    assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
     assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(95_500));
   }
 
   @Test
   @DisplayName(
-      "Should let the Profile's preferences choose when a subtitle track switch names no track")
-  void shouldLetTheProfilesPreferencesChooseWhenASubtitleTrackSwitchNamesNoTrack() {
+      "Should keep the stream session when a subtitle track switch names no track, which turns"
+          + " subtitles off")
+  void shouldKeepTheStreamSessionWhenASubtitleTrackSwitchNamesNoTrack() {
     var created = startPlaybackBeforeItsExtractionIsStored();
     storeExtractionOf(subtitleTrack(0, "English"));
 
@@ -1384,8 +1390,7 @@ class StreamingResolverTest {
             switched.read(
                 SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
                 String.class))
-        .isNotEqualTo(created.streamSessionId());
-    assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackNumber()).isEmpty();
+        .isEqualTo(created.streamSessionId());
   }
 
   // ADR 0052: Original that reaches an encode after a subtitle switch plays it in Auto, with a
@@ -1401,7 +1406,7 @@ class StreamingResolverTest {
         servingTheStoredExtraction(
             buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264"))));
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
     assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession.playbackChoice", String.class))
         .isEqualTo("AUTO");
@@ -1416,13 +1421,13 @@ class StreamingResolverTest {
     var created = startPlaybackBeforeItsExtractionIsStored();
     storeExtractionOf(subtitleTrack(0, "English"));
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 4, positionSeconds: 12");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 4, positionSeconds: 12");
 
     assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
     assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
         .isEqualTo("SubtitleTrackNotExtractedError");
     assertThat(switched.<List<String>>read(SUBTITLE_SWITCH_ERROR + ".inputPath"))
-        .containsExactly("subtitleTrackNumber");
+        .containsExactly("subtitleTrackPosition");
   }
 
   // The worker fails the new stream session before it plays, and the replaced one plays on.
@@ -1444,7 +1449,7 @@ class StreamingResolverTest {
                     .failure(TranscodeFailure.INVALID_SPECIFICATION)
                     .build()));
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
     assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
     assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
@@ -1467,7 +1472,7 @@ class StreamingResolverTest {
           throw new TranscodeException("No connected transcode worker can run this variant");
         });
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
     assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
     assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
@@ -1484,7 +1489,7 @@ class StreamingResolverTest {
     storeExtractionOf(subtitleTrack(0, "English"));
     STUB_SERVICE.setRejection(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8));
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
     assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
     assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
@@ -1501,7 +1506,7 @@ class StreamingResolverTest {
     storeExtractionOf(subtitleTrack(0, "English"));
     STUB_SERVICE.setRejection(new CreateStreamSessionRejection.StartPositionOutOfRange());
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 86400");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 86400");
 
     assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
     assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
@@ -1520,7 +1525,7 @@ class StreamingResolverTest {
     STUB_SERVICE.setRejection(
         new CreateStreamSessionRejection.MediaFileNotFound(UUID.randomUUID()));
 
-    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
 
     assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
     assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
@@ -3640,7 +3645,8 @@ class StreamingResolverTest {
     private ClientCapabilityDeclaration lastReceivedDeclaration;
     private UUID lastCreateProfileId;
     private Optional<Duration> lastReceivedStartPosition = Optional.empty();
-    private OptionalInt lastReceivedSubtitleTrackNumber = OptionalInt.empty();
+    private SubtitleTrackChoice lastReceivedSubtitleTrackChoice =
+        new SubtitleTrackChoice.LanguagePreferences();
     private final Map<UUID, StreamSession> sessions = new HashMap<>();
     private Consumer<CreateStreamSessionCommand> duringCreate = _ -> {};
 
@@ -3651,7 +3657,7 @@ class StreamingResolverTest {
       lastReceivedDeclaration = null;
       lastCreateProfileId = null;
       lastReceivedStartPosition = Optional.empty();
-      lastReceivedSubtitleTrackNumber = OptionalInt.empty();
+      lastReceivedSubtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
       sessions.clear();
       duringCreate = _ -> {};
     }
@@ -3680,8 +3686,8 @@ class StreamingResolverTest {
       return lastReceivedStartPosition;
     }
 
-    OptionalInt getLastReceivedSubtitleTrackNumber() {
-      return lastReceivedSubtitleTrackNumber;
+    SubtitleTrackChoice getLastReceivedSubtitleTrackChoice() {
+      return lastReceivedSubtitleTrackChoice;
     }
 
     void duringNextCreate(Consumer<CreateStreamSessionCommand> action) {
@@ -3695,7 +3701,7 @@ class StreamingResolverTest {
       this.lastReceivedDeclaration = command.capabilityDeclaration();
       this.lastCreateProfileId = command.identity().profileId();
       this.lastReceivedStartPosition = command.startPosition();
-      this.lastReceivedSubtitleTrackNumber = command.subtitleTrackNumber();
+      this.lastReceivedSubtitleTrackChoice = command.subtitleTrackChoice();
       if (rejection.isPresent()) {
         return Outcome.rejected(rejection.get());
       }
