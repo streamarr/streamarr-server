@@ -18,6 +18,7 @@ import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -89,7 +90,9 @@ class SubtitleExtractionAttemptsTest {
   private static final SubtitleReportTarget UNREPORTED =
       new SubtitleReportTarget(
           List.of(),
-          new SubtitleDocumentStore(new SubtitleProperties(null, Duration.ofHours(1))),
+          new SubtitleDocumentStore(
+              new SubtitleProperties(null, Duration.ofHours(1)),
+              new FakeServerSettingsRepository()),
           new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID()));
 
   private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
@@ -722,7 +725,7 @@ class SubtitleExtractionAttemptsTest {
     private final CountDownLatch released = new CountDownLatch(1);
 
     private HeldCreation(SubtitleProperties properties) {
-      super(properties);
+      super(properties, new FakeServerSettingsRepository());
     }
 
     @Override

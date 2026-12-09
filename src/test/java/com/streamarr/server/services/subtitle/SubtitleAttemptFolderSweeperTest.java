@@ -11,6 +11,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamSessionFixture;
@@ -57,18 +58,24 @@ class SubtitleAttemptFolderSweeperTest {
   private static final String UNLISTABLE = "-wx------";
   private static final String UNSEARCHABLE = "r--------";
 
-  @TempDir private Path root;
+  @TempDir private Path storagePath;
 
   private final MutableClock clock = new MutableClock();
   private final FakeSubtitleExtractionRepository extractions =
       new FakeSubtitleExtractionRepository();
   private final FakeRuntimeStreamSessionRegistry sessions = new FakeRuntimeStreamSessionRegistry();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
   private SubtitleDocumentStore store;
+  // This database's folder under the storage path, which holds every folder that the store writes.
+  private Path root;
 
   @BeforeEach
-  void setUp() {
-    store = new SubtitleDocumentStore(new SubtitleProperties(root.toString(), Duration.ofHours(1)));
+  void setUp() throws IOException {
+    root = Files.createDirectories(storagePath.resolve(serverSettings.databaseId().toString()));
+    store =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)), serverSettings);
   }
 
   @Test
@@ -331,9 +338,10 @@ class SubtitleAttemptFolderSweeperTest {
   @DisplayName(
       "Should neither fail, count a failure nor create the storage path when it does not exist yet")
   void shouldNeitherFailNorCountAFailureNorCreateTheStoragePathWhenItDoesNotExistYet() {
-    var missing = root.resolve("missing");
+    var missing = storagePath.resolve("missing");
     store =
-        new SubtitleDocumentStore(new SubtitleProperties(missing.toString(), Duration.ofHours(1)));
+        new SubtitleDocumentStore(
+            new SubtitleProperties(missing.toString(), Duration.ofHours(1)), serverSettings);
 
     assertThatNoException().isThrownBy(newSweeper()::sweep);
 
@@ -391,6 +399,39 @@ class SubtitleAttemptFolderSweeperTest {
     }
 
     assertThat(pathOf(unread)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave another database's folders alone when that database shares the storage path")
+  void shouldLeaveAnotherDatabasesFoldersAloneWhenThatDatabaseSharesTheStoragePath()
+      throws IOException {
+    var otherDatabase = new FakeServerSettingsRepository();
+    var otherStore =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)), otherDatabase);
+    var accepted = new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID());
+    try (var document = otherStore.create(accepted, new SubtitleAttemptFile.WebVttDocument(0))) {
+      document.write("WEBVTT\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    var otherDatabaseFolder = storagePath.resolve(otherDatabase.databaseId().toString());
+    var acceptedFolder =
+        otherDatabaseFolder
+            .resolve(accepted.mediaFileId().toString())
+            .resolve(accepted.attemptId().toString());
+    var emptyMediaFileFolder =
+        written(otherDatabaseFolder.resolve(UUID.randomUUID().toString()), LONG_AGO);
+    written(acceptedFolder, LONG_AGO);
+    written(acceptedFolder.getParent(), LONG_AGO);
+    written(otherDatabaseFolder, LONG_AGO);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(acceptedFolder.resolve("track-0.vtt")).isRegularFile();
+    assertThat(emptyMediaFileFolder).isDirectory();
   }
 
   @Test

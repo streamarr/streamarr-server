@@ -29,6 +29,7 @@ import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
@@ -724,7 +725,8 @@ class RemotePlaybackIT {
             new SubtitleSegments(
                 new SubtitleDocumentStore(
                     new SubtitleProperties(
-                        tempDir.resolve("subtitles").toString(), Duration.ofHours(1))),
+                        tempDir.resolve("subtitles").toString(), Duration.ofHours(1)),
+                    new FakeServerSettingsRepository()),
                 properties));
     return new PlaybackRig(controller, session);
   }

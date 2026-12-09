@@ -25,6 +25,7 @@ import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
@@ -238,7 +239,8 @@ class HlsCopyPlaylistApiSmokeTest {
                         new SubtitleDocumentStore(
                             new SubtitleProperties(
                                 temporaryDirectory.resolve("subtitles").toString(),
-                                Duration.ofHours(1))),
+                                Duration.ofHours(1)),
+                            new FakeServerSettingsRepository()),
                         properties)))
             .build();
   }

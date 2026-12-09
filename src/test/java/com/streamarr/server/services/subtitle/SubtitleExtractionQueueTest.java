@@ -16,6 +16,7 @@ import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeProbedMediaFileRepository;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
@@ -364,7 +365,8 @@ class SubtitleExtractionQueueTest {
             new SubtitleExtractionReader(
                 extractions,
                 new SubtitleDocumentStore(
-                    new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)))))
+                    new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
+                    new FakeServerSettingsRepository())))
         .requests(requests)
         .build();
   }

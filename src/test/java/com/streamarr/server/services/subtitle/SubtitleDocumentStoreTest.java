@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.properties.SubtitleProperties;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -37,6 +38,7 @@ class SubtitleDocumentStoreTest {
 
   @TempDir private Path storagePath;
 
+  private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
   private final UUID mediaFileId = UUID.randomUUID();
   private final SubtitleAttemptFolder attempt =
       new SubtitleAttemptFolder(mediaFileId, UUID.randomUUID());
@@ -46,7 +48,7 @@ class SubtitleDocumentStoreTest {
   void setUp() {
     store =
         new SubtitleDocumentStore(
-            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)), serverSettings);
   }
 
   @ParameterizedTest
@@ -72,7 +74,8 @@ class SubtitleDocumentStoreTest {
   @Test
   @DisplayName("Should fail rather than read nothing when the media file's folder is a file")
   void shouldFailRatherThanReadNothingWhenTheMediaFilesFolderIsAFile() throws IOException {
-    Files.writeString(storagePath.resolve(mediaFileId.toString()), "not a folder");
+    Files.writeString(
+        Files.createDirectories(databaseFolder()).resolve(mediaFileId.toString()), "not a folder");
     var file = new SubtitleAttemptFile.WebVttDocument(0);
 
     assertThatThrownBy(() -> store.open(attempt, file)).isInstanceOf(UncheckedIOException.class);
@@ -125,6 +128,18 @@ class SubtitleDocumentStoreTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep the attempt's files in the folder that names this database when it writes them")
+  void shouldKeepTheAttemptsFilesInTheFolderThatNamesThisDatabaseWhenItWritesThem()
+      throws IOException {
+    write(attempt, new SubtitleAttemptFile.WebVttDocument(0), WEBVTT_DOCUMENT);
+
+    try (var entries = Files.list(storagePath)) {
+      assertThat(entries).containsExactly(databaseFolder());
+    }
+  }
+
+  @Test
   @DisplayName("Should refuse the file and keep the written bytes when an attempt writes it twice")
   void shouldRefuseTheFileAndKeepTheWrittenBytesWhenAnAttemptWritesItTwice() throws IOException {
     var file = new SubtitleAttemptFile.WebVttDocument(0);
@@ -140,7 +155,8 @@ class SubtitleDocumentStoreTest {
     var missingPath = storagePath.resolve("not-yet").resolve("subtitles");
     var storeInMissingPath =
         new SubtitleDocumentStore(
-            new SubtitleProperties(missingPath.toString(), Duration.ofHours(1)));
+            new SubtitleProperties(missingPath.toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     var file = new SubtitleAttemptFile.Font(9);
 
     try (var output = storeInMissingPath.create(attempt, file)) {
@@ -191,7 +207,8 @@ class SubtitleDocumentStoreTest {
   @Test
   @DisplayName("Should fail rather than delete nothing when the media file's folder is a file")
   void shouldFailRatherThanDeleteNothingWhenTheMediaFilesFolderIsAFile() throws IOException {
-    Files.writeString(storagePath.resolve(mediaFileId.toString()), "not a folder");
+    Files.writeString(
+        Files.createDirectories(databaseFolder()).resolve(mediaFileId.toString()), "not a folder");
 
     assertThatThrownBy(() -> store.deleteAttempt(attempt)).isInstanceOf(UncheckedIOException.class);
   }
@@ -219,11 +236,15 @@ class SubtitleDocumentStoreTest {
         new SubtitleAttemptFile.Font(7));
   }
 
-  // The store keeps one folder per attempt inside one folder per media file.
+  // One folder per attempt, inside one folder per media file, inside this database's folder.
   private Path attemptFolderPath(SubtitleAttemptFolder folder) {
-    return storagePath
+    return databaseFolder()
         .resolve(folder.mediaFileId().toString())
         .resolve(folder.attemptId().toString());
+  }
+
+  private Path databaseFolder() {
+    return storagePath.resolve(serverSettings.databaseId().toString());
   }
 
   private void write(SubtitleAttemptFolder folder, SubtitleAttemptFile file, String content)

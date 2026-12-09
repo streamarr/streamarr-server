@@ -18,6 +18,7 @@ import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -524,7 +525,8 @@ class RemoteSubtitleExtractorTest {
   private static SubtitleDocumentStore documentsBeside(Path sourceRoot) {
     return new SubtitleDocumentStore(
         new SubtitleProperties(
-            sourceRoot.resolveSibling("subtitles").toString(), Duration.ofHours(1)));
+            sourceRoot.resolveSibling("subtitles").toString(), Duration.ofHours(1)),
+        new FakeServerSettingsRepository());
   }
 
   private Path sourceRoot() throws IOException {

@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -63,7 +64,8 @@ class SubtitleExtractionReaderTest {
   void setUp() {
     store =
         new SubtitleDocumentStore(
-            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     reader = new SubtitleExtractionReader(repository, store);
     repository.storeProbeOutcome(mediaFileId, SNAPSHOT);
   }

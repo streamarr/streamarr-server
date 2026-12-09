@@ -19,6 +19,7 @@ import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
@@ -75,7 +76,8 @@ class SubtitleExtractionExecutionTest {
     source = Files.writeString(folder.resolve("movie.mkv"), "media bytes");
     store =
         new SubtitleDocumentStore(
-            new SubtitleProperties(folder.resolve("subtitles").toString(), Duration.ofHours(1)));
+            new SubtitleProperties(folder.resolve("subtitles").toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     execution =
         SubtitleExtractionExecution.builder()
             .inputs(new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes)))
@@ -526,7 +528,9 @@ class SubtitleExtractionExecutionTest {
   private static final class UnreadableDocumentStore extends SubtitleDocumentStore {
 
     private UnreadableDocumentStore() {
-      super(new SubtitleProperties("/unreadable", Duration.ofHours(1)));
+      super(
+          new SubtitleProperties("/unreadable", Duration.ofHours(1)),
+          new FakeServerSettingsRepository());
     }
 
     @Override

@@ -9,6 +9,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.repositories.ServerSettingsRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -30,16 +31,18 @@ import lombok.NonNull;
 import org.springframework.stereotype.Component;
 
 /**
- * Stores subtitle documents and fonts on disk under {@code subtitle.storage-path}, one folder per
- * subtitle extraction attempt inside one folder per media file. Files never live in PostgreSQL.
+ * Stores subtitle documents and fonts on disk under {@code subtitle.storage-path}, in a folder per
+ * attempt, inside a folder per media file, inside a folder that names this database. Files never
+ * live in PostgreSQL. Servers with different databases may share the storage path.
  */
 @Component
 public class SubtitleDocumentStore {
 
   private final Path root;
 
-  public SubtitleDocumentStore(@NonNull SubtitleProperties properties) {
-    this.root = Path.of(properties.storagePath());
+  public SubtitleDocumentStore(
+      @NonNull SubtitleProperties properties, @NonNull ServerSettingsRepository serverSettings) {
+    this.root = Path.of(properties.storagePath()).resolve(serverSettings.databaseId().toString());
   }
 
   /**
