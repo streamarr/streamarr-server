@@ -256,6 +256,46 @@ class SubtitleExtractionAttemptsTest {
 
   @Test
   @DisplayName(
+      "Should send the worker session's acceptance before the start command when an attempt starts"
+          + " while the acceptance is being sent")
+  void shouldSendTheSessionsAcceptanceBeforeTheStartWhenAnAttemptStartsWhileTheAcceptanceIsSent()
+      throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var registration = registration(1);
+    var worker = new HeldAcceptance();
+
+    try (var registering =
+            BoundedTask.start(
+                () -> registry.register(workerId(registration), registration, worker));
+        var starting =
+            BoundedTask.start(
+                () -> {
+                  worker.awaitArrival();
+                  return registry
+                      .subtitleExtractions()
+                      .start(request(UUID.randomUUID()).build(), UNREPORTED);
+                })) {
+      try {
+        await().atMost(BOUND).until(() -> starting.isDone() || starting.isBlockedOnAMonitor());
+        assertThat(capacityOf(registry))
+            .as("Capacity once the start reserved the session's unit")
+            .isEqualTo(SubtitleExtractionCapacity.builder().waitedAttempts(1).build());
+      } finally {
+        worker.released.countDown();
+      }
+
+      registering.await(BOUND);
+      assertThat(starting.await(BOUND)).isPresent();
+    }
+
+    assertThat(worker.received)
+        .containsExactly(
+            EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
+            EstablishWorkerSessionResponse.CommandCase.START_SUBTITLE_EXTRACTION);
+  }
+
+  @Test
+  @DisplayName(
       "Should withdraw the worker session's capacity when the session's acceptance cannot reach"
           + " the worker")
   void shouldWithdrawTheWorkerSessionsCapacityWhenTheSessionsAcceptanceCannotReachTheWorker() {
@@ -826,6 +866,51 @@ class SubtitleExtractionAttemptsTest {
         // The tests observe the registry as the acceptance arrives.
       }
     };
+  }
+
+  // A worker's call that holds the session's acceptance until the test releases it, and receives
+  // the acceptance and every later command in the order that they reach it.
+  private static final class HeldAcceptance
+      implements StreamObserver<EstablishWorkerSessionResponse> {
+
+    private final CountDownLatch arrived = new CountDownLatch(1);
+    private final CountDownLatch released = new CountDownLatch(1);
+    private final List<EstablishWorkerSessionResponse.CommandCase> received =
+        new CopyOnWriteArrayList<>();
+
+    private void awaitArrival() throws InterruptedException {
+      assertThat(arrived.await(BOUND.toNanos(), TimeUnit.NANOSECONDS))
+          .as("The session's acceptance reached the worker")
+          .isTrue();
+    }
+
+    @Override
+    public void onNext(EstablishWorkerSessionResponse response) {
+      if (response.hasSessionAccepted()) {
+        arrived.countDown();
+        awaitRelease();
+      }
+
+      received.add(response.getCommandCase());
+    }
+
+    private void awaitRelease() {
+      try {
+        released.await();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    @Override
+    public void onError(Throwable error) {
+      // The test observes only the commands that the server sends.
+    }
+
+    @Override
+    public void onCompleted() {
+      // The test observes only the commands that the server sends.
+    }
   }
 
   private static SubtitleExtractionCapacity capacityOf(LiveWorkerConnectionRegistry registry) {
