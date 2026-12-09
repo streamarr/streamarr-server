@@ -115,7 +115,8 @@ public class TranscodeDecisionService {
 
     var source = request.source();
     var refusals = new ArrayList<>(sourceDirectPlayRefusals(source));
-    if (showsForcedSubtitles(request) && source.hasForcedImageSubtitleInAnAudioLanguage()) {
+    if (showsForcedSubtitles(request)
+        && !source.forcedImageSubtitlesInAnAudioLanguage().isEmpty()) {
       refusals.add(DecisionReason.FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE);
     }
 

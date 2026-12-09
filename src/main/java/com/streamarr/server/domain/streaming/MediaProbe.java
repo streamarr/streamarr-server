@@ -235,12 +235,15 @@ public record MediaProbe(
   }
 
   /**
-   * Whether a forced PGS, VobSub or DVB subtitle track is in the language of any audio track, which
+   * The first forced PGS, VobSub or DVB subtitle track in the language of each audio track, which
    * the player shows while subtitles are off (ADR 0097), whichever audio track plays.
    */
-  public boolean hasForcedImageSubtitleInAnAudioLanguage() {
+  public List<StreamInfo> forcedImageSubtitlesInAnAudioLanguage() {
     return audioStreams().stream()
-        .anyMatch(audio -> forcedImageTrack(forcedSubtitlesInTheLanguageOf(audio)).isPresent());
+        .map(audio -> forcedImageTrack(forcedSubtitlesInTheLanguageOf(audio)))
+        .flatMap(Optional::stream)
+        .distinct()
+        .toList();
   }
 
   /**

@@ -41,7 +41,7 @@ class MediaProbeTest {
   void shouldFindAForcedImageSubtitleWhenItsLanguageMatchesTheFirstAudioTrack(String codec) {
     var probe = probe(audio("eng"), audio("fra"), subtitle(codec, "eng").isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isTrue();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
 
   @Test
@@ -53,7 +53,7 @@ class MediaProbeTest {
             audio("fra"),
             subtitle("hdmv_pgs_subtitle", "fra").isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isTrue();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
 
   @Test
@@ -61,7 +61,7 @@ class MediaProbeTest {
   void shouldMatchTheLanguagesWithoutRegardToCase() {
     var probe = probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "ENG").isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isTrue();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
 
   // ISO 639-2 gives 20 languages a bibliographic and a terminological code, and files carry either,
@@ -88,7 +88,7 @@ class MediaProbeTest {
             audio(audioLanguage),
             subtitle("hdmv_pgs_subtitle", subtitleLanguage).isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isTrue();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
 
   // A tag that names no known language, such as und, says nothing about the track's language.
@@ -101,7 +101,7 @@ class MediaProbeTest {
       String tag) {
     var probe = probe(audio(tag), subtitle("hdmv_pgs_subtitle", tag).isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
     assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).isEmpty();
   }
 
@@ -110,7 +110,7 @@ class MediaProbeTest {
   void shouldFindNoForcedSubtitleWhenTwoUnknownTwoLetterCodesDiffer() {
     var probe = probe(audio("qq"), subtitle("hdmv_pgs_subtitle", "qz").isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
 
   @Test
@@ -122,7 +122,7 @@ class MediaProbeTest {
             audio("fra"),
             subtitle("hdmv_pgs_subtitle", "deu").isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
 
   @Test
@@ -130,7 +130,7 @@ class MediaProbeTest {
   void shouldFindNoForcedSubtitleWhenTheImageTrackInTheLanguageIsNotForced() {
     var probe = probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "eng").build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
 
   @Test
@@ -138,7 +138,7 @@ class MediaProbeTest {
   void shouldFindNoForcedSubtitleWhenTheForcedTrackInTheLanguageIsText() {
     var probe = probe(audio("eng"), subtitle("subrip", "eng").isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
 
   @Test
@@ -149,7 +149,7 @@ class MediaProbeTest {
             audioStreamBuilder("aac").build(),
             subtitle("hdmv_pgs_subtitle", "eng").isForced(true).build());
 
-    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
 
   @Test
