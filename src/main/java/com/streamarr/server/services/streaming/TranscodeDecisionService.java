@@ -195,12 +195,18 @@ public class TranscodeDecisionService {
 
     var encodeCodecProfile = encode.map(EncodeChoice::codecProfile);
 
-    var audioDecision = copy.map(VideoCopyChoice.Copied::audio).orElse(sessionAudio.decision());
+    var audioDecision =
+        copy.map(VideoCopyChoice.Copied::audio)
+            .map(SteppedAudio::audio)
+            .orElse(sessionAudio.decision());
     var subtitleDecision = SubtitleDecision.exclude();
 
     var mode = resolveTranscodeMode(videoCopyable, audioDecision, subtitleDecision);
     var copyPlan = copy.filter(_ -> mode.copiesVideo()).map(VideoCopyChoice.Copied::plan);
-    var audioDelivery = planAudioDelivery(request, audioDecision, mode);
+    var audioDelivery =
+        copy.filter(_ -> mode.copiesVideo())
+            .map(copied -> copied.audio().delivery())
+            .orElseGet(() -> planAudioDelivery(request, audioDecision, mode));
 
     return Optional.of(
         TranscodeDecision.builder()
@@ -221,7 +227,7 @@ public class TranscodeDecisionService {
                     reasons(
                         withUndeclaredCodecFamily(request, videoCopy.reasons()),
                         sessionAudio,
-                        audioDecision)))
+                        copy.map(copied -> copied.audio().lowered()).orElse(false))))
             .videoCapabilityEntryRefusals(entryRefusals(request))
             .audioStreamIndex(audioStreamIndex(source, audioDecision))
             .dynamicRangeChoice(request.viewerLimits().dynamicRangeChoice())
@@ -265,11 +271,27 @@ public class TranscodeDecisionService {
         countedRenditions(request, stepped.audioDecision(), stepped.audioDelivery()));
   }
 
+  /**
+   * The steps below a decision's audio under a maximum bitrate (ADR 0050), for an encode's ladder.
+   * The first step is the decision's audio.
+   */
+  public AudioSteps audioSteps(
+      @NonNull TranscodeDecisionRequest request, @NonNull TranscodeDecision decision) {
+    return AudioSteps.below(
+        decision.audioDecision(),
+        AudioTrackChannels.of(request.source()),
+        request.capabilityDeclaration());
+  }
+
   // The renditions that a copy delivers with the step as its default track's audio (ADR 0043).
   private List<CountedAudioRendition> renditionsBesideCopy(
       TranscodeDecisionRequest request, AudioDecision step) {
-    return countedRenditions(
-        request, step, planAudioDelivery(request, step, TranscodeMode.of(true, step.mode())));
+    return countedRenditions(request, step, deliveryBesideCopy(request, step));
+  }
+
+  private SessionAudioDelivery deliveryBesideCopy(
+      TranscodeDecisionRequest request, AudioDecision audio) {
+    return planAudioDelivery(request, audio, TranscodeMode.of(true, audio.mode()));
   }
 
   private List<CountedAudioRendition> countedRenditions(
@@ -332,7 +354,7 @@ public class TranscodeDecisionService {
     }
 
     return switch (copyChoice(request, audio, false)) {
-      case VideoCopyChoice.Copied copied -> copied.audio();
+      case VideoCopyChoice.Copied copied -> copied.audio().audio();
       case VideoCopyChoice.Refused _ -> audio;
     };
   }
@@ -388,10 +410,10 @@ public class TranscodeDecisionService {
   // Video reasons come first. Audio that a copy lowers below the session's audio for the viewer's
   // bitrate limit names that limit beside any reason that the session's audio is encoded.
   private static List<DecisionReason> reasons(
-      List<DecisionReason> videoReasons, SessionAudio sessionAudio, AudioDecision audio) {
+      List<DecisionReason> videoReasons, SessionAudio sessionAudio, boolean audioLowered) {
     var reasons = new ArrayList<>(videoReasons);
     sessionAudio.encodeReason().ifPresent(reasons::add);
-    if (!audio.equals(sessionAudio.decision())) {
+    if (audioLowered) {
       reasons.add(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
     }
 
@@ -412,7 +434,7 @@ public class TranscodeDecisionService {
   private sealed interface VideoCopyChoice {
     List<DecisionReason> reasons();
 
-    record Copied(AudioDecision audio, CopyPlan plan, List<DecisionReason> reasons)
+    record Copied(SteppedAudio audio, CopyPlan plan, List<DecisionReason> reasons)
         implements VideoCopyChoice {}
 
     record Refused(List<DecisionReason> reasons) implements VideoCopyChoice {}
@@ -471,7 +493,9 @@ public class TranscodeDecisionService {
     }
 
     var audio = stepWithinMaximum.orElse(sessionAudio);
-    var countedRenditions = renditionsBesideCopy(request, audio);
+    var stepped =
+        new SteppedAudio(audio, deliveryBesideCopy(request, audio), !audio.equals(sessionAudio));
+    var countedRenditions = countedRenditions(request, audio, stepped.delivery());
     return switch (acceptedVideoCopyPlan(request, countsRefusals)) {
       case PlanChoice.Refused(var reasons) -> new VideoCopyChoice.Refused(reasons);
       case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->
@@ -483,7 +507,8 @@ public class TranscodeDecisionService {
           when VideoCopyBandwidth.estimateExceedsSegmentCap(source, countedRenditions, playlist) ->
           segmentCapRefusal(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP, countsRefusals);
       case PlanChoice.Accepted(var plan, var reasons) ->
-          new VideoCopyChoice.Copied(audio, withAssumedMatrixWhenSupported(request, plan), reasons);
+          new VideoCopyChoice.Copied(
+              stepped, withAssumedMatrixWhenSupported(request, plan), reasons);
     };
   }
 

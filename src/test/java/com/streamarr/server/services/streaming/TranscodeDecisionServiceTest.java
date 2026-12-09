@@ -578,8 +578,10 @@ class TranscodeDecisionServiceTest {
   }
 
   @Test
-  @DisplayName("Should refuse to cost an audio step when its request, decision or step is missing")
-  void shouldRefuseToCostAnAudioStepWhenItsRequestDecisionOrStepIsMissing() {
+  @DisplayName(
+      "Should refuse to list or cost audio steps when the request, the decision or the step is"
+          + " missing")
+  void shouldRefuseToListOrCostAudioStepsWhenTheRequestTheDecisionOrTheStepIsMissing() {
     var request =
         TranscodeDecisionRequest.builder()
             .source(probe("h264", "aac"))
@@ -598,6 +600,12 @@ class TranscodeDecisionServiceTest {
     assertThatNullPointerException()
         .isThrownBy(() -> service.audioStepCost(request, decision, null))
         .withMessageContaining("step");
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.audioSteps(null, decision))
+        .withMessageContaining("request");
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.audioSteps(request, null))
+        .withMessageContaining("decision");
   }
 
   @ParameterizedTest(name = "{0}")
