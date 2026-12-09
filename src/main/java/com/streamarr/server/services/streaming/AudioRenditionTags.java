@@ -4,8 +4,8 @@ import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.AudioRenditionTrack;
-import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.AudioTrackFormat;
+import com.streamarr.server.domain.streaming.AudioTrackMarks;
 import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.RenditionNames;
@@ -59,7 +59,6 @@ final class AudioRenditionTags {
         .orElseThrow();
   }
 
-  // A music-and-effects rendition that is not the default track gets no automatic selection.
   private static AudioRenditionTag tagOf(
       DeliveredTrack delivered, RenditionName name, int defaultTrackStreamIndex) {
     var track = delivered.track();
@@ -70,7 +69,7 @@ final class AudioRenditionTags {
         .name(name.name())
         .languageTag(RenditionLanguage.of(stream).map(RenditionLanguage::tag))
         .defaultTrack(isDefaultTrack)
-        .autoSelect(isDefaultTrack || !isMusicAndEffects(stream))
+        .autoSelect(isDefaultTrack || !AudioTrackMarks.isMusicAndEffects(stream))
         .characteristics(name.characteristics())
         .channels(channelsOf(stream, track.copied(), delivered.rendition().decision().channels()))
         .streamIndex(delivered.rendition().streamIndex())
@@ -86,9 +85,5 @@ final class AudioRenditionTags {
     }
 
     return String.valueOf(channels);
-  }
-
-  private static boolean isMusicAndEffects(StreamInfo stream) {
-    return stream.audioProperties().filter(AudioStreamProperties::cleanEffects).isPresent();
   }
 }
