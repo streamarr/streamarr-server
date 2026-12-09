@@ -14,7 +14,6 @@ import com.streamarr.server.services.streaming.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.LearnedStreamEndListener;
 import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
-import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.PlaybackProbeService;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
@@ -24,9 +23,9 @@ import com.streamarr.server.services.streaming.SeekPriority;
 import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.SessionMediaChooser;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
@@ -185,9 +184,8 @@ public class StreamingConfig {
       ProducerLifecycleService producerLifecycleService,
       SegmentDeliveryCoordinator segmentDeliveryCoordinator,
       MeterRegistry meterRegistry,
-      PlaybackLanguagePreferences languagePreferences,
       UnservedSegments unservedSegments,
-      SubtitleRenditionSource subtitleRenditions) {
+      SessionMediaChooser sessionMedia) {
     return HlsStreamingService.builder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(transcodeExecutor)
@@ -201,9 +199,8 @@ public class StreamingConfig {
         .producerLifecycle(producerLifecycleService)
         .deliveryCoordinator(segmentDeliveryCoordinator)
         .meterRegistry(meterRegistry)
-        .languagePreferences(languagePreferences)
         .unservedSegments(unservedSegments)
-        .subtitleRenditions(subtitleRenditions)
+        .sessionMedia(sessionMedia)
         .build();
   }
 }

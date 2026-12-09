@@ -90,6 +90,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -3662,8 +3663,10 @@ class HlsStreamingServiceTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
-        .languagePreferences(
-            (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file))
+        .sessionMedia(
+            new SessionMediaChooser(
+                (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file),
+                (_, _) -> StreamSessionSubtitles.none()))
         .build();
   }
 

@@ -120,8 +120,7 @@ final class AudioSessionRig {
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
-            .languagePreferences(languagePreferences)
-            .subtitleRenditions(subtitleRenditions)
+            .sessionMedia(new SessionMediaChooser(languagePreferences, subtitleRenditions))
             .build();
     file =
         mediaFiles.save(

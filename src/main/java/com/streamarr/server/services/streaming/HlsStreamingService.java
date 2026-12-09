@@ -1,7 +1,5 @@
 package com.streamarr.server.services.streaming;
 
-import com.streamarr.server.domain.language.Language;
-import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.AudioSteps;
 import com.streamarr.server.domain.streaming.AudioTrackChannels;
@@ -11,8 +9,6 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
-import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -27,7 +23,6 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -60,9 +55,8 @@ public class HlsStreamingService implements StreamingService {
   private final ProducerLifecycleService producerLifecycle;
   private final SegmentDeliveryCoordinator deliveryCoordinator;
   private final MeterRegistry meterRegistry;
-  private final PlaybackLanguagePreferences languagePreferences;
   @NonNull private final UnservedSegments unservedSegments;
-  @NonNull private final SubtitleRenditionSource subtitleRenditions;
+  @NonNull private final SessionMediaChooser sessionMedia;
 
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
@@ -89,46 +83,10 @@ public class HlsStreamingService implements StreamingService {
         .fold(
             probe ->
                 startSession(
-                    command, mediaFile.get(), sessionMedia(command, mediaFile.get(), probe)),
+                    command,
+                    mediaFile.get(),
+                    sessionMedia.chooseFor(command, mediaFile.get(), probe)),
             Outcome::rejected);
-  }
-
-  // The probe with the session's audio, and the subtitle renditions with the one playback starts
-  // on, both chosen by the client's choices and then the language preference (ADR 0096).
-  private SessionMedia sessionMedia(
-      CreateStreamSessionCommand command, MediaFile mediaFile, MediaProbe probe) {
-    var preference = preferenceFor(command, mediaFile);
-    var sessionProbe = withSessionAudio(probe, command, preference);
-    var subtitles = subtitleRenditions.subtitlesOf(command.mediaFileId(), sessionProbe);
-    return new SessionMedia(
-        sessionProbe,
-        subtitles,
-        new StartingSubtitleRendition(subtitles.renditions(), sessionProbe)
-            .chosenFor(command.options(), preference));
-  }
-
-  private LanguagePreference preferenceFor(CreateStreamSessionCommand command, MediaFile file) {
-    return languagePreferences.languagePreferenceFor(command.identity().profileId(), file);
-  }
-
-  private record SessionMedia(
-      MediaProbe probe,
-      StreamSessionSubtitles subtitles,
-      Optional<SubtitleRendition> startingSubtitleRendition) {}
-
-  // A track the viewer switched to, else the session's own language, then the Profile's
-  // preferences for the file (ADR 0043).
-  private static MediaProbe withSessionAudio(
-      MediaProbe probe, CreateStreamSessionCommand command, LanguagePreference preference) {
-    var position = command.audioTrackPosition();
-    if (position.isPresent()) {
-      return probe.withSessionAudioTrackAt(position.getAsInt());
-    }
-
-    var languages = new ArrayList<Language>();
-    Optional.ofNullable(command.options().audioLanguage()).ifPresent(languages::add);
-    languages.addAll(preference.audioLanguages());
-    return probe.withSessionAudio(languages);
   }
 
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).

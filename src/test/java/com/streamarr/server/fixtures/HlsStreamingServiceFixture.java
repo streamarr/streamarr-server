@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.services.streaming.HlsStreamingService;
+import com.streamarr.server.services.streaming.SessionMediaChooser;
 
 public final class HlsStreamingServiceFixture {
 
@@ -12,7 +13,8 @@ public final class HlsStreamingServiceFixture {
   /** A streaming service whose Profiles prefer no language and whose files have no subtitles. */
   public static HlsStreamingService.HlsStreamingServiceBuilder hlsStreamingServiceBuilder() {
     return HlsStreamingService.builder()
-        .languagePreferences(noLanguagePreferences())
-        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none());
+        .sessionMedia(
+            new SessionMediaChooser(
+                noLanguagePreferences(), (_, _) -> StreamSessionSubtitles.none()));
   }
 }

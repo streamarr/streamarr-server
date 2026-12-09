@@ -597,8 +597,6 @@ class TextSubtitleRenditionsTest {
             .heldRequests(workers.heldSegmentRequests())
             .build();
     return hlsStreamingServiceBuilder()
-        .languagePreferences(
-            (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file))
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segmentStore)
@@ -612,7 +610,10 @@ class TextSubtitleRenditionsTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
-        .subtitleRenditions(subtitleRenditions)
+        .sessionMedia(
+            new SessionMediaChooser(
+                (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file),
+                subtitleRenditions))
         .build();
   }
 
