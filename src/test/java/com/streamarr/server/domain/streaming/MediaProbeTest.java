@@ -271,6 +271,89 @@ class MediaProbeTest {
     assertThat(probe.burnedInSubtitleAt(2)).isEmpty();
   }
 
+  // ADR 0114: a forced word in the written name marks a subtitle track forced, unless negated.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Forced",
+        "English (Forced)",
+        "FORCED SUBS",
+        "Signs-forced",
+        "Songs Non-Forced, Signs Forced"
+      })
+  @DisplayName("Should find a forced image subtitle when only its title says forced")
+  void shouldFindAForcedImageSubtitleWhenOnlyItsTitleSaysForced(String title) {
+    var probe =
+        probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "eng").title(Optional.of(title)).build());
+
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"Non-Forced", "non forced", "Not Forced", "English (NOT-FORCED)", "No Forced"})
+  @DisplayName("Should find no forced subtitle when the title negates the forced word")
+  void shouldFindNoForcedSubtitleWhenTheTitleNegatesTheForcedWord(String title) {
+    var probe =
+        probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "eng").title(Optional.of(title)).build());
+
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Reinforced", "Forcedly", "Unforced"})
+  @DisplayName("Should find no forced subtitle when the title only holds forced inside a word")
+  void shouldFindNoForcedSubtitleWhenTheTitleOnlyHoldsForcedInsideAWord(String title) {
+    var probe =
+        probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "eng").title(Optional.of(title)).build());
+
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should find a forced image subtitle when an untitled track's handler name says forced")
+  void shouldFindAForcedImageSubtitleWhenAnUntitledTracksHandlerNameSaysForced() {
+    var probe =
+        probe(
+            audio("eng"),
+            subtitle("hdmv_pgs_subtitle", "eng")
+                .handlerName(Optional.of("Forced Subtitles"))
+                .build());
+
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
+  }
+
+  @Test
+  @DisplayName("Should find no forced subtitle when only a titled track's handler name says forced")
+  void shouldFindNoForcedSubtitleWhenOnlyATitledTracksHandlerNameSaysForced() {
+    var probe =
+        probe(
+            audio("eng"),
+            subtitle("hdmv_pgs_subtitle", "eng")
+                .title(Optional.of("Signs"))
+                .handlerName(Optional.of("Forced Subtitles"))
+                .build());
+
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should find a forced image subtitle when the forced disposition is set and the title"
+          + " says Non-Forced")
+  void shouldFindAForcedImageSubtitleWhenTheForcedDispositionIsSetAndTheTitleSaysNonForced() {
+    var probe =
+        probe(
+            audio("eng"),
+            subtitle("hdmv_pgs_subtitle", "eng")
+                .forcedDisposition(true)
+                .title(Optional.of("Non-Forced"))
+                .build());
+
+    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
+  }
+
   // The session plays the first audio stream that the probe lists, and every audio decision reads
   // the probe's audio facts.
   @Test

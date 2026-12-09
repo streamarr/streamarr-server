@@ -51,8 +51,13 @@ public record StreamInfo(
   private static final Set<String> TEXT_SUBTITLE_CODECS =
       Set.of("subrip", "ass", "ssa", "webvtt", "mov_text");
 
+  /**
+   * A track is forced when its probed disposition is forced, or when its written name holds a
+   * forced word that is not negated (ADR 0114).
+   */
   public boolean isForced() {
-    return forcedDisposition;
+    return forcedDisposition
+        || WrittenNames.writtenName(this).filter(WrittenNames::isForced).isPresent();
   }
 
   /** Whether the stream is a subtitle track in SubRip, ASS, SSA, WebVTT or MP4 timed text. */
