@@ -218,7 +218,7 @@ public class PlaybackSessionService implements AutoCloseable {
                   .build());
       return switch (outcome) {
         case Outcome.Accepted(var session) -> {
-          offerChoicesOf(playback, session);
+          offerWhatTheSourceHolds(playback, session);
           settle(playback, session, playback.encodeChoice);
           yield Outcome.accepted(
               snapshot(playback).orElseThrow(PlaybackSessionClosedException::new));
@@ -236,7 +236,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // Every format attempt plays the same source to the same declaration, so the first one fixes the
   // offered choices.
-  private void offerChoicesOf(PlaybackSession playback, StreamSession session) {
+  private void offerWhatTheSourceHolds(PlaybackSession playback, StreamSession session) {
     var offered =
         QualityTier.offeredChoicesFor(
             session.getMediaProbe(), playback.command.capabilityDeclaration());
