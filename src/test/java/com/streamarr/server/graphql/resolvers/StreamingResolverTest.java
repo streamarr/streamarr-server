@@ -1424,6 +1424,34 @@ class StreamingResolverTest {
         .containsExactly("subtitleTrackNumber");
   }
 
+  // The worker fails the new stream session before it plays, and the replaced one plays on.
+  @Test
+  @DisplayName(
+      "Should tell the viewer to keep watching when the stream session for a subtitle switch"
+          + " fails")
+  void shouldTellTheViewerToKeepWatchingWhenTheStreamSessionForASubtitleSwitchFails() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
+    STUB_SERVICE.duringNextCreate(
+        command ->
+            playbackSessions.onTerminalTranscodeFailure(
+                TerminalTranscodeFailureEvent.builder()
+                    .streamSessionId(command.streamSessionId())
+                    .jobAttemptId(UUID.randomUUID())
+                    .variantLabel("default")
+                    .failure(TranscodeFailure.INVALID_SPECIFICATION)
+                    .build()));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("PlaybackStartupFailedError");
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".message", String.class))
+        .isEqualTo("The subtitle track can't change now. Keep watching, or try again later.");
+  }
+
   @Test
   @DisplayName(
       "Should return the capacity error when the stream session for a subtitle switch is refused")
@@ -1558,7 +1586,11 @@ class StreamingResolverTest {
                 ... on ReadyPlaybackFormatAttempt { streamSession { id } }
               }
             }
-            userErrors { __typename ... on InputMutationError { inputPath } }
+            userErrors {
+              __typename
+              ... on MutationError { message }
+              ... on InputMutationError { inputPath }
+            }
           }
         }
         """
