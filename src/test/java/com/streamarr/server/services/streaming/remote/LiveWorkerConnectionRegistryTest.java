@@ -1771,6 +1771,68 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
+      "Should cap the hold limit at the longest that the worker schedules when the server yields a"
+          + " worker to a seek for longer")
+  void shouldCapTheHoldLimitAtTheLongestThatTheWorkerSchedulesWhenTheServerYieldsForLonger() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    registry.register(WORKER_ID, registration(), collecting(responses));
+    var target = runningTargetOf(registry);
+
+    registry.yieldToSeek(
+        target, Set.of(UUID.randomUUID()), Duration.ofNanos(Long.MAX_VALUE).plusNanos(1));
+
+    var holdLimits =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasYieldToSeek)
+            .map(response -> response.getYieldToSeek().getPause().getHoldLimit())
+            .toList();
+    assertThat(holdLimits)
+        .extracting(DurationOrBuilder::getSeconds, DurationOrBuilder::getNanos)
+        .containsExactly(
+            tuple(Long.MAX_VALUE / 1_000_000_000, (int) (Long.MAX_VALUE % 1_000_000_000)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should cap each release time at the longest that the worker schedules when the server holds"
+          + " a job attempt back for longer")
+  void shouldCapEachReleaseTimeAtTheLongestThatTheWorkerSchedulesWhenTheServerHoldsBackForLonger() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    registry.register(WORKER_ID, registration(), collecting(responses));
+    var target = runningTargetOf(registry);
+    var heldLonger = UUID.randomUUID();
+    var heldBriefly = UUID.randomUUID();
+
+    registry.holdBack(
+        target,
+        Map.of(
+            heldLonger,
+            Duration.ofNanos(Long.MAX_VALUE).plusNanos(1),
+            heldBriefly,
+            Duration.ofSeconds(30)));
+
+    var held =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasHoldBack)
+            .flatMap(response -> response.getHoldBack().getHold().getJobAttemptsList().stream())
+            .toList();
+    assertThat(held)
+        .extracting(
+            HeldBackJobAttempt::getJobAttemptId,
+            attempt -> attempt.getReleaseAfter().getSeconds(),
+            attempt -> attempt.getReleaseAfter().getNanos())
+        .containsExactlyInAnyOrder(
+            tuple(
+                toProto(heldLonger),
+                Long.MAX_VALUE / 1_000_000_000,
+                (int) (Long.MAX_VALUE % 1_000_000_000)),
+            tuple(toProto(heldBriefly), 30L, 0));
+  }
+
+  @Test
+  @DisplayName(
       "Should count no yield-to-seek or hold-back command when the worker's stream refuses it or no"
           + " worker runs the target")
   void shouldCountNoYieldToSeekOrHoldBackCommandWhenTheWorkersStreamRefusesIt() {
