@@ -23,7 +23,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Ends a subtitle extraction execution under the media file lock, which every probe publication
  * takes. An extraction that a new outcome needs is never removed: it runs again with the new
  * snapshot. {@code extractionTasks} completes executions in the extraction scheduler's own table.
- * An execution that ends with a stored outcome is announced once its transaction has committed.
  */
 @Builder
 @RequiredArgsConstructor
