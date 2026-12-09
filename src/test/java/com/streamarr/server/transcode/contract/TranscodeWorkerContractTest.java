@@ -1656,15 +1656,11 @@ class TranscodeWorkerContractTest {
     assertThat(Stream.of(2, 3).map(yieldToSeek::findFieldByNumber)).containsOnlyNulls();
     assertThat(Stream.of("job_attempt_ids", "hold_limit").map(yieldToSeek::findFieldByName))
         .containsOnlyNulls();
-    assertThat(List.of(2, 3))
-        .allSatisfy(
-            number ->
-                assertThat(declared.getReservedRangeList())
-                    .anySatisfy(
-                        range ->
-                            assertThat(number)
-                                .isGreaterThanOrEqualTo(range.getStart())
-                                .isLessThan(range.getEnd())));
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
+                .boxed())
+        .contains(2, 3);
     assertThat(declared.getReservedNameList()).contains("job_attempt_ids", "hold_limit");
   }
 
@@ -1850,10 +1846,11 @@ class TranscodeWorkerContractTest {
 
     assertThat(holdBack.findFieldByNumber(2)).isNull();
     assertThat(holdBack.findFieldByName("job_attempts")).isNull();
-    assertThat(declared.getReservedRangeList())
-        .anySatisfy(
-            range ->
-                assertThat(2).isGreaterThanOrEqualTo(range.getStart()).isLessThan(range.getEnd()));
+    assertThat(
+            declared.getReservedRangeList().stream()
+                .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
+                .boxed())
+        .contains(2);
     assertThat(declared.getReservedNameList()).contains("job_attempts");
   }
 
