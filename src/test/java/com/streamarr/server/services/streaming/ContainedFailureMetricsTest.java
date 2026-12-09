@@ -24,8 +24,8 @@ class ContainedFailureMetricsTest {
   }
 
   @Test
-  @DisplayName("Should report every operation at zero when no failure has been counted")
-  void shouldReportEveryOperationAtZeroWhenNoFailureHasBeenCounted() {
+  @DisplayName("Should report each of its own operations at zero when no failure has been counted")
+  void shouldReportEachOfItsOwnOperationsAtZeroWhenNoFailureHasBeenCounted() {
     var meterRegistry = new SimpleMeterRegistry();
 
     new ContainedFailureMetrics(meterRegistry);
