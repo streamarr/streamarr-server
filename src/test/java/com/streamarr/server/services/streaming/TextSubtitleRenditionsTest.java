@@ -384,6 +384,37 @@ class TextSubtitleRenditionsTest {
             "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
   }
 
+  // The extraction numbers the English track 0, the failed French file 1 and the German file 2. The
+  // German file follows the three tracks inside the media file and the French file, at position 4.
+  @Test
+  @DisplayName(
+      "Should start a stream session on a subtitle file at its position when image tracks and a"
+          + " failed subtitle file come before it")
+  void shouldStartOnASubtitleFileAtItsPositionWhenImageTracksAndAFailedFileComeBeforeIt() {
+    var file = probedFileWith(subtitle("eng"), imageSubtitle("spa"), imageSubtitle("ita"));
+    storeExtraction(
+        file,
+        extracted(0),
+        extracted(1)
+            .subtitleFile(Optional.of(subtitleFileBeside(file, ".fr.srt")))
+            .outcome(new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)),
+        extracted(2).subtitleFile(Optional.of(subtitleFileBeside(file, ".de.srt"))));
+
+    var session =
+        accepted(
+            streaming.createSession(
+                createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+                    .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(4))
+                    .build()));
+
+    assertThat(session.getSubtitles().renditions())
+        .extracting(SubtitleRendition::trackNumber, SubtitleRendition::position)
+        .containsExactly(tuple(0, 0), tuple(2, 4));
+    assertThat(session.getStartingSubtitleRendition())
+        .map(SubtitleRendition::trackNumber)
+        .contains(2);
+  }
+
   @Test
   @DisplayName("Should list no subtitle rendition when the probe has no source snapshot")
   void shouldListNoSubtitleRenditionWhenTheProbeHasNoSourceSnapshot() {
@@ -469,6 +500,10 @@ class TextSubtitleRenditionsTest {
 
   private static StreamInfo.StreamInfoBuilder imageSubtitle(String language) {
     return subtitle(language).codec(Optional.of("hdmv_pgs_subtitle"));
+  }
+
+  private static URI subtitleFileBeside(MediaFile file, String tokensAndExtension) {
+    return URI.create(file.getFilepathUri().replaceFirst("\\.mkv$", tokensAndExtension));
   }
 
   private static ExtractedTrack.ExtractedTrackBuilder extracted(int trackNumber) {
