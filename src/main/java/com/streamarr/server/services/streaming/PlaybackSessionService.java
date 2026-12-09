@@ -145,9 +145,9 @@ public class PlaybackSessionService implements AutoCloseable {
     private final Map<UUID, StartingTrackSwitch> startingTrackSwitches = new HashMap<>();
     // The switch that returned to the earlier track, named while its stream session is current.
     @Builder.Default private Optional<ReturnedTrackSwitch> returnedTrackSwitch = Optional.empty();
-    // Every switch's stream session that failed and returned, so that a switch whose call still
-    // runs answers with its own failure after later switches returned too.
-    private final Set<UUID> returnedStreamIds = new HashSet<>();
+    // Each switch's stream session that failed and returned, to the stream session its return
+    // started, so that a switch whose call still runs answers with its own return's outcome.
+    private final Map<UUID, UUID> earlierChoiceStreamIds = new HashMap<>();
   }
 
   @Builder
@@ -552,20 +552,23 @@ public class PlaybackSessionService implements AutoCloseable {
                 .orElseGet(() -> currentSnapshot(playback)));
   }
 
-  // The switch returned to the earlier choice after its replacement failed to start. The earlier
-  // choice's stream session either started, which still fails the switch, or failed, which ended
-  // playback.
   private Optional<ReplacementFailure> returnedSwitchFailure(
       PlaybackSession playback, UUID replacementId) {
-    if (!playback.returnedStreamIds.contains(replacementId)) {
-      return Optional.empty();
-    }
+    return Optional.ofNullable(playback.earlierChoiceStreamIds.get(replacementId))
+        .map(earlierId -> failureAfterReturningTo(playback, earlierId));
+  }
 
+  // A switch whose replacement failed to start still fails. It carries playback's failure only
+  // when the earlier choice that its own return started failed too and ended playback.
+  private static ReplacementFailure failureAfterReturningTo(
+      PlaybackSession playback, UUID earlierId) {
     return switch (playback.current) {
-      case PlaybackFormatAttempt.Failed(var _, var reason) ->
-          Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason));
-      case PlaybackFormatAttempt.Ready _, PlaybackFormatAttempt.Pending _ ->
-          Optional.of(new ReplacementFailure.StreamSessionFailed());
+      case PlaybackFormatAttempt.Failed(var failedId, var reason) when failedId.equals(earlierId) ->
+          new ReplacementFailure.PlaybackSessionFailed(reason);
+      case PlaybackFormatAttempt.Failed _,
+          PlaybackFormatAttempt.Ready _,
+          PlaybackFormatAttempt.Pending _ ->
+          new ReplacementFailure.StreamSessionFailed();
     };
   }
 
@@ -591,12 +594,10 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.startingTrackSwitches.remove(failedId);
     mark.earlier().restoreTo(playback, mark.track());
     var returned = reserveFormatAttemptAt(playback, failedId, mark.track().position());
-    playback.returnedStreamIds.add(failedId);
+    var earlierId = returned.next().map(ReservedFormatAttempt::streamId).orElseThrow();
+    playback.earlierChoiceStreamIds.put(failedId, earlierId);
     playback.returnedTrackSwitch =
-        Optional.of(
-            new ReturnedTrackSwitch(
-                returned.next().map(ReservedFormatAttempt::streamId).orElseThrow(),
-                switchedTrackOf(mark.track())));
+        Optional.of(new ReturnedTrackSwitch(earlierId, switchedTrackOf(mark.track())));
     return Optional.of(returned);
   }
 

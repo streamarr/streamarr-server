@@ -497,6 +497,34 @@ class AudioReplacementTrackTest {
     assertThatTheEarlierAudioTrackPlaysAgain(started);
   }
 
+  @Test
+  @DisplayName(
+      "Should refuse a switch with its own failure when its replacement returned and a later"
+          + " switch's earlier track cannot start")
+  void shouldRefuseASwitchWithItsOwnFailureWhenALaterSwitchsEarlierTrackCannotStart() {
+    var started = acceptedPlayback(playback.start(command));
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    streams.beforeNextDestroy(
+        () -> {
+          failTheSpecificationOf(current(started));
+          var again =
+              accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
+          streams.rejectNextCreation(noCapacity);
+          failTheSpecificationOf(again);
+        });
+
+    var outcome = playback.switchAudioTrack(switchTo(started, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(current(started).currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            failed ->
+                assertThat(failed.reason())
+                    .isEqualTo(new PlaybackSessionFailure.CreationRejected(noCapacity)));
+  }
+
   // The worker retries a job that FFmpeg fails, so a failure that it gives up on reaches the
   // playback session as the client's report once the client's segment request ends (ADR 0052).
   @Test
