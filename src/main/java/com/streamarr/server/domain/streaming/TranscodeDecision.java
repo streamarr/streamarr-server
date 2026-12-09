@@ -39,9 +39,8 @@ public record TranscodeDecision(
           "A decision that copies the video needs the source's codec string");
     }
 
-    if (copiesVideo && encodeCodecProfile.isPresent()) {
-      throw new IllegalArgumentException(
-          "A decision that copies the video cannot hold an encode codec profile");
+    if (copiesVideo) {
+      requireNothingOfAnEncode(encodeCodecProfile, videoEncodeFormat, burnedInSubtitle);
     }
 
     if (!copiesVideo && !videoBitstreamRewrites.isEmpty()) {
@@ -49,19 +48,9 @@ public record TranscodeDecision(
           "A decision that encodes the video cannot list a bitstream rewrite");
     }
 
-    if (copiesVideo && !videoEncodeFormat.equals(EncodeFormat.SDR_8_BIT)) {
-      throw new IllegalArgumentException(
-          "A decision that copies the video cannot hold an encode format");
-    }
-
     if (!copiesVideo && videoDolbyVisionOutput.isPresent()) {
       throw new IllegalArgumentException(
           "A decision that encodes the video cannot hold a Dolby Vision output");
-    }
-
-    if (copiesVideo && burnedInSubtitle.isPresent()) {
-      throw new IllegalArgumentException(
-          "A decision that copies the video cannot burn in a subtitle");
     }
 
     videoBitstreamRewrites = List.copyOf(videoBitstreamRewrites);
@@ -78,6 +67,26 @@ public record TranscodeDecision(
         .isPresent()) {
       throw new IllegalArgumentException(
           "An encode codec profile must belong to the decision's video codec family");
+    }
+  }
+
+  private static void requireNothingOfAnEncode(
+      Optional<EncodeCodecProfile> encodeCodecProfile,
+      EncodeFormat videoEncodeFormat,
+      Optional<BurnedInSubtitle> burnedInSubtitle) {
+    if (encodeCodecProfile.isPresent()) {
+      throw new IllegalArgumentException(
+          "A decision that copies the video cannot hold an encode codec profile");
+    }
+
+    if (!videoEncodeFormat.equals(EncodeFormat.SDR_8_BIT)) {
+      throw new IllegalArgumentException(
+          "A decision that copies the video cannot hold an encode format");
+    }
+
+    if (burnedInSubtitle.isPresent()) {
+      throw new IllegalArgumentException(
+          "A decision that copies the video cannot burn in a subtitle");
     }
   }
 
