@@ -39,6 +39,8 @@ import com.streamarr.server.graphql.mutation.streaming.ReportPlaybackFormatFailu
 import com.streamarr.server.graphql.mutation.streaming.ReportPlaybackFormatFailurePayload;
 import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackAudioTrackInput;
 import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackAudioTrackPayload;
+import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTrackInput;
+import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTrackPayload;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedPayload;
@@ -63,7 +65,10 @@ import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.SubtitleTrackSwitchRejection;
+import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
+import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -74,6 +79,7 @@ import graphql.schema.DataFetchingEnvironment;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
@@ -102,6 +108,7 @@ public class StreamingResolver {
       finishedSubtitleExtractions;
 
   private final SubscriptionPayloads payloads;
+  private final SubtitleTrackSwitcher subtitleTrackSwitcher;
 
   private PlaybackSessionDto toCreatedSessionDto(PlaybackSessionSnapshot session) {
     try {
@@ -296,6 +303,67 @@ public class StreamingResolver {
       case AudioTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           createSessionError(refusal);
     };
+  }
+
+  @DgsMutation
+  public SwitchPlaybackSubtitleTrackPayload switchPlaybackSubtitleTrack(
+      @InputArgument SwitchPlaybackSubtitleTrackInput input) {
+    authorizationService.requireProfile();
+    return MutationPayloads.withUuid(
+        input.playbackSessionId(),
+        playbackId ->
+            MutationPayloads.withUuid(
+                input.streamSessionId(),
+                streamId -> switchSubtitleTrack(input, playbackId, streamId),
+                () -> invalidSubtitleSwitchId(STREAM_SESSION_ID)),
+        () -> invalidSubtitleSwitchId(PLAYBACK_SESSION_ID));
+  }
+
+  private SwitchPlaybackSubtitleTrackPayload switchSubtitleTrack(
+      SwitchPlaybackSubtitleTrackInput input, UUID playbackId, UUID streamId) {
+    var trackNumber = OptionalInt.empty();
+    if (input.subtitleTrackNumber() != null) {
+      trackNumber = OptionalInt.of(input.subtitleTrackNumber());
+    }
+
+    var outcome =
+        subtitleTrackSwitcher.switchSubtitleTrack(
+            SwitchPlaybackSubtitleTrackCommand.builder()
+                .playbackSessionId(playbackId)
+                .streamSessionId(streamId)
+                .identity(authorizationService.currentIdentity())
+                .subtitleTrackNumber(trackNumber)
+                .position(toPosition(input.positionSeconds()))
+                .build());
+    return MutationPayloads.payload(
+        outcome.map(this::toPlaybackDto),
+        this::subtitleTrackSwitchError,
+        SwitchPlaybackSubtitleTrackPayload::new);
+  }
+
+  private MutationError subtitleTrackSwitchError(SubtitleTrackSwitchRejection rejection) {
+    return switch (rejection) {
+      case SubtitleTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
+      case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() ->
+          new PlaybackSessionError.SubtitleTrackNotExtractedError(
+              "This subtitle track isn't available. Choose another subtitle track.",
+              InputPath.of("subtitleTrackNumber"));
+      case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
+          new PlaybackSessionError.PlaybackStartupFailedError(
+              "The subtitle track can't change now. Keep watching, or try again later.");
+      case SubtitleTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.StartPositionOutOfRange()) ->
+          new CreateStreamSessionError.StartPositionOutOfRangeError(
+              "The subtitle track can't start at that point. Choose the subtitle track again.",
+              InputPath.of("positionSeconds"));
+      case SubtitleTrackSwitchRejection.StreamSessionRefused(var refusal) ->
+          createSessionError(refusal);
+    };
+  }
+
+  private SwitchPlaybackSubtitleTrackPayload invalidSubtitleSwitchId(String field) {
+    return MutationPayloads.inputError(
+        invalidPlaybackId(field), SwitchPlaybackSubtitleTrackPayload::new);
   }
 
   private SwitchPlaybackAudioTrackPayload invalidSwitchId(String field) {

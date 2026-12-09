@@ -30,7 +30,7 @@ interface StreamSession {
     stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
     time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
     until then. A stream session that started with a stored extraction keeps it (ADR 0112), and each type
-    says what it lists then.
+    says what it lists then. The mutation switchPlaybackSubtitleTrack starts the replacement.
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
 }

@@ -62,7 +62,8 @@ extend type Subscription {
     the playback session ends.
 
     A client that opens its socket after the extraction finished missed the delivery. To build current state,
-    subscribe first, then query playbackSession and read replacementSubtitleTracks.
+    subscribe first, then query playbackSession and read replacementSubtitleTracks. To play the tracks, call
+    switchPlaybackSubtitleTrack.
     """
     playbackSubtitleExtractionFinished(playbackSessionId: ID!): PlaybackSession
 }
@@ -389,6 +390,8 @@ enum PlaybackFormatChange {
     DOLBY_VISION_STRIPPED
     "The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays."
     AUDIO_TRACK_SWITCHED
+    "The viewer switched subtitle tracks and the server rules out direct play and the HLS copy. An encode plays."
+    SUBTITLE_TRACK_SWITCHED
 }
 
 union PlaybackFormatAttempt = PendingPlaybackFormatAttempt | ReadyPlaybackFormatAttempt | FailedPlaybackFormatAttempt
@@ -473,6 +476,32 @@ union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedErro
 
 "The file has no audio track at the position that the input names."
 type AudioTrackNotInFileError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+input SwitchPlaybackSubtitleTrackInput {
+    playbackSessionId: ID!
+    "The stream session that plays now."
+    streamSessionId: ID!
+    """
+    The subtitle track that the viewer chose: its number, as ReplacementSubtitleTrack.number counts. Null lets
+    the Profile's preferences choose the starting subtitle rendition, as at the start of a playback session.
+    """
+    subtitleTrackNumber: Int
+    "Where the viewer watches now, in seconds from the start of the media. The new stream session starts there."
+    positionSeconds: Float!
+}
+
+type SwitchPlaybackSubtitleTrackPayload {
+    playbackSession: PlaybackSession
+    userErrors: [SwitchPlaybackSubtitleTrackError!]!
+}
+
+union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+
+"The media file's stored subtitle extraction has no text track with the number that the input names."
+type SubtitleTrackNotExtractedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
