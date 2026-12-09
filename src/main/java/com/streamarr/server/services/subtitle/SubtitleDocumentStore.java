@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -73,6 +74,14 @@ public class SubtitleDocumentStore {
     } catch (IOException e) {
       throw new UncheckedIOException("Failed to open " + file + " of " + folder, e);
     }
+  }
+
+  /**
+   * Opens the attempt's file for reads at any position, or answers empty when the attempt's folder
+   * holds no such file. The caller closes the channel.
+   */
+  public Optional<FileChannel> openFile(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+    return Optional.empty();
   }
 
   /**

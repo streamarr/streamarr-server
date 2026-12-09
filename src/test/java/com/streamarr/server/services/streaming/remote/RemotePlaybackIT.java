@@ -51,6 +51,7 @@ import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
 import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.SegmentPublication;
+import com.streamarr.server.services.streaming.SubtitleLayerFiles;
 import com.streamarr.server.services.streaming.SubtitleSegments;
 import com.streamarr.server.services.streaming.TranscodeDecisionRequest;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
@@ -711,6 +712,10 @@ class RemotePlaybackIT {
     var authorizationService =
         new FakeAuthorizationService(() -> identity(configuration.streamSessionId()), "it-token");
     var directPlayMetrics = new DirectPlayMetrics(new SimpleMeterRegistry());
+    var subtitleDocuments =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(tempDir.resolve("subtitles").toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     var controller =
         new StreamController(
             streamingService,
@@ -722,12 +727,8 @@ class RemotePlaybackIT {
                 new RemoteTranscodeProperties(UUID.randomUUID(), "/media"),
                 directPlayMetrics),
             directPlayMetrics,
-            new SubtitleSegments(
-                new SubtitleDocumentStore(
-                    new SubtitleProperties(
-                        tempDir.resolve("subtitles").toString(), Duration.ofHours(1)),
-                    new FakeServerSettingsRepository()),
-                properties));
+            new SubtitleSegments(subtitleDocuments, properties),
+            new SubtitleLayerFiles(streamingService, subtitleDocuments));
     return new PlaybackRig(controller, session);
   }
 

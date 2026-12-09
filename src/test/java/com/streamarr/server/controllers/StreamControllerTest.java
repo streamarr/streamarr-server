@@ -16,11 +16,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
+import com.streamarr.server.domain.subtitle.SubtitleFont;
+import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
@@ -41,6 +46,7 @@ import com.streamarr.server.services.streaming.HlsPlaylistService;
 import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
+import com.streamarr.server.services.streaming.SubtitleLayerFiles;
 import com.streamarr.server.services.streaming.SubtitleSegments;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
@@ -51,6 +57,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,6 +67,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -71,12 +79,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
@@ -92,6 +102,15 @@ class StreamControllerTest {
   private static final String SPOOFED_PARAM = "spoofed<script>-param";
   // Bytes outside ASCII cannot match a multipart answer's part headers.
   private static final byte[] SEGMENT_BYTES = {(byte) 0xA1, (byte) 0xB2, (byte) 0xC3, (byte) 0xD4};
+  private static final int ASS_TRACK = 0;
+  private static final int SUBRIP_TRACK = 1;
+  private static final int FONT_STREAM = 7;
+  // CRLF line ends and text outside ASCII, which an original document must keep as written.
+  private static final String ASS_DOCUMENT = "[Script Info]\r\nTitle: Café at Noon\r\n";
+  private static final String SUBRIP_DOCUMENT =
+      "1\n00:00:01,000 --> 00:00:02,000\nBonjour à tous\n";
+  // Bytes that are not UTF-8, which a text read would change.
+  private static final byte[] FONT_BYTES = {0x4F, 0x54, 0x54, 0x4F, (byte) 0xFF, (byte) 0xFE, 0x00};
 
   private MockMvc mockMvc;
   private final AtomicReference<UUID> boundStreamSession = new AtomicReference<>(SESSION_ID);
@@ -108,6 +127,7 @@ class StreamControllerTest {
   @TempDir private Path mediaRoot;
   @TempDir private Path subtitleRoot;
   private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
+  private RememberingDocumentStore layerFileStore;
 
   @BeforeEach
   void setUp() {
@@ -126,6 +146,9 @@ class StreamControllerTest {
     boundStreamSession.set(SESSION_ID);
     meterRegistry = new SimpleMeterRegistry();
     directPlayMetrics = new DirectPlayMetrics(meterRegistry);
+    layerFileStore =
+        new RememberingDocumentStore(
+            new SubtitleProperties(subtitleRoot.toString(), Duration.ofHours(1)), serverSettings);
     controller =
         new StreamController(
             streamingService,
@@ -134,7 +157,8 @@ class StreamControllerTest {
             new FakeAuthorizationService(this::boundIdentity, VALIDATED_TOKEN),
             directPlaySources(),
             directPlayMetrics,
-            subtitleSegments());
+            subtitleSegments(),
+            new SubtitleLayerFiles(streamingService, layerFileStore));
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 
@@ -242,7 +266,9 @@ class StreamControllerTest {
         "segment0.m4s",
         "init.mp4",
         "subtitles/0/stream.m3u8",
-        "subtitles/0/segment0.vtt"
+        "subtitles/0/segment0.vtt",
+        "subtitles/0/original",
+        "fonts/7"
       })
   @DisplayName("Should reject stream request when token is bound to another stream session")
   void shouldRejectStreamRequestWhenTokenIsBoundToAnotherStreamSession(String path) {
@@ -267,7 +293,9 @@ class StreamControllerTest {
         "720p/init.mp4",
         "720p/segment0.m4s",
         "subtitles/0/stream.m3u8",
-        "subtitles/0/segment0.vtt"
+        "subtitles/0/segment0.vtt",
+        "subtitles/0/original",
+        "fonts/7"
       })
   @DisplayName("Should return 404 when session not found")
   void shouldReturn404WhenSessionNotFound(String path) throws Exception {
@@ -633,6 +661,253 @@ class StreamControllerTest {
         .name(new RenditionName("French", Set.of()))
         .languageTag(Optional.of("fr"))
         .build();
+  }
+
+  @ParameterizedTest(name = "{0} session, track {1} as {2}")
+  @CsvSource({
+    "HLS, 0, text/x-ssa; charset=utf-8",
+    "HLS, 1, application/x-subrip; charset=utf-8",
+    "DIRECT_PLAY, 0, text/x-ssa; charset=utf-8",
+    "DIRECT_PLAY, 1, application/x-subrip; charset=utf-8"
+  })
+  @DisplayName(
+      "Should serve a track's original document as UTF-8 text of its format when the stream"
+          + " session serves it")
+  void shouldServeATracksOriginalDocumentAsUtf8TextOfItsFormatWhenTheStreamSessionServesIt(
+      StreamDelivery delivery, int trackNumber, String mediaType) throws Exception {
+    startSessionServingOriginalsAndAFont(delivery, Optional.of("font/otf"));
+
+    var answer =
+        mockMvc
+            .perform(
+                get(
+                        "/api/stream/{sessionId}/subtitles/{trackNumber}/original",
+                        SESSION_ID,
+                        trackNumber)
+                    .param("t", "unit-token"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+
+    assertThat(MediaType.parseMediaType(answer.getContentType()))
+        .isEqualTo(MediaType.parseMediaType(mediaType));
+    assertThat(answer.getContentAsString(StandardCharsets.UTF_8))
+        .isEqualTo(List.of(ASS_DOCUMENT, SUBRIP_DOCUMENT).get(trackNumber));
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should serve a font byte for byte with its length when the stream session serves the font")
+  void shouldServeAFontByteForByteWithItsLengthWhenTheStreamSessionServesTheFont(
+      StreamDelivery delivery) throws Exception {
+    startSessionServingOriginalsAndAFont(delivery, Optional.of("font/otf"));
+
+    var answer =
+        mockMvc.perform(fontRequest()).andExpect(status().isOk()).andReturn().getResponse();
+
+    assertThat(answer.getContentType()).isEqualTo("font/otf");
+    assertThat(answer.getContentAsByteArray()).isEqualTo(FONT_BYTES);
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_LENGTH))
+        .isEqualTo(String.valueOf(FONT_BYTES.length));
+  }
+
+  @ParameterizedTest(name = "[{0}] answers {1}")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "font/ttf | font/ttf",
+        "FONT/OTF | font/otf",
+        "font/collection | font/collection",
+        "application/x-truetype-font | application/x-truetype-font",
+        "application/vnd.ms-opentype | application/vnd.ms-opentype",
+        "font/otf; charset=utf-8 | font/otf",
+        " | application/octet-stream",
+        "text/html | application/octet-stream",
+        "font/example+xml | application/octet-stream",
+        "image/svg+xml | application/octet-stream",
+        "not a media type | application/octet-stream"
+      })
+  @DisplayName(
+      "Should answer a font with the media type that the media file states only when that type"
+          + " names a font")
+  void shouldAnswerAFontWithTheMediaTypeThatTheMediaFileStatesOnlyWhenThatTypeNamesAFont(
+      String stated, String answered) throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.ofNullable(stated));
+
+    var answer =
+        mockMvc.perform(fontRequest()).andExpect(status().isOk()).andReturn().getResponse();
+
+    assertThat(answer.getContentType()).isEqualTo(answered);
+    assertThat(answer.getContentAsByteArray()).isEqualTo(FONT_BYTES);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("fontAnswers")
+  @DisplayName(
+      "Should serve each requested range of a font and close the font when its answer ends")
+  void shouldServeEachRequestedRangeOfAFontAndCloseTheFontWhenItsAnswerEnds(RangeAnswer expected)
+      throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.DIRECT_PLAY, Optional.of("font/otf"));
+    var request = fontRequest();
+    if (expected.range() != null) {
+      request.header(HttpHeaders.RANGE, expected.range());
+    }
+
+    var answer = mockMvc.perform(request).andReturn().getResponse();
+
+    assertThat(answer.getStatus()).isEqualTo(expected.status());
+    assertThat(expected.servedRanges())
+        .allSatisfy(served -> assertThat(answer.getContentAsByteArray()).containsSequence(served));
+    assertThat(layerFileStore.openedFiles()).isNotEmpty().noneMatch(FileChannel::isOpen);
+  }
+
+  private static Stream<RangeAnswer> fontAnswers() {
+    return Stream.of(
+        RangeAnswer.builder().status(200).servedRanges(List.of(FONT_BYTES)).build(),
+        RangeAnswer.builder()
+            .range("bytes=4-5")
+            .status(206)
+            .servedRanges(List.of(new byte[] {(byte) 0xFF, (byte) 0xFE}))
+            .build(),
+        RangeAnswer.builder()
+            .range("bytes=0-0,5-6")
+            .status(206)
+            .servedRanges(List.of(new byte[] {0x4F}, new byte[] {(byte) 0xFE, 0x00}))
+            .build(),
+        RangeAnswer.builder().range("bytes=7-").status(416).servedRanges(List.of()).build());
+  }
+
+  @Test
+  @DisplayName("Should answer 416 with the font's length and no body when the range starts past it")
+  void shouldAnswer416WithTheFontsLengthAndNoBodyWhenTheRangeStartsPastIt() throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
+
+    var answer =
+        mockMvc
+            .perform(fontRequest().header(HttpHeaders.RANGE, "bytes=7-"))
+            .andExpect(status().isRequestedRangeNotSatisfiable())
+            .andReturn()
+            .getResponse();
+
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_RANGE)).isEqualTo("bytes */7");
+    assertThat(answer.getContentAsByteArray()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0} session, {1}")
+  @CsvSource({
+    "HLS, subtitles/2/original",
+    "HLS, subtitles/9/original",
+    "HLS, fonts/8",
+    "HLS, fonts/9",
+    "HLS, fonts/seven",
+    "DIRECT_PLAY, subtitles/2/original",
+    "DIRECT_PLAY, subtitles/9/original",
+    "DIRECT_PLAY, fonts/8",
+    "DIRECT_PLAY, fonts/9",
+    "DIRECT_PLAY, fonts/seven"
+  })
+  @DisplayName(
+      "Should return 404 when the stream session serves no original document of the track or no"
+          + " font at the attachment index")
+  void shouldReturn404WhenTheSessionServesNoOriginalDocumentOfTheTrackOrNoFontAtTheIndex(
+      StreamDelivery delivery, String path) throws Exception {
+    startSessionServingOriginalsAndAFont(delivery, Optional.of("font/otf"));
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .andExpect(status().isNotFound());
+  }
+
+  @ParameterizedTest(name = "{0} session, {1}")
+  @CsvSource({
+    "HLS, subtitles/0/original",
+    "HLS, fonts/7",
+    "DIRECT_PLAY, subtitles/0/original",
+    "DIRECT_PLAY, fonts/7"
+  })
+  @DisplayName(
+      "Should return 404 for an original document and a font when the stream session names no"
+          + " subtitle extraction attempt")
+  void shouldReturn404ForAnOriginalDocumentAndAFontWhenTheSessionNamesNoExtractionAttempt(
+      StreamDelivery delivery, String path) throws Exception {
+    streamingService.setSession(sessionBuilderOf(delivery).sessionId(SESSION_ID).build());
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
+        .andExpect(status().isNotFound());
+  }
+
+  private static MockHttpServletRequestBuilder fontRequest() {
+    return get("/api/stream/{sessionId}/fonts/{attachmentIndex}", SESSION_ID, FONT_STREAM)
+        .param("t", "unit-token");
+  }
+
+  // The session's attempt wrote an ASS original document for track 0 and a SubRip one for track 1.
+  // Track 2 has none. Attachment stream 7 is a font with this stated media type; font 8 failed.
+  private void startSessionServingOriginalsAndAFont(
+      StreamDelivery delivery, Optional<String> fontMediaType) {
+    var attemptId = UUID.randomUUID();
+    var tracks =
+        List.of(
+            textTrack(ASS_TRACK, Optional.of(OriginalDocumentFormat.ASS)),
+            textTrack(SUBRIP_TRACK, Optional.of(OriginalDocumentFormat.SUBRIP)),
+            textTrack(2, Optional.empty()));
+    var fonts =
+        List.of(
+            SubtitleFont.builder()
+                .streamIndex(FONT_STREAM)
+                .fileName(Optional.of("Example Serif Bold.otf"))
+                .mediaType(fontMediaType)
+                .outcome(new SubtitleFontOutcome.Delivered(FONT_BYTES.length))
+                .build(),
+            SubtitleFont.builder()
+                .streamIndex(8)
+                .outcome(new SubtitleFontOutcome.Failed(SubtitleFontFailureReason.UNREADABLE))
+                .build());
+    var session =
+        sessionBuilderOf(delivery)
+            .sessionId(SESSION_ID)
+            .subtitles(StreamSessionSubtitles.of(attemptId, tracks).withFonts(fonts))
+            .build();
+    var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
+    writeAttemptFile(
+        folder,
+        new SubtitleAttemptFile.OriginalDocument(ASS_TRACK, OriginalDocumentFormat.ASS),
+        ASS_DOCUMENT.getBytes(StandardCharsets.UTF_8));
+    writeAttemptFile(
+        folder,
+        new SubtitleAttemptFile.OriginalDocument(SUBRIP_TRACK, OriginalDocumentFormat.SUBRIP),
+        SUBRIP_DOCUMENT.getBytes(StandardCharsets.UTF_8));
+    writeAttemptFile(folder, new SubtitleAttemptFile.Font(FONT_STREAM), FONT_BYTES);
+    writeAttemptFile(folder, new SubtitleAttemptFile.Font(8), new byte[] {1});
+    streamingService.setSession(session);
+  }
+
+  private static StreamSession.StreamSessionBuilder sessionBuilderOf(StreamDelivery delivery) {
+    return switch (delivery) {
+      case HLS -> defaultSessionBuilder();
+      case DIRECT_PLAY -> directPlaySessionBuilder();
+    };
+  }
+
+  private static SubtitleRendition textTrack(
+      int trackNumber, Optional<OriginalDocumentFormat> originalDocument) {
+    return SubtitleRendition.builder()
+        .trackNumber(trackNumber)
+        .name(new RenditionName("Track " + trackNumber, Set.of()))
+        .originalDocument(originalDocument)
+        .languageTag(Optional.empty())
+        .build();
+  }
+
+  private void writeAttemptFile(
+      SubtitleAttemptFolder folder, SubtitleAttemptFile file, byte[] bytes) {
+    try (var output = layerFileStore.create(folder, file)) {
+      output.write(bytes);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   @Test
@@ -1086,12 +1361,35 @@ class StreamControllerTest {
                 new FakeAuthorizationService(this::boundIdentity, VALIDATED_TOKEN),
                 directPlaySources(),
                 directPlayMetrics,
-                subtitleSegments()))
+                subtitleSegments(),
+                new SubtitleLayerFiles(streamingService, layerFileStore)))
         .build();
   }
 
   private AuthenticatedIdentity boundIdentity() {
     return defaultIdentityBuilder().streamSessionId(boundStreamSession.get()).build();
+  }
+
+  /** A subtitle document store that remembers each file that it opened for a subtitle layer. */
+  private static final class RememberingDocumentStore extends SubtitleDocumentStore {
+
+    private final List<FileChannel> opened = new CopyOnWriteArrayList<>();
+
+    private RememberingDocumentStore(
+        SubtitleProperties properties, FakeServerSettingsRepository serverSettings) {
+      super(properties, serverSettings);
+    }
+
+    private List<FileChannel> openedFiles() {
+      return List.copyOf(opened);
+    }
+
+    @Override
+    public Optional<FileChannel> openFile(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+      var channel = super.openFile(folder, file);
+      channel.ifPresent(opened::add);
+      return channel;
+    }
   }
 
   /** Opens segments through a local segment store and counts the ones not closed yet. */
