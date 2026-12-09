@@ -680,9 +680,7 @@ public class HlsStreamingService implements StreamingService {
                     AudioTrackChannels.of(decisionRequest.source()),
                     declaration))
             .build();
-    var ladder = qualityLadderService.generateVariants(request);
-    return new QualityLadder(
-        MultivariantPlaylistOrder.of(ladder.variants(), ladder.audio().bitrate()), ladder.audio());
+    return qualityLadderService.generateVariants(request).inPlaylistOrder();
   }
 
   // An encode that Original reaches plays Auto's ladder (ADR 0052).
