@@ -38,6 +38,8 @@ import org.junit.jupiter.api.io.TempDir;
 class SubtitleAttemptFolderSweeperTest {
 
   private static final Duration ATTEMPT_TIMEOUT = Duration.ofHours(6);
+  private static final Duration LESS_THAN_AN_HOUR_PAST_THE_TIMEOUT =
+      ATTEMPT_TIMEOUT.plus(Duration.ofMinutes(59));
   private static final Duration LONG_AGO = Duration.ofDays(2);
   private static final String OPEN = "rwx------";
   private static final String UNWRITABLE = "r-x------";
@@ -151,10 +153,11 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
-      "Should keep an attempt's folder when its last write is no older than the attempt timeout")
-  void shouldKeepAnAttemptsFolderWhenItsLastWriteIsNoOlderThanTheAttemptTimeout()
+      "Should keep an attempt's folder when its last write is less than an hour past the attempt"
+          + " timeout")
+  void shouldKeepAnAttemptsFolderWhenItsLastWriteIsLessThanAnHourPastTheAttemptTimeout()
       throws IOException {
-    var running = writtenAttempt(UUID.randomUUID(), ATTEMPT_TIMEOUT);
+    var running = writtenAttempt(UUID.randomUUID(), LESS_THAN_AN_HOUR_PAST_THE_TIMEOUT);
     var sweeper = newSweeper();
 
     sweeper.sweep();
@@ -217,11 +220,11 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
-      "Should keep an empty media file folder when its last write is no older than the attempt"
-          + " timeout")
-  void shouldKeepAnEmptyMediaFileFolderWhenItsLastWriteIsNoOlderThanTheAttemptTimeout()
+      "Should keep an empty media file folder when its last write is less than an hour past the"
+          + " attempt timeout")
+  void shouldKeepAnEmptyMediaFileFolderWhenItsLastWriteIsLessThanAnHourPastTheAttemptTimeout()
       throws IOException {
-    var starting = mediaFileFolderWritten(ATTEMPT_TIMEOUT);
+    var starting = mediaFileFolderWritten(LESS_THAN_AN_HOUR_PAST_THE_TIMEOUT);
 
     newSweeper().sweep();
 
