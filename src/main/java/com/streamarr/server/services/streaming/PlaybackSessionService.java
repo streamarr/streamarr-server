@@ -15,6 +15,7 @@ import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineR
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
+import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
@@ -1297,6 +1298,66 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onRequestedVariantChanged(@NonNull RequestedVariantChangedEvent event) {
     announceProducedRangeMayHaveMoved(event.streamSessionId());
+  }
+
+  /**
+   * The client fetched an audio rendition of another track (ADR 0043): the playback details (#751)
+   * show that track's audio until the client fetches another track's audio rendition.
+   */
+  @EventListener
+  public void onFetchedAudioTrackChanged(@NonNull FetchedAudioTrackChangedEvent event) {
+    var playback = streamOwners.get(event.streamSessionId());
+    if (playback == null) {
+      return;
+    }
+
+    var replaced = locked(playback, () -> replaceDecisionForFetchedTrack(playback, event));
+    if (replaced) {
+      changed(playback);
+    }
+  }
+
+  // A decision that already shows the fetched track stays as it is, so fetching the same track
+  // twice announces the change once.
+  private boolean replaceDecisionForFetchedTrack(
+      PlaybackSession playback, FetchedAudioTrackChangedEvent event) {
+    if (!owns(playback)) {
+      return false;
+    }
+
+    var position = positionOfDecision(playback, event.streamSessionId());
+    if (position.isEmpty()) {
+      return false;
+    }
+
+    var index = position.getAsInt();
+    var current = playback.decisions.get(index);
+    var fetched =
+        readyAttemptOf(playback, event.streamSessionId())
+            .flatMap(session -> current.withFetchedAudioTrack(session, event.streamIndex()));
+    if (fetched.isEmpty() || fetched.get().equals(current)) {
+      return false;
+    }
+
+    playback.decisions.set(index, fetched.get());
+    return true;
+  }
+
+  private static OptionalInt positionOfDecision(PlaybackSession playback, UUID streamSessionId) {
+    for (var position = 0; position < playback.decisions.size(); position++) {
+      if (playback.decisions.get(position).streamSessionId().equals(streamSessionId)) {
+        return OptionalInt.of(position);
+      }
+    }
+
+    return OptionalInt.empty();
+  }
+
+  private static Optional<StreamSession> readyAttemptOf(
+      PlaybackSession playback, UUID streamSessionId) {
+    return playback.readyAttempts.stream()
+        .filter(session -> session.getSessionId().equals(streamSessionId))
+        .findFirst();
   }
 
   private void announceProducedRangeMayHaveMoved(UUID streamSessionId) {

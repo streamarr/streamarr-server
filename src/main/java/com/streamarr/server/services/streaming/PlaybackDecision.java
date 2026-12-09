@@ -1,12 +1,13 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
-import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -32,7 +33,7 @@ import lombok.NonNull;
  * from its source (#751). {@code formatAttempt} counts from 1, and direct play has no {@code
  * videoCapabilityEntryRefusals}, as it checks no HLS entry (#396).
  */
-@Builder
+@Builder(toBuilder = true)
 public record PlaybackDecision(
     int formatAttempt,
     @NonNull UUID streamSessionId,
@@ -68,10 +69,75 @@ public record PlaybackDecision(
         .formatAttempt(formatAttempt)
         .streamSessionId(session.getSessionId())
         .video(video(source, decision, session.getVariants()))
-        .audio(audio(source, decision.audioDecision()))
+        .audio(defaultTrackDelivery(source, decision))
         .reasons(Stream.concat(cause.stream(), decision.reasons().stream()).toList())
         .videoCapabilityEntryRefusals(decision.videoCapabilityEntryRefusals())
         .build();
+  }
+
+  // This decision with the audio rendition the client last fetched as its audio track (ADR 0043).
+  // A direct-play session holds no transcode decision, so its delivery is checked first.
+  Optional<PlaybackDecision> withFetchedAudioTrack(
+      @NonNull StreamSession session, int streamIndex) {
+    if (session.getDelivery() != StreamDelivery.HLS) {
+      return Optional.empty();
+    }
+
+    var source = session.getMediaProbe();
+    var decision = session.getTranscodeDecision();
+    return switch (decision.audioDelivery()) {
+      case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
+      case SessionAudioDelivery.Renditions renditions
+          when renditions.defaultTrackStreamIndex() == streamIndex ->
+          Optional.of(toBuilder().audio(defaultTrackDelivery(source, decision)).build());
+      case SessionAudioDelivery.Renditions renditions ->
+          fetchedAudio(renditions, source, streamIndex)
+              .map(delivery -> toBuilder().audio(Optional.of(delivery)).build());
+    };
+  }
+
+  // Fetching the default track again restores exactly the audio that the decision started with.
+  private static Optional<TrackDelivery<AudioFormat>> defaultTrackDelivery(
+      MediaProbe source, TranscodeDecision decision) {
+    return audio(source, decision.audioDecision());
+  }
+
+  private static Optional<TrackDelivery<AudioFormat>> fetchedAudio(
+      SessionAudioDelivery.Renditions renditions, MediaProbe source, int streamIndex) {
+    var rendition = renditionAt(renditions, streamIndex);
+    if (rendition.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return audioTrackAt(source, streamIndex)
+        .flatMap(PlaybackDecision::trackSource)
+        .flatMap(track -> audioDelivery(track, rendition.get().decision()));
+  }
+
+  // A replacement audio track and an unknown index hold no audio rendition.
+  private static Optional<AudioRendition> renditionAt(
+      SessionAudioDelivery.Renditions renditions, int streamIndex) {
+    return renditions.renditions().stream()
+        .filter(rendition -> rendition.streamIndex() == streamIndex)
+        .findFirst();
+  }
+
+  private static Optional<StreamInfo> audioTrackAt(MediaProbe source, int streamIndex) {
+    return source.audioStreams().stream()
+        .filter(stream -> stream.index() == streamIndex)
+        .findFirst();
+  }
+
+  private static Optional<AudioFormat> trackSource(StreamInfo stream) {
+    return stream
+        .codec()
+        .map(
+            codec ->
+                AudioFormat.builder()
+                    .codec(codec)
+                    .channels(knownChannels(stream.channels()))
+                    .bitrate(stream.bitrate())
+                    .build());
   }
 
   // A direct-play stream session sends the source file as it is, so each output is its source.
@@ -102,14 +168,13 @@ public record PlaybackDecision(
     return Optional.of(
         AudioFormat.builder()
             .codec(source.audioCodec())
-            .channels(sourceChannels(source))
+            .channels(knownChannels(source.audioChannels()))
             .bitrate(source.audioBitrate())
             .build());
   }
 
   // A probe that reports zero channels knows no more than one that reports none.
-  private static OptionalInt sourceChannels(MediaProbe source) {
-    var channels = source.audioChannels();
+  private static OptionalInt knownChannels(OptionalInt channels) {
     if (channels.isPresent() && channels.getAsInt() <= 0) {
       return OptionalInt.empty();
     }
@@ -213,27 +278,26 @@ public record PlaybackDecision(
 
   private static Optional<TrackDelivery<AudioFormat>> audio(
       MediaProbe source, AudioDecision decision) {
-    if (decision.mode() == AudioMode.NONE || source.audioCodec() == null) {
-      return Optional.empty();
-    }
+    return audioSource(source).flatMap(format -> audioDelivery(format, decision));
+  }
 
-    var sourceFormat =
-        AudioFormat.builder()
-            .codec(source.audioCodec())
-            .channels(sourceChannels(source))
-            .bitrate(source.audioBitrate())
-            .build();
-    // A copy delivers the source's audio as it is; the decision's channels and bitrate only plan.
-    if (decision.mode() == AudioMode.COPY) {
-      return Optional.of(new TrackDelivery<>(PlaybackDelivery.COPY, sourceFormat, sourceFormat));
-    }
+  // A copy delivers the source's audio as it is; the decision's channels and bitrate only plan.
+  private static Optional<TrackDelivery<AudioFormat>> audioDelivery(
+      AudioFormat source, AudioDecision decision) {
+    return switch (decision.mode()) {
+      case NONE -> Optional.empty();
+      case COPY -> Optional.of(new TrackDelivery<>(PlaybackDelivery.COPY, source, source));
+      case TRANSCODE ->
+          Optional.of(
+              new TrackDelivery<>(PlaybackDelivery.ENCODE, source, encodedOutput(decision)));
+    };
+  }
 
-    var output =
-        AudioFormat.builder()
-            .codec(decision.codec())
-            .channels(OptionalInt.of(decision.channels()))
-            .bitrate(OptionalLong.of(decision.bitrate()))
-            .build();
-    return Optional.of(new TrackDelivery<>(PlaybackDelivery.ENCODE, sourceFormat, output));
+  private static AudioFormat encodedOutput(AudioDecision decision) {
+    return AudioFormat.builder()
+        .codec(decision.codec())
+        .channels(OptionalInt.of(decision.channels()))
+        .bitrate(OptionalLong.of(decision.bitrate()))
+        .build();
   }
 }
