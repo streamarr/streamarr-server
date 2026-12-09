@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.RenditionCharacteristic;
+import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoEncodeDecision;
@@ -60,7 +61,7 @@ public class HlsPlaylistService {
 
     appendStart(sb, session);
     if (hasAudio) {
-      appendAudioRendition(sb, audio.channels());
+      appendAudioRendition(sb, session);
     }
     appendSubtitleRenditions(sb, session.getSubtitles().renditions(), token);
 
@@ -186,14 +187,22 @@ public class HlsPlaylistService {
         .allMatch(variant -> isKeyframeVerified(session, variant.label()));
   }
 
-  private void appendAudioRendition(StringBuilder sb, int audioChannels) {
+  private void appendAudioRendition(StringBuilder sb, StreamSession session) {
+    var channels = session.getTranscodeDecision().audioDecision().channels();
     sb.append("#EXT-X-MEDIA:");
     sb.append("TYPE=AUDIO");
     sb.append(",GROUP-ID=\"").append(AUDIO_GROUP_ID).append("\"");
     sb.append(",NAME=\"Audio\"");
+    appendLanguage(
+        sb,
+        session
+            .getMediaProbe()
+            .sessionAudioStream()
+            .flatMap(RenditionLanguage::of)
+            .map(RenditionLanguage::tag));
     sb.append(",DEFAULT=YES");
     sb.append(",AUTOSELECT=YES");
-    sb.append(",CHANNELS=\"").append(audioChannels).append("\"");
+    sb.append(",CHANNELS=\"").append(channels).append("\"");
     sb.append("\n");
   }
 

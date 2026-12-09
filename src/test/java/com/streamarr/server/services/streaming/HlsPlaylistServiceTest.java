@@ -1610,6 +1610,62 @@ class HlsPlaylistServiceTest {
     }
 
     @Test
+    @DisplayName("Should carry the audio track's language when the session's audio track names one")
+    void shouldCarryTheAudioTracksLanguageWhenTheSessionsAudioTrackNamesOne() {
+      var session =
+          sessionPlaying(probeListing(audioTrack(1).language(Optional.of("eng")).build()));
+
+      var playlist = service.generateMultivariantPlaylist(session, "test-token");
+
+      assertThat(playlist)
+          .contains(
+              "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",LANGUAGE=\"en\","
+                  + "DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\"");
+    }
+
+    @Test
+    @DisplayName("Should write no language when the session's audio track names none")
+    void shouldWriteNoLanguageWhenTheSessionsAudioTrackNamesNone() {
+      var session = sessionPlaying(probeListing(audioTrack(1).build()));
+
+      var playlist = service.generateMultivariantPlaylist(session, "test-token");
+
+      assertThat(audioRenditionLines(playlist))
+          .singleElement()
+          .asString()
+          .doesNotContain("LANGUAGE");
+    }
+
+    @Test
+    @DisplayName("Should write no language when the session's audio track names an unknown one")
+    void shouldWriteNoLanguageWhenTheSessionsAudioTrackNamesAnUnknownOne() {
+      var session =
+          sessionPlaying(probeListing(audioTrack(1).language(Optional.of("und")).build()));
+
+      var playlist = service.generateMultivariantPlaylist(session, "test-token");
+
+      assertThat(audioRenditionLines(playlist))
+          .singleElement()
+          .asString()
+          .doesNotContain("LANGUAGE");
+    }
+
+    @Test
+    @DisplayName("Should carry the played track's language when the session plays a later track")
+    void shouldCarryThePlayedTracksLanguageWhenTheSessionPlaysALaterTrack() {
+      var english = audioTrack(1).language(Optional.of("eng")).build();
+      var spanish = audioTrack(2).language(Optional.of("spa")).build();
+      var probe = probeListing(english, spanish).withSessionAudioStream(spanish);
+
+      var playlist = service.generateMultivariantPlaylist(sessionPlaying(probe), "test-token");
+
+      assertThat(audioRenditionLines(playlist))
+          .singleElement()
+          .asString()
+          .contains("LANGUAGE=\"es\"");
+    }
+
+    @Test
     @DisplayName("Should include AUDIO group reference on STREAM-INF when audio exists")
     void shouldIncludeAudioGroupReferenceOnStreamInfWhenAudioExists() {
       var session = createSessionWithAudio(AudioDecision.stereoAac(), "h264");
@@ -1697,6 +1753,22 @@ class HlsPlaylistServiceTest {
       for (var line : streamInfLines) {
         assertThat(line).contains("AUDIO=\"audio\"");
       }
+    }
+
+    private static StreamInfo.StreamInfoBuilder audioTrack(int index) {
+      return ProbeFixture.audioStreamBuilder("aac").index(index);
+    }
+
+    private static MediaProbe probeListing(StreamInfo... audioTracks) {
+      return StreamSessionFixture.defaultProbeBuilder().streams(List.of(audioTracks)).build();
+    }
+
+    private static StreamSession sessionPlaying(MediaProbe probe) {
+      return StreamSessionFixture.defaultSessionBuilder().mediaProbe(probe).build();
+    }
+
+    private static List<String> audioRenditionLines(String playlist) {
+      return playlist.lines().filter(line -> line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO")).toList();
     }
   }
 
