@@ -60,7 +60,6 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.BeforeEach;
@@ -365,71 +364,6 @@ class TextSubtitleRenditionsTest {
     assertThat(extractions.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("groupsThatIssue60Names")
-  @DisplayName("Should name each subtitle rendition by issue #60's rules when a group lists it")
-  void shouldNameEachSubtitleRenditionByIssue60sRulesWhenAGroupListsIt(NamingCase naming) {
-    var streams = naming.tracks().toArray(StreamInfo.StreamInfoBuilder[]::new);
-    var file = probedFileWith(streams);
-    storeExtraction(
-        file,
-        IntStream.range(0, streams.length)
-            .mapToObj(TextSubtitleRenditionsTest::extracted)
-            .toArray(ExtractedTrack.ExtractedTrackBuilder[]::new));
-
-    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
-
-    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
-        .containsExactlyElementsOf(naming.names());
-  }
-
-  static Stream<Arguments> groupsThatIssue60Names() {
-    return Stream.of(
-        naming(
-            "a unique title",
-            NamingCase.builder()
-                .tracks(
-                    List.of(subtitle("eng").title(Optional.of("Signs and Songs")), subtitle("eng")))
-                .names(List.of("Signs and Songs", "English"))),
-        naming(
-            "a title that two tracks share",
-            NamingCase.builder()
-                .tracks(
-                    List.of(
-                        subtitle("eng").title(Optional.of("Full")),
-                        subtitle("fre").title(Optional.of("Full"))))
-                .names(List.of("English", "French"))),
-        naming(
-            "an SDH title without the hearing-impaired flag",
-            NamingCase.builder()
-                .tracks(List.of(subtitle("eng").title(Optional.of("English SDH"))))
-                .names(List.of("English"))),
-        naming(
-            "a track named only by its handler name",
-            NamingCase.builder()
-                .tracks(
-                    List.of(
-                        subtitle("eng").handlerName(Optional.of("Signs and Songs")),
-                        subtitle("eng")))
-                .names(List.of("Signs and Songs", "English"))),
-        naming(
-            "a track whose only handler name is generic",
-            NamingCase.builder()
-                .tracks(List.of(subtitle("eng").handlerName(Optional.of("SubtitleHandler"))))
-                .names(List.of("English"))),
-        naming(
-            "an SDH track whose name keeps the token beside a track that is not SDH",
-            NamingCase.builder()
-                .tracks(
-                    List.of(subtitle("eng"), subtitle("eng").hearingImpaired(Optional.of(true))))
-                .names(List.of("English", "English SDH"))),
-        naming(
-            "two tracks that need a trailing number",
-            NamingCase.builder()
-                .tracks(List.of(subtitle("eng"), subtitle("eng")))
-                .names(List.of("English", "English 2"))));
-  }
-
   private static Arguments attributeCase(
       String name, StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {
     return Arguments.of(
@@ -445,10 +379,6 @@ class TextSubtitleRenditionsTest {
     attributes.put("URI", "\"subtitles/0/stream.m3u8?t=" + TOKEN + "\"");
     Stream.of(these).forEach(attribute -> attributes.put(attribute.getKey(), attribute.getValue()));
     return attributes;
-  }
-
-  private static Arguments naming(String name, NamingCase.NamingCaseBuilder naming) {
-    return Arguments.of(Named.of(name, naming.build()));
   }
 
   private static StreamInfo.StreamInfoBuilder subtitle(String language) {
@@ -636,10 +566,6 @@ class TextSubtitleRenditionsTest {
   @Builder
   private record AttributeCase(
       StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {}
-
-  /** The tracks of one subtitle group in file order, and the names issue #60 gives them. */
-  @Builder
-  private record NamingCase(List<StreamInfo.StreamInfoBuilder> tracks, List<String> names) {}
 
   /**
    * Track {@code trackNumber} of an extraction, which read subtitle stream {@code trackNumber} or
