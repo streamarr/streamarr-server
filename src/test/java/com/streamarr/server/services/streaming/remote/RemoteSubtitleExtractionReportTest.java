@@ -127,44 +127,12 @@ class RemoteSubtitleExtractionReportTest {
 
       assertThat(running.end())
           .contains(
-              new SubtitleExtractionAttemptEnd.Reported(
-                  new SubtitleExtractionOutcome.Extracted(
-                      List.of(
-                          new SubtitleTrackResult(
-                              TRACKS.get(0),
-                              SubtitleTrackOutcome.Extracted.builder()
-                                  .cueCount(812)
-                                  .lostLines(
-                                      Map.of(
-                                          LostLineReason.NOT_UTF8, 3L,
-                                          LostLineReason.ASS_DRAWING, 12L))
-                                  .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
-                                  .build()),
-                          new SubtitleTrackResult(
-                              TRACKS.get(1),
-                              SubtitleTrackOutcome.Extracted.builder()
-                                  .cueCount(640)
-                                  .lostLines(Map.of(LostLineReason.OTHER, 2L))
-                                  .originalDocument(Optional.of(OriginalDocumentFormat.SUBRIP))
-                                  .build()),
-                          new SubtitleTrackResult(
-                              TRACKS.get(2),
-                              new SubtitleTrackOutcome.Failed(
-                                  SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC))),
-                      List.of(
-                          SubtitleFont.builder()
-                              .streamIndex(7)
-                              .fileName(Optional.of("Gandhi Sans Bold.otf"))
-                              .mediaType(Optional.of("font/otf"))
-                              .outcome(new SubtitleFontOutcome.Delivered(FONT_LENGTH_LIMIT_BYTES))
-                              .build(),
-                          SubtitleFont.builder()
-                              .streamIndex(9)
-                              .mediaType(Optional.of("font/ttf"))
-                              .outcome(
-                                  new SubtitleFontOutcome.Failed(
-                                      SubtitleFontFailureReason.TOO_LARGE))
-                              .build()))));
+              fullReportsEnd(
+                  SubtitleTrackOutcome.Extracted.builder()
+                      .cueCount(640)
+                      .lostLines(Map.of(LostLineReason.OTHER, 2L))
+                      .originalDocument(Optional.of(OriginalDocumentFormat.SUBRIP))
+                      .build()));
     }
   }
 
@@ -207,12 +175,7 @@ class RemoteSubtitleExtractionReportTest {
           .isEqualTo(
               ReportSubtitleExtractionAttemptResponse.newBuilder()
                   .setSubtitleExtractionAttemptId(running.attemptId())
-                  .setAcceptedLengthBytes(
-                      (long) ASS_TRACK_WEBVTT.size()
-                          + ASS_TRACK_ORIGINAL.size()
-                          + SUBRIP_TRACK_WEBVTT.size()
-                          + SUBRIP_TRACK_ORIGINAL.size()
-                          + FONT.size())
+                  .setAcceptedLengthBytes(fullReportsBytes(SUBRIP_TRACK_WEBVTT))
                   .build());
     }
   }
@@ -921,10 +884,16 @@ class RemoteSubtitleExtractionReportTest {
   // font that failed, and a result whose last track failed.
   private static CompletableFuture<ReportSubtitleExtractionAttemptResponse> sendFullReport(
       WorkerSubtitleReportCall call) {
+    return sendFullReport(call, SUBRIP_TRACK_WEBVTT);
+  }
+
+  // The full report, with the given WebVTT document for the request's second track.
+  private static CompletableFuture<ReportSubtitleExtractionAttemptResponse> sendFullReport(
+      WorkerSubtitleReportCall call, ByteString secondWebVtt) {
     return call.document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, ASS_TRACK_WEBVTT)
         .document(0, SUBTITLE_DOCUMENT_FORMAT_ASS, ASS_TRACK_ORIGINAL)
         .font(fontHeader(7).setFileName("Gandhi Sans Bold.otf").setMediaType("font/otf"), FONT)
-        .document(1, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, SUBRIP_TRACK_WEBVTT)
+        .document(1, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, secondWebVtt)
         .document(1, SUBTITLE_DOCUMENT_FORMAT_SUBRIP, SUBRIP_TRACK_ORIGINAL)
         .header(
             fontHeader(9)
@@ -984,6 +953,49 @@ class RemoteSubtitleExtractionReportTest {
     return new SubtitleExtractionAttemptEnd.Reported(
         new SubtitleExtractionOutcome.Extracted(
             List.of(new SubtitleTrackResult(track, outcome)), List.of()));
+  }
+
+  // The end of the full report's attempt, with the given outcome for the request's second track.
+  private static SubtitleExtractionAttemptEnd fullReportsEnd(SubtitleTrackOutcome secondTrack) {
+    return new SubtitleExtractionAttemptEnd.Reported(
+        new SubtitleExtractionOutcome.Extracted(
+            List.of(
+                new SubtitleTrackResult(
+                    TRACKS.get(0),
+                    SubtitleTrackOutcome.Extracted.builder()
+                        .cueCount(812)
+                        .lostLines(
+                            Map.of(
+                                LostLineReason.NOT_UTF8, 3L,
+                                LostLineReason.ASS_DRAWING, 12L))
+                        .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
+                        .build()),
+                new SubtitleTrackResult(TRACKS.get(1), secondTrack),
+                new SubtitleTrackResult(
+                    TRACKS.get(2),
+                    new SubtitleTrackOutcome.Failed(
+                        SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC))),
+            List.of(
+                SubtitleFont.builder()
+                    .streamIndex(7)
+                    .fileName(Optional.of("Gandhi Sans Bold.otf"))
+                    .mediaType(Optional.of("font/otf"))
+                    .outcome(new SubtitleFontOutcome.Delivered(FONT_LENGTH_LIMIT_BYTES))
+                    .build(),
+                SubtitleFont.builder()
+                    .streamIndex(9)
+                    .mediaType(Optional.of("font/ttf"))
+                    .outcome(new SubtitleFontOutcome.Failed(SubtitleFontFailureReason.TOO_LARGE))
+                    .build())));
+  }
+
+  // The bytes of the full report's documents and font, with the given second WebVTT document.
+  private static long fullReportsBytes(ByteString secondWebVtt) {
+    return (long) ASS_TRACK_WEBVTT.size()
+        + ASS_TRACK_ORIGINAL.size()
+        + secondWebVtt.size()
+        + SUBRIP_TRACK_ORIGINAL.size()
+        + FONT.size();
   }
 
   // Ends a report that extracts every track, so the rest of the report breaks no rule.
