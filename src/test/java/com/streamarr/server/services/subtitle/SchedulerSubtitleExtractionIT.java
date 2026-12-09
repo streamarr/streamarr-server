@@ -553,6 +553,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     scheduler = schedulerAnnouncingRemovals();
     scheduler.start();
     var watcherRequests = requestsCounted("watcher", "requested");
+    var before = completionRequestCounts();
 
     try (var requests = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection()) {
@@ -576,6 +577,8 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     }
 
     awaitCompletions(2);
+    awaitRequestsCounted("completion", "not_needed", before.notNeeded() + 1);
+    assertThat(requestsCounted("completion", "requested")).isEqualTo(before.requested() + 1);
     assertThat(extractor.attempts().getLast().inputs().tracks())
         .extracting(SubtitleExtractionTrack::source)
         .containsExactly(new SubtitleTrackSource.InFileStream(2));
