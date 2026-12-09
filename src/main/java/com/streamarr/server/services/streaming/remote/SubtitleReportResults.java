@@ -97,7 +97,8 @@ final class SubtitleReportResults {
       }
 
       trackResults.add(
-          new SubtitleTrackResult(tracks.get(position), outcome(reported.get(position), formats)));
+          new SubtitleTrackResult(
+              tracks.get(position), outcome(reported.get(position), documents, position)));
     }
 
     return new SubtitleReportVerdict.Kept(
@@ -151,9 +152,16 @@ final class SubtitleReportResults {
   // The domain and the worker contract both name a track's result SubtitleTrackResult.
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static SubtitleTrackOutcome outcome(
-      com.streamarr.transcode.v1.SubtitleTrackResult result, Set<SubtitleDocumentFormat> formats) {
+      com.streamarr.transcode.v1.SubtitleTrackResult result,
+      ReportedDocuments documents,
+      int position) {
+    // A document without the WEBVTT signature is no WebVTT document: its track failed to extract.
+    if (documents.lacksWebVttSignature(position)) {
+      return new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED);
+    }
+
     if (result.hasExtracted()) {
-      return extracted(result.getExtracted(), formats);
+      return extracted(result.getExtracted(), documents.formatsOf(position));
     }
 
     return new SubtitleTrackOutcome.Failed(trackFailure(result.getFailure()));

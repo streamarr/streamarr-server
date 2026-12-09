@@ -326,6 +326,51 @@ class RemoteSubtitleExtractionReportTest {
     }
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("webVttDocumentsWithoutTheSignature")
+  @DisplayName(
+      "Should end the track as failed when its WebVTT document does not open with the WEBVTT"
+          + " signature")
+  void shouldEndTheTrackAsFailedWhenItsWebVttDocumentDoesNotOpenWithTheWebVttSignature(
+      List<ByteString> chunks) throws Exception {
+    var track = TRACKS.getFirst();
+    try (var running = runningAttempt(List.of(track))) {
+      reportOneExtractedTrack(running.report(), chunks);
+
+      assertThat(running.end())
+          .contains(
+              reportedTrack(
+                  track,
+                  new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)));
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("webVttDocumentsWithTheSignature")
+  @DisplayName(
+      "Should end the track as extracted when its WebVTT document opens with the WEBVTT signature")
+  void shouldEndTheTrackAsExtractedWhenItsWebVttDocumentOpensWithTheWebVttSignature(
+      List<ByteString> chunks) throws Exception {
+    var track = TRACKS.getFirst();
+    try (var running = runningAttempt(List.of(track))) {
+      reportOneExtractedTrack(running.report(), chunks);
+
+      assertThat(running.end())
+          .contains(
+              reportedTrack(
+                  track,
+                  SubtitleTrackOutcome.Extracted.builder()
+                      .cueCount(1)
+                      .lostLines(
+                          Map.of(
+                              LostLineReason.NOT_UTF8, 0L,
+                              LostLineReason.ASS_DRAWING, 0L,
+                              LostLineReason.OTHER, 0L))
+                      .originalDocument(Optional.empty())
+                      .build()));
+    }
+  }
+
   @Test
   @DisplayName(
       "Should end each failed font with its failure's reason, reading an unspecified failure as"
@@ -493,6 +538,30 @@ class RemoteSubtitleExtractionReportTest {
                                 .setFailure(SubtitleFontFailure.SUBTITLE_FONT_FAILURE_TOO_LARGE))
                         .data(cue()))),
         broken("a chunk without a header", call -> extractEveryTrack(call.data(cue()))));
+  }
+
+  // WebVTT's signature is an optional byte order mark, then WEBVTT, then a space, a tab, a line
+  // end or the document's end.
+  static Stream<Arguments> webVttDocumentsWithoutTheSignature() {
+    return Stream.of(
+        chunked("cues without a signature", "00:00:01.000 --> 00:00:02.000\nHello\n"),
+        chunked("a lowercase signature", "webvtt\n\n00:00:01.000 --> 00:00:02.000\nHello\n"),
+        chunked("a blank line before the signature", "\nWEBVTT\n"),
+        chunked("a byte order mark before cues", "\uFEFF00:00:01.000 --> 00:00:02.000\nHi\n"),
+        chunked("a signature that runs into a word, in two chunks", "WEBVTT", "X\n"));
+  }
+
+  static Stream<Arguments> webVttDocumentsWithTheSignature() {
+    return Stream.of(
+        chunked("the signature alone", "WEBVTT"),
+        chunked("a byte order mark before the signature", "\uFEFFWEBVTT\n"),
+        chunked("a signature ended by a carriage return", "WEBVTT\r\n"),
+        chunked("a signature and a title after a tab", "WEBVTT\tTitle\n"),
+        chunked("a signature split across two chunks", "WEB", "VTT\n\nNOTE\n"));
+  }
+
+  private static Arguments chunked(String name, String... chunks) {
+    return arguments(named(name, Stream.of(chunks).map(ByteString::copyFromUtf8).toList()));
   }
 
   static Stream<Arguments> brokenResults() {
@@ -899,6 +968,22 @@ class RemoteSubtitleExtractionReportTest {
   private static Arguments changed(
       String name, UnaryOperator<SubtitleExtractionAttemptReportMetadata.Builder> change) {
     return arguments(named(name, change));
+  }
+
+  private static void reportOneExtractedTrack(
+      WorkerSubtitleReportCall call, List<ByteString> chunks) {
+    var lengthBytes = chunks.stream().mapToLong(ByteString::size).sum();
+    call.header(
+        documentHeader(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT).setContentLengthBytes(lengthBytes));
+    chunks.forEach(call::data);
+    call.finish(trackResults(extractedTrackResult()));
+  }
+
+  private static SubtitleExtractionAttemptEnd reportedTrack(
+      SubtitleExtractionTrack track, SubtitleTrackOutcome outcome) {
+    return new SubtitleExtractionAttemptEnd.Reported(
+        new SubtitleExtractionOutcome.Extracted(
+            List.of(new SubtitleTrackResult(track, outcome)), List.of()));
   }
 
   // Ends a report that extracts every track, so the rest of the report breaks no rule.
