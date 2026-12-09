@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
+import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
@@ -60,6 +61,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -449,6 +451,69 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should remove the extraction without an attempt when the stored extraction read the same"
+          + " inputs")
+  void shouldRemoveTheExtractionWithoutAnAttemptWhenTheStoredExtractionReadTheSameInputs()
+      throws Exception {
+    var file = probedFile();
+    var stored = storedExtractionOf(file);
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.request(file, SubtitleExtractionPriority.STREAM_SESSION);
+
+    scheduler.start();
+
+    assertThat(completions.poll(30, TimeUnit.SECONDS)).isNotNull();
+    assertThat(extractor.attempts()).hasSize(1);
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::attemptId)
+        .contains(stored.attemptId());
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  // A stream session's request drops a stored extraction whose files are missing, then finds the
+  // execution that read the extraction still scheduled, so that execution must run again.
+  @Test
+  @DisplayName(
+      "Should take a new attempt when the stored extraction is dropped while the execution that"
+          + " found it waits for the media file")
+  void shouldTakeANewAttemptWhenTheStoredExtractionIsDroppedWhileTheExecutionThatFoundItWaits()
+      throws Exception {
+    var file = probedFile();
+    var stored = storedExtractionOf(file);
+    scheduler = newScheduler(Clock.systemUTC());
+    scheduler.start();
+
+    try (var requests = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection()) {
+      new TransactionTemplate(transactionManager)
+          .executeWithoutResult(
+              _ -> {
+                assertThat(extractions.lockStoredSnapshot(file.mediaFileId()))
+                    .contains(file.snapshot());
+                var holder =
+                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+                assertThat(
+                        requests.submit(
+                            () ->
+                                scheduler.request(file, SubtitleExtractionPriority.STREAM_SESSION)))
+                    .succeedsWithin(COMPLETION_WAIT);
+                await()
+                    .atMost(COMPLETION_WAIT)
+                    .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
+                assertThat(extractions.drop(file.mediaFileId(), stored.attemptId())).isTrue();
+              });
+    }
+
+    awaitCompletions(2);
+    assertThat(extractor.attempts()).hasSize(2);
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::attemptId)
+        .contains(extractor.attempts().getLast().attemptId());
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  @Test
   @DisplayName("Should run the extraction of higher priority first when one thread runs them")
   void shouldRunTheExtractionOfHigherPriorityFirstWhenOneThreadRunsThem() throws Exception {
     var backfilled = probedFile();
@@ -512,6 +577,14 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         retryPendingExtractionsNow();
       }
     }
+  }
+
+  // The extraction an earlier run of the execution stored for the file's snapshot.
+  private SubtitleExtraction storedExtractionOf(SubtitleExtractionTaskRequest file) {
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+    assertThat(execution.toBuilder().extractor(extractor).build().execute(file))
+        .isEqualTo(new SubtitleExtractionResult.Completed());
+    return extractions.findCurrent(file.mediaFileId(), file.snapshot()).orElseThrow();
   }
 
   private void awaitCompletions(int count) throws InterruptedException {

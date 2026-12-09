@@ -105,6 +105,44 @@ class SubtitleExtractionReaderTest {
   }
 
   @Test
+  @DisplayName("Should drop the stored extraction when a file that it lists is missing")
+  void shouldDropTheStoredExtractionWhenAFileThatItListsIsMissing() throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    var missing = new SubtitleAttemptFile.WebVttDocument(EMPTY_WEBVTT_TRACK);
+    writeFiles(
+        folderOf(extraction),
+        FILES_OF_THE_EXTRACTION.stream().filter(file -> !file.equals(missing)).toList());
+
+    reader.findCurrent(mediaFileId, SNAPSHOT);
+
+    assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep the stored extraction when every file it lists is on disk")
+  void shouldKeepTheStoredExtractionWhenEveryFileItListsIsOnDisk() throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    writeFiles(folderOf(extraction), FILES_OF_THE_EXTRACTION);
+
+    reader.findCurrent(mediaFileId, SNAPSHOT);
+
+    assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName("Should keep the stored failure when the whole extraction failed")
+  void shouldKeepTheStoredFailureWhenTheWholeExtractionFailed() {
+    var extraction = SubtitleExtractionFixture.failedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+
+    reader.findCurrent(mediaFileId, SNAPSHOT);
+
+    assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
   @DisplayName("Should read the failure when the whole extraction failed")
   void shouldReadTheFailureWhenTheWholeExtractionFailed() {
     var extraction = SubtitleExtractionFixture.failedBuilder(mediaFileId).build();

@@ -127,6 +127,22 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
     return true;
   }
 
+  // After the media file's lock the delete reads the last committed attempt, so it never deletes a
+  // publication that replaced the dropped attempt while it waited.
+  @Override
+  @Transactional
+  public boolean drop(UUID mediaFileId, UUID attemptId) {
+    if (!lockMediaFile(mediaFileId)) {
+      return false;
+    }
+
+    return dsl.deleteFrom(SUBTITLE_EXTRACTION)
+            .where(SUBTITLE_EXTRACTION.MEDIA_FILE_ID.eq(mediaFileId))
+            .and(SUBTITLE_EXTRACTION.ATTEMPT_ID.eq(attemptId))
+            .execute()
+        > 0;
+  }
+
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId) {
