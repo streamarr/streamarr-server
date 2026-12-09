@@ -1,5 +1,7 @@
 package com.streamarr.server.services.identity;
 
+import static com.streamarr.server.services.streaming.PlaybackAuthorityDecision.ALLOWED;
+import static com.streamarr.server.services.streaming.PlaybackAuthorityDecision.DENIED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -85,7 +87,7 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should allow playback when the session, Account, Household access, and share are live")
   void shouldAllowPlaybackWhenAllLiveFactsHold() {
-    assertThat(authorityGate.allows(currentIdentity(), authority)).isTrue();
+    assertThat(authorityGate.decide(currentIdentity(), authority)).isEqualTo(ALLOWED);
   }
 
   @ParameterizedTest
@@ -94,7 +96,7 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
   void shouldDenyPlaybackWhenSessionHasAnyRevocationReason(SessionRevocationReason reason) {
     authSessionRepository.revoke(identity.session().getId(), reason, Instant.now());
 
-    assertThat(authorityGate.allows(currentIdentity(), authority)).isFalse();
+    assertThat(authorityGate.decide(currentIdentity(), authority)).isEqualTo(DENIED);
   }
 
   @Test
@@ -104,7 +106,7 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
     account.setEnabled(false);
     userAccountRepository.saveAndFlush(account);
 
-    assertThat(authorityGate.allows(currentIdentity(), authority)).isFalse();
+    assertThat(authorityGate.decide(currentIdentity(), authority)).isEqualTo(DENIED);
   }
 
   @Test
@@ -135,11 +137,11 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
     share(identity.profile().getId(), host.household().getId());
     authenticateAs(identity, host.household().getId(), managed.getId());
     var visitingAuthority = currentIdentity().playbackAuthority();
-    assertThat(authorityGate.allows(currentIdentity(), visitingAuthority)).isTrue();
+    assertThat(authorityGate.decide(currentIdentity(), visitingAuthority)).isEqualTo(ALLOWED);
 
     end(managedShare);
 
-    assertThat(authorityGate.allows(currentIdentity(), visitingAuthority)).isFalse();
+    assertThat(authorityGate.decide(currentIdentity(), visitingAuthority)).isEqualTo(DENIED);
   }
 
   @Test
@@ -151,11 +153,11 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
     // Household itself rests only on the visitor's own share.
     authenticateAs(identity, host.household().getId(), host.profile().getId());
     var visitingAuthority = currentIdentity().playbackAuthority();
-    assertThat(authorityGate.allows(currentIdentity(), visitingAuthority)).isTrue();
+    assertThat(authorityGate.decide(currentIdentity(), visitingAuthority)).isEqualTo(ALLOWED);
 
     end(visit);
 
-    assertThat(authorityGate.allows(currentIdentity(), visitingAuthority)).isFalse();
+    assertThat(authorityGate.decide(currentIdentity(), visitingAuthority)).isEqualTo(DENIED);
   }
 
   @Test
@@ -164,14 +166,14 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
   void shouldDenyPlaybackWhenStreamAuthorityDoesNotMatchRequestIdentity() {
     var requestIdentity = currentIdentity();
     assertThat(
-            authorityGate.allows(requestIdentity, copy().authSessionId(UUID.randomUUID()).build()))
-        .isFalse();
-    assertThat(authorityGate.allows(requestIdentity, copy().accountId(UUID.randomUUID()).build()))
-        .isFalse();
-    assertThat(authorityGate.allows(requestIdentity, copy().householdId(UUID.randomUUID()).build()))
-        .isFalse();
-    assertThat(authorityGate.allows(requestIdentity, copy().profileId(UUID.randomUUID()).build()))
-        .isFalse();
+            authorityGate.decide(requestIdentity, copy().authSessionId(UUID.randomUUID()).build()))
+        .isEqualTo(DENIED);
+    assertThat(authorityGate.decide(requestIdentity, copy().accountId(UUID.randomUUID()).build()))
+        .isEqualTo(DENIED);
+    assertThat(authorityGate.decide(requestIdentity, copy().householdId(UUID.randomUUID()).build()))
+        .isEqualTo(DENIED);
+    assertThat(authorityGate.decide(requestIdentity, copy().profileId(UUID.randomUUID()).build()))
+        .isEqualTo(DENIED);
   }
 
   @Test
@@ -181,7 +183,7 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
         AuthenticatedIdentity.fromJwt(jwtDecoder.decode(authTestSupport.accountBearer(identity)));
     authenticate(accountScoped);
 
-    assertThat(authorityGate.allows(currentIdentity(), authority)).isFalse();
+    assertThat(authorityGate.decide(currentIdentity(), authority)).isEqualTo(DENIED);
   }
 
   @Test
@@ -191,7 +193,7 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
     session.setSelectedProfileId(null);
     authSessionRepository.saveAndFlush(session);
 
-    assertThat(authorityGate.allows(currentIdentity(), authority)).isFalse();
+    assertThat(authorityGate.decide(currentIdentity(), authority)).isEqualTo(DENIED);
   }
 
   @Test
@@ -220,7 +222,7 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
       try {
         // PostgreSQL readers see the last committed share while its end is uncommitted; the
         // playback request must return instead of waiting on the writer.
-        assertThat(authorityGate.allows(currentIdentity(), visitingAuthority)).isTrue();
+        assertThat(authorityGate.decide(currentIdentity(), visitingAuthority)).isEqualTo(ALLOWED);
       } finally {
         commit.countDown();
       }
@@ -228,7 +230,7 @@ class PlaybackAuthorizationServiceIT extends AbstractIntegrationTest {
       assertThat(unshare.get(10, TimeUnit.SECONDS)).isNotNull();
     }
 
-    assertThat(authorityGate.allows(currentIdentity(), visitingAuthority)).isFalse();
+    assertThat(authorityGate.decide(currentIdentity(), visitingAuthority)).isEqualTo(DENIED);
   }
 
   private void await(CountDownLatch latch) {

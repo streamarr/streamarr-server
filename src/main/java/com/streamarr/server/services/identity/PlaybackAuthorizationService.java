@@ -5,6 +5,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,12 +21,15 @@ public class PlaybackAuthorizationService implements PlaybackAuthorityGate {
   private final AuthorizationService authorizationService;
 
   @Override
-  public boolean allows(AuthenticatedIdentity identity, PlaybackAuthority authority) {
+  public PlaybackAuthorityDecision decide(
+      AuthenticatedIdentity identity, PlaybackAuthority authority) {
     if (identity.profileId() == null || !identity.playbackAuthority().equals(authority)) {
-      return false;
+      return PlaybackAuthorityDecision.DENIED;
     }
 
-    return authorizationService.decide(identity, new Intent.Playback())
-        instanceof Decision.Allowed<?>;
+    return switch (authorizationService.decide(identity, new Intent.Playback())) {
+      case Decision.Allowed<?> _ -> PlaybackAuthorityDecision.ALLOWED;
+      case Decision.Denied<?> _, Decision.Failed<?> _ -> PlaybackAuthorityDecision.DENIED;
+    };
   }
 }

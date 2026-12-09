@@ -1059,7 +1059,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private void requireAuthority(AuthenticatedIdentity identity, PlaybackAuthority authority) {
     if (identity.profileId() == null
         || !identity.playbackAuthority().equals(authority)
-        || !authorityGate.allows(identity, authority)) {
+        || authorityGate.decide(identity, authority) != PlaybackAuthorityDecision.ALLOWED) {
       throw new AuthenticationRequiredException();
     }
   }
@@ -1071,8 +1071,9 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     try {
-      if (authorityGate.allows(
-          playback.command.identity(), playback.command.identity().playbackAuthority())) {
+      if (authorityGate.decide(
+              playback.command.identity(), playback.command.identity().playbackAuthority())
+          == PlaybackAuthorityDecision.ALLOWED) {
         return true;
       }
 

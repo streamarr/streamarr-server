@@ -65,7 +65,8 @@ public class HlsStreamingService implements StreamingService {
       CreateStreamSessionCommand command) {
     var identity = command.identity();
     if (identity.profileId() == null
-        || !authorityGate.allows(identity, identity.playbackAuthority())) {
+        || authorityGate.decide(identity, identity.playbackAuthority())
+            != PlaybackAuthorityDecision.ALLOWED) {
       throw new AuthenticationRequiredException();
     }
 
@@ -578,7 +579,7 @@ public class HlsStreamingService implements StreamingService {
       return Optional.empty();
     }
 
-    if (!authorityGate.allows(identity, authority)) {
+    if (authorityGate.decide(identity, authority) != PlaybackAuthorityDecision.ALLOWED) {
       return Optional.empty();
     }
 

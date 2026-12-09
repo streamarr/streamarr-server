@@ -5,5 +5,5 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 
 public interface PlaybackAuthorityGate {
 
-  boolean allows(AuthenticatedIdentity identity, PlaybackAuthority authority);
+  PlaybackAuthorityDecision decide(AuthenticatedIdentity identity, PlaybackAuthority authority);
 }

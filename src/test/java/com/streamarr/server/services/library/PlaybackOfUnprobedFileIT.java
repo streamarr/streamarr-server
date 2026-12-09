@@ -34,6 +34,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.FfprobeService;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.ProbeWorkers;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -96,7 +97,7 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   static PlaybackAuthorityGate authorityGate() {
-    return (_, _) -> true;
+    return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
   }
 
   static ProbeWorkers probeWorkers() {

@@ -20,6 +20,7 @@ import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.UpgradeDatabase;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -77,7 +78,7 @@ abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTe
   }
 
   static PlaybackAuthorityGate authorityGate() {
-    return (_, _) -> true;
+    return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
   }
 
   static ProbeOutcome.Success completeProbe() {

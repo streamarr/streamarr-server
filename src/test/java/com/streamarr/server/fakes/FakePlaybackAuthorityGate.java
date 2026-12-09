@@ -2,16 +2,18 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 
 public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
 
-  private boolean allowed = true;
+  private PlaybackAuthorityDecision decision = PlaybackAuthorityDecision.ALLOWED;
   private RuntimeException failure;
   private Runnable duringNextCheck;
 
   @Override
-  public boolean allows(AuthenticatedIdentity identity, PlaybackAuthority authority) {
+  public PlaybackAuthorityDecision decide(
+      AuthenticatedIdentity identity, PlaybackAuthority authority) {
     if (duringNextCheck != null) {
       var action = duringNextCheck;
       duringNextCheck = null;
@@ -20,7 +22,7 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
     if (failure != null) {
       throw failure;
     }
-    return allowed;
+    return decision;
   }
 
   /**
@@ -32,7 +34,7 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
   }
 
   public void deny() {
-    allowed = false;
+    decision = PlaybackAuthorityDecision.DENIED;
   }
 
   public void failWith(RuntimeException failure) {
