@@ -37,6 +37,7 @@ public class HlsPlaylistService {
   private static final String SUBTITLES_GROUP_ID = "subs";
   private static final int FRAME_RATE_DIGITS = 3;
 
+  private static final String HEADER_TAG = "#EXTM3U\n";
   private static final String INDEPENDENT_SEGMENTS_TAG = "#EXT-X-INDEPENDENT-SEGMENTS\n";
 
   // RFC 8216 section 7: EXT-X-MAP in a playlist that is not I-frame-only needs version 6.
@@ -52,7 +53,7 @@ public class HlsPlaylistService {
     var hasAudio = audio.mode() != AudioMode.NONE;
 
     var sb = new StringBuilder();
-    sb.append("#EXTM3U\n");
+    sb.append(HEADER_TAG);
     if (isEveryVideoVariantKeyframeVerified(session)) {
       sb.append(INDEPENDENT_SEGMENTS_TAG);
     }
@@ -359,7 +360,7 @@ public class HlsPlaylistService {
     var extinfDurations = ExtinfDurations.of(timeline);
 
     var sb = new StringBuilder();
-    sb.append("#EXTM3U\n");
+    sb.append(HEADER_TAG);
     sb.append("#EXT-X-VERSION:").append(SUBTITLE_PLAYLIST_VERSION).append("\n");
     sb.append("#EXT-X-TARGETDURATION:")
         .append(ExtinfDurations.targetDurationSeconds(timeline, extinfDurations))
@@ -398,7 +399,7 @@ public class HlsPlaylistService {
     var extinfDurations = ExtinfDurations.of(timeline);
 
     var sb = new StringBuilder();
-    sb.append("#EXTM3U\n");
+    sb.append(HEADER_TAG);
     sb.append("#EXT-X-VERSION:").append(PLAYLIST_VERSION).append("\n");
     if (isKeyframeVerified(session, variantLabel)
         && !isEveryVideoVariantKeyframeVerified(session)) {
