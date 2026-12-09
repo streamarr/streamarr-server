@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.language.Language;
+import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.AudioSteps;
 import com.streamarr.server.domain.streaming.AudioTrackChannels;
@@ -86,30 +87,29 @@ public class HlsStreamingService implements StreamingService {
         .fold(
             probe ->
                 startSession(
-                    command, mediaFile.get(), withSessionAudio(probe, command, mediaFile.get())),
+                    command,
+                    mediaFile.get(),
+                    withSessionAudio(probe, command, preferenceFor(command, mediaFile.get()))),
             Outcome::rejected);
+  }
+
+  private LanguagePreference preferenceFor(CreateStreamSessionCommand command, MediaFile file) {
+    return languagePreferences.languagePreferenceFor(command.identity().profileId(), file);
   }
 
   // A track the viewer switched to, else the session's own language, then the Profile's
   // preferences for the file (ADR 0043).
-  private MediaProbe withSessionAudio(
-      MediaProbe probe, CreateStreamSessionCommand command, MediaFile mediaFile) {
+  private static MediaProbe withSessionAudio(
+      MediaProbe probe, CreateStreamSessionCommand command, LanguagePreference preference) {
     var position = command.audioTrackPosition();
     if (position.isPresent()) {
       return probe.withSessionAudioTrackAt(position.getAsInt());
     }
 
-    return probe.withSessionAudio(audioLanguages(command, mediaFile));
-  }
-
-  private List<Language> audioLanguages(CreateStreamSessionCommand command, MediaFile mediaFile) {
     var languages = new ArrayList<Language>();
     Optional.ofNullable(command.options().audioLanguage()).ifPresent(languages::add);
-    languages.addAll(
-        languagePreferences
-            .languagePreferenceFor(command.identity().profileId(), mediaFile)
-            .audioLanguages());
-    return languages;
+    languages.addAll(preference.audioLanguages());
+    return probe.withSessionAudio(languages);
   }
 
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
