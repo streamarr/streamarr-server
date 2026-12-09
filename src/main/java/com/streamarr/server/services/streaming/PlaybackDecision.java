@@ -69,7 +69,7 @@ public record PlaybackDecision(
         .formatAttempt(formatAttempt)
         .streamSessionId(session.getSessionId())
         .video(video(source, decision, session.getVariants()))
-        .audio(audio(source, decision.audioDecision()))
+        .audio(defaultTrackDelivery(source, decision))
         .reasons(Stream.concat(cause.stream(), decision.reasons().stream()).toList())
         .videoCapabilityEntryRefusals(decision.videoCapabilityEntryRefusals())
         .build();
@@ -83,12 +83,23 @@ public record PlaybackDecision(
       return Optional.empty();
     }
 
-    return switch (session.getTranscodeDecision().audioDelivery()) {
+    var source = session.getMediaProbe();
+    var decision = session.getTranscodeDecision();
+    return switch (decision.audioDelivery()) {
       case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
+      case SessionAudioDelivery.Renditions renditions
+          when renditions.defaultTrackStreamIndex() == streamIndex ->
+          Optional.of(toBuilder().audio(defaultTrackDelivery(source, decision)).build());
       case SessionAudioDelivery.Renditions renditions ->
-          fetchedAudio(renditions, session.getMediaProbe(), streamIndex)
+          fetchedAudio(renditions, source, streamIndex)
               .map(delivery -> toBuilder().audio(Optional.of(delivery)).build());
     };
+  }
+
+  // Fetching the default track again restores exactly the audio that the decision started with.
+  private static Optional<TrackDelivery<AudioFormat>> defaultTrackDelivery(
+      MediaProbe source, TranscodeDecision decision) {
+    return audio(source, decision.audioDecision());
   }
 
   private static Optional<TrackDelivery<AudioFormat>> fetchedAudio(

@@ -132,11 +132,13 @@ class FetchedAudioTrackDetailsTest {
         .containsExactly(new PlaybackSessionChangedEvent(playback.playbackSessionId()));
   }
 
-  @Test
+  @ParameterizedTest
+  @MethodSource("defaultTrackRenditions")
   @DisplayName(
       "Should restore the default track's audio when the client fetches the default track again")
-  void shouldRestoreTheDefaultTracksAudioWhenTheClientFetchesTheDefaultTrackAgain() {
-    var playback = startWith(renditionsDecision());
+  void shouldRestoreTheDefaultTracksAudioWhenTheClientFetchesTheDefaultTrackAgain(
+      AudioDecision defaultRendition) {
+    var playback = startWith(renditionsDecision(defaultRendition));
     var beforeAnyFetch = audioOf(playback);
     events.clear();
 
@@ -174,10 +176,12 @@ class FetchedAudioTrackDetailsTest {
     assertThat(audioOf(playback).source()).isEqualTo(format("ac3", 6, 384_000L));
   }
 
-  @Test
+  @ParameterizedTest
+  @MethodSource("defaultTrackRenditions")
   @DisplayName("Should announce nothing when the first track the client fetches is the default")
-  void shouldAnnounceNothingWhenTheFirstTrackTheClientFetchesIsTheDefault() {
-    var playback = startWith(renditionsDecision());
+  void shouldAnnounceNothingWhenTheFirstTrackTheClientFetchesIsTheDefault(
+      AudioDecision defaultRendition) {
+    var playback = startWith(renditionsDecision(defaultRendition));
     var beforeAnyFetch = audioOf(playback);
     events.clear();
 
@@ -185,6 +189,14 @@ class FetchedAudioTrackDetailsTest {
 
     assertThat(audioOf(playback)).isEqualTo(beforeAnyFetch);
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+  }
+
+  // A default track whose copy ends early gets an encode as its audio rendition, while the
+  // session's audio decision still copies it.
+  static Stream<Named<AudioDecision>> defaultTrackRenditions() {
+    return Stream.of(
+        Named.of("a copied default track", AAC_COPY),
+        Named.of("a default track whose copy ends early", AudioDecision.stereoAac()));
   }
 
   @Test
@@ -256,6 +268,10 @@ class FetchedAudioTrackDetailsTest {
   // The French AC-3 track encodes to the session's AAC and the Spanish AAC track copies, while the
   // German TrueHD track is a replacement audio track.
   private static TranscodeDecision renditionsDecision() {
+    return renditionsDecision(AAC_COPY);
+  }
+
+  private static TranscodeDecision renditionsDecision(AudioDecision defaultRendition) {
     return remuxDecisionBuilder()
         .audioDecision(AAC_COPY)
         .audioDelivery(
@@ -263,7 +279,7 @@ class FetchedAudioTrackDetailsTest {
                 .defaultTrackStreamIndex(ENGLISH_AAC)
                 .renditions(
                     List.of(
-                        new AudioRendition(ENGLISH_AAC, AAC_COPY),
+                        new AudioRendition(ENGLISH_AAC, defaultRendition),
                         new AudioRendition(FRENCH_AC3, AudioDecision.stereoAac()),
                         new AudioRendition(SPANISH_AAC, SURROUND_AAC_COPY)))
                 .replacementAudioTrackStreamIndexes(List.of(GERMAN_TRUEHD))
