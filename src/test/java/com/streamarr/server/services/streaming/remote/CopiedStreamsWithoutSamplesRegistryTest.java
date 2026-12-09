@@ -128,6 +128,14 @@ class CopiedStreamsWithoutSamplesRegistryTest {
                     .named(List.of(1))
                     .streamIndexes(Set.of(1))
                     .namesCopiedVideoOrMultiplexedTrack(true)
+                    .build())),
+        Arguments.of(
+            Named.of(
+                "the encoded video and a copied audio rendition",
+                CopiedStreamsReport.builder()
+                    .decision(encodingTheVideoBesideCopiedRenditions())
+                    .named(List.of(0, 2))
+                    .streamIndexes(Set.of(0, 2))
                     .build())));
   }
 
@@ -180,7 +188,17 @@ class CopiedStreamsWithoutSamplesRegistryTest {
         Arguments.of(
             Named.of(
                 "a stream index that the copied video does not state", copyingUnindexedVideo()),
-            streamsWithoutSamples(List.of(0))));
+            streamsWithoutSamples(List.of(0))),
+        Arguments.of(
+            Named.of(
+                "a stream index that the copied multiplexed track does not state",
+                copyingUnindexedMultiplexedAudio()),
+            streamsWithoutSamples(List.of(1))),
+        Arguments.of(
+            Named.of(
+                "a stream that the job does not deliver beside its copied multiplexed track",
+                copyingMultiplexedAudio()),
+            streamsWithoutSamples(List.of(2))));
   }
 
   @ParameterizedTest
@@ -240,6 +258,19 @@ class CopiedStreamsWithoutSamplesRegistryTest {
         .setMode(TranscodeMode.TRANSCODE_MODE_REMUX)
         .setVideo(video(VideoMode.VIDEO_MODE_COPY))
         .setAudio(AudioDecision.newBuilder().setMode(AudioMode.AUDIO_MODE_COPY).setStreamIndex(1))
+        .build();
+  }
+
+  private static TranscodeDecision copyingUnindexedMultiplexedAudio() {
+    return copyingMultiplexedAudio().toBuilder()
+        .setAudio(AudioDecision.newBuilder().setMode(AudioMode.AUDIO_MODE_COPY))
+        .build();
+  }
+
+  private static TranscodeDecision encodingTheVideoBesideCopiedRenditions() {
+    return copyingRenditions().toBuilder()
+        .setMode(TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE)
+        .setVideo(video(VideoMode.VIDEO_MODE_ENCODE))
         .build();
   }
 

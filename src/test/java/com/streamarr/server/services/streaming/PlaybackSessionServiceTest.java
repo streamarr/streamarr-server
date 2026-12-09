@@ -1279,6 +1279,48 @@ class PlaybackSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should start no format attempt when playback closes during the authority check of a report"
+          + " of copied audio without samples")
+  void
+      shouldStartNoFormatAttemptWhenPlaybackClosesDuringTheAuthorityCheckOfAReportOfCopiedAudioWithoutSamples() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var streamSessionId = initial.currentFormatAttempt().streamSessionId();
+    authority.onNextCheck(() -> service.closeOwningStream(streamSessionId));
+
+    service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
+
+    assertThat(streams.createdCommands).hasSize(1);
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the next format attempt when the stream session of a pending first format"
+          + " attempt ends normally after it reports copied audio without samples")
+  void
+      shouldStartTheNextFormatAttemptWhenThePendingFirstFormatAttemptEndsNormallyAfterItReportsCopiedAudioWithoutSamples() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    streams.duringNextCreation =
+        creation -> {
+          var first = streams.sessions.get(creation.streamSessionId());
+          service.onCopiedStreamsWithoutSamples(
+              withoutSamples(creation.streamSessionId(), Set.of(2)));
+          first.tryMarkShortCopy(new ShortCopy(3, Duration.ofSeconds(24), true));
+        };
+    var command = startCommand().build();
+
+    var started = accepted(service.start(command));
+
+    var recovered = service.access(request(started, command)).orElseThrow();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(readySession(recovered).getNormalEnd()).isEmpty();
+    assertThat(streams.createdCommands.getLast().streamsEndingEarly()).containsExactly(2);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep the video and the playback choice when a copied audio rendition delivers no"
           + " sample before the first format attempt is ready")
   void
