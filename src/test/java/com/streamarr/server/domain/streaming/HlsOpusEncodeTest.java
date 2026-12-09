@@ -73,6 +73,15 @@ class HlsOpusEncodeTest {
     "6.1, 7, 576000",
     "7.1, 8, 640000",
     "2.1, 3, 160000",
+    "3.0(back), 3, 160000",
+    "4.0, 4, 160000",
+    "3.1, 4, 160000",
+    "5.0(side), 5, 448000",
+    "5.1(side), 6, 448000",
+    "6.1(back), 7, 576000",
+    "4.1, 5, 448000",
+    "6.0, 6, 448000",
+    "7.1(wide), 8, 640000",
     "7.0, 7, 640000"
   })
   @DisplayName(
@@ -95,8 +104,6 @@ class HlsOpusEncodeTest {
     assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(cap.layout());
   }
 
-  // ADR 0105: a 7.0 track that cannot keep its seven channels encodes in 5.0, or in stereo under a
-  // maximum below 5. Under a maximum of 7, an 8-channel track encodes in 5.1.
   static Stream<OpusCap> opusTracksUnderTheirEntrysMaximum() {
     return Stream.of(
         OpusCap.builder().track(track("7.0", 7)).maximum(6).layout("5.0").build(),

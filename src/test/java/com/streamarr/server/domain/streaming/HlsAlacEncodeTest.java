@@ -98,8 +98,6 @@ class HlsAlacEncodeTest {
         .contains(cap.layout());
   }
 
-  // ADR 0105's rules for a channel maximum: a 3- or 4-channel track whose padded layout the entry
-  // refuses encodes in stereo, and a larger track in 5.0 or 5.1.
   static Stream<AlacCap> alacTracksUnderTheirEntrysMaximum() {
     return Stream.of(
         AlacCap.builder().track(track("quad", 4)).maximum(4).layout("stereo").build(),
