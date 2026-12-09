@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * Holds each media file's subtitle extraction. Like PostgreSQL, it publishes an extraction only
@@ -69,5 +70,13 @@ public class FakeSubtitleExtractionRepository implements SubtitleExtractionRepos
   @Override
   public Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId) {
     return Optional.ofNullable(probedSnapshots.get(mediaFileId));
+  }
+
+  @Override
+  public Map<UUID, UUID> acceptedAttemptIds() {
+    return extractions.values().stream()
+        .collect(
+            Collectors.toUnmodifiableMap(
+                SubtitleExtraction::mediaFileId, SubtitleExtraction::attemptId));
   }
 }

@@ -1,0 +1,293 @@
+package com.streamarr.server.services.subtitle;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
+import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.properties.SubtitleExtractionProperties;
+import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.streaming.StreamSessionSubtitleAttempts;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+@Tag("UnitTest")
+@DisplayName("Subtitle attempt folder sweep")
+class SubtitleAttemptFolderSweeperTest {
+
+  private static final Duration ATTEMPT_TIMEOUT = Duration.ofHours(6);
+  private static final Duration LONG_AGO = Duration.ofDays(2);
+
+  @TempDir private Path root;
+
+  private final MutableClock clock = new MutableClock();
+  private final FakeSubtitleExtractionRepository extractions =
+      new FakeSubtitleExtractionRepository();
+  private final FakeRuntimeStreamSessionRegistry sessions = new FakeRuntimeStreamSessionRegistry();
+  private SubtitleDocumentStore store;
+
+  @BeforeEach
+  void setUp() {
+    store = new SubtitleDocumentStore(new SubtitleProperties(root.toString()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete a superseded attempt's folder at the second sweep when both sweeps find it"
+          + " deletable")
+  void shouldDeleteASupersededAttemptsFolderAtTheSecondSweepWhenBothSweepsFindItDeletable()
+      throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    var accepted = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(accepted);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    var keptAtTheFirstSweep = Files.isDirectory(pathOf(superseded));
+    sweeper.sweep();
+
+    assertThat(keptAtTheFirstSweep).isTrue();
+    assertThat(pathOf(superseded)).doesNotExist();
+    assertThat(pathOf(accepted)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete nothing at a restarted sweeper's first sweep when the sweeper before it found"
+          + " the folder deletable")
+  void shouldDeleteNothingAtARestartedSweepersFirstSweepWhenTheSweeperBeforeItFoundTheFolder()
+      throws IOException {
+    var unaccepted = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    newSweeper().sweep();
+
+    newSweeper().sweep();
+
+    assertThat(pathOf(unaccepted)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a superseded attempt's folder when a stream session that reads it starts"
+          + " between the two sweeps")
+  void shouldKeepASupersededAttemptsFolderWhenAStreamSessionThatReadsItStartsBetweenTheSweeps()
+      throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(writtenAttempt(mediaFileId, LONG_AGO));
+    var sweeper = newSweeper();
+    sweeper.sweep();
+    sessions.save(sessionReading(superseded));
+
+    sweeper.sweep();
+
+    assertThat(pathOf(superseded)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete a superseded attempt's folder at the second sweep after the stream session"
+          + " that reads it ends")
+  void shouldDeleteASupersededAttemptsFolderAtTheSecondSweepAfterTheStreamSessionThatReadsItEnds()
+      throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(writtenAttempt(mediaFileId, LONG_AGO));
+    var session = sessionReading(superseded);
+    sessions.save(session);
+    var sweeper = newSweeper();
+    sweeper.sweep();
+    sweeper.sweep();
+    var keptWhileTheSessionLives = Files.isDirectory(pathOf(superseded));
+
+    sessions.removeById(session.getSessionId());
+    sweeper.sweep();
+    var keptAtTheFirstSweepAfterTheEnd = Files.isDirectory(pathOf(superseded));
+    sweeper.sweep();
+
+    assertThat(keptWhileTheSessionLives).isTrue();
+    assertThat(keptAtTheFirstSweepAfterTheEnd).isTrue();
+    assertThat(pathOf(superseded)).doesNotExist();
+  }
+
+  @Test
+  @DisplayName("Should keep the accepted attempt's folder when every sweep runs")
+  void shouldKeepTheAcceptedAttemptsFolderWhenEverySweepRuns() throws IOException {
+    var accepted = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    accept(accepted);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(pathOf(accepted)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep an attempt's folder when its last write is no older than the attempt timeout")
+  void shouldKeepAnAttemptsFolderWhenItsLastWriteIsNoOlderThanTheAttemptTimeout()
+      throws IOException {
+    var running = writtenAttempt(UUID.randomUUID(), ATTEMPT_TIMEOUT);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(pathOf(running)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete every attempt folder of a media file at the second sweep when it has no stored"
+          + " extraction")
+  void shouldDeleteEveryAttemptFolderOfAMediaFileAtTheSecondSweepWhenItHasNoStoredExtraction()
+      throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var first = writtenAttempt(mediaFileId, LONG_AGO);
+    var second = writtenAttempt(mediaFileId, LONG_AGO);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(pathOf(first)).doesNotExist();
+    assertThat(pathOf(second)).doesNotExist();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep an attempt's folder at the second sweep when only the second sweep finds it"
+          + " deletable")
+  void shouldKeepAnAttemptsFolderAtTheSecondSweepWhenOnlyTheSecondSweepFindsItDeletable()
+      throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var earlier = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(earlier);
+    var sweeper = newSweeper();
+    sweeper.sweep();
+    accept(writtenAttempt(mediaFileId, Duration.ZERO));
+
+    sweeper.sweep();
+    var keptAtTheSecondSweep = Files.isDirectory(pathOf(earlier));
+    sweeper.sweep();
+
+    assertThat(keptAtTheSecondSweep).isTrue();
+    assertThat(pathOf(earlier)).doesNotExist();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete an empty media file folder when its last write is older than the attempt"
+          + " timeout")
+  void shouldDeleteAnEmptyMediaFileFolderWhenItsLastWriteIsOlderThanTheAttemptTimeout()
+      throws IOException {
+    var emptied = mediaFileFolderWritten(LONG_AGO);
+
+    newSweeper().sweep();
+
+    assertThat(emptied).doesNotExist();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep an empty media file folder when its last write is no older than the attempt"
+          + " timeout")
+  void shouldKeepAnEmptyMediaFileFolderWhenItsLastWriteIsNoOlderThanTheAttemptTimeout()
+      throws IOException {
+    var starting = mediaFileFolderWritten(ATTEMPT_TIMEOUT);
+
+    newSweeper().sweep();
+
+    assertThat(starting).isDirectory();
+  }
+
+  @Test
+  @DisplayName("Should leave a folder alone when its name is not an id")
+  void shouldLeaveAFolderAloneWhenItsNameIsNotAnId() throws IOException {
+    var lostAndFound = written(root.resolve("lost+found"), LONG_AGO);
+    var scratch = written(root.resolve(UUID.randomUUID().toString()).resolve("scratch"), LONG_AGO);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(lostAndFound).isDirectory();
+    assertThat(scratch).isDirectory();
+  }
+
+  private SubtitleAttemptFolderSweeper newSweeper() {
+    return SubtitleAttemptFolderSweeper.builder()
+        .store(store)
+        .repository(extractions)
+        .foldersInUse(new StreamSessionSubtitleAttempts(sessions))
+        .extraction(SubtitleExtractionProperties.builder().timeout(ATTEMPT_TIMEOUT).build())
+        .clock(clock)
+        .build();
+  }
+
+  private SubtitleAttemptFolder writtenAttempt(UUID mediaFileId, Duration age) throws IOException {
+    var folder = new SubtitleAttemptFolder(mediaFileId, UUID.randomUUID());
+    try (var document = store.create(folder, new SubtitleAttemptFile.WebVttDocument(0))) {
+      document.write("WEBVTT\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    Files.setLastModifiedTime(pathOf(folder), FileTime.from(clock.instant().minus(age)));
+    return folder;
+  }
+
+  private Path mediaFileFolderWritten(Duration age) throws IOException {
+    return written(root.resolve(UUID.randomUUID().toString()), age);
+  }
+
+  private Path written(Path folder, Duration age) throws IOException {
+    Files.createDirectories(folder);
+    Files.setLastModifiedTime(folder, FileTime.from(clock.instant().minus(age)));
+    return folder;
+  }
+
+  private void accept(SubtitleAttemptFolder folder) {
+    extractions.storeProbeOutcome(folder.mediaFileId(), SubtitleExtractionFixture.SNAPSHOT);
+    var extraction =
+        SubtitleExtractionFixture.extractedBuilder(folder.mediaFileId())
+            .attemptId(folder.attemptId())
+            .build();
+    assertThat(extractions.publish(extraction)).isTrue();
+  }
+
+  private static StreamSession sessionReading(SubtitleAttemptFolder folder) {
+    var rendition =
+        SubtitleRendition.builder()
+            .trackNumber(0)
+            .name(new RenditionName("English", Set.of()))
+            .languageTag(Optional.of("en"))
+            .attemptId(folder.attemptId())
+            .build();
+    return StreamSessionFixture.defaultSessionBuilder()
+        .mediaFileId(folder.mediaFileId())
+        .subtitleRenditions(List.of(rendition))
+        .build();
+  }
+
+  private Path pathOf(SubtitleAttemptFolder folder) {
+    return root.resolve(folder.mediaFileId().toString()).resolve(folder.attemptId().toString());
+  }
+}

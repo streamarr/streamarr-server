@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -93,6 +94,21 @@ public class SubtitleDocumentStore {
     } catch (IOException e) {
       throw new UncheckedIOException("Failed to delete the attempt folder: " + folder, e);
     }
+  }
+
+  /**
+   * Lists every attempt folder with its last write, without following a symbolic link. Skips an
+   * entry whose name is not an id, and a folder that another delete removes while it lists.
+   */
+  public List<StoredAttemptFolder> attemptFolders() {
+    throw new UnsupportedOperationException("Not implemented yet");
+  }
+
+  /**
+   * Deletes each media file folder that holds nothing and whose last write is before the cutoff.
+   */
+  public void deleteEmptyMediaFileFoldersWrittenBefore(Instant cutoff) {
+    throw new UnsupportedOperationException("Not implemented yet");
   }
 
   private Path pathOf(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {

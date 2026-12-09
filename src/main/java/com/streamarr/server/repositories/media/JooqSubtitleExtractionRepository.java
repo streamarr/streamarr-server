@@ -144,6 +144,11 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
   }
 
   @Override
+  public Map<UUID, UUID> acceptedAttemptIds() {
+    throw new UnsupportedOperationException("Not implemented yet");
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId) {
     if (!lockMediaFile(mediaFileId)) {
