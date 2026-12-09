@@ -98,6 +98,16 @@ public record TranscodeDecision(
     };
   }
 
+  /** Whether the session delivers {@code streamIndex} as an audio rendition (ADR 0043). */
+  public boolean deliversAudioRendition(int streamIndex) {
+    return switch (audioDelivery) {
+      case SessionAudioDelivery.Multiplexed _ -> false;
+      case SessionAudioDelivery.Renditions renditions ->
+          renditions.renditions().stream()
+              .anyMatch(rendition -> rendition.streamIndex() == streamIndex);
+    };
+  }
+
   /**
    * This decision with a lower audio step that the viewer's maximum bitrate takes (ADR 0050), which
    * the reasons name. Audio that no longer passes through moves the mode to the one that encodes

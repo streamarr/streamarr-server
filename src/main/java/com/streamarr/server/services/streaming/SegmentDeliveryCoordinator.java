@@ -3,6 +3,8 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -31,11 +33,38 @@ public class SegmentDeliveryCoordinator {
     }
 
     var request = producerLifecycle.prepareRequestedVariant(sessionId, variantLabel, segmentName);
+    return deliverUntilStored(
+        request, () -> heldRequests.nextWake(sessionId, variantLabel), this::completeVideo);
+  }
+
+  /**
+   * Answers one audio rendition's segment request, held while the requested variant's job attempt
+   * will write the segment (ADR 0043). Its delivery completes no video variant switch.
+   */
+  public SegmentDelivery deliverAudioRendition(
+      UUID sessionId, int streamIndex, @NonNull String segmentName) {
+    var refusal = refusal(sessionId, segmentName);
+    if (refusal.isPresent()) {
+      return refusal.get();
+    }
+
+    var request =
+        producerLifecycle.prepareAudioRenditionRequest(sessionId, streamIndex, segmentName);
+    return deliverUntilStored(
+        request,
+        () -> heldRequests.nextAudioRenditionWake(sessionId, streamIndex),
+        this::completeAudioRendition);
+  }
+
+  private SegmentDelivery deliverUntilStored(
+      SegmentRequest request,
+      Supplier<HeldSegmentRequests.Wake> wakeSource,
+      Consumer<SegmentRequest> completion) {
     while (true) {
-      try (var wake = heldRequests.nextWake(sessionId, variantLabel)) {
+      try (var wake = wakeSource.get()) {
         var outcome = deliverOnce(request);
         if (outcome != null) {
-          return completed(request, outcome);
+          return completed(request, outcome, completion);
         }
 
         producerLifecycle.segmentRequestWaits(request);
@@ -46,14 +75,24 @@ public class SegmentDeliveryCoordinator {
     }
   }
 
-  private SegmentDelivery completed(SegmentRequest request, SegmentDelivery outcome) {
+  private void completeVideo(SegmentRequest request) {
+    producerLifecycle.segmentDelivered(request);
+    producerLifecycle.completeVariantSwitch(request);
+  }
+
+  // A rendition's segment is no video delivery, so it completes no variant switch (ADR 0043).
+  private void completeAudioRendition(SegmentRequest request) {
+    producerLifecycle.segmentDelivered(request);
+  }
+
+  private SegmentDelivery completed(
+      SegmentRequest request, SegmentDelivery outcome, Consumer<SegmentRequest> completion) {
     if (!(outcome instanceof SegmentDelivery.Ready(var segment))) {
       return outcome;
     }
 
     try {
-      producerLifecycle.segmentDelivered(request);
-      producerLifecycle.completeVariantSwitch(request);
+      completion.accept(request);
       return outcome;
     } catch (RuntimeException e) {
       segment.close();

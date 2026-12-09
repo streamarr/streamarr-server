@@ -8,22 +8,23 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import lombok.NonNull;
 
 /**
  * Wakes the segment requests that the server holds until their segment is stored. A held request
- * takes its variant's next wake before it looks for its segment, so a segment stored or a job
- * attempt ended while it looks still wakes it.
+ * takes its variant's or rendition's next wake before it looks for its segment, so a segment stored
+ * or a job attempt ended while it looks still wakes it.
  */
 public final class HeldSegmentRequests {
 
   private static final String HELD_REQUESTS_METRIC = "streamarr.streaming.held_segment_requests";
 
-  private final ConcurrentHashMap<VariantKey, VariantWake> nextWakes = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<WakeKey, WakeState> wakes = new ConcurrentHashMap<>();
 
   public HeldSegmentRequests(@NonNull MeterRegistry meterRegistry) {
     Gauge.builder(HELD_REQUESTS_METRIC, this, HeldSegmentRequests::heldRequestCount)
-        .description("Segment requests that hold their variant's next wake")
+        .description("Segment requests that hold their variant's or rendition's next wake")
         .register(meterRegistry);
   }
 
@@ -32,50 +33,76 @@ public final class HeldSegmentRequests {
    * closes the wake when it stops waiting on it.
    */
   public Wake nextWake(UUID sessionId, String variantLabel) {
-    var key = new VariantKey(sessionId, variantLabel);
-    return new Wake(key, nextWakes.compute(key, (_, current) -> withOneMoreHolder(current)));
+    return takeWake(new VariantKey(sessionId, variantLabel));
+  }
+
+  /**
+   * Takes the wake that the rendition's next stored segment, any variant of the session waking or
+   * the session waking fires. The request closes the wake when it stops waiting on it.
+   */
+  public Wake nextAudioRenditionWake(UUID sessionId, int streamIndex) {
+    return takeWake(new RenditionKey(sessionId, streamIndex));
   }
 
   /** Whether a segment request of the variant holds its next wake: a player waits on it. */
   public boolean holdsRequestsOn(UUID sessionId, String variantLabel) {
-    return nextWakes.containsKey(new VariantKey(sessionId, variantLabel));
+    return wakes.containsKey(new VariantKey(sessionId, variantLabel));
   }
 
   /**
-   * Wakes the requests held on the variant: one of its segments is stored or a job attempt ended.
+   * Wakes the requests held on the variant and on every audio rendition of the session: one of its
+   * segments is stored, a job attempt ended or its progress advanced.
    */
   public void wakeVariant(UUID sessionId, String variantLabel) {
     fire(new VariantKey(sessionId, variantLabel));
+    fireKeysOfSession(sessionId, key -> key instanceof RenditionKey);
+  }
+
+  /**
+   * Wakes the requests held on the rendition: its next segment is stored. It fires no variant's
+   * wake.
+   */
+  public void wakeAudioRendition(UUID sessionId, int streamIndex) {
+    fire(new RenditionKey(sessionId, streamIndex));
   }
 
   /** Wakes every request held on the stream session, such as when the session is destroyed. */
   public void wakeSession(UUID sessionId) {
-    nextWakes.keySet().stream()
+    fireKeysOfSession(sessionId, _ -> true);
+  }
+
+  private void fireKeysOfSession(UUID sessionId, Predicate<WakeKey> kept) {
+    wakes.keySet().stream()
+        .filter(kept)
         .filter(key -> key.sessionId().equals(sessionId))
         .toList()
         .forEach(this::fire);
   }
 
-  private void fire(VariantKey key) {
-    var wake = nextWakes.remove(key);
+  private Wake takeWake(WakeKey key) {
+    return new Wake(key, wakes.compute(key, (_, current) -> withOneMoreHolder(current)));
+  }
+
+  private void fire(WakeKey key) {
+    var wake = wakes.remove(key);
     if (wake != null) {
       wake.fired.countDown();
     }
   }
 
-  private static VariantWake withOneMoreHolder(VariantWake current) {
+  private static WakeState withOneMoreHolder(WakeState current) {
     var wake = current;
     if (wake == null) {
-      wake = new VariantWake();
+      wake = new WakeState();
     }
 
     wake.holders.incrementAndGet();
     return wake;
   }
 
-  // A wake that already fired has left the map, and the variant's next wake may have replaced it,
+  // A wake that already fired has left the map, and the next wake may have replaced it,
   // so closing the fired wake must leave the next wake's holders alone.
-  private static VariantWake withoutHolderOf(VariantWake current, VariantWake closed) {
+  private static WakeState withoutHolderOf(WakeState current, WakeState closed) {
     if (current != closed) {
       return current;
     }
@@ -88,42 +115,48 @@ public final class HeldSegmentRequests {
   }
 
   private double heldRequestCount() {
-    return nextWakes.values().stream().mapToInt(wake -> wake.holders.get()).sum();
+    return wakes.values().stream().mapToInt(wake -> wake.holders.get()).sum();
   }
 
-  private record VariantKey(UUID sessionId, String variantLabel) {}
+  private sealed interface WakeKey permits VariantKey, RenditionKey {
+    UUID sessionId();
+  }
 
-  private static final class VariantWake {
+  private record VariantKey(UUID sessionId, String variantLabel) implements WakeKey {}
+
+  private record RenditionKey(UUID sessionId, int streamIndex) implements WakeKey {}
+
+  private static final class WakeState {
 
     private final CountDownLatch fired = new CountDownLatch(1);
     private final AtomicInteger holders = new AtomicInteger();
   }
 
-  /** One request's hold on its variant's next wake, which every request held there shares. */
+  /** One request's hold on its wake, which every request held there shares. */
   public final class Wake implements AutoCloseable {
 
-    private final VariantKey key;
-    private final VariantWake variantWake;
+    private final WakeKey key;
+    private final WakeState state;
 
-    private Wake(VariantKey key, VariantWake variantWake) {
+    private Wake(WakeKey key, WakeState state) {
       this.key = key;
-      this.variantWake = variantWake;
+      this.state = state;
     }
 
     /** Blocks until the wake fires or the timeout elapses; answers whether the wake fired. */
     public boolean await(Duration timeout) throws InterruptedException {
-      return variantWake.fired.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
+      return state.fired.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
     }
 
     /** Blocks until the wake fires. */
     public void await() throws InterruptedException {
-      variantWake.fired.await();
+      state.fired.await();
     }
 
-    /** Ends this request's hold. The variant forgets an unfired wake that no request holds. */
+    /** Ends this request's hold. The map forgets an unfired wake that no request holds. */
     @Override
     public void close() {
-      nextWakes.computeIfPresent(key, (_, current) -> withoutHolderOf(current, variantWake));
+      wakes.computeIfPresent(key, (_, current) -> withoutHolderOf(current, state));
     }
   }
 }

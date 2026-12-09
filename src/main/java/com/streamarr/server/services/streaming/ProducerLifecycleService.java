@@ -880,6 +880,34 @@ public class ProducerLifecycleService {
   }
 
   /**
+   * Numbers an audio rendition's segment request under the session lock, as {@link
+   * #prepareRequestedVariant} numbers a variant's, without positioning any variant: the requested
+   * variant's job attempt writes every rendition (ADR 0043).
+   */
+  public SegmentRequest prepareAudioRenditionRequest(
+      UUID sessionId, int streamIndex, @NonNull String segmentName) {
+    var storedName = SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName);
+    return withSessionLock(
+        sessionId,
+        () ->
+            SegmentRequest.builder()
+                .sessionId(sessionId)
+                .variantLabel(requestedVariantOr(sessionId))
+                .segmentName(storedName)
+                .arrival(requestArrivals.incrementAndGet())
+                .build());
+  }
+
+  // The requested variant of the session, or the default variant once the session is gone, so a
+  // stored rendition segment still serves and recovery then answers SESSION_GONE.
+  private String requestedVariantOr(UUID sessionId) {
+    return runtimeRegistry
+        .findById(sessionId)
+        .map(this::requestedVariant)
+        .orElse(StreamSession.defaultVariant());
+  }
+
+  /**
    * Stops another stream session's left variant when no slot is free for a producer with this
    * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds no
    * session mutex. Answers whether it stopped one.
