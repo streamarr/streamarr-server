@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuil
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -17,6 +18,7 @@ import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.sun.management.ThreadMXBean;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
@@ -263,6 +265,20 @@ class SubtitleSegmentsTest {
                     .doesNotContain("Read by a later attempt"));
   }
 
+  @Test
+  @DisplayName("Should fail rather than cut no segment when the WebVTT document cannot be read")
+  void shouldFailRatherThanCutNoSegmentWhenTheWebVttDocumentCannotBeRead() {
+    var session =
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(rendition())))
+            .build();
+    var unreadable = new SubtitleSegments(new UnreadableDocuments(storagePath), PROPERTIES);
+
+    assertThatThrownBy(() -> unreadable.segment(session, TRACK, 0))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasCauseInstanceOf(IOException.class);
+  }
+
   // A copy of 20 s of video whose keyframes sit at 0, 7 and 13 s.
   private static StreamSession.StreamSessionBuilder copyOfUnevenKeyframes() {
     return copySessionBuilder(
@@ -370,4 +386,23 @@ class SubtitleSegmentsTest {
       StreamSession.StreamSessionBuilder session,
       List<BigDecimal> lengths,
       List<List<String>> cueTexts) {}
+
+  /** Opens each document as a stream whose every read fails, as on a failing disk. */
+  private static final class UnreadableDocuments extends SubtitleDocumentStore {
+
+    private UnreadableDocuments(Path storagePath) {
+      super(new SubtitleProperties(storagePath.toString()));
+    }
+
+    @Override
+    public Optional<InputStream> open(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+      return Optional.of(
+          new InputStream() {
+            @Override
+            public int read() throws IOException {
+              throw new IOException("The read of " + file + " failed");
+            }
+          });
+    }
+  }
 }

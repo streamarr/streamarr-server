@@ -657,6 +657,91 @@ class WebVttDocumentTest {
             """);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"\r\n", "\r"})
+  @DisplayName(
+      "Should leave a note and a cue out when the document's lines end in carriage returns")
+  void shouldLeaveANoteAndACueOutWhenTheDocumentsLinesEndInCarriageReturns(String lineEnd) {
+    var text =
+        """
+        WEBVTT
+
+        NOTE
+        A note
+
+        00:00.000 --> 00:00.500
+        Early
+        Line two
+
+        00:01.000 --> 00:02.000
+        Inside
+        """;
+
+    var document = documentOf(text.replace("\n", lineEnd));
+
+    assertThat(document.segment(interval(1_000, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Inside
+            """);
+  }
+
+  @Test
+  @DisplayName("Should repeat a style block when it holds only its first line")
+  void shouldRepeatAStyleBlockWhenItHoldsOnlyItsFirstLine() {
+    var document =
+        documentOf(
+            """
+            WEBVTT
+
+            STYLE
+
+            00:01.000 --> 00:02.000
+            Hello
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            STYLE
+
+            00:01.000 --> 00:02.000
+            Hello
+            """);
+  }
+
+  @Test
+  @DisplayName("Should leave a note out when it is the document's last line")
+  void shouldLeaveANoteOutWhenItIsTheDocumentsLastLine() {
+    var document =
+        documentOf(
+            """
+            WEBVTT
+
+            00:01.000 --> 00:02.000
+            Hello
+
+            NOTE The end
+            """);
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(
+            """
+            WEBVTT
+            X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000
+
+            00:01.000 --> 00:02.000
+            Hello
+            """);
+  }
+
   @Test
   @DisplayName("Should read every block when more than one blank line separates them")
   void shouldReadEveryBlockWhenMoreThanOneBlankLineSeparatesThem() {
