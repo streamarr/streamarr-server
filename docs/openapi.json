@@ -1274,7 +1274,7 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "The font. Its media type is the one that the media file states, parameters included, when that type names a font, and application/octet-stream otherwise"
           },
           "206": {
             "content": {

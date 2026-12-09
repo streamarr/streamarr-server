@@ -24,12 +24,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.AbstractResource;
@@ -67,25 +65,8 @@ public class StreamController {
       MediaType.parseMediaType("application/x-subrip;charset=UTF-8");
   private static final MediaType ASS_MEDIA_TYPE =
       MediaType.parseMediaType("text/x-ssa;charset=UTF-8");
-  // The media file states its font's media type, so no type outside this list reaches an answer.
-  private static final Set<MediaType> FONT_MEDIA_TYPES =
-      Stream.of(
-              "font/ttf",
-              "font/otf",
-              "font/sfnt",
-              "font/collection",
-              "font/woff",
-              "font/woff2",
-              "application/font-sfnt",
-              "application/vnd.ms-opentype",
-              "application/x-font",
-              "application/x-font-opentype",
-              "application/x-font-otf",
-              "application/x-font-truetype",
-              "application/x-font-ttf",
-              "application/x-truetype-font")
-          .map(MediaType::parseMediaType)
-          .collect(Collectors.toUnmodifiableSet());
+  // An application media type names a font when its subtype holds one of these words.
+  private static final List<String> FONT_SUBTYPE_WORDS = List.of("font", "opentype");
   private static final String SOURCE_PATH = "/{sessionId}/source.{extension}";
   private static final String MEDIA_SEGMENT_PATH_VARIABLE =
       "{segmentName:.+\\Q" + SegmentNames.MEDIA_SEGMENT_EXTENSION + "\\E}";
@@ -364,6 +345,9 @@ public class StreamController {
   @GetMapping("/{sessionId}/fonts/{attachmentIndex:\\d+}")
   @ApiResponse(
       responseCode = "200",
+      description =
+          "The font. Its media type is the one that the media file states, parameters included,"
+              + " when that type names a font, and application/octet-stream otherwise",
       content = {
         @Content(mediaType = "font/*", schema = @Schema(type = "string", format = "binary")),
         @Content(mediaType = "application/*", schema = @Schema(type = "string", format = "binary"))
@@ -412,10 +396,29 @@ public class StreamController {
 
   private static MediaType fontMediaTypeOf(Optional<String> stated) {
     return stated
+        .filter(StreamController::isPrintableAscii)
         .flatMap(StreamController::parsedMediaType)
-        .map(type -> new MediaType(type.getType(), type.getSubtype()))
-        .filter(FONT_MEDIA_TYPES::contains)
+        .filter(StreamController::namesAFont)
         .orElse(MediaType.APPLICATION_OCTET_STREAM);
+  }
+
+  // The stated type becomes a header, and a quoted parameter value may hold any character.
+  private static boolean isPrintableAscii(String stated) {
+    return stated.chars().allMatch(character -> character >= ' ' && character <= '~');
+  }
+
+  // A browser runs script in a type it draws as a document, so only a font's type is answered.
+  private static boolean namesAFont(MediaType type) {
+    var subtype = type.getSubtype();
+    if (!type.isConcrete() || subtype.contains("+")) {
+      return false;
+    }
+
+    return switch (type.getType()) {
+      case "font" -> true;
+      case "application" -> FONT_SUBTYPE_WORDS.stream().anyMatch(subtype::contains);
+      default -> false;
+    };
   }
 
   private static Optional<MediaType> parsedMediaType(String stated) {
