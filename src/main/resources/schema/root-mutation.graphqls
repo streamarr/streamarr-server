@@ -34,6 +34,12 @@ type Mutation {
     A replaced stream session that plays directly or copies the video plays until then. It plays on when the
     new one does not start or lacks the chosen track, and the payload holds the error.
 
+    A replaced stream session can itself fail while the new one starts. When the new one would repeat the
+    failed copy, or does not start, the format attempt that recovers from that failure takes its place. That
+    format attempt starts on the chosen track at positionSeconds and counts against the format-attempt budget
+    as after any failure. The payload then holds the playback session, and its current format attempt may
+    still be starting.
+
     A replaced stream session that encodes ends first, because its encode holds the transcode slot that the
     new one needs. The payload then holds an error in two cases, and the client reads the current stream
     session from the playback session. When the new one is refused, the server starts a stream session on
