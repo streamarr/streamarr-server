@@ -37,7 +37,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
+import lombok.Builder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
@@ -66,41 +68,79 @@ class CopiedStreamsWithoutSamplesRegistryTest {
           .meterRegistry(meterRegistry)
           .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
           .build();
+  private final CommandsToTheWorker worker = new CommandsToTheWorker();
   private UUID workerSessionId;
 
   @BeforeEach
   void connectH264Worker() {
-    workerSessionId = registry.register(WORKER_ID, h264Worker(), new DiscardingObserver());
+    workerSessionId = registry.register(WORKER_ID, h264Worker(), worker);
   }
 
   static Stream<Arguments> copiedStreamsNamedWithoutSamples() {
     return Stream.of(
         Arguments.of(
-            Named.of("a copied audio rendition", copyingRenditions()), List.of(2), Set.of(2)),
+            Named.of(
+                "a copied audio rendition",
+                CopiedStreamsReport.builder()
+                    .decision(copyingRenditions())
+                    .named(List.of(2))
+                    .streamIndexes(Set.of(2))
+                    .build())),
         Arguments.of(
-            Named.of("the copied video and a copied audio rendition", copyingRenditions()),
-            List.of(0, 2),
-            Set.of(0, 2)),
+            Named.of(
+                "a copied audio rendition named twice",
+                CopiedStreamsReport.builder()
+                    .decision(copyingRenditions())
+                    .named(List.of(2, 2))
+                    .streamIndexes(Set.of(2))
+                    .build())),
         Arguments.of(
-            Named.of("a copied audio rendition beside an encoded one", copyingRenditions()),
-            List.of(2, 3),
-            Set.of(2)),
+            Named.of(
+                "a copied audio rendition beside an encoded one",
+                CopiedStreamsReport.builder()
+                    .decision(copyingRenditions())
+                    .named(List.of(2, 3))
+                    .streamIndexes(Set.of(2, 3))
+                    .build())),
         Arguments.of(
-            Named.of("the copied multiplexed track", copyingMultiplexedAudio()),
-            List.of(1),
-            Set.of(1)));
+            Named.of(
+                "the copied video and a copied audio rendition",
+                CopiedStreamsReport.builder()
+                    .decision(copyingRenditions())
+                    .named(List.of(0, 2))
+                    .streamIndexes(Set.of(0, 2))
+                    .namesCopiedVideoOrMultiplexedTrack(true)
+                    .build())),
+        Arguments.of(
+            Named.of(
+                "the copied multiplexed track",
+                CopiedStreamsReport.builder()
+                    .decision(copyingMultiplexedAudio())
+                    .named(List.of(1))
+                    .streamIndexes(Set.of(1))
+                    .namesCopiedVideoOrMultiplexedTrack(true)
+                    .build())),
+        Arguments.of(
+            Named.of(
+                "the copied multiplexed track beside the encoded video",
+                CopiedStreamsReport.builder()
+                    .decision(encodingTheVideoBesideACopiedTrack())
+                    .named(List.of(1))
+                    .streamIndexes(Set.of(1))
+                    .namesCopiedVideoOrMultiplexedTrack(true)
+                    .build())));
   }
 
   @ParameterizedTest
   @MethodSource("copiedStreamsNamedWithoutSamples")
   @DisplayName(
-      "Should end the stream session's recovery and name the copied streams when a job attempt"
+      "Should end the stream session's recovery and name every reported stream when a job attempt"
           + " reports a copied stream without samples")
-  void shouldEndTheStreamSessionsRecoveryAndNameTheCopiedStreamsWhenACopiedStreamHasNoSamples(
-      TranscodeDecision decision, List<Integer> named, Set<Integer> copied) {
-    var job = jobRunning(decision);
+  void shouldEndTheStreamSessionsRecoveryAndNameEveryReportedStreamWhenACopiedStreamHasNoSamples(
+      CopiedStreamsReport report) {
+    var job = jobRunning(report.decision());
 
-    failWithoutSamples(job, streamsWithoutSamples(named));
+    failWithoutSamples(job, streamsWithoutSamples(report.named()));
 
     var streamSessionId = fromProto(job.getStreamSessionId());
     assertThat(registry.terminalFailure(streamSessionId))
@@ -111,7 +151,8 @@ class CopiedStreamsWithoutSamplesRegistryTest {
                 .streamSessionId(streamSessionId)
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel("720p")
-                .streamIndexes(copied)
+                .streamIndexes(report.streamIndexes())
+                .namesCopiedVideoOrMultiplexedTrack(report.namesCopiedVideoOrMultiplexedTrack())
                 .build());
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class)).isEmpty();
     assertThat(
@@ -135,7 +176,11 @@ class CopiedStreamsWithoutSamplesRegistryTest {
             streamsWithoutSamples(List.of(3))),
         Arguments.of(
             Named.of("only the encoded video and its encoded track", encodingEverything()),
-            streamsWithoutSamples(List.of(0, 1))));
+            streamsWithoutSamples(List.of(0, 1))),
+        Arguments.of(
+            Named.of(
+                "a stream index that the copied video does not state", copyingUnindexedVideo()),
+            streamsWithoutSamples(List.of(0))));
   }
 
   @ParameterizedTest
@@ -198,6 +243,20 @@ class CopiedStreamsWithoutSamplesRegistryTest {
         .build();
   }
 
+  private static TranscodeDecision copyingUnindexedVideo() {
+    return copyingRenditions().toBuilder()
+        .setVideo(video(VideoMode.VIDEO_MODE_COPY).toBuilder().clearStreamIndex())
+        .build();
+  }
+
+  private static TranscodeDecision encodingTheVideoBesideACopiedTrack() {
+    return TranscodeDecision.newBuilder()
+        .setMode(TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE)
+        .setVideo(video(VideoMode.VIDEO_MODE_ENCODE))
+        .setAudio(AudioDecision.newBuilder().setMode(AudioMode.AUDIO_MODE_COPY).setStreamIndex(1))
+        .build();
+  }
+
   private static TranscodeDecision encodingEverything() {
     return TranscodeDecision.newBuilder()
         .setMode(TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE)
@@ -241,6 +300,12 @@ class CopiedStreamsWithoutSamplesRegistryTest {
             .setDecision(decision)
             .build();
     assertThat(registry.dispatch(job)).isPresent();
+    assertThat(worker.commands)
+        .as("the worker received the job")
+        .anySatisfy(
+            command ->
+                assertThat(command.getStartVariant().getJob().getJobAttemptId())
+                    .isEqualTo(job.getJobAttemptId()));
     return job;
   }
 
@@ -271,11 +336,20 @@ class CopiedStreamsWithoutSamplesRegistryTest {
         .build();
   }
 
-  private static final class DiscardingObserver
+  @Builder
+  private record CopiedStreamsReport(
+      TranscodeDecision decision,
+      List<Integer> named,
+      Set<Integer> streamIndexes,
+      boolean namesCopiedVideoOrMultiplexedTrack) {}
+
+  private static final class CommandsToTheWorker
       implements StreamObserver<EstablishWorkerSessionResponse> {
+    private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
+
     @Override
     public void onNext(EstablishWorkerSessionResponse value) {
-      // The tests read the outcome from the registry and its events.
+      commands.add(value);
     }
 
     @Override

@@ -57,10 +57,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/**
- * Format recovery from copied audio renditions without samples (ADR 0094), through playback with
- * the real transcode decision and segment delivery.
- */
 @Tag("UnitTest")
 @DisplayName("Copied Audio Without Samples Recovery Tests")
 class CopiedAudioWithoutSamplesRecoveryTest {
@@ -109,10 +105,11 @@ class CopiedAudioWithoutSamplesRecoveryTest {
 
   @Test
   @DisplayName(
-      "Should deliver the held audio rendition segment from the next format attempt, which encodes"
-          + " the track and keeps the video copy, when a copied audio rendition delivers no sample")
+      "Should end the failed stream session's held request as unrecoverable and deliver the audio"
+          + " rendition segment from the next format attempt, which encodes the track and keeps the"
+          + " video copy, when a copied audio rendition delivers no sample")
   void
-      shouldDeliverTheHeldAudioRenditionSegmentFromTheNextFormatAttemptWhenACopiedAudioRenditionDeliversNoSample()
+      shouldEndTheHeldRequestAsUnrecoverableAndDeliverTheSegmentFromTheNextFormatAttemptWhenACopiedAudioRenditionDeliversNoSample()
           throws Exception {
     var command = startCommand();
     var initial = accepted(playback.start(command));
@@ -196,7 +193,6 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     return task;
   }
 
-  // Stores the rendition's segment, then wakes the requests held on it, as an upload does.
   private void uploadRendition(UUID sessionId) {
     segments.addSegment(sessionId, "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
     workers.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);

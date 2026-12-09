@@ -43,6 +43,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
@@ -1167,8 +1168,6 @@ class PlaybackSessionServiceTest {
             });
   }
 
-  // ADR 0052: a failure that also names a stream other than a copied audio rendition takes the
-  // ladder, and the named streams still end early in the encode.
   @Test
   @DisplayName(
       "Should encode at the same fixed quality and treat the named streams as ending early when a"
@@ -1179,7 +1178,9 @@ class PlaybackSessionServiceTest {
     var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
     var initial = accepted(service.start(command));
 
-    service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(0, 2)));
+    service.onCopiedStreamsWithoutSamples(
+        copiedVideoOrTrackWithoutSamples(
+            initial.currentFormatAttempt().streamSessionId(), Set.of(0, 2)));
 
     var recovered = service.access(request(initial, command)).orElseThrow();
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(recovered, VideoQuality.HIGH_720P);
@@ -1200,7 +1201,9 @@ class PlaybackSessionServiceTest {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var initial = accepted(service.start(command));
 
-    service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(1)));
+    service.onCopiedStreamsWithoutSamples(
+        copiedVideoOrTrackWithoutSamples(
+            initial.currentFormatAttempt().streamSessionId(), Set.of(1)));
 
     var recovered = service.access(request(initial, command)).orElseThrow();
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
@@ -1272,6 +1275,203 @@ class PlaybackSessionServiceTest {
     var current = service.access(request(initial, command)).orElseThrow();
     assertThat(current.formatAttemptCount()).isEqualTo(2);
     assertThat(streams.createdCommands).hasSize(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the video and the playback choice when a copied audio rendition delivers no"
+          + " sample before the first format attempt is ready")
+  void
+      shouldKeepTheVideoAndThePlaybackChoiceWhenACopiedAudioRenditionDeliversNoSampleBeforeTheFirstFormatAttemptIsReady() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    streams.duringNextCreation =
+        creation ->
+            service.onCopiedStreamsWithoutSamples(
+                withoutSamples(creation.streamSessionId(), Set.of(2)));
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+
+    var started = accepted(service.start(command));
+
+    var recovered = service.access(request(started, command)).orElseThrow();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThatACopiedAudioRenditionWithoutSamplesKeptTheVideo(recovered, VideoQuality.ORIGINAL);
+    assertThat(streams.createdCommands)
+        .hasSize(2)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.videoFormatConstraint())
+                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+              assertThat(next.streamsEndingEarly()).containsExactly(2);
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the video and the playback choice when a copied audio rendition delivers no"
+          + " sample before a recovered format attempt is ready")
+  void
+      shouldKeepTheVideoAndThePlaybackChoiceWhenACopiedAudioRenditionDeliversNoSampleBeforeARecoveredFormatAttemptIsReady() {
+    streams.audioDelivery = copiedRenditions(1, 2, 3);
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(3).build();
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var initial = accepted(playback.start(command));
+    streams.duringNextCreation =
+        creation ->
+            playback.onCopiedStreamsWithoutSamples(
+                withoutSamples(creation.streamSessionId(), Set.of(3)));
+
+    playback.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
+
+    var recovered = playback.access(request(initial, command)).orElseThrow();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(3);
+    assertThatACopiedAudioRenditionWithoutSamplesKeptTheVideo(recovered, VideoQuality.ORIGINAL);
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.videoFormatConstraint())
+                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+              assertThat(next.streamsEndingEarly()).containsExactlyInAnyOrder(2, 3);
+            });
+  }
+
+  @ParameterizedTest
+  @CsvSource({"AUTO,", "HIGH_720P, COPY_FAILED"})
+  @DisplayName(
+      "Should encode at the same playback choice, without leaving out the video's codec, when the"
+          + " copied multiplexed track of an encode delivers no sample")
+  void
+      shouldEncodeAtTheSamePlaybackChoiceWithoutLeavingOutTheVideosCodecWhenTheCopiedMultiplexedTrackOfAnEncodeDeliversNoSample(
+          VideoQuality quality, PlaybackFormatChange expectedChange) {
+    streams.copiesTheSource = false;
+    streams.copiesTheAudioBesideAnEncode = true;
+    var command = startCommand().options(qualityOptions(quality)).build();
+    var initial = accepted(service.start(command));
+
+    service.onCopiedStreamsWithoutSamples(
+        copiedVideoOrTrackWithoutSamples(
+            initial.currentFormatAttempt().streamSessionId(), Set.of(1)));
+
+    var recovered = service.access(request(initial, command)).orElseThrow();
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(recovered.playbackChoice()).isEqualTo(quality);
+    assertThat(recovered.formatChange()).isEqualTo(Optional.ofNullable(expectedChange));
+    assertThat(recovered.decisions())
+        .extracting(PlaybackDecision::reasons)
+        .last()
+        .satisfies(reasons -> assertThat(reasons).first().isEqualTo(DecisionReason.COPY_FAILED));
+    assertThat(streams.createdCommands.getLast())
+        .satisfies(
+            next -> {
+              assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+              assertThat(next.options().quality()).isEqualTo(quality);
+              assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
+              assertThat(next.excludedEncodeFormats()).isEmpty();
+              assertThat(next.streamsEndingEarly()).containsExactly(1);
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the software encoder's codec family and spend a format attempt when a copied"
+          + " audio rendition of the software encode delivers no sample")
+  void
+      shouldKeepTheSoftwareEncodersCodecFamilyAndSpendAFormatAttemptWhenACopiedAudioRenditionOfTheSoftwareEncodeDeliversNoSample() {
+    streams.copiesTheSource = false;
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+    var software = service.access(request(initial, command)).orElseThrow();
+
+    service.onCopiedStreamsWithoutSamples(withoutSamples(software, Set.of(2)));
+
+    var recovered = service.access(request(initial, command)).orElseThrow();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThatACopiedAudioRenditionWithoutSamplesKeptTheVideo(recovered, VideoQuality.AUTO);
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+              assertThat(next.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(next.streamsEndingEarly()).containsExactly(2);
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Should treat the named streams as ending early in the recovery from direct play when the"
+          + " stream session of an audio switch reports copied streams without samples")
+  void
+      shouldTreatTheNamedStreamsAsEndingEarlyInTheRecoveryFromDirectPlayWhenTheStreamSessionOfAnAudioSwitchReportsCopiedStreamsWithoutSamples() {
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
+    streams.audioDelivery = copiedRenditions(2, 1);
+    streams.duringNextCreation =
+        next -> {
+          service.reportFormatFailure(report(directPlay, command).build());
+          service.onCopiedStreamsWithoutSamples(withoutSamples(next.streamSessionId(), Set.of(2)));
+        };
+
+    var recovered = accepted(service.switchAudioTrack(audioSwitch(directPlay, command, 1)));
+
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.audioTrackPosition()).hasValue(1);
+              assertThat(next.streamsEndingEarly()).containsExactly(2);
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Should treat the named streams as ending early in a later audio switch when the stream"
+          + " session of a failed one reported copied streams without samples")
+  void
+      shouldTreatTheNamedStreamsAsEndingEarlyInALaterAudioSwitchWhenTheStreamSessionOfAFailedOneReportedCopiedStreamsWithoutSamples() {
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
+    streams.audioDelivery = copiedRenditions(2, 1);
+    streams.duringNextCreation =
+        next ->
+            service.onCopiedStreamsWithoutSamples(
+                withoutSamples(next.streamSessionId(), Set.of(2)));
+    var failedSwitch = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
+
+    service.switchAudioTrack(audioSwitch(directPlay, command, 1));
+
+    assertThat(failedSwitch)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            retry -> {
+              assertThat(retry.audioTrackPosition()).hasValue(1);
+              assertThat(retry.streamsEndingEarly()).containsExactly(2);
+            });
+  }
+
+  private static void assertThatACopiedAudioRenditionWithoutSamplesKeptTheVideo(
+      PlaybackSessionSnapshot snapshot, VideoQuality quality) {
+    assertThat(snapshot.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(snapshot.playbackChoice()).isEqualTo(quality);
+    assertThat(snapshot.formatChange()).isEmpty();
+    assertThat(snapshot.decisions())
+        .extracting(PlaybackDecision::reasons)
+        .last()
+        .satisfies(
+            reasons ->
+                assertThat(reasons).first().isEqualTo(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES));
   }
 
   // ADR 0044: the requested variant whose hardware encoder fails continues on the software encoder
@@ -1390,12 +1590,28 @@ class PlaybackSessionServiceTest {
 
   private static CopiedStreamsWithoutSamplesEvent withoutSamples(
       PlaybackSessionSnapshot snapshot, Set<Integer> streamIndexes) {
+    return withoutSamples(snapshot.currentFormatAttempt().streamSessionId(), streamIndexes);
+  }
+
+  private static CopiedStreamsWithoutSamplesEvent withoutSamples(
+      UUID streamSessionId, Set<Integer> streamIndexes) {
+    return eventWithoutSamples(streamSessionId, streamIndexes).build();
+  }
+
+  private static CopiedStreamsWithoutSamplesEvent copiedVideoOrTrackWithoutSamples(
+      UUID streamSessionId, Set<Integer> streamIndexes) {
+    return eventWithoutSamples(streamSessionId, streamIndexes)
+        .namesCopiedVideoOrMultiplexedTrack(true)
+        .build();
+  }
+
+  private static CopiedStreamsWithoutSamplesEvent.CopiedStreamsWithoutSamplesEventBuilder
+      eventWithoutSamples(UUID streamSessionId, Set<Integer> streamIndexes) {
     return CopiedStreamsWithoutSamplesEvent.builder()
-        .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+        .streamSessionId(streamSessionId)
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
-        .streamIndexes(streamIndexes)
-        .build();
+        .streamIndexes(streamIndexes);
   }
 
   // Each track is copied, and the first is the default track.
@@ -3010,7 +3226,18 @@ class PlaybackSessionServiceTest {
                 "invalid specification",
                 (playback, streamId) ->
                     playback.onTerminalTranscodeFailure(
-                        terminalFailure(streamId, TranscodeFailure.INVALID_SPECIFICATION)))));
+                        terminalFailure(streamId, TranscodeFailure.INVALID_SPECIFICATION)))),
+        Arguments.of(
+            Named.<BiConsumer<PlaybackSessionService, UUID>>of(
+                "copied audio rendition without samples",
+                (playback, streamId) ->
+                    playback.onCopiedStreamsWithoutSamples(withoutSamples(streamId, Set.of(2))))),
+        Arguments.of(
+            Named.<BiConsumer<PlaybackSessionService, UUID>>of(
+                "copied video without samples",
+                (playback, streamId) ->
+                    playback.onCopiedStreamsWithoutSamples(
+                        copiedVideoOrTrackWithoutSamples(streamId, Set.of(0))))));
   }
 
   private static StreamSession endNormally(PlaybackSessionSnapshot snapshot) {
@@ -3947,6 +4174,9 @@ class PlaybackSessionServiceTest {
     private RuntimeException destroyFailure;
     // Whether a capability entry accepts a copy of the source, as the transcode decision finds.
     private boolean copiesTheSource = true;
+    // Whether an encode of the video copies the session's audio track, as the transcode decision
+    // finds for a track that a capability entry accepts.
+    private boolean copiesTheAudioBesideAnEncode;
     // Whether the declaration covers the source for direct play, as the transcode decision finds.
     private boolean coversTheSourceForDirectPlay;
     private List<DecisionReason> copyReasons = List.of();
@@ -4005,7 +4235,7 @@ class PlaybackSessionServiceTest {
       if (constraint == VideoFormatConstraint.ENCODE_ONLY || !copiesTheSource) {
         return defaultSessionBuilder()
             .transcodeDecision(
-                fullTranscodeDecision("h264").toBuilder().reasons(encodeReasons).build())
+                encodedVideo().reasons(encodeReasons).audioDelivery(audioDelivery).build())
             .variants(List.of(ENCODED_720P));
       }
 
@@ -4027,6 +4257,17 @@ class PlaybackSessionServiceTest {
       return defaultSessionBuilder()
           .transcodeDecision(copy.reasons(copyReasons).audioDelivery(audioDelivery).build())
           .variants(List.of());
+    }
+
+    private TranscodeDecision.TranscodeDecisionBuilder encodedVideo() {
+      var encode = fullTranscodeDecision("h264").toBuilder();
+      if (!copiesTheAudioBesideAnEncode) {
+        return encode;
+      }
+
+      return encode
+          .transcodeMode(TranscodeMode.VIDEO_TRANSCODE)
+          .audioDecision(remuxDecisionBuilder().build().audioDecision());
     }
 
     // A copy that keeps Dolby Vision copies a source that carries it, on the profile's base.
