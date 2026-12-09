@@ -59,7 +59,6 @@ import com.streamarr.server.services.streaming.PlaybackSessionFailure;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
-import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
@@ -94,7 +93,6 @@ public class StreamingResolver {
   private final ServerSettingsService serverSettingsService;
   private final SessionProgressService sessionProgressService;
   private final WatchStatusService watchStatusService;
-  private final ReplacementSubtitleTracks replacementTracks;
 
   private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
       finishedSubtitleExtractions;
@@ -329,11 +327,17 @@ public class StreamingResolver {
     return finishedSubtitleExtractions
         .register(request.playbackSessionId())
         .handle(
-            (_, delivery) ->
+            (finished, delivery) ->
                 playbackSessions
                     .access(request)
+                    .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
                     .map(snapshot -> toPlaybackDto(snapshot, identity))
                     .ifPresent(delivery::next));
+  }
+
+  private static boolean plays(PlaybackSessionSnapshot snapshot, UUID streamSessionId) {
+    return snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
+        && session.getSessionId().equals(streamSessionId);
   }
 
   private PlaybackSessionRequest playbackRequest(UUID id) {
@@ -512,7 +516,7 @@ public class StreamingResolver {
               .id(session.getSessionId().toString())
               .streamUrl(urls.of("multivariant.m3u8"))
               .subtitleTracks(subtitleTracks(session, urls))
-              .replacementSubtitleTracks(replacementSubtitleTracks(session))
+              .session(session)
               .fonts(fonts(session, urls))
               .transcodeMode(session.getTranscodeDecision().transcodeMode().name())
               .videoRange(session.getVideoRange().name())
@@ -535,7 +539,7 @@ public class StreamingResolver {
         .id(session.getSessionId().toString())
         .streamUrl(urls.of("source." + container.getExtension()))
         .subtitleTracks(subtitleTracks(session, urls))
-        .replacementSubtitleTracks(replacementSubtitleTracks(session))
+        .session(session)
         .fonts(fonts(session, urls))
         .sourceContainer(container.name())
         .videoRange(session.getVideoRange().name())
@@ -574,20 +578,6 @@ public class StreamingResolver {
                 .map(format -> new StreamSessionDto.OriginalDocument(format.name(), originalUrl))
                 .orElse(null))
         .build();
-  }
-
-  private List<StreamSessionDto.ReplacementSubtitleTrack> replacementSubtitleTracks(
-      StreamSession session) {
-    return replacementTracks.of(session).stream()
-        .map(
-            track ->
-                StreamSessionDto.ReplacementSubtitleTrack.builder()
-                    .number(track.trackNumber())
-                    .name(track.name().name())
-                    .language(track.languageTag().orElse(null))
-                    .forced(track.forced())
-                    .build())
-        .toList();
   }
 
   private static List<StreamSessionDto.Font> fonts(StreamSession session, StreamUrls urls) {
