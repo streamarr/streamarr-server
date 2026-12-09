@@ -317,7 +317,9 @@ class AudioRenditionPlaylistTest {
   }
 
   private static List<String> audioCodecsOf(String streamInfTag) {
-    var codecs = streamInfTag.replaceFirst(".*CODECS=\"([^\"]*)\".*", "$1");
+    var attribute = "CODECS=\"";
+    var start = streamInfTag.indexOf(attribute) + attribute.length();
+    var codecs = streamInfTag.substring(start, streamInfTag.indexOf('"', start));
     return List.of(codecs.split(",")).stream()
         .filter(codec -> codec.startsWith("mp4a") || codec.startsWith("ec-3"))
         .toList();
