@@ -229,6 +229,14 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
+  /**
+   * Refuses a caller who may not play, as {@link #start} does. It reads no playback session, so its
+   * answer says nothing about one.
+   */
+  public void requirePlaybackAuthority(@NonNull AuthenticatedIdentity identity) {
+    requireAuthority(identity, identity.playbackAuthority());
+  }
+
   public Optional<PlaybackSessionSnapshot> access(@NonNull PlaybackSessionRequest request) {
     return accessibleSession(request.playbackSessionId(), request.identity())
         .flatMap(this::snapshot);

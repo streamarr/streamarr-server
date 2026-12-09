@@ -9,6 +9,8 @@ import lombok.Builder;
  */
 public sealed interface StreamSessionDto {
 
+  List<ReplacementSubtitleTrack> replacementSubtitleTracks();
+
   /**
    * {@code mediaEndSeconds} is null while nothing shows that the media ends before its playlist.
    * {@code startPositionSeconds} is null when playback starts at the beginning of the media, and
@@ -21,6 +23,7 @@ public sealed interface StreamSessionDto {
       String transcodeMode,
       String videoRange,
       List<SubtitleTrack> subtitleTracks,
+      List<ReplacementSubtitleTrack> replacementSubtitleTracks,
       List<Font> fonts,
       Double mediaEndSeconds,
       Double startPositionSeconds,
@@ -52,6 +55,7 @@ public sealed interface StreamSessionDto {
       Integer audioTrackPosition,
       List<AudioTrack> audioTracks,
       List<SubtitleTrack> subtitleTracks,
+      List<ReplacementSubtitleTrack> replacementSubtitleTracks,
       List<Font> fonts)
       implements StreamSessionDto {
 
@@ -80,6 +84,10 @@ public sealed interface StreamSessionDto {
       String language,
       boolean forced,
       OriginalDocument originalDocument) {}
+
+  /** {@code language} is null when the track has none. */
+  @Builder
+  record ReplacementSubtitleTrack(int number, String name, String language, boolean forced) {}
 
   record OriginalDocument(String format, String url) {
 

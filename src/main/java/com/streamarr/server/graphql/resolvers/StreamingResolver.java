@@ -3,6 +3,7 @@ package com.streamarr.server.graphql.resolvers;
 import com.netflix.graphql.dgs.DgsComponent;
 import com.netflix.graphql.dgs.DgsMutation;
 import com.netflix.graphql.dgs.DgsQuery;
+import com.netflix.graphql.dgs.DgsSubscription;
 import com.netflix.graphql.dgs.DgsTypeResolver;
 import com.netflix.graphql.dgs.InputArgument;
 import com.streamarr.server.domain.media.Episode;
@@ -44,7 +45,9 @@ import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedPayload;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedPayload;
+import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.services.auth.AccessToken;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
@@ -56,10 +59,12 @@ import com.streamarr.server.services.streaming.PlaybackSessionFailure;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
+import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
@@ -70,6 +75,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
+import org.reactivestreams.Publisher;
 
 @DgsComponent
 @RequiredArgsConstructor
@@ -88,6 +94,10 @@ public class StreamingResolver {
   private final ServerSettingsService serverSettingsService;
   private final SessionProgressService sessionProgressService;
   private final WatchStatusService watchStatusService;
+  private final ReplacementSubtitleTracks replacementTracks;
+
+  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+      finishedSubtitleExtractions;
 
   private PlaybackSessionDto toCreatedSessionDto(PlaybackSessionSnapshot session) {
     try {
@@ -304,6 +314,28 @@ public class StreamingResolver {
                 invalidPlaybackId(PLAYBACK_SESSION_ID), DestroyPlaybackSessionPayload::new));
   }
 
+  // Each delivery reads the playback session as its caller, so another caller's operation
+  // receives nothing, as for an id that no playback session has (ADR 0042).
+  @DgsSubscription
+  public Publisher<PlaybackSessionDto> playbackSubtitleExtractionFinished(
+      @InputArgument String playbackSessionId) {
+    var identity = authorizationService.currentIdentity();
+    playbackSessions.requirePlaybackAuthority(identity);
+    var request =
+        PlaybackSessionRequest.builder()
+            .playbackSessionId(parseUuid(playbackSessionId))
+            .identity(identity)
+            .build();
+    return finishedSubtitleExtractions
+        .register(request.playbackSessionId())
+        .handle(
+            (_, delivery) ->
+                playbackSessions
+                    .access(request)
+                    .map(snapshot -> toPlaybackDto(snapshot, identity))
+                    .ifPresent(delivery::next));
+  }
+
   private PlaybackSessionRequest playbackRequest(UUID id) {
     return PlaybackSessionRequest.builder()
         .playbackSessionId(id)
@@ -321,12 +353,18 @@ public class StreamingResolver {
   }
 
   private PlaybackSessionDto toPlaybackDto(PlaybackSessionSnapshot snapshot) {
+    return toPlaybackDto(snapshot, authorizationService.currentIdentity());
+  }
+
+  // A subscription delivery runs outside its caller's request, so it passes the caller.
+  private PlaybackSessionDto toPlaybackDto(
+      PlaybackSessionSnapshot snapshot, AuthenticatedIdentity caller) {
     var attempt =
         switch (snapshot.currentFormatAttempt()) {
           case PlaybackFormatAttempt.Pending(var streamId) ->
               new PlaybackFormatAttemptDto.PendingPlaybackFormatAttempt(streamId.toString());
           case PlaybackFormatAttempt.Ready(var session) ->
-              new PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(toDto(session));
+              new PlaybackFormatAttemptDto.ReadyPlaybackFormatAttempt(toDto(session, caller));
           case PlaybackFormatAttempt.Failed(var streamId, var reason) ->
               new PlaybackFormatAttemptDto.FailedPlaybackFormatAttempt(
                   streamId.toString(), playbackFailure(reason));
@@ -466,14 +504,15 @@ public class StreamingResolver {
         .build();
   }
 
-  private StreamSessionDto toDto(StreamSession session) {
-    var urls = streamUrlsOf(session);
+  private StreamSessionDto toDto(StreamSession session, AuthenticatedIdentity caller) {
+    var urls = streamUrlsOf(session, caller);
     return switch (session.getDelivery()) {
       case HLS ->
           StreamSessionDto.HlsStreamSession.builder()
               .id(session.getSessionId().toString())
               .streamUrl(urls.of("multivariant.m3u8"))
               .subtitleTracks(subtitleTracks(session, urls))
+              .replacementSubtitleTracks(replacementSubtitleTracks(session))
               .fonts(fonts(session, urls))
               .transcodeMode(session.getTranscodeDecision().transcodeMode().name())
               .videoRange(session.getVideoRange().name())
@@ -496,6 +535,7 @@ public class StreamingResolver {
         .id(session.getSessionId().toString())
         .streamUrl(urls.of("source." + container.getExtension()))
         .subtitleTracks(subtitleTracks(session, urls))
+        .replacementSubtitleTracks(replacementSubtitleTracks(session))
         .fonts(fonts(session, urls))
         .sourceContainer(container.name())
         .videoRange(session.getVideoRange().name())
@@ -534,6 +574,20 @@ public class StreamingResolver {
                 .map(format -> new StreamSessionDto.OriginalDocument(format.name(), originalUrl))
                 .orElse(null))
         .build();
+  }
+
+  private List<StreamSessionDto.ReplacementSubtitleTrack> replacementSubtitleTracks(
+      StreamSession session) {
+    return replacementTracks.of(session).stream()
+        .map(
+            track ->
+                StreamSessionDto.ReplacementSubtitleTrack.builder()
+                    .number(track.trackNumber())
+                    .name(track.name().name())
+                    .language(track.languageTag().orElse(null))
+                    .forced(track.forced())
+                    .build())
+        .toList();
   }
 
   private static List<StreamSessionDto.Font> fonts(StreamSession session, StreamUrls urls) {
@@ -580,10 +634,8 @@ public class StreamingResolver {
 
   // The issuer refuses to mint for sessions the caller does not own — every DTO carries a playback
   // token, so the ownership check rides along wherever this is called from.
-  private StreamUrls streamUrlsOf(StreamSession session) {
-    var token =
-        playbackTokenIssuer.issue(
-            authorizationService.currentIdentity(), session, playbackTokenValidity(session));
+  private StreamUrls streamUrlsOf(StreamSession session, AuthenticatedIdentity caller) {
+    var token = playbackTokenIssuer.issue(caller, session, playbackTokenValidity(session));
     return new StreamUrls(session.getSessionId(), token);
   }
 
