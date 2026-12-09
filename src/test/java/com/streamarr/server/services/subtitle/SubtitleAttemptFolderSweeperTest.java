@@ -402,6 +402,21 @@ class SubtitleAttemptFolderSweeperTest {
   }
 
   @Test
+  @DisplayName("Should keep the folders that a link points to when a media file folder is a link")
+  void shouldKeepTheFoldersThatALinkPointsToWhenAMediaFileFolderIsALink(@TempDir Path elsewhere)
+      throws IOException {
+    var linkedAttemptFolder = written(elsewhere.resolve(UUID.randomUUID().toString()), LONG_AGO);
+    var link = Files.createSymbolicLink(root.resolve(UUID.randomUUID().toString()), elsewhere);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(linkedAttemptFolder).isDirectory();
+    assertThat(link).isSymbolicLink();
+  }
+
+  @Test
   @DisplayName("Should read the live stream sessions as the System actor when the sweep runs")
   void shouldReadTheLiveStreamSessionsAsTheSystemActorWhenTheSweepRuns() {
     var actorOfTheRead = new AtomicReference<Optional<AuditActor>>(Optional.empty());
