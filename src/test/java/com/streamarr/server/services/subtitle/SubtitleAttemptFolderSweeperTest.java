@@ -36,6 +36,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
@@ -509,6 +510,54 @@ class SubtitleAttemptFolderSweeperTest {
   }
 
   @Test
+  @DisplayName("Should sweep again when the sweep before it failed")
+  void shouldSweepAgainWhenTheSweepBeforeItFailed() throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(writtenAttempt(mediaFileId, LONG_AGO));
+    var sweeper = sweeperBuilder().foldersInUse(failingAtRead(1)).build();
+
+    sweeper.sweep();
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(pathOf(superseded)).doesNotExist();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete nothing and keep the remembered folders when a sweep cannot read the live"
+          + " stream sessions")
+  void shouldDeleteNothingAndKeepTheRememberedFoldersWhenASweepCannotReadTheLiveStreamSessions()
+      throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(writtenAttempt(mediaFileId, LONG_AGO));
+    var sweeper = sweeperBuilder().foldersInUse(failingAtRead(2)).build();
+    sweeper.sweep();
+
+    sweeper.sweep();
+    var keptAtTheFailedSweep = Files.isDirectory(pathOf(superseded));
+    sweeper.sweep();
+
+    assertThat(keptAtTheFailedSweep).isTrue();
+    assertThat(pathOf(superseded)).doesNotExist();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a failed sweep under its own operation when the sweep cannot read the live"
+          + " stream sessions")
+  void shouldCountAFailedSweepUnderItsOwnOperationWhenTheSweepCannotReadTheLiveStreamSessions() {
+    var sweeper = sweeperBuilder().foldersInUse(failingAtRead(1)).build();
+
+    sweeper.sweep();
+
+    assertThat(failedSweeps()).isEqualTo(1.0);
+    assertThat(sweepFailures()).isZero();
+  }
+
+  @Test
   @DisplayName("Should read the live stream sessions as the System actor when the sweep runs")
   void shouldReadTheLiveStreamSessionsAsTheSystemActorWhenTheSweepRuns() {
     var actorOfTheRead = new AtomicReference<Optional<AuditActor>>(Optional.empty());
@@ -599,6 +648,26 @@ class SubtitleAttemptFolderSweeperTest {
         .tag("operation", "subtitle_attempt_folder_sweep")
         .counter()
         .count();
+  }
+
+  private double failedSweeps() {
+    return meters
+        .get("streamarr.streaming.contained_failures")
+        .tag("operation", "subtitle_attempt_folder_sweep_run")
+        .counter()
+        .count();
+  }
+
+  // Reads no live stream session, and fails at the given read, counted from 1.
+  private static SubtitleAttemptFoldersInUse failingAtRead(int failingRead) {
+    var reads = new AtomicInteger();
+    return () -> {
+      if (reads.incrementAndGet() == failingRead) {
+        throw new IllegalStateException("The stream session registry failed");
+      }
+
+      return Set.of();
+    };
   }
 
   private static Path withPermissions(Path folder, String permissions) throws IOException {

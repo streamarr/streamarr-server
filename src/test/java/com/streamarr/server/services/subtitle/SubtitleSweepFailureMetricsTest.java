@@ -15,15 +15,17 @@ class SubtitleSweepFailureMetricsTest {
 
   @Test
   @DisplayName(
-      "Should report the sweep's operation at zero on the contained failure metric when no folder"
-          + " has been left")
-  void shouldReportTheSweepsOperationAtZeroOnTheContainedFailureMetricWhenNoFolderHasBeenLeft() {
+      "Should report the sweep's operations at zero on the contained failure metric when nothing"
+          + " has failed")
+  void shouldReportTheSweepsOperationsAtZeroOnTheContainedFailureMetricWhenNothingHasFailed() {
     var meterRegistry = new SimpleMeterRegistry();
 
     new SubtitleSweepFailureMetrics(meterRegistry);
 
     assertThat(meterRegistry.find("streamarr.streaming.contained_failures").counters())
         .extracting(counter -> counter.getId().getTag("operation"), Counter::count)
-        .containsExactly(tuple("subtitle_attempt_folder_sweep", 0.0));
+        .containsExactlyInAnyOrder(
+            tuple("subtitle_attempt_folder_sweep", 0.0),
+            tuple("subtitle_attempt_folder_sweep_run", 0.0));
   }
 }

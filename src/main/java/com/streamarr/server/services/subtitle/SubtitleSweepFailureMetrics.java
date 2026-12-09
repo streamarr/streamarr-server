@@ -6,8 +6,8 @@ import lombok.NonNull;
 import org.springframework.stereotype.Component;
 
 /**
- * Counts each folder that the subtitle attempt folder sweep leaves because it cannot list, read or
- * delete it, on streaming's contained failure metric under its own {@code operation} label.
+ * Counts, on streaming's contained failure metric, each folder that the subtitle attempt folder
+ * sweep leaves because it cannot list, read or delete it, and each sweep that fails as a whole.
  */
 @Component
 public class SubtitleSweepFailureMetrics {
@@ -15,17 +15,25 @@ public class SubtitleSweepFailureMetrics {
   private static final String CONTAINED_FAILURES = "streamarr.streaming.contained_failures";
 
   private final Counter attemptFolderSweepFailures;
+  private final Counter failedSweeps;
 
   public SubtitleSweepFailureMetrics(@NonNull MeterRegistry meterRegistry) {
-    attemptFolderSweepFailures =
-        Counter.builder(CONTAINED_FAILURES)
-            .description(
-                "Failures that streaming caught and carried on from, by the failed operation")
-            .tag("operation", "subtitle_attempt_folder_sweep")
-            .register(meterRegistry);
+    attemptFolderSweepFailures = failuresOf("subtitle_attempt_folder_sweep", meterRegistry);
+    failedSweeps = failuresOf("subtitle_attempt_folder_sweep_run", meterRegistry);
+  }
+
+  private static Counter failuresOf(String operation, MeterRegistry meterRegistry) {
+    return Counter.builder(CONTAINED_FAILURES)
+        .description("Failures that streaming caught and carried on from, by the failed operation")
+        .tag("operation", operation)
+        .register(meterRegistry);
   }
 
   void countLeftFolder() {
     attemptFolderSweepFailures.increment();
+  }
+
+  void countFailedSweep() {
+    failedSweeps.increment();
   }
 }

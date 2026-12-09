@@ -53,6 +53,10 @@ public class SubtitleAttemptFolderSweeper {
 
     try {
       SystemWork.runAsSystemActor(this::deleteUnusedFolders);
+    } catch (RuntimeException e) {
+      // A failed sweep deletes nothing and keeps the folders that the last sweep found deletable.
+      failureMetrics.countFailedSweep();
+      log.warn("The subtitle attempt folder sweep failed; the next firing sweeps again", e);
     } finally {
       sweeping.set(false);
     }
