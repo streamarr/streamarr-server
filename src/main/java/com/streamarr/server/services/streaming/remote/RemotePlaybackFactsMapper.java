@@ -42,6 +42,7 @@ import java.util.function.Function;
 final class RemotePlaybackFactsMapper {
 
   private static final String WORKER_PROBE_PREFIX = "Worker probe ";
+  private static final String VIDEO_CODEC_TYPE = "video";
   private static final int MAXIMUM_ROTATION_DEGREES = 180;
   private static final int MAXIMUM_CHROMATICITY_COORDINATE = 50000;
   private static final int MAXIMUM_CONTENT_LIGHT_LEVEL = 65535;
@@ -161,7 +162,7 @@ final class RemotePlaybackFactsMapper {
 
   private static Presence captionData(ProbeStreamInfo stream) {
     var captionData = presence(stream.getCaptionData());
-    if (captionData != Presence.UNSPECIFIED && !"video".equals(stream.getCodecType())) {
+    if (captionData != Presence.UNSPECIFIED && !VIDEO_CODEC_TYPE.equals(stream.getCodecType())) {
       throw contractViolation("Worker probe gave caption data to a stream that is not video");
     }
 
@@ -175,7 +176,7 @@ final class RemotePlaybackFactsMapper {
       return Optional.empty();
     }
 
-    if (!"video".equals(stream.getCodecType())) {
+    if (!VIDEO_CODEC_TYPE.equals(stream.getCodecType())) {
       throw contractViolation(
           "Worker probe gave a maximum frame rate to a stream that is not video");
     }
@@ -202,7 +203,8 @@ final class RemotePlaybackFactsMapper {
 
     var index = media.getChosenVideoStreamIndex();
     if (streams.stream()
-        .noneMatch(stream -> stream.index() == index && "video".equals(stream.codecType()))) {
+        .noneMatch(
+            stream -> stream.index() == index && VIDEO_CODEC_TYPE.equals(stream.codecType()))) {
       throw contractViolation("Worker probe result chose a stream that is not a video stream");
     }
 
