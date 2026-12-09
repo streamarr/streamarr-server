@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMediaFile;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
@@ -14,6 +15,7 @@ import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
@@ -37,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -69,6 +72,7 @@ class SubtitleExtractionNoticeContentionTest {
   private final AtomicBoolean nextClockReadWaits = new AtomicBoolean();
   private final AtomicBoolean changesReachTheAnnouncer = new AtomicBoolean(true);
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams)
@@ -78,10 +82,22 @@ class SubtitleExtractionNoticeContentionTest {
   private final SubtitleExtractionAnnouncer announcer =
       SubtitleExtractionAnnouncer.builder()
           .playbackSessions(playback)
-          .replacementTracks(new ReplacementSubtitleTracks((mediaFileId, _) -> read(mediaFileId)))
+          .replacementTracks(
+              new ReplacementSubtitleTracks((mediaFile, _) -> read(mediaFile.getId()), mediaFiles))
           .eventPublisher(events)
           .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
           .build();
+
+  @BeforeEach
+  void keepEachStreamSessionsMediaFile() {
+    streams.shapeSessionsByCommand(
+        (command, session) -> {
+          var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
+          mediaFile.setId(command.mediaFileId());
+          mediaFiles.save(mediaFile);
+          return session;
+        });
+  }
 
   @AfterEach
   void endTheHeldReads() {

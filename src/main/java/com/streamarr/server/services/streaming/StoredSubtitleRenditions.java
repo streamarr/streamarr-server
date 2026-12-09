@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.RenditionName;
@@ -17,7 +18,6 @@ import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionReader;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -34,10 +34,10 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
   private final SubtitleExtractionReader extractions;
 
   @Override
-  public StreamSessionSubtitles subtitlesOf(UUID mediaFileId, MediaProbe probe) {
+  public StreamSessionSubtitles subtitlesOf(MediaFile mediaFile, MediaProbe probe) {
     return probe
         .sourceSnapshot()
-        .flatMap(snapshot -> extractions.findCurrent(mediaFileId, snapshot))
+        .flatMap(snapshot -> extractions.findCurrent(mediaFile.getId(), snapshot))
         .map(extraction -> subtitlesOf(extraction, probe))
         .orElseGet(StreamSessionSubtitles::none);
   }

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMediaFile;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
@@ -15,6 +16,7 @@ import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
@@ -50,20 +52,22 @@ class SubtitleExtractionNoticeTest {
   private final AtomicInteger announcerReads = new AtomicInteger();
   private boolean storeUnreadable;
   private final SubtitleRenditionSource stored =
-      (mediaFileId, _) -> {
+      (mediaFile, _) -> {
         announcerReads.incrementAndGet();
         if (storeUnreadable) {
           throw new DataAccessResourceFailureException("The database is unreachable");
         }
 
-        return storedFor(mediaFileId);
+        return storedFor(mediaFile.getId());
       };
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams).eventPublisher(this::publishAsSpringDoes).build();
-  private final ReplacementSubtitleTracks replacementTracks = new ReplacementSubtitleTracks(stored);
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final ReplacementSubtitleTracks replacementTracks =
+      new ReplacementSubtitleTracks(stored, mediaFiles);
   private final SubtitleExtractionAnnouncer announcer =
       SubtitleExtractionAnnouncer.builder()
           .playbackSessions(playback)
@@ -80,6 +84,9 @@ class SubtitleExtractionNoticeTest {
   void startEachStreamSessionOnTheExtractionStoredThen() {
     streams.shapeSessionsByCommand(
         (command, session) -> {
+          var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
+          mediaFile.setId(command.mediaFileId());
+          mediaFiles.save(mediaFile);
           var started = session.subtitles(storedFor(command.mediaFileId()));
           var interleaved = afterTheNextStreamSessionReadTheStore;
           afterTheNextStreamSessionReadTheStore = () -> {};

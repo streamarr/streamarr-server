@@ -390,7 +390,7 @@ class TextSubtitleRenditionsTest {
         new StoredSubtitleRenditions(
             new SubtitleExtractionReader(extractions, documents, new SimpleMeterRegistry()));
 
-    var subtitles = source.subtitlesOf(file.getId(), defaultProbeBuilder().build());
+    var subtitles = source.subtitlesOf(file, defaultProbeBuilder().build());
 
     assertThat(subtitles).isEqualTo(StreamSessionSubtitles.none());
   }
@@ -403,10 +403,9 @@ class TextSubtitleRenditionsTest {
     var source =
         new StoredSubtitleRenditions(
             new SubtitleExtractionReader(extractions, documents, new SimpleMeterRegistry()));
-    var mediaFileId = file.getId();
     var probeWithoutTheStream = defaultProbeBuilder().sourceSnapshot(Optional.of(SNAPSHOT)).build();
 
-    assertThatThrownBy(() -> source.subtitlesOf(mediaFileId, probeWithoutTheStream))
+    assertThatThrownBy(() -> source.subtitlesOf(file, probeWithoutTheStream))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("stream 2");
   }

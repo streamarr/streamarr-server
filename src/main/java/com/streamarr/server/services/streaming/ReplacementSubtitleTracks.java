@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.repositories.media.MediaFileRepository;
 import java.util.List;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 public class ReplacementSubtitleTracks {
 
   private final SubtitleRenditionSource subtitleRenditions;
+  private final MediaFileRepository mediaFileRepository;
 
   /**
    * A stream session that started with no stored extraction lists the tracks of the one stored now.
@@ -26,9 +28,10 @@ public class ReplacementSubtitleTracks {
   public List<SubtitleRendition> of(@NonNull StreamSession session) {
     var started = session.getSubtitles();
     if (started.attemptId().isEmpty()) {
-      return subtitleRenditions
-          .subtitlesOf(session.getMediaFileId(), session.getMediaProbe())
-          .renditions();
+      return mediaFileRepository
+          .findById(session.getMediaFileId())
+          .map(file -> subtitleRenditions.subtitlesOf(file, session.getMediaProbe()).renditions())
+          .orElseGet(List::of);
     }
 
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {

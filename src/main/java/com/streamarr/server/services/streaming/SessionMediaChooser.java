@@ -26,7 +26,7 @@ public class SessionMediaChooser {
     var preference =
         languagePreferences.languagePreferenceFor(command.identity().profileId(), file);
     var sessionProbe = withSessionAudio(probe, command, preference);
-    var subtitles = subtitleRenditions.subtitlesOf(command.mediaFileId(), sessionProbe);
+    var subtitles = subtitleRenditions.subtitlesOf(file, sessionProbe);
     return new SessionMedia(
         sessionProbe,
         subtitles,
