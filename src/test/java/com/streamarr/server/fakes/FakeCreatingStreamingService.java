@@ -18,13 +18,18 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 
 public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeStreamingService streams;
   private Runnable beforeNextDestroy = () -> {};
   private Runnable afterNextSnapshot = () -> {};
-  private UnaryOperator<StreamSession.StreamSessionBuilder> sessionShape = UnaryOperator.identity();
+  private BiFunction<
+          CreateStreamSessionCommand,
+          StreamSession.StreamSessionBuilder,
+          StreamSession.StreamSessionBuilder>
+      sessionShape = (_, session) -> session;
   private final Set<UUID> failingDestructions = ConcurrentHashMap.newKeySet();
 
   public FakeCreatingStreamingService() {
@@ -49,6 +54,16 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   /** Changes every stream session that this service creates from now on. */
   public void shapeSessions(UnaryOperator<StreamSession.StreamSessionBuilder> shape) {
+    sessionShape = (_, session) -> shape.apply(session);
+  }
+
+  /** Changes every stream session that this service creates from now on, by its command. */
+  public void shapeSessionsByCommand(
+      BiFunction<
+              CreateStreamSessionCommand,
+              StreamSession.StreamSessionBuilder,
+              StreamSession.StreamSessionBuilder>
+          shape) {
     sessionShape = shape;
   }
 
@@ -62,6 +77,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
     var session =
         sessionShape
             .apply(
+                command,
                 defaultSessionBuilder()
                     .sessionId(command.streamSessionId())
                     .mediaFileId(command.mediaFileId())
