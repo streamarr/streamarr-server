@@ -298,7 +298,10 @@ final class SubtitleReportObserver
 
     var verdict =
         SubtitleReportResults.judge(
-            result, attempt.target().tracks(), documents, List.copyOf(fonts.values()));
+            result,
+            attempt.target().tracks(),
+            new ReportedDocuments(documents),
+            List.copyOf(fonts.values()));
     switch (verdict) {
       case SubtitleReportVerdict.Broken(var rule) -> breakRule(rule);
       case SubtitleReportVerdict.Kept reported -> kept = reported;

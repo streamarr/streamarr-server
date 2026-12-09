@@ -40,7 +40,7 @@ final class SubtitleReportResults {
   static SubtitleReportVerdict judge(
       SubtitleExtractionAttemptResult result,
       List<SubtitleExtractionTrack> tracks,
-      Map<Integer, Set<SubtitleDocumentFormat>> documents,
+      ReportedDocuments documents,
       List<SubtitleFont> fonts) {
     return switch (result.getOutcomeCase()) {
       case OUTCOME_NOT_SET -> new SubtitleReportVerdict.Broken("A result states an outcome");
@@ -50,9 +50,7 @@ final class SubtitleReportResults {
   }
 
   private static SubtitleReportVerdict attemptFailure(
-      SubtitleExtractionFailure failure,
-      Map<Integer, Set<SubtitleDocumentFormat>> documents,
-      List<SubtitleFont> fonts) {
+      SubtitleExtractionFailure failure, ReportedDocuments documents, List<SubtitleFont> fonts) {
     if (!documents.isEmpty() || !fonts.isEmpty()) {
       return new SubtitleReportVerdict.Broken("A failure report holds no document and no font");
     }
@@ -83,7 +81,7 @@ final class SubtitleReportResults {
   private static SubtitleReportVerdict trackResults(
       List<com.streamarr.transcode.v1.SubtitleTrackResult> reported,
       List<SubtitleExtractionTrack> tracks,
-      Map<Integer, Set<SubtitleDocumentFormat>> documents,
+      ReportedDocuments documents,
       List<SubtitleFont> fonts) {
     if (reported.size() != tracks.size()) {
       return new SubtitleReportVerdict.Broken(
@@ -92,7 +90,7 @@ final class SubtitleReportResults {
 
     var trackResults = new ArrayList<SubtitleTrackResult>(tracks.size());
     for (var position = 0; position < reported.size(); position++) {
-      var formats = documents.getOrDefault(position, Set.of());
+      var formats = documents.formatsOf(position);
       var rule = trackRule(reported.get(position), formats);
       if (rule.isPresent()) {
         return new SubtitleReportVerdict.Broken(rule.get());
