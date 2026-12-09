@@ -590,16 +590,54 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var file = probedFile();
     Files.writeString(subtitleFileBeside(file), CUE);
     extractor.answerWith(this::reportingEveryTrackWithItsDocument);
+    var before = completionRequestCounts();
     scheduler = schedulerAnnouncingRemovals();
     scheduler.request(file, SubtitleExtractionPriority.PROBED);
-    var notNeeded = requestsCounted("completion", "not_needed");
 
     scheduler.start();
     awaitCompletions(1);
-    awaitRequestsCounted("completion", "not_needed", notNeeded + 1);
 
-    assertThat(scheduledExtractions()).isZero();
+    assertNothingRequestedSince(before);
     assertThat(extractor.attempts()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule nothing once an execution that found its inputs' extraction stored is"
+          + " removed")
+  void shouldScheduleNothingOnceAnExecutionThatFoundItsInputsExtractionStoredIsRemoved()
+      throws Exception {
+    var file = probedFile();
+    extractor.answerWith(this::reportingEveryTrackWithItsDocument);
+    assertThat(execution.toBuilder().extractor(extractor).build().execute(file))
+        .isEqualTo(new SubtitleExtractionResult.Completed());
+    var before = completionRequestCounts();
+    scheduler = schedulerAnnouncingRemovals();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitCompletions(1);
+
+    assertNothingRequestedSince(before);
+    assertThat(extractor.attempts()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule nothing once the third failed attempt is stored when its inputs have not"
+          + " changed since")
+  void shouldScheduleNothingOnceTheThirdFailedAttemptIsStoredWhenItsInputsHaveNotChangedSince()
+      throws Exception {
+    var file = probedFile();
+    var before = completionRequestCounts();
+    scheduler = schedulerAnnouncingRemovals();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitFailedAttempts(3);
+
+    assertNothingRequestedSince(before);
+    assertThat(extractor.attempts()).hasSize(3);
   }
 
   // The fake worker of the other tests writes no document, so a request after each removal would
@@ -657,6 +695,20 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     var baseName = source.getFileName().toString().replaceFirst("\\.mkv$", "");
     return source.resolveSibling(baseName + ".en.srt");
   }
+
+  private CompletionRequests completionRequestCounts() {
+    return new CompletionRequests(
+        requestsCounted("completion", "requested"), requestsCounted("completion", "not_needed"));
+  }
+
+  // The completion's request counts not_needed only once it has read the inputs again.
+  private void assertNothingRequestedSince(CompletionRequests before) {
+    awaitRequestsCounted("completion", "not_needed", before.notNeeded() + 1);
+    assertThat(requestsCounted("completion", "requested")).isEqualTo(before.requested());
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  private record CompletionRequests(double requested, double notNeeded) {}
 
   private void awaitRequestsCounted(String trigger, String outcome, double requests) {
     await().atMost(COMPLETION_WAIT).until(() -> requestsCounted(trigger, outcome) >= requests);
