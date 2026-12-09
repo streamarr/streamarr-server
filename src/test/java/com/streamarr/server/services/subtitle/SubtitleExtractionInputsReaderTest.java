@@ -314,6 +314,23 @@ class SubtitleExtractionInputsReaderTest {
         .contains(List.of(subtitleFileTrack(0, english).languageTag(Optional.of("en")).build()));
   }
 
+  @Test
+  @EnabledOnOs(
+      value = OS.LINUX,
+      disabledReason = "macOS file systems refuse a name that is not valid UTF-8")
+  @DisplayName(
+      "Should list no subtitle file when the media file's name is not valid UTF-8 and a subtitle"
+          + " file's name carries its replacement characters")
+  void shouldListNoSubtitleFileWhenTheMediaFilesNameIsNotValidUtf8() throws IOException {
+    var mediaFile = Files.writeString(Path.of(URI.create(folder.toUri() + "Movie%FF.mkv")), CUE);
+    write("Movie\uFFFD.en.srt");
+    outcomes.publish(probedWith(mediaFileId, SNAPSHOT));
+
+    var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
+
+    assertThat(inputs).map(SubtitleExtractionInputs::tracks).contains(List.of());
+  }
+
   private Path write(String fileName) throws IOException {
     return Files.writeString(folder.resolve(fileName), CUE);
   }

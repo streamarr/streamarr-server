@@ -12,6 +12,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFileName;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import com.streamarr.server.services.subtitle.FolderEntries.FolderEntry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -63,7 +64,7 @@ public class SubtitleExtractionInputsReader {
     }
 
     var textStreams = textStreamsOf(success.streams());
-    var subtitleFiles = subtitleFilesBeside(FilepathCodec.decode(fileSystem, filepathUri));
+    var subtitleFiles = subtitleFilesBeside(filepathUri);
     var tracks =
         Stream.concat(
                 IntStream.range(0, textStreams.size())
@@ -92,25 +93,28 @@ public class SubtitleExtractionInputsReader {
         .toList();
   }
 
-  private static List<SubtitleFileBeside> subtitleFilesBeside(Path mediaFile) {
-    return FolderEntries.beside(mediaFile).stream()
-        .flatMap(entry -> subtitleFileBeside(mediaFile, entry).stream())
+  private List<SubtitleFileBeside> subtitleFilesBeside(String mediaFileUri) {
+    var mediaFileName = FolderEntries.utf8NameOf(mediaFileUri);
+    if (mediaFileName.isEmpty()) {
+      return List.of();
+    }
+
+    return FolderEntries.beside(FilepathCodec.decode(fileSystem, mediaFileUri)).stream()
+        .flatMap(entry -> subtitleFileBeside(mediaFileName.get(), entry).stream())
         .toList();
   }
 
-  private static Optional<SubtitleFileBeside> subtitleFileBeside(Path mediaFile, Path entry) {
-    var uri = FilepathCodec.encode(entry);
-    var name =
-        FolderEntries.utf8NameOf(uri)
-            .flatMap(
-                entryName ->
-                    SubtitleFileName.belongingTo(mediaFile.getFileName().toString(), entryName));
+  private static Optional<SubtitleFileBeside> subtitleFileBeside(
+      String mediaFileName, FolderEntry entry) {
+    var name = SubtitleFileName.belongingTo(mediaFileName, entry.name());
     if (name.isEmpty()) {
       return Optional.empty();
     }
 
-    return regularFileSnapshotOf(entry)
-        .map(snapshot -> new SubtitleFileBeside(URI.create(uri), name.get(), snapshot));
+    return regularFileSnapshotOf(entry.path())
+        .map(
+            snapshot ->
+                new SubtitleFileBeside(URI.create(entry.filepathUri()), name.get(), snapshot));
   }
 
   private static Optional<SourceFileSnapshot> regularFileSnapshotOf(Path entry) {

@@ -31,6 +31,7 @@ import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +47,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 @Tag("UnitTest")
@@ -440,6 +443,27 @@ class SubtitleExtractionQueueTest {
       queue.onSubtitleFileChanged(changed(subtitleFile));
       meters.awaitCounted("not_needed");
 
+      assertThat(countOf("watcher", "not_needed")).isOne();
+    }
+
+    @Test
+    @EnabledOnOs(
+        value = OS.LINUX,
+        disabledReason = "macOS file systems refuse a name that is not valid UTF-8")
+    @DisplayName(
+        "Should schedule nothing and count the request as not needed when the subtitle file's name"
+            + " is not valid UTF-8")
+    void shouldScheduleNothingWhenTheSubtitleFilesNameIsNotValidUtf8() throws IOException {
+      var movie =
+          probedFileAt(
+              FilepathCodec.encode(Files.writeString(folder.resolve("Movie.mkv"), "media bytes")));
+      var subtitleFile =
+          Files.writeString(Path.of(URI.create(folder.toUri() + "Movie.%FF.srt")), CUE);
+
+      queue.onSubtitleFileChanged(changed(subtitleFile));
+      meters.awaitCounted("not_needed");
+
+      assertThat(scheduler.scheduledFor(movie.mediaFileId())).isEmpty();
       assertThat(countOf("watcher", "not_needed")).isOne();
     }
 

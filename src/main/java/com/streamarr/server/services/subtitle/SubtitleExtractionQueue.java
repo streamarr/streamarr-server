@@ -15,7 +15,6 @@ import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.FileSystem;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -136,7 +135,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   private String subtitleFileRequest(String subtitleFileUri) {
     try {
       var requests =
-          mediaFilesBeside(FilepathCodec.decode(fileSystem, subtitleFileUri)).stream()
+          mediaFilesBeside(subtitleFileUri).stream()
               .map(
                   mediaFile ->
                       requester.requestIfNeeded(
@@ -152,16 +151,17 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   }
 
   // The media files beside the subtitle file whose base name the subtitle file's name carries.
-  private List<MediaFile> mediaFilesBeside(Path subtitleFile) {
-    var subtitleFileName = subtitleFile.getFileName().toString();
-    return FolderEntries.beside(subtitleFile).stream()
-        .map(entry -> entry.getFileName().toString())
-        .filter(name -> !SubtitleFileName.isSubtitleFileName(name))
-        .filter(name -> SubtitleFileName.belongingTo(name, subtitleFileName).isPresent())
-        .map(
-            name ->
-                mediaFiles.findFirstByFilepathUri(
-                    FilepathCodec.encode(subtitleFile.resolveSibling(name))))
+  private List<MediaFile> mediaFilesBeside(String subtitleFileUri) {
+    var subtitleFileName = FolderEntries.utf8NameOf(subtitleFileUri);
+    if (subtitleFileName.isEmpty()) {
+      return List.of();
+    }
+
+    return FolderEntries.beside(FilepathCodec.decode(fileSystem, subtitleFileUri)).stream()
+        .filter(entry -> !SubtitleFileName.isSubtitleFileName(entry.name()))
+        .filter(
+            entry -> SubtitleFileName.belongingTo(entry.name(), subtitleFileName.get()).isPresent())
+        .map(entry -> mediaFiles.findFirstByFilepathUri(entry.filepathUri()))
         .flatMap(Optional::stream)
         .toList();
   }

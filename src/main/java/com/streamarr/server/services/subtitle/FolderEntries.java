@@ -16,8 +16,11 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class FolderEntries {
 
-  /** The entries of the file's folder in name order, or none when the folder is gone. */
-  static List<Path> beside(Path file) {
+  /**
+   * The entries of the file's folder whose names are valid UTF-8, in name order, or none when the
+   * folder is gone.
+   */
+  static List<FolderEntry> beside(Path file) {
     return Optional.ofNullable(file.getParent()).map(FolderEntries::of).orElse(List.of());
   }
 
@@ -31,13 +34,24 @@ final class FolderEntries {
     }
   }
 
-  private static List<Path> of(Path folder) {
+  private static List<FolderEntry> of(Path folder) {
     try (var entries = Files.list(folder)) {
-      return entries.sorted(Comparator.comparing(entry -> entry.getFileName().toString())).toList();
+      return entries
+          .flatMap(entry -> entryOf(entry).stream())
+          .sorted(Comparator.comparing(FolderEntry::name))
+          .toList();
     } catch (NoSuchFileException | NotDirectoryException _) {
       return List.of();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
+
+  private static Optional<FolderEntry> entryOf(Path path) {
+    var filepathUri = FilepathCodec.encode(path);
+    return utf8NameOf(filepathUri).map(name -> new FolderEntry(path, filepathUri, name));
+  }
+
+  /** A folder entry, its file path URI, and its name read from that URI as UTF-8 (ADR 0012). */
+  record FolderEntry(Path path, String filepathUri, String name) {}
 }
