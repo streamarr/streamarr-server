@@ -295,8 +295,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * The stream session {@code streamId} that the viewer's choice of {@code track} starts to replace
-   * {@code replacedId}, which plays until the replacement is ready. The failure fields hold a
-   * failure of either before the replacement completes.
+   * {@code replacedId}, which plays until the replacement is ready. {@code heldBackRecovery}
+   * reserves the recovery from a failure of the replaced stream session during the replacement.
    */
   @Builder(toBuilder = true)
   private record PendingReplacement(
@@ -304,14 +304,15 @@ public class PlaybackSessionService implements AutoCloseable {
       UUID replacedId,
       ChosenTrack track,
       boolean startFailed,
-      Optional<PlaybackSessionFailure> replacedFailure) {
+      Optional<Function<PlaybackSession, Optional<FormatAttemptReservation>>> heldBackRecovery) {
 
     PendingReplacement withStartFailed() {
       return toBuilder().startFailed(true).build();
     }
 
-    PendingReplacement withReplacedFailure(PlaybackSessionFailure failure) {
-      return toBuilder().replacedFailure(Optional.of(failure)).build();
+    PendingReplacement holdingBack(
+        Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery) {
+      return toBuilder().heldBackRecovery(Optional.of(recovery)).build();
     }
   }
 
@@ -370,7 +371,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .streamId(UUID.randomUUID())
             .replacedId(replaced.getSessionId())
             .track(track)
-            .replacedFailure(Optional.empty())
+            .heldBackRecovery(Optional.empty())
             .build();
     playback.replacement = Optional.of(pending);
     playback.streamIds.add(pending.streamId());
@@ -492,7 +493,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     playback.replacement = Optional.empty();
-    if (pending.get().replacedFailure().isPresent()) {
+    if (pending.get().heldBackRecovery().isPresent()) {
       keepChosenTrack(playback, pending.get().track());
     }
 
@@ -516,7 +517,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // chosen track.
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> afterFailedReplacement(
       PlaybackSession playback, Optional<PendingReplacement> ended, ReplacementFailure failure) {
-    if (ended.flatMap(PendingReplacement::replacedFailure).isEmpty()) {
+    if (ended.flatMap(PendingReplacement::heldBackRecovery).isEmpty()) {
       return Outcome.rejected(failure);
     }
 
@@ -525,7 +526,10 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void recoverFromHeldBackFailure(PlaybackSession playback, PendingReplacement ended) {
-    ended.replacedFailure().ifPresent(failure -> recover(playback, ended.replacedId(), failure));
+    ended
+        .heldBackRecovery()
+        .flatMap(recovery -> locked(playback, () -> recovery.apply(playback)))
+        .ifPresent(this::scheduleAfterChange);
   }
 
   private void forgetStream(PlaybackSession playback, UUID streamId) {
@@ -549,13 +553,15 @@ public class PlaybackSessionService implements AutoCloseable {
   // replacement's stream session already starts, and a second one could take the place that it
   // needs. The failure recovers only when the replacement does not complete.
   private boolean deferToReplacement(
-      PlaybackSession playback, UUID failedId, PlaybackSessionFailure failure) {
+      PlaybackSession playback,
+      UUID failedId,
+      Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery) {
     var pending = playback.replacement;
     if (pending.isEmpty() || !isCurrentAttempt(playback, failedId)) {
       return false;
     }
 
-    playback.replacement = Optional.of(pending.get().withReplacedFailure(failure));
+    playback.replacement = Optional.of(pending.get().holdingBack(recovery));
     return true;
   }
 
@@ -750,11 +756,13 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveRecovery(
       PlaybackSession playback, UUID failedId, PlaybackSessionFailure fixedFailure) {
-    if (deferToReplacement(playback, failedId, fixedFailure)) {
+    Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery =
+        failed -> reserveFormatAttempt(failed, failedId, fixedFailure);
+    if (deferToReplacement(playback, failedId, recovery)) {
       return Optional.empty();
     }
 
-    return reserveFormatAttempt(playback, failedId, fixedFailure);
+    return recovery.apply(playback);
   }
 
   private Optional<FormatAttemptReservation> reserveFailure(
