@@ -25,6 +25,7 @@ import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
 import com.streamarr.server.graphql.dto.StreamSessionDto;
 import com.streamarr.server.graphql.dto.StreamingOptionsInput;
+import com.streamarr.server.graphql.dto.TrackSwitchFailureDto;
 import com.streamarr.server.graphql.mutation.InputPath;
 import com.streamarr.server.graphql.mutation.MutationError;
 import com.streamarr.server.graphql.mutation.MutationPayloads;
@@ -69,6 +70,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackSwitchRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
+import com.streamarr.server.services.streaming.SwitchedTrack;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -310,6 +312,7 @@ public class StreamingResolver {
               InputPath.of(POSITION_SECONDS));
       case AudioTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(AUDIO_TRACK_SWITCH_FAILED);
+      case AudioTrackSwitchRejection.PlaybackSessionFailed(var failure) -> playbackFailure(failure);
       case AudioTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
@@ -365,6 +368,8 @@ public class StreamingResolver {
               InputPath.of("subtitleTrackPosition"));
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(SUBTITLE_TRACK_SWITCH_FAILED);
+      case SubtitleTrackSwitchRejection.PlaybackSessionFailed(var failure) ->
+          playbackFailure(failure);
       case SubtitleTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
@@ -485,7 +490,19 @@ public class StreamingResolver {
         .offeredChoices(snapshot.offeredChoices().stream().map(Enum::name).toList())
         .currentFormatAttempt(attempt)
         .decisions(snapshot.decisions().stream().map(PlaybackDecisionDto::from).toList())
+        .trackSwitchFailure(
+            snapshot
+                .trackSwitchFailure()
+                .map(track -> new TrackSwitchFailureDto(track.name(), messageOfTrack(track)))
+                .orElse(null))
         .build();
+  }
+
+  private static String messageOfTrack(SwitchedTrack track) {
+    return switch (track) {
+      case AUDIO -> AUDIO_TRACK_SWITCH_FAILED;
+      case SUBTITLE -> SUBTITLE_TRACK_SWITCH_FAILED;
+    };
   }
 
   private MutationError playbackFailure(PlaybackSessionFailure failure) {

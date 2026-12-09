@@ -13,4 +13,5 @@ public record PlaybackSessionDto(
     String formatChange,
     List<String> offeredChoices,
     PlaybackFormatAttemptDto currentFormatAttempt,
-    List<PlaybackDecisionDto> decisions) {}
+    List<PlaybackDecisionDto> decisions,
+    TrackSwitchFailureDto trackSwitchFailure) {}

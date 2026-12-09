@@ -206,6 +206,7 @@ class StreamingResolverTest {
   private static final String TO_THE_SECOND_TRACK = "audioTrackPosition: 1, positionSeconds: 12";
   private static final String SUBTITLE_SWITCH = "data.switchPlaybackSubtitleTrack";
   private static final String SUBTITLE_SWITCH_ERROR = SUBTITLE_SWITCH + ".userErrors[0]";
+  private static final String READ_PLAYBACK = "data.playbackSession";
 
   @Test
   @DisplayName("Should conceal playback status when another Profile owns the session")
@@ -873,7 +874,10 @@ class StreamingResolverTest {
   }
 
   private StreamSession sessionWithTwoReplacementAudioTracks() {
-    var session = buildSession(UUID.randomUUID());
+    return withTwoReplacementAudioTracks(buildSession(UUID.randomUUID()));
+  }
+
+  private static StreamSession withTwoReplacementAudioTracks(StreamSession session) {
     var decision = session.getTranscodeDecision();
     var probe =
         session.getMediaProbe().toBuilder()
@@ -1393,6 +1397,63 @@ class StreamingResolverTest {
             "StartPositionOutOfRangeError"));
   }
 
+  // The worker fails the new stream session after the switch answered, so the client learns of it
+  // from the playback session that its status check reads (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should name the audio control and the server's message when the stream session of an audio"
+          + " switch fails after the switch answered")
+  void shouldNameTheAudioControlWhenTheStreamSessionOfAnAudioSwitchFailsAfterItAnswered() {
+    STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
+    var playbackId =
+        startPlaybackReadingChoices(VideoQuality.ORIGINAL)
+            .read(CREATED_PLAYBACK + ".id", String.class);
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    switchAudioTrack(playbackId, currentStreamSessionIdOf(playbackId), TO_THE_SECOND_TRACK);
+    var switchedId = currentStreamSessionIdOf(playbackId);
+
+    playbackSessions.onTerminalTranscodeFailure(invalidSpecificationOf(switchedId));
+    REPLACEMENT_TASKS.remove().run();
+
+    var read = trackSwitchFailureOf(playbackId);
+    assertThat(read.read(READ_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class))
+        .isNotEqualTo(switchedId);
+    assertThat(read.read(READ_PLAYBACK + ".trackSwitchFailure.track", String.class))
+        .isEqualTo("AUDIO");
+    assertThat(read.read(READ_PLAYBACK + ".trackSwitchFailure.message", String.class))
+        .isEqualTo(
+            "The audio track can't change now. Keep the current audio track, or try again later.");
+  }
+
+  // The encode ended to make room, and neither its replacement nor a stream session on the
+  // earlier audio track starts, so playback ends with the second failure's own error.
+  @Test
+  @DisplayName(
+      "Should return the playback session's failure when an audio switch's stream session and the"
+          + " earlier audio track both fail to start")
+  void shouldReturnThePlaybackSessionsFailureWhenAnAudioSwitchAndTheEarlierTrackBothFail() {
+    STUB_SERVICE.setNextResult(
+        withTwoReplacementAudioTracks(
+            buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264"))));
+    var created = startPlaybackReadingChoices(VideoQuality.AUTO);
+    STUB_SERVICE.duringNextCreate(
+        _ -> {
+          STUB_SERVICE.setRejection(
+              new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8));
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        });
+
+    var switched =
+        switchAudioTrack(
+            created.read(CREATED_PLAYBACK + ".id", String.class),
+            created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
+            TO_THE_SECOND_TRACK);
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("TranscodeCapacityUnavailableError");
+  }
+
   @Test
   @DisplayName("Should start the stream session of an audio switch at the viewer's position")
   void shouldStartTheStreamSessionOfAnAudioSwitchAtTheViewersPosition() {
@@ -1609,6 +1670,77 @@ class StreamingResolverTest {
         .isEqualTo("The subtitle track can't change now. Keep watching, or try again later.");
   }
 
+  // The worker fails the new stream session after the switch answered, so the client learns of it
+  // from the playback session that its status check reads (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should name the subtitle control and the server's message when the stream session of a"
+          + " subtitle switch fails after the switch answered")
+  void shouldNameTheSubtitleControlWhenTheStreamSessionOfASubtitleSwitchFailsAfterItAnswered() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
+    var switchedId =
+        switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12")
+            .read(
+                SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
+                String.class);
+
+    playbackSessions.onTerminalTranscodeFailure(invalidSpecificationOf(switchedId));
+    REPLACEMENT_TASKS.remove().run();
+
+    var read = trackSwitchFailureOf(created.playbackSessionId());
+    assertThat(read.read(READ_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class))
+        .isNotEqualTo(switchedId);
+    assertThat(read.read(READ_PLAYBACK + ".trackSwitchFailure.track", String.class))
+        .isEqualTo("SUBTITLE");
+    assertThat(read.read(READ_PLAYBACK + ".trackSwitchFailure.message", String.class))
+        .isEqualTo("The subtitle track can't change now. Keep watching, or try again later.");
+  }
+
+  @Test
+  @DisplayName(
+      "Should name no track switch failure while the stream session of a subtitle switch plays")
+  void shouldNameNoTrackSwitchFailureWhileTheStreamSessionOfASubtitleSwitchPlays() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
+    switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    var read = trackSwitchFailureOf(created.playbackSessionId());
+
+    assertThat(read.read(READ_PLAYBACK + ".trackSwitchFailure", Object.class)).isNull();
+  }
+
+  // The encode ended to make room, and neither its replacement nor a stream session on the
+  // earlier subtitle choice starts, so playback ends with the second failure's own message.
+  @Test
+  @DisplayName(
+      "Should return the playback session's failure when a subtitle switch's stream session and"
+          + " the earlier subtitle choice both fail to start")
+  void shouldReturnThePlaybackSessionsFailureWhenASubtitleSwitchAndTheEarlierChoiceBothFail() {
+    var created =
+        startPlaybackBeforeItsExtractionIsStored(
+            buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.duringNextCreate(
+        _ -> {
+          STUB_SERVICE.duringNextCreate(
+              _ -> {
+                throw new TranscodeException("No connected transcode worker can run this variant");
+              });
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        });
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("PlaybackStartupFailedError");
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".message", String.class))
+        .isEqualTo("The server couldn't start this video. Try again in a few minutes.");
+  }
+
   // The transcode worker went away after admission chose it and before the job reached it.
   @Test
   @DisplayName(
@@ -1734,7 +1866,11 @@ class StreamingResolverTest {
   private record CreatedPlayback(String playbackSessionId, String streamSessionId) {}
 
   private CreatedPlayback startPlaybackBeforeItsExtractionIsStored() {
-    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    return startPlaybackBeforeItsExtractionIsStored(buildSession(UUID.randomUUID()));
+  }
+
+  private CreatedPlayback startPlaybackBeforeItsExtractionIsStored(StreamSession first) {
+    STUB_SERVICE.setNextResult(first);
     var created = startPlaybackReadingTheReplacementSubtitleTracks();
     return new CreatedPlayback(
         created.read(CREATED_PLAYBACK + ".id", String.class),
@@ -2416,6 +2552,35 @@ class StreamingResolverTest {
         }
         """
             .formatted(playbackId, streamId, reason));
+  }
+
+  private DocumentContext trackSwitchFailureOf(String playbackId) {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        query {
+          playbackSession(id: "%s") {
+            currentFormatAttempt {
+              ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+            }
+            trackSwitchFailure { track message }
+          }
+        }
+        """
+            .formatted(playbackId));
+  }
+
+  private String currentStreamSessionIdOf(String playbackId) {
+    return playbackStatus(playbackId)
+        .read(READ_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class);
+  }
+
+  private static TerminalTranscodeFailureEvent invalidSpecificationOf(String streamSessionId) {
+    return TerminalTranscodeFailureEvent.builder()
+        .streamSessionId(UUID.fromString(streamSessionId))
+        .jobAttemptId(UUID.randomUUID())
+        .variantLabel("default")
+        .failure(TranscodeFailure.INVALID_SPECIFICATION)
+        .build();
   }
 
   private DocumentContext playbackStatus(String playbackId) {

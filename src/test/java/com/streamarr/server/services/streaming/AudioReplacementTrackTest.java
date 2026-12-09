@@ -23,10 +23,14 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -80,6 +84,7 @@ class AudioReplacementTrackTest {
   private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
   private StartPlaybackSessionCommand command = startPlaybackBuilder().build();
   private boolean frenchEncodes = false;
+  private Runnable whileTheNextStreamSessionStarts = () -> {};
 
   @BeforeEach
   void deliverAudioRenditions() {
@@ -274,6 +279,7 @@ class AudioReplacementTrackTest {
   void shouldCountNoFormatAttemptWhenTheViewerSwitchesToAReplacementAudioTrack() {
     var started = acceptedPlayback(playback.start(command));
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    storeTheFirstMediaSegmentOf(switched);
 
     failTheCopyOf(switched);
 
@@ -288,6 +294,7 @@ class AudioReplacementTrackTest {
   void shouldPlayTheReplacementAudioTrackInEveryLaterFormatAttempt() {
     var started = acceptedPlayback(playback.start(command));
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    storeTheFirstMediaSegmentOf(switched);
 
     failTheCopyOf(switched);
 
@@ -427,6 +434,84 @@ class AudioReplacementTrackTest {
     assertThat(creations.getLast().fixedMediaEnd()).contains(VIDEO_END);
     assertThat(current(encoding).currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(current(encoding).trackSwitchFailure()).isEmpty();
+  }
+
+  // A replacement counts as starting until it stores its first media segment, so a job failure
+  // before then returns to the earlier audio track (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should start the earlier audio track again at the viewer's position when the replacement"
+          + " audio track's stream session fails before its first media segment")
+  void shouldStartTheEarlierAudioTrackAgainWhenTheReplacementFailsBeforeItsFirstSegment() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    playback.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(streamIdOf(switched))
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
+
+    assertThat(streamIdOf(current(started))).isNotEqualTo(streamIdOf(switched));
+    assertThatTheEarlierAudioTrackPlaysAgain(started);
+  }
+
+  // The transcode worker went away after admission chose it and before the job reached it.
+  @Test
+  @DisplayName(
+      "Should start the earlier audio track again when the transcode of the replacement of an"
+          + " encode cannot start")
+  void shouldStartTheEarlierAudioTrackAgainWhenTheReplacementOfAnEncodeCannotStart() {
+    var encoding = startEncodingAfterAFailedCopy();
+    whileTheNextStreamSessionStarts =
+        () -> {
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        };
+
+    var outcome = playback.switchAudioTrack(switchTo(encoding, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThatTheEarlierAudioTrackPlaysAgain(encoding);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end playback with the earlier audio track's failure when the replacement of an"
+          + " encode fails and the earlier track cannot start either")
+  void shouldEndPlaybackWithTheEarlierTracksFailureWhenItCannotStartAfterTheReplacementFails() {
+    var encoding = startEncodingAfterAFailedCopy();
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          streams.rejectNextCreation(noCapacity);
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        };
+
+    var outcome = playback.switchAudioTrack(switchTo(encoding, FRENCH).build());
+
+    var ended = new PlaybackSessionFailure.CreationRejected(noCapacity);
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionFailed(ended)));
+    assertThat(current(encoding).currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            failed -> assertThat(failed.reason()).isEqualTo(ended));
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
+  private void assertThatTheEarlierAudioTrackPlaysAgain(PlaybackSessionSnapshot before) {
+    var restarted = current(before);
+    assertThat(restarted.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(creations.getLast().audioTrackPosition()).isEmpty();
+    assertThat(creations.getLast().fixedMediaEnd()).contains(VIDEO_END);
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(restarted.formatAttemptCount()).isEqualTo(before.formatAttemptCount());
+    assertThat(restarted.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(restarted));
   }
 
   // Each stream session plays the chosen track, English unless the command names another, and
@@ -434,6 +519,9 @@ class AudioReplacementTrackTest {
   private StreamSession.StreamSessionBuilder playingOneTrackBesideTheOther(
       CreateStreamSessionCommand creation, StreamSession.StreamSessionBuilder session) {
     creations.add(creation);
+    var interleaved = whileTheNextStreamSessionStarts;
+    whileTheNextStreamSessionStarts = () -> {};
+    interleaved.run();
     var played = creation.audioTrackPosition().orElse(ENGLISH);
     var decision = session.build().getTranscodeDecision();
     if (played == FRENCH && frenchEncodes) {
@@ -494,6 +582,11 @@ class AudioReplacementTrackTest {
         .identity(command.identity())
         .audioTrackPosition(trackPosition)
         .position(VIEWER_POSITION);
+  }
+
+  private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
+    playback.onMediaSegmentStored(
+        new MediaSegmentStoredEvent(streamIdOf(snapshot), "segment0.m4s"));
   }
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {

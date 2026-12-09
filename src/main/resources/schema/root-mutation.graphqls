@@ -18,9 +18,13 @@ type Mutation {
     new one starts. An encode that Original reaches plays in Auto with AUDIO_TRACK_SWITCHED, and every later
     format attempt plays the chosen track. When the new stream session does not start, the payload holds the
     error, and the current stream session goes on; one on the earlier track starts in place of an encode that
-    ended. The playback session stays as it is when streamSessionId is not its current stream session, when
-    direct play already plays the chosen track, or when an HLS stream session lists no replacement audio
-    track at that position.
+    ended. When that one fails to start too after the new one failed, the payload holds the playback session's
+    failure. The new stream session counts as starting until it stores its first media segment. When it fails
+    before then, after the mutation returned, a stream session on the earlier track starts at positionSeconds,
+    spending no format attempt, and PlaybackSession.trackSwitchFailure names the switch (ADR 0106). A hardware
+    encoder failure continues on the software encoder instead (ADR 0044). The playback session stays as it is
+    when streamSessionId is not its current stream session, when direct play already plays the chosen track,
+    or when an HLS stream session lists no replacement audio track at that position.
     """
     switchPlaybackAudioTrack(input: SwitchPlaybackAudioTrackInput!): SwitchPlaybackAudioTrackPayload
     """
@@ -44,11 +48,16 @@ type Mutation {
     still be starting.
 
     A replaced stream session that encodes ends first, because its encode holds the transcode slot that the
-    new one needs. The payload then holds an error in two cases, and the client reads the current stream
-    session from the playback session. When the new one is refused, the server starts a stream session on
-    the earlier subtitle choice at positionSeconds. When the new one lacks the chosen track, it plays on and
-    later format attempts keep the earlier subtitle choice. When the new one fails as it starts, playback
-    ends as after any failed format attempt, and the payload holds the playback session with that failure.
+    new one needs. The payload then holds an error in three cases, and the client reads the current stream
+    session from the playback session. When the new one is refused or fails as it starts, the server starts a
+    stream session on the earlier subtitle choice at positionSeconds. When that one fails to start too after
+    the new one failed, the payload holds the playback session's failure. When the new one lacks the chosen
+    track, it plays on and later format attempts keep the earlier subtitle choice.
+
+    The new stream session counts as starting until it stores its first media segment. When it fails before
+    then, after the mutation returned, the server starts a stream session on the earlier subtitle choice at
+    positionSeconds, spending no format attempt, and PlaybackSession.trackSwitchFailure names the switch (ADR
+    0106). A hardware encoder failure continues on the software encoder instead (ADR 0044).
 
     The playback session stays as it is when streamSessionId is not its current stream session, when that
     stream session already serves the chosen track, or while an earlier switch still starts its stream
