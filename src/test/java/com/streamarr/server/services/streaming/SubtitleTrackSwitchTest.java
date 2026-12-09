@@ -179,6 +179,70 @@ class SubtitleTrackSwitchTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep the chosen subtitle track when the viewer turns subtitles off for a stream"
+          + " session that is not current")
+  void shouldKeepTheChosenSubtitleTrackWhenTheViewerTurnsSubtitlesOffForAnEarlierStreamSession() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(started, OptionalInt.of(1)));
+
+    var outcome = accepted(switchTo(started, OptionalInt.empty()));
+    failTheCopyOf(switched);
+
+    assertThat(streamIdOf(outcome)).isEqualTo(streamIdOf(switched));
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+  }
+
+  // The replacement lacks the track once the stored extraction lost it, so the replaced stream
+  // session plays on with the choice that it had before the switch.
+  @Test
+  @DisplayName(
+      "Should keep the earlier subtitle choice when the viewer turns subtitles off while a"
+          + " replacement starts")
+  void shouldKeepTheEarlierSubtitleChoiceWhenTheViewerTurnsSubtitlesOffWhileAReplacementStarts() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          accepted(switchTo(started, OptionalInt.empty()));
+          storeExtraction(ENGLISH);
+        };
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+    failTheCopyOf(started);
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse turning subtitles off as closed when another caller names the playback"
+          + " session")
+  void shouldRefuseTurningSubtitlesOffAsClosedWhenAnotherCallerNamesThePlaybackSession() {
+    var started = acceptedPlayback(playback.start(command));
+    var otherCaller =
+        identityFor(defaultPlaybackAuthorityBuilder().profileId(UUID.randomUUID()).build());
+
+    var outcome =
+        switcher.switchSubtitleTrack(
+            switchCommand(started)
+                .identity(otherCaller)
+                .subtitleTrackPosition(OptionalInt.empty())
+                .build());
+    failTheCopyOf(started);
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
   @DisplayName("Should refuse a subtitle track when no subtitle extraction is stored")
   void shouldRefuseASubtitleTrackWhenNoSubtitleExtractionIsStored() {
     var started = acceptedPlayback(playback.start(command));
