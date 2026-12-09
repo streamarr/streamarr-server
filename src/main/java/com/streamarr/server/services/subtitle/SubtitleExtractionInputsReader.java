@@ -76,7 +76,7 @@ public class SubtitleExtractionInputsReader {
     return Optional.of(
         SubtitleExtractionInputs.builder()
             .snapshot(stored.get().snapshot())
-            .extractionVersion(SubtitleExtractionVersion.CURRENT)
+            .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
             .tracks(tracks)
             .subtitleFileSnapshots(
                 subtitleFiles.stream()

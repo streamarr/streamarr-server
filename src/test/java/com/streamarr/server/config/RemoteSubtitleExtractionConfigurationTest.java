@@ -61,7 +61,7 @@ class RemoteSubtitleExtractionConfigurationTest {
                   LoopbackProbeWorker.builder()
                       .port(port)
                       .probeVersion(ProbeVersion.CURRENT)
-                      .subtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+                      .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                       .subtitleExtractionCapacity(2)
                       .build()) {
                 assertThat(

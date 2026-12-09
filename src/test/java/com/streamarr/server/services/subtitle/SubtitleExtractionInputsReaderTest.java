@@ -84,7 +84,7 @@ class SubtitleExtractionInputsReaderTest {
         .contains(
             SubtitleExtractionInputs.builder()
                 .snapshot(SNAPSHOT)
-                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                 .tracks(
                     List.of(
                         inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
@@ -182,7 +182,7 @@ class SubtitleExtractionInputsReaderTest {
         .contains(
             SubtitleExtractionInputs.builder()
                 .snapshot(SNAPSHOT)
-                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                 .tracks(List.of())
                 .build());
   }
@@ -234,7 +234,7 @@ class SubtitleExtractionInputsReaderTest {
         .contains(
             SubtitleExtractionInputs.builder()
                 .snapshot(SNAPSHOT)
-                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                 .tracks(
                     List.of(
                         inFileTrack(0, 2).languageTag(Optional.of("en")).build(),

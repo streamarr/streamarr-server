@@ -157,7 +157,7 @@ public class SubtitleExtractionExecution {
         .mediaFileId(mediaFileId)
         .attemptId(attemptId)
         .snapshot(inputs.snapshot())
-        .extractionVersion(SubtitleExtractionVersion.CURRENT)
+        .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
         .inputsDigest(inputs.digest());
   }
 

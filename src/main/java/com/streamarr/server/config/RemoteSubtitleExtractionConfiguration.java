@@ -29,13 +29,13 @@ public class RemoteSubtitleExtractionConfiguration {
         .build();
   }
 
-  /** The subtitle extraction capacity of the connected workers that run the current version. */
+  /** The subtitle extraction capacity of the connected workers that run version 1. */
   @Bean
   public SubtitleExtractionCapacitySource subtitleExtractionCapacitySource(
       WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
     var sourceNamespaceId = properties.sourceNamespaceId();
     return () ->
         workerSessionServer.subtitleExtractionCapacity(
-            sourceNamespaceId, SubtitleExtractionVersion.CURRENT);
+            sourceNamespaceId, SubtitleExtractionVersion.TEXT_SUBTITLES);
   }
 }

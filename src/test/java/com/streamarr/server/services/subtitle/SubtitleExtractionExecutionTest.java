@@ -111,7 +111,7 @@ class SubtitleExtractionExecutionTest {
         .isEqualTo(
             SubtitleExtractionInputs.builder()
                 .snapshot(request.snapshot())
-                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                 .tracks(List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build()))
                 .build());
     assertThat(extractions.findCurrent(mediaFileId, request.snapshot()))
@@ -138,7 +138,7 @@ class SubtitleExtractionExecutionTest {
             .mediaFileId(mediaFileId)
             .attemptId(UUID.randomUUID())
             .snapshot(request.snapshot())
-            .extractionVersion(SubtitleExtractionVersion.CURRENT)
+            .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
             .inputsDigest("0".repeat(64))
             .outcome(
                 new SubtitleExtractionOutcome.Failed(
@@ -170,12 +170,13 @@ class SubtitleExtractionExecutionTest {
             stored -> {
               assertThat(stored.outcome())
                   .isEqualTo(new SubtitleExtractionOutcome.Extracted(List.of(), List.of()));
-              assertThat(stored.extractionVersion()).isEqualTo(SubtitleExtractionVersion.CURRENT);
+              assertThat(stored.extractionVersion())
+                  .isEqualTo(SubtitleExtractionVersion.TEXT_SUBTITLES);
               assertThat(stored.inputsDigest())
                   .isEqualTo(
                       SubtitleExtractionInputs.builder()
                           .snapshot(request.snapshot())
-                          .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                          .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                           .tracks(List.of())
                           .build()
                           .digest());
@@ -517,7 +518,7 @@ class SubtitleExtractionExecutionTest {
         .mediaFileId(attempt.mediaFileId())
         .attemptId(attempt.attemptId())
         .snapshot(request.snapshot())
-        .extractionVersion(SubtitleExtractionVersion.CURRENT)
+        .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
         .inputsDigest(attempt.inputs().digest());
   }
 

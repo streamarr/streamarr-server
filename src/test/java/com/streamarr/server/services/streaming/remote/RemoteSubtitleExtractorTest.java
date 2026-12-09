@@ -188,7 +188,7 @@ class RemoteSubtitleExtractorTest {
               .isEqualTo(
                   SubtitleExtractionRequest.newBuilder()
                       .setSubtitleExtractionAttemptId(toProto(attempt.attemptId()))
-                      .setSubtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+                      .setSubtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                       .setSource(
                           MediaSourceRef.newBuilder()
                               .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
@@ -500,7 +500,7 @@ class RemoteSubtitleExtractorTest {
         .port(server.port())
         .probeVersion(ProbeVersion.CURRENT)
         .backgroundProbeCapacity(1)
-        .subtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+        .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
         .subtitleExtractionCapacity(1)
         .build();
   }
@@ -555,7 +555,7 @@ class RemoteSubtitleExtractorTest {
         .inputs(
             SubtitleExtractionInputs.builder()
                 .snapshot(SubtitleExtractionFixture.SNAPSHOT)
-                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                 .tracks(List.of(tracks))
                 .build())
         .build();

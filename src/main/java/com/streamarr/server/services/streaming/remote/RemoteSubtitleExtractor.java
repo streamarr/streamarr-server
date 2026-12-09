@@ -45,7 +45,8 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
   @Override
   public boolean hasFreeCapacity() {
     var capacity =
-        server.subtitleExtractionCapacity(sourceNamespaceId, SubtitleExtractionVersion.CURRENT);
+        server.subtitleExtractionCapacity(
+            sourceNamespaceId, SubtitleExtractionVersion.TEXT_SUBTITLES);
     return capacity.freeUnits() > 0;
   }
 
