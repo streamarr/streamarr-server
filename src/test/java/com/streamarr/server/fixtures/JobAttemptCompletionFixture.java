@@ -40,8 +40,10 @@ public final class JobAttemptCompletionFixture {
             .streamSessionId(sessionId)
             .jobAttemptId(attempt.attemptId())
             .variantLabel(label)
+            .startSequenceNumber(attempt.startSequenceNumber())
             .sourceEndedEarly(Optional.ofNullable(sourceEndedEarly))
             .build();
+    rig.passedOverAudioSegments().onJobAttemptCompleted(completion);
     new ShortCopyListener(rig.lifecycle(), new CapturingEventPublisher())
         .onJobAttemptCompleted(completion);
     transcodeExecutor.markDead(sessionId, label);

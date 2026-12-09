@@ -133,8 +133,8 @@ public class StreamingConfig {
 
   @Bean
   public MediaSegmentPublicationListener mediaSegmentPublicationListener(
-      SeekPriority seekPriority, ProducerLifecycleService producerLifecycleService) {
-    return new MediaSegmentPublicationListener(seekPriority, producerLifecycleService);
+      SeekPriority seekPriority) {
+    return new MediaSegmentPublicationListener(seekPriority);
   }
 
   @Bean

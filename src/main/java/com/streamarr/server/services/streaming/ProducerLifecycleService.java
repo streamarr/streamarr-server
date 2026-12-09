@@ -18,15 +18,12 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
-import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -89,10 +86,6 @@ public class ProducerLifecycleService {
   // for it. Other requests leave that job attempt alone until the stop settles, so none of them
   // exhausts the variant or stops a second left copy.
   private final ConcurrentHashMap<VariantKey, UUID> copyReclaims = new ConcurrentHashMap<>();
-  // Evidence that a job attempt passed over an audio rendition's segment, per session and per job
-  // attempt, read and written under the session lock (ADR 0043).
-  private final ConcurrentHashMap<UUID, ConcurrentHashMap<UUID, PassedOverAttempt>>
-      passedOverAttempts = new ConcurrentHashMap<>();
   private final TranscodeLimit transcodeLimit = new TranscodeLimit();
 
   public enum RecoveryResult {
@@ -115,10 +108,7 @@ public class ProducerLifecycleService {
     // The variant's hardware encoder failed. The playback session continues on the software
     // encoder in a new format attempt, so no job attempt of this stream session replaces the
     // variant (ADR 0044).
-    HARDWARE_ENCODER_FAILED,
-    // A job attempt passed over the audio rendition's segment, so no job attempt will store it
-    // (ADR 0043).
-    PASSED_OVER
+    HARDWARE_ENCODER_FAILED
   }
 
   /**
@@ -355,7 +345,6 @@ public class ProducerLifecycleService {
           playingVariants.remove(sessionId);
           sessionsKeepingLeftVariant.remove(sessionId);
           copyReclaims.keySet().removeIf(key -> key.sessionId().equals(sessionId));
-          passedOverAttempts.remove(sessionId);
         });
     seekPriority.forgetSession(sessionId);
   }
@@ -408,10 +397,6 @@ public class ProducerLifecycleService {
 
     if (segmentStore.segmentExists(sessionId, segmentName)) {
       return RecoveryResult.WAITING;
-    }
-
-    if (wasPassedOver(request)) {
-      return RecoveryResult.PASSED_OVER;
     }
 
     if (session.getVariantHandle(variantLabel).isEmpty()) {
@@ -1225,11 +1210,6 @@ public class ProducerLifecycleService {
         .ifPresent(session -> seekPriority.segmentRequestWaits(session, waiting.variantLabel()));
   }
 
-  /** A job attempt's upload stored a segment of one of the session's audio renditions. */
-  public void audioRenditionSegmentStored(@NonNull AudioRenditionSegmentStoredEvent stored) {
-    withSessionLock(stored.streamSessionId(), () -> doAudioRenditionSegmentStored(stored));
-  }
-
   /** The player received the request's segment, which ends a seek that waited for it. */
   public void segmentDelivered(SegmentRequest delivered) {
     seekPriority.segmentDelivered(
@@ -1892,22 +1872,9 @@ public class ProducerLifecycleService {
         () ->
             runtimeRegistry
                 .findById(completion.streamSessionId())
-                .map(session -> recordCompletedJobAttempt(session, completion))
                 .map(session -> rememberWhereTheSourceEnded(session, completion))
                 .filter(session -> session.getTranscodeDecision().transcodeMode().copiesVideo())
                 .flatMap(session -> shortCopyShownBy(session, completion)));
-  }
-
-  // A completed job attempt passed over every audio rendition segment it did not store, so its
-  // completion is recorded before the short-copy filter, which only a copy's completion settles.
-  private StreamSession recordCompletedJobAttempt(
-      StreamSession session, CompletedJobAttempt completion) {
-    handleOf(session, completion.jobAttemptId())
-        .ifPresent(
-            handle ->
-                evidenceOf(session.getSessionId(), completion.jobAttemptId(), handle)
-                    .markCompleted());
-    return session;
   }
 
   private static StreamSession rememberWhereTheSourceEnded(
@@ -1971,87 +1938,6 @@ public class ProducerLifecycleService {
         timeline.mediaSegmentCount(),
         shortCopy.everySourceStreamEnded());
     return Optional.of(shortCopy);
-  }
-
-  private void doAudioRenditionSegmentStored(AudioRenditionSegmentStoredEvent stored) {
-    var index = SegmentNames.indexOf(stored.segmentName());
-    if (index.isEmpty()) {
-      return;
-    }
-
-    var session = runtimeRegistry.findById(stored.streamSessionId()).orElse(null);
-    if (session == null) {
-      return;
-    }
-
-    var handle = handleOf(session, stored.jobAttemptId()).orElse(null);
-    if (handle == null) {
-      return;
-    }
-
-    evidenceOf(session.getSessionId(), stored.jobAttemptId(), handle)
-        .storedRenditionSegment(stored.streamIndex(), index.getAsInt());
-  }
-
-  // A job attempt that started at or before an audio rendition's missing segment passed it over
-  // when it stored a later segment of the rendition or completed (ADR 0043).
-  private boolean wasPassedOver(SegmentRequest request) {
-    var index = SegmentNames.indexOf(request.segmentName());
-    if (!request.isAudioRendition() || index.isEmpty()) {
-      return false;
-    }
-
-    var attempts = passedOverAttempts.get(request.sessionId());
-    if (attempts == null) {
-      return false;
-    }
-
-    var streamIndex = request.audioRenditionStreamIndex().orElseThrow();
-    return attempts.values().stream()
-        .anyMatch(attempt -> attempt.passedOverRenditionSegment(streamIndex, index.getAsInt()));
-  }
-
-  // The session's job attempt whose id matches, across every variant: an audio rendition's writer
-  // is the requested variant's attempt, but the evidence names no variant (ADR 0043).
-  private static Optional<TranscodeHandle> handleOf(StreamSession session, UUID attemptId) {
-    return session.getVariantHandles().values().stream()
-        .filter(handle -> handle.attemptId().equals(attemptId))
-        .findFirst();
-  }
-
-  // The session's evidence for one job attempt, created from the handle that ran it. A seek that
-  // replaces the attempt does not undo what it passed over, so the evidence outlives the handle.
-  private PassedOverAttempt evidenceOf(UUID sessionId, UUID attemptId, TranscodeHandle handle) {
-    return passedOverAttempts
-        .computeIfAbsent(sessionId, _ -> new ConcurrentHashMap<>())
-        .computeIfAbsent(attemptId, _ -> new PassedOverAttempt(handle.startSequenceNumber()));
-  }
-
-  // Accessed only under the session lock.
-  private static final class PassedOverAttempt {
-
-    private final int start;
-    private boolean completed;
-    private final Map<Integer, Integer> highestStoredSegmentIndex = new HashMap<>();
-
-    private PassedOverAttempt(int start) {
-      this.start = start;
-    }
-
-    private void storedRenditionSegment(int streamIndex, int index) {
-      highestStoredSegmentIndex.merge(streamIndex, index, Math::max);
-    }
-
-    private void markCompleted() {
-      completed = true;
-    }
-
-    private boolean passedOverRenditionSegment(int streamIndex, int requestedIndex) {
-      return start <= requestedIndex
-          && (completed
-              || highestStoredSegmentIndex.getOrDefault(streamIndex, Integer.MIN_VALUE)
-                  > requestedIndex);
-    }
   }
 
   /**

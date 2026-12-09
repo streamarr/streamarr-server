@@ -213,8 +213,7 @@ class HlsCopySeekSmokeTest {
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
             .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(
-        new MediaSegmentPublicationListener(seekPriority, producerLifecycle));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
     progressListener = new JobAttemptProgressListener(producerLifecycle);
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     coordinator =
@@ -225,6 +224,7 @@ class HlsCopySeekSmokeTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(unservedSegments)
             .runtimeRegistry(sessionRegistry)
+            .passedOverAudioSegments(new PassedOverAudioSegments(sessionRegistry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
     mediaFileRepository = new FakeMediaFileRepository();

@@ -28,6 +28,7 @@ import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
+import com.streamarr.transcode.v1.TranscodeExecution;
 import com.streamarr.transcode.v1.TranscodeMode;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
@@ -242,12 +243,12 @@ class AudioRenditionUploadTest {
   // own segments (#1025).
   @Test
   @DisplayName(
-      "Should announce each stored audio rendition segment and credit none to the variant when a"
-          + " job attempt uploads it")
-  void shouldAnnounceEachStoredRenditionSegmentAndCreditNoneToTheVariantWhenAJobAttemptUploadsIt()
+      "Should announce each stored audio rendition segment with its job attempt's start, and credit"
+          + " none to the variant, when a job attempt uploads it")
+  void shouldAnnounceEachStoredRenditionSegmentWithItsAttemptsStartWhenAJobAttemptUploadsIt()
       throws Exception {
     var worker = RenditionWorker.connect(segmentFolder);
-    var job = worker.dispatch(ENCODED_VARIANT);
+    var job = worker.dispatchFrom(ENCODED_VARIANT, 4);
 
     worker.upload(rendition(worker, job, 2).setSegmentName("init.mp4"), "ftyp moov".getBytes());
     worker.upload(rendition(worker, job, 2).setSegmentName("segment4.m4s"), "moof".getBytes());
@@ -320,6 +321,7 @@ class AudioRenditionUploadTest {
     return AudioRenditionSegmentStoredEvent.builder()
         .streamSessionId(fromProto(job.getStreamSessionId()))
         .jobAttemptId(fromProto(job.getJobAttemptId()))
+        .startSequenceNumber(job.getExecution().getStartSequenceNumber())
         .streamIndex(streamIndex)
         .segmentName(segmentName)
         .build();
@@ -453,13 +455,17 @@ class AudioRenditionUploadTest {
           .build();
     }
 
-    // The default variant copies the video, and every other variant encodes it with libx264.
     private VariantJob dispatch(String variantLabel) {
+      return dispatchFrom(variantLabel, 0);
+    }
+
+    // The default variant copies the video, and every other variant encodes it with libx264.
+    private VariantJob dispatchFrom(String variantLabel, int startSequenceNumber) {
       if (StreamSession.defaultVariant().equals(variantLabel)) {
-        return dispatch(variantLabel, renditionsDecision());
+        return dispatch(variantLabel, renditionsDecision(), startSequenceNumber);
       }
 
-      var job = dispatch(variantLabel, encodedVideoRenditionsDecision());
+      var job = dispatch(variantLabel, encodedVideoRenditionsDecision(), startSequenceNumber);
       session.onNext(
           EstablishWorkerSessionRequest.newBuilder()
               .setJobAttemptStarted(
@@ -471,6 +477,11 @@ class AudioRenditionUploadTest {
     }
 
     private VariantJob dispatch(String variantLabel, TranscodeDecision decision) {
+      return dispatch(variantLabel, decision, 0);
+    }
+
+    private VariantJob dispatch(
+        String variantLabel, TranscodeDecision decision, int startSequenceNumber) {
       var job =
           VariantJob.newBuilder()
               .setStreamSessionId(toProto(streamSessionId))
@@ -482,6 +493,8 @@ class AudioRenditionUploadTest {
                       .setRelativeKey("movie.mkv"))
               .setVariant(VariantSpec.newBuilder().setVariantLabel(variantLabel))
               .setDecision(decision)
+              .setExecution(
+                  TranscodeExecution.newBuilder().setStartSequenceNumber(startSequenceNumber))
               .build();
       assertThat(registry.dispatch(job)).isPresent();
       return job;

@@ -233,6 +233,7 @@ class SegmentRecoveryConcurrencyTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .runtimeRegistry(registry)
+            .passedOverAudioSegments(new PassedOverAudioSegments(registry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
     var session = defaultSessionBuilder().build();

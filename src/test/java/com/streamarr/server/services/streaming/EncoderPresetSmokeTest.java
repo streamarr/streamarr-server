@@ -122,7 +122,7 @@ class EncoderPresetSmokeTest {
             .serverSettings(serverSettings)
             .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority, lifecycle));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
   }
 
   @AfterEach

@@ -6,12 +6,13 @@ import lombok.NonNull;
 
 /**
  * A job attempt's upload stored a segment of one of the stream session's audio renditions, under
- * the rendition's stream index and the segment's own name. An attempt that stores a segment again
- * still announces it.
+ * the rendition's stream index and the segment's own name; {@code startSequenceNumber} is the index
+ * the job attempt started at. An attempt that stores a segment again still announces it.
  */
 @Builder
 public record AudioRenditionSegmentStoredEvent(
     @NonNull UUID streamSessionId,
     @NonNull UUID jobAttemptId,
+    int startSequenceNumber,
     int streamIndex,
     @NonNull String segmentName) {}

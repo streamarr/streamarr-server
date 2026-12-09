@@ -48,6 +48,7 @@ import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadLimitReached;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
+import com.streamarr.transcode.v1.TranscodeExecution;
 import com.streamarr.transcode.v1.TranscodeMode;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
@@ -292,9 +293,9 @@ class WorkerSessionGrpcServiceTest {
   // ADR 0052: a request that the completion wakes must find the short copy that it showed.
   @Test
   @DisplayName(
-      "Should publish the completion while the job attempt still runs when its worker reports it"
-          + " completed")
-  void shouldPublishTheCompletionWhileTheJobAttemptStillRunsWhenItsWorkerReportsItCompleted()
+      "Should publish the completion with the job attempt's start while the attempt still runs"
+          + " when its worker reports it completed")
+  void shouldPublishTheCompletionWithItsStartWhileTheAttemptStillRunsWhenItsWorkerReportsIt()
       throws Exception {
     var runningAtCompletion = new ArrayList<Boolean>();
     var completions = new ArrayList<JobAttemptCompletedEvent>();
@@ -324,7 +325,10 @@ class WorkerSessionGrpcServiceTest {
         EstablishWorkerSessionRequest.newBuilder()
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
-    var job = variantJob(sourceNamespaceId);
+    var job =
+        variantJob(sourceNamespaceId).toBuilder()
+            .setExecution(TranscodeExecution.newBuilder().setStartSequenceNumber(7))
+            .build();
     assertThat(registry.dispatch(job)).isPresent();
 
     session.onNext(
@@ -339,6 +343,7 @@ class WorkerSessionGrpcServiceTest {
                 .streamSessionId(fromProto(job.getStreamSessionId()))
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel(job.getVariant().getVariantLabel())
+                .startSequenceNumber(7)
                 .build());
     assertThat(runningAtCompletion).containsExactly(true);
     assertThat(

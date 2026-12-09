@@ -120,7 +120,7 @@ class HlsRecoveryContinuitySmokeTest {
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
             .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority, lifecycle));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)
@@ -129,6 +129,7 @@ class HlsRecoveryContinuitySmokeTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .runtimeRegistry(runtimeRegistry)
+            .passedOverAudioSegments(new PassedOverAudioSegments(runtimeRegistry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
   }
