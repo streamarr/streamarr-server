@@ -18,8 +18,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * The periodic sweep of subtitle attempt folders (ADR 0112). It deletes a folder only when the
- * sweep before it found the folder deletable too, so a stream session that starts between the two
- * sweeps keeps its folder.
+ * sweep before it found the folder deletable too, so a stream session that registers between the
+ * two sweeps keeps its folder.
  */
 @Slf4j
 @Component

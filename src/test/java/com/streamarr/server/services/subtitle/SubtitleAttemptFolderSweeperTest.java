@@ -87,9 +87,9 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
-      "Should delete nothing at a restarted sweeper's first sweep when the sweeper before it found"
-          + " the folder deletable")
-  void shouldDeleteNothingAtARestartedSweepersFirstSweepWhenTheSweeperBeforeItFoundTheFolder()
+      "Should delete nothing at a restarted sweeper's first sweep when an earlier sweeper found the"
+          + " folder deletable")
+  void shouldDeleteNothingAtARestartedSweepersFirstSweepWhenAnEarlierSweeperFoundItDeletable()
       throws IOException {
     var unaccepted = writtenAttempt(UUID.randomUUID(), LONG_AGO);
     newSweeper().sweep();
@@ -102,8 +102,8 @@ class SubtitleAttemptFolderSweeperTest {
   @Test
   @DisplayName(
       "Should keep a superseded attempt's folder until two sweeps without a reader when a stream"
-          + " session that reads it starts between the sweeps")
-  void shouldKeepAFolderUntilTwoSweepsWithoutAReaderWhenASessionStartsBetweenTheSweeps()
+          + " session that reads it registers between the sweeps")
+  void shouldKeepAFolderUntilTwoSweepsWithoutAReaderWhenASessionRegistersBetweenTheSweeps()
       throws IOException {
     var mediaFileId = UUID.randomUUID();
     var superseded = writtenAttempt(mediaFileId, LONG_AGO);
@@ -220,9 +220,9 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
-      "Should delete an empty media file folder when its last write is older than the attempt"
-          + " timeout")
-  void shouldDeleteAnEmptyMediaFileFolderWhenItsLastWriteIsOlderThanTheAttemptTimeout()
+      "Should delete an empty media file folder when its last write is more than an hour past the"
+          + " attempt timeout")
+  void shouldDeleteAnEmptyMediaFileFolderWhenItsLastWriteIsMoreThanAnHourPastTheAttemptTimeout()
       throws IOException {
     var emptied = mediaFileFolderWritten(LONG_AGO);
 
