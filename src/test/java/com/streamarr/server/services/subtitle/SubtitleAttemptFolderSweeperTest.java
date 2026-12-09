@@ -96,20 +96,28 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
-      "Should keep a superseded attempt's folder when a stream session that reads it starts"
-          + " between the two sweeps")
-  void shouldKeepASupersededAttemptsFolderWhenAStreamSessionThatReadsItStartsBetweenTheSweeps()
+      "Should keep a superseded attempt's folder until two sweeps without a reader when a stream"
+          + " session that reads it starts between the sweeps")
+  void shouldKeepAFolderUntilTwoSweepsWithoutAReaderWhenASessionStartsBetweenTheSweeps()
       throws IOException {
     var mediaFileId = UUID.randomUUID();
     var superseded = writtenAttempt(mediaFileId, LONG_AGO);
     accept(writtenAttempt(mediaFileId, LONG_AGO));
     var sweeper = newSweeper();
     sweeper.sweep();
-    sessions.save(sessionReading(superseded));
+    var session = sessionReading(superseded);
+    sessions.save(session);
 
     sweeper.sweep();
+    var keptWhileTheSessionLives = Files.isDirectory(pathOf(superseded));
+    sessions.removeById(session.getSessionId());
+    sweeper.sweep();
+    var keptAtTheFirstSweepAfterTheEnd = Files.isDirectory(pathOf(superseded));
+    sweeper.sweep();
 
-    assertThat(pathOf(superseded)).isDirectory();
+    assertThat(keptWhileTheSessionLives).isTrue();
+    assertThat(keptAtTheFirstSweepAfterTheEnd).isTrue();
+    assertThat(pathOf(superseded)).doesNotExist();
   }
 
   @Test
