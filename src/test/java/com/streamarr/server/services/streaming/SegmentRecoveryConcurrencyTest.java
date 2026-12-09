@@ -231,6 +231,7 @@ class SegmentRecoveryConcurrencyTest {
             .heldRequests(race.executor.heldSegmentRequests())
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
+            .runtimeRegistry(registry)
             .build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getSessionId();

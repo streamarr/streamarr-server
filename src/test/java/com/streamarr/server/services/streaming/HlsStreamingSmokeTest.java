@@ -185,6 +185,7 @@ class HlsStreamingSmokeTest {
                     .heldRequests(workerFixture.workerSessions().heldSegmentRequests())
                     .eventPublisher(new CapturingEventPublisher())
                     .unservedSegments(unservedSegments)
+                    .runtimeRegistry(sessionRegistry)
                     .build())
             .unservedSegments(unservedSegments)
             .build();

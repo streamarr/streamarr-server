@@ -1,15 +1,22 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Component;
 
 /** Waits for advertised segment bytes while the lifecycle owner coordinates producer recovery. */
 @Slf4j
+@Component
+@RequiredArgsConstructor
 @Builder
 public class SegmentDeliveryCoordinator {
 
@@ -18,6 +25,10 @@ public class SegmentDeliveryCoordinator {
   private final HeldSegmentRequests heldRequests;
   @NonNull private final ApplicationEventPublisher eventPublisher;
   @NonNull private final UnservedSegments unservedSegments;
+  @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
+
+  private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
+      new ConcurrentHashMap<>();
 
   /**
    * Answers one segment request, applying ADR 0089's on-demand rules once before the wait, so a
@@ -165,6 +176,7 @@ public class SegmentDeliveryCoordinator {
 
   /** Drops recovery state after session destruction and wakes the session's held requests. */
   public void forgetSession(UUID sessionId) {
+    fetchedAudioTracks.remove(sessionId);
     producerLifecycle.forgetRecovery(sessionId);
     heldRequests.wakeSession(sessionId);
   }
@@ -284,11 +296,47 @@ public class SegmentDeliveryCoordinator {
     @Override
     public void complete(SegmentRequest delivered) {
       producerLifecycle.segmentDelivered(delivered);
+      if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()) {
+        // An initialization segment carries no audio, so it never changes the fetched track.
+        return;
+      }
+
+      var fetched =
+          fetchedAudioTracks.compute(sessionId, (_, tracked) -> trackedWhileLive(tracked));
+      if (fetched != null) {
+        fetched.updateTo(sessionId, streamIndex);
+      }
     }
 
     @Override
     public void close() {
       heldRequests.releaseRenditionDemand(sessionId, demanded);
+    }
+
+    // Destruction removes the session from the registry before forgetSession drops its entry, so
+    // looking inside the entry's compute never recreates a destroyed session's entry.
+    private FetchedAudioTrack trackedWhileLive(FetchedAudioTrack tracked) {
+      if (tracked != null || runtimeRegistry.findById(sessionId).isEmpty()) {
+        return tracked;
+      }
+
+      return new FetchedAudioTrack();
+    }
+  }
+
+  // The update and the announcement share one monitor per stream session, so the announcements
+  // end on the track the client fetched last even when a listener is slow (ADR 0043).
+  private final class FetchedAudioTrack {
+
+    private OptionalInt lastStreamIndex = OptionalInt.empty();
+
+    synchronized void updateTo(UUID sessionId, int streamIndex) {
+      if (lastStreamIndex.isPresent() && lastStreamIndex.getAsInt() == streamIndex) {
+        return;
+      }
+
+      lastStreamIndex = OptionalInt.of(streamIndex);
+      eventPublisher.publishEvent(new FetchedAudioTrackChangedEvent(sessionId, streamIndex));
     }
   }
 }

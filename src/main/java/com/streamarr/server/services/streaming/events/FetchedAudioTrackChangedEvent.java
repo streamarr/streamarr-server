@@ -4,7 +4,8 @@ import java.util.UUID;
 import lombok.NonNull;
 
 /**
- * The newest audio rendition segment that the client fetched from the stream session belongs to the
- * track at {@code streamIndex}, and the one before it did not (ADR 0043).
+ * The client fetched a media segment of the audio track at {@code streamIndex}: its stream
+ * session's first fetch the server tracks, or one of another track than the fetch before it (ADR
+ * 0043).
  */
 public record FetchedAudioTrackChangedEvent(@NonNull UUID streamSessionId, int streamIndex) {}

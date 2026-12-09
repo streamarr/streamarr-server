@@ -126,22 +126,6 @@ public class StreamingConfig {
   }
 
   @Bean
-  public SegmentDeliveryCoordinator segmentDeliveryCoordinator(
-      SegmentStore segmentStore,
-      ProducerLifecycleService producerLifecycleService,
-      HeldSegmentRequests heldSegmentRequests,
-      ApplicationEventPublisher eventPublisher,
-      UnservedSegments unservedSegments) {
-    return SegmentDeliveryCoordinator.builder()
-        .segmentStore(segmentStore)
-        .producerLifecycle(producerLifecycleService)
-        .heldRequests(heldSegmentRequests)
-        .eventPublisher(eventPublisher)
-        .unservedSegments(unservedSegments)
-        .build();
-  }
-
-  @Bean
   public JobAttemptProgressListener jobAttemptProgressListener(
       ProducerLifecycleService producerLifecycleService) {
     return new JobAttemptProgressListener(producerLifecycleService);

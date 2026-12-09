@@ -223,6 +223,7 @@ class HlsCopySeekSmokeTest {
             .heldRequests(workerFixture.workerSessions().heldSegmentRequests())
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(unservedSegments)
+            .runtimeRegistry(sessionRegistry)
             .build();
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();

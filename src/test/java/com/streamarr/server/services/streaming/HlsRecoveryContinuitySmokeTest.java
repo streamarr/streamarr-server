@@ -127,6 +127,7 @@ class HlsRecoveryContinuitySmokeTest {
             .heldRequests(workerFixture.workerSessions().heldSegmentRequests())
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
+            .runtimeRegistry(runtimeRegistry)
             .build();
   }
 
