@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
@@ -32,6 +33,11 @@ public record SubtitleFileName(
   private static final Set<String> HEARING_IMPAIRED_TOKENS = Set.of("sdh", "cc", "hi");
   private static final Set<String> FLAG_TOKENS =
       Set.of(FORCED_TOKEN, DEFAULT_TOKEN, "sdh", "cc", "hi");
+
+  // A language subtag, then an optional script and region subtag. A longer subtag, as in
+  // "in-depth", makes the token a title word.
+  private static final Pattern LANGUAGE_TAG =
+      Pattern.compile("\\p{Alpha}{2,3}([-_]\\p{Alpha}{4})?([-_](\\p{Alpha}{2}|\\p{Digit}{3}))?");
 
   private static final Map<String, String> TAGS_BY_ENGLISH_NAME =
       Arrays.stream(Language.values())
@@ -90,7 +96,7 @@ public record SubtitleFileName(
   }
 
   private static Optional<String> languageOf(String word) {
-    if (Language.ofFileCode(word).isPresent()) {
+    if (LANGUAGE_TAG.matcher(word).matches() && Language.ofFileCode(word).isPresent()) {
       return Optional.of(word);
     }
 

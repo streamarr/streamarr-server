@@ -52,6 +52,14 @@ class SubtitleFileNameTest {
             "Movie.pt-BR.vtt",
             SubtitleFileName.builder().language(Optional.of("pt-BR"))),
         nameCase(
+            "a language tag with a script",
+            "Movie.sr-Latn.srt",
+            SubtitleFileName.builder().language(Optional.of("sr-Latn"))),
+        nameCase(
+            "a hyphenated title word that begins with a language code",
+            "Movie.in-depth.Commentary.en.srt",
+            SubtitleFileName.builder().language(ENGLISH).title(Optional.of("in-depth Commentary"))),
+        nameCase(
             "the default token",
             "Movie.default.de.ssa",
             SubtitleFileName.builder().language(Optional.of("de")).isDefault(true)),
