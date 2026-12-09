@@ -633,6 +633,11 @@ public class HlsStreamingService implements StreamingService {
   }
 
   @Override
+  public Optional<StreamSession> findSession(UUID sessionId) {
+    return runtimeRegistry.findById(sessionId);
+  }
+
+  @Override
   public Collection<StreamSession> getAllSessions() {
     return runtimeRegistry.findAll();
   }

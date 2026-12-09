@@ -1870,8 +1870,6 @@ final class LiveWorkerConnectionRegistry {
       return Optional.of(TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
     }
 
-    // The named streams that the job copies: its copied video, its copied multiplexed audio, and
-    // the copied audio renditions.
     static Set<Integer> copiedStreamsWithoutSamples(VariantJob job, JobAttemptFailed failed) {
       var decision = job.getDecision();
       return namedStreamsWithoutSamples(failed).stream()

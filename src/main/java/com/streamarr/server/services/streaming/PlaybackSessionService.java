@@ -105,6 +105,9 @@ public class PlaybackSessionService implements AutoCloseable {
     private final VideoQuality requestedChoice;
     // Every later format attempt follows the playback choice that plays now (ADR 0052).
     private PlayingChoice choice;
+    // The choice that the last format attempt that began plays when it encodes, which the
+    // kept-video recovery repeats.
+    private PlayingChoice encodeChoice;
     private PlaybackFormatAttempt current;
     // Every format attempt starts at the start position until playback moves from it.
     private Optional<Duration> startPosition;
@@ -159,6 +162,13 @@ public class PlaybackSessionService implements AutoCloseable {
   private record FormatAttemptReservation(
       PlaybackSession playback, UUID retiredStreamId, Optional<ReservedFormatAttempt> next) {}
 
+  /** A worker's report that a job attempt of a playback session's stream session failed. */
+  @Builder
+  private record JobFailure(
+      @NonNull UUID streamSessionId,
+      @NonNull Set<Integer> streamsWithoutSamples,
+      @NonNull Function<PlaybackSession, Optional<FormatAttemptReservation>> reserve) {}
+
   /**
    * The format attempt a reservation starts: its stream session and the video operations it may
    * use. It plays {@code choice}, or {@code choiceWhenEncoding} once it turns out to encode.
@@ -210,7 +220,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return switch (outcome) {
         case Outcome.Accepted(var session) -> {
           offerChoicesOf(playback, session);
-          settle(playback, session, firstEncodeChoice(playback.requestedChoice));
+          settle(playback, session, playback.encodeChoice);
           yield Outcome.accepted(
               snapshot(playback).orElseThrow(PlaybackSessionClosedException::new));
         }
@@ -253,6 +263,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .command(command)
               .requestedChoice(requested)
               .choice(PlayingChoice.requested(requested))
+              .encodeChoice(firstEncodeChoice(requested))
               .current(new PlaybackFormatAttempt.Pending(childId))
               .startPosition(command.startPosition())
               .lastAccessedAt(clock.instant())
@@ -886,7 +897,9 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.startedFormatAttempts++;
     playback.lastAccessedAt = clock.instant();
     streamOwners.remove(replacement.replacedId(), playback);
-    adopt(playback, session, choiceWhenEncodingFor(playback, track));
+    var encodeChoice = choiceWhenEncodingFor(playback, track);
+    playback.encodeChoice = encodeChoice;
+    adopt(playback, session, encodeChoice);
     return Optional.of(new EndedReplacement(replacement, Optional.empty()));
   }
 
@@ -1203,8 +1216,6 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     if (event.namesCopiedVideoOrMultiplexedTrack()) {
-      // The report names a stream the job copied, so the attempt failed as a copy fails, whatever
-      // output the session shows beside it (ADR 0052).
       return reserveAfterFailedFormatAttempt(
           playback,
           event.streamSessionId(),
@@ -1225,7 +1236,7 @@ public class PlaybackSessionService implements AutoCloseable {
             ReservedFormatAttempt.builder()
                 .videoFormatConstraint(playback.videoFormatConstraint.withoutDirectPlay())
                 .choice(playback.choice)
-                .choiceWhenEncoding(playback.choice)
+                .choiceWhenEncoding(playback.encodeChoice)
                 .softwareEncodeCodecFamily(playback.softwareEncodeCodecFamily)));
   }
 
@@ -1298,9 +1309,13 @@ public class PlaybackSessionService implements AutoCloseable {
     try {
       if (allowsRecovery(playback)) {
         retainCurrentMediaEnd(playback, failedId);
-        locked(
-                playback,
-                () -> reserveAfterJobFailure(playback, failedId, streamsWithoutSamples, reserve))
+        var jobFailure =
+            JobFailure.builder()
+                .streamSessionId(failedId)
+                .streamsWithoutSamples(streamsWithoutSamples)
+                .reserve(reserve)
+                .build();
+        locked(playback, () -> reserveAfterJobFailure(playback, jobFailure))
             .ifPresent(this::scheduleAfterChange);
       }
     } catch (RuntimeException failure) {
@@ -1310,28 +1325,29 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private Optional<FormatAttemptReservation> reserveAfterJobFailure(
-      PlaybackSession playback,
-      UUID failedId,
-      Set<Integer> streamsWithoutSamples,
-      Function<PlaybackSession, Optional<FormatAttemptReservation>> reserve) {
-    nameStreamsEndingEarly(playback, failedId, streamsWithoutSamples);
-    if (failPendingReplacement(playback, failedId)) {
+      PlaybackSession playback, JobFailure jobFailure) {
+    if (endedNormally(jobFailure.streamSessionId())) {
       return Optional.empty();
     }
 
-    return reserveOrHoldBack(playback, failedId, reserve);
+    nameStreamsEndingEarly(playback, jobFailure);
+    if (failPendingReplacement(playback, jobFailure.streamSessionId())) {
+      return Optional.empty();
+    }
+
+    return reserveOrHoldBack(playback, jobFailure.streamSessionId(), jobFailure.reserve());
   }
 
   // A copied stream without samples ends early in every later format attempt, including when the
   // failure only fails the stream session a pending replacement starts (ADR 0094).
-  private void nameStreamsEndingEarly(
-      PlaybackSession playback, UUID failedId, Set<Integer> streamsWithoutSamples) {
-    if (streamsWithoutSamples.isEmpty()) {
+  private void nameStreamsEndingEarly(PlaybackSession playback, JobFailure jobFailure) {
+    if (jobFailure.streamsWithoutSamples().isEmpty()) {
       return;
     }
 
-    if (failedCurrentAttempt(playback, failedId) || failsReplacementStarting(playback, failedId)) {
-      playback.streamsEndingEarly.addAll(streamsWithoutSamples);
+    if (failedCurrentAttempt(playback, jobFailure.streamSessionId())
+        || failsReplacementStarting(playback, jobFailure.streamSessionId())) {
+      playback.streamsEndingEarly.addAll(jobFailure.streamsWithoutSamples());
     }
   }
 
@@ -1339,8 +1355,12 @@ public class PlaybackSessionService implements AutoCloseable {
     return isCurrentAttempt(playback, failedId) && !endedNormally(playback);
   }
 
-  private static boolean failsReplacementStarting(PlaybackSession playback, UUID failedId) {
-    return playback.replacement.filter(current -> current.streamId().equals(failedId)).isPresent();
+  private boolean failsReplacementStarting(PlaybackSession playback, UUID failedId) {
+    return owns(playback)
+        && playback
+            .replacement
+            .filter(current -> current.streamId().equals(failedId) && current.failure().isEmpty())
+            .isPresent();
   }
 
   private void recover(
@@ -1550,6 +1570,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var childId = UUID.randomUUID();
     var next = attempt.streamId(childId).build();
     playback.choice = next.choice();
+    playback.encodeChoice = next.choiceWhenEncoding();
     playback.videoFormatConstraint = next.videoFormatConstraint();
     playback.softwareEncodeCodecFamily = next.softwareEncodeCodecFamily();
     playback.lastAccessedAt = clock.instant();
@@ -1580,6 +1601,15 @@ public class PlaybackSessionService implements AutoCloseable {
   private static boolean endedNormally(PlaybackSession playback) {
     return playback.current instanceof PlaybackFormatAttempt.Ready(var session)
         && session.getNormalEnd().isPresent();
+  }
+
+  // A stream session that ended normally wins over every failure in it, so a report for it
+  // records nothing and starts nothing.
+  private boolean endedNormally(UUID reportedStreamId) {
+    return streamingService
+        .findSession(reportedStreamId)
+        .flatMap(StreamSession::getNormalEnd)
+        .isPresent();
   }
 
   private FormatAttemptReservation failPlayback(

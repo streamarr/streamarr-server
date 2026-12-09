@@ -19,6 +19,13 @@ public interface StreamingService {
    */
   Optional<StreamSession> accessSession(PlaybackRequest request);
 
+  /** The stream session stored under this ID, even while its createSession runs. */
+  default Optional<StreamSession> findSession(UUID sessionId) {
+    return getAllSessions().stream()
+        .filter(session -> session.getSessionId().equals(sessionId))
+        .findFirst();
+  }
+
   /** System destroy — no caller identity; reserved for the reaper, cleanup, and shutdown. */
   void destroySession(UUID sessionId);
 
