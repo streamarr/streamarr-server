@@ -162,7 +162,6 @@ public class PlaybackSessionService implements AutoCloseable {
   private record FormatAttemptReservation(
       PlaybackSession playback, UUID retiredStreamId, Optional<ReservedFormatAttempt> next) {}
 
-  /** A worker's report that a job attempt of a playback session's stream session failed. */
   @Builder
   private record JobFailure(
       @NonNull UUID streamSessionId,
@@ -1603,8 +1602,6 @@ public class PlaybackSessionService implements AutoCloseable {
         && session.getNormalEnd().isPresent();
   }
 
-  // A stream session that ended normally wins over every failure in it, so a report for it
-  // records nothing and starts nothing.
   private boolean endedNormally(UUID reportedStreamId) {
     return streamingService
         .findSession(reportedStreamId)
