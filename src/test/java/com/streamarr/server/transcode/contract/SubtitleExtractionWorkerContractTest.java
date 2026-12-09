@@ -23,12 +23,14 @@ import com.streamarr.transcode.v1.SubtitleExtractionAttemptResult;
 import com.streamarr.transcode.v1.SubtitleExtractionFailure;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import com.streamarr.transcode.v1.SubtitleExtractionTrack;
+import com.streamarr.transcode.v1.SubtitleExtractionTrack.TrackSourceCase;
 import com.streamarr.transcode.v1.SubtitleFont;
 import com.streamarr.transcode.v1.SubtitleFontFailure;
 import com.streamarr.transcode.v1.SubtitleTrackFailure;
 import com.streamarr.transcode.v1.SubtitleTrackResult;
 import com.streamarr.transcode.v1.SubtitleTrackResults;
 import com.streamarr.transcode.v1.Uuid;
+import com.streamarr.transcode.v1.VideoStreamCaptions;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
@@ -174,8 +176,44 @@ class SubtitleExtractionWorkerContractTest {
         .containsExactly(
             tuple("stream_index", 1, "UINT32", "oneof track_source"),
             tuple("subtitle_file", 2, MEDIA_SOURCE_REF_TYPE, "oneof track_source"),
+            tuple(
+                "video_stream_captions",
+                5,
+                VideoStreamCaptions.getDescriptor().getFullName(),
+                "oneof track_source"),
             tuple("language", 3, "STRING", "optional"),
             tuple("right_to_left", 4, "BOOL", "singular"));
+    assertThat(wireShapes(VideoStreamCaptions.getDescriptor()))
+        .containsExactly(tuple("video_stream_index", 1, "UINT32", "optional"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell the captions of video stream 0 apart from captions that name no video stream"
+          + " when a worker reads a caption track")
+  void shouldTellCaptionsOfVideoStreamZeroApartFromCaptionsThatNameNoStreamWhenWorkerReadsTrack()
+      throws Exception {
+    var request =
+        SubtitleExtractionRequest.newBuilder()
+            .addTracks(
+                SubtitleExtractionTrack.newBuilder()
+                    .setVideoStreamCaptions(
+                        VideoStreamCaptions.newBuilder().setVideoStreamIndex(0)))
+            .addTracks(
+                SubtitleExtractionTrack.newBuilder()
+                    .setVideoStreamCaptions(VideoStreamCaptions.getDefaultInstance()))
+            .build();
+
+    var decoded = SubtitleExtractionRequest.parseFrom(request.toByteArray()).getTracksList();
+
+    assertThat(decoded)
+        .extracting(
+            SubtitleExtractionTrack::getTrackSourceCase,
+            track -> track.getVideoStreamCaptions().hasVideoStreamIndex())
+        .containsExactly(
+            tuple(TrackSourceCase.VIDEO_STREAM_CAPTIONS, true),
+            tuple(TrackSourceCase.VIDEO_STREAM_CAPTIONS, false));
+    assertThat(decoded.getFirst().getVideoStreamCaptions().getVideoStreamIndex()).isZero();
   }
 
   @Test

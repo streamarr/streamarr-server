@@ -1034,10 +1034,15 @@ message SubtitleExtractionRequest {
   repeated SubtitleExtractionTrack tracks = 4;
 }
 
+message VideoStreamCaptions {
+  optional uint32 video_stream_index = 1;
+}
+
 message SubtitleExtractionTrack {
   oneof track_source {
     uint32 stream_index = 1;
     MediaSourceRef subtitle_file = 2;
+    VideoStreamCaptions video_stream_captions = 5;
   }
   optional string language = 3;
   bool right_to_left = 4;
