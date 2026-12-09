@@ -66,7 +66,16 @@ class MediaProbeTest {
   // ISO 639-2 gives 20 languages a bibliographic and a terminological code, and files carry either,
   // or the ISO 639-1 code.
   @ParameterizedTest(name = "audio {0}, subtitle {1}")
-  @CsvSource({"fra, fre", "fre, fra", "deu, ger", "zho, chi", "en, eng", "eng, en", "fr, fre"})
+  @CsvSource({
+    "fra, fre",
+    "fre, fra",
+    "deu, ger",
+    "zho, chi",
+    "en, eng",
+    "eng, en",
+    "fr, fre",
+    "pt-BR, pt_br"
+  })
   @DisplayName(
       "Should find a forced image subtitle when its language code is an alias of the audio's")
   void shouldFindAForcedImageSubtitleWhenItsLanguageCodeIsAnAliasOfTheAudios(

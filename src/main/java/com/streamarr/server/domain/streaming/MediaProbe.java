@@ -16,6 +16,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -203,33 +204,37 @@ public record MediaProbe(
    */
   public MediaProbe withSessionAudioTrackAt(int position) {
     var inStreamOrder = audioStreamsInStreamOrder();
-    return withAudioFirst(inStreamOrder.get(position));
+    return withSessionAudioStream(inStreamOrder.get(position));
   }
 
-  // The chosen stream takes the first audio stream's place, so every other stream keeps its order.
-  private MediaProbe withAudioFirst(StreamInfo chosen) {
+  /**
+   * This probe with {@code stream} as the session's audio track: it takes the first audio stream's
+   * place, every other stream keeps its order, and the probe's audio facts come from it. The stream
+   * must be one of the probe's audio streams.
+   */
+  public MediaProbe withSessionAudioStream(@NonNull StreamInfo stream) {
     var firstAudio = audioStreams().getFirst();
-    if (chosen == firstAudio) {
+    if (stream == firstAudio) {
       return this;
     }
 
     var reordered = new ArrayList<StreamInfo>(streams.size());
-    for (var stream : streams) {
-      if (stream == firstAudio) {
-        reordered.add(chosen);
+    for (var current : streams) {
+      if (current == firstAudio) {
+        reordered.add(stream);
       }
 
-      if (stream != chosen) {
-        reordered.add(stream);
+      if (current != stream) {
+        reordered.add(current);
       }
     }
 
     return toBuilder()
         .streams(List.copyOf(reordered))
-        .audioCodec(chosen.codec().orElse(null))
-        .audioChannels(chosen.channels())
-        .audioChannelLayout(chosen.audioProperties().flatMap(AudioStreamProperties::channelLayout))
-        .audioBitrate(chosen.bitrate())
+        .audioCodec(stream.codec().orElse(null))
+        .audioChannels(stream.channels())
+        .audioChannelLayout(stream.audioProperties().flatMap(AudioStreamProperties::channelLayout))
+        .audioBitrate(stream.bitrate())
         .build();
   }
 
@@ -258,14 +263,47 @@ public record MediaProbe(
    */
   public MediaProbe withSessionAudio(@NonNull List<Language> languages) {
     var eligible = audioStreams().stream().filter(MediaProbe::isEligibleSessionAudio).toList();
-    var complete = audioStreams().stream().filter(stream -> !isDependent(stream)).toList();
     return languages.stream()
         .flatMap(language -> matchingAudio(eligible, language).stream())
         .findFirst()
-        .or(() -> fileDefault(eligible))
-        .or(() -> fileDefault(complete))
-        .map(this::withAudioFirst)
+        .or(this::defaultAudioTrack)
+        .map(this::withSessionAudioStream)
         .orElse(this);
+  }
+
+  /**
+   * The file's default track (ADR 0043): the first eligible stream in stream order whose default
+   * flag is set, else the first eligible stream. When no stream is eligible, the same rule picks
+   * among the streams that are not dependent. Empty when the file has no audio.
+   */
+  public Optional<StreamInfo> defaultAudioTrack() {
+    var inStreamOrder = audioStreamsInStreamOrder();
+    var eligible = inStreamOrder.stream().filter(MediaProbe::isEligibleSessionAudio).toList();
+    var complete = inStreamOrder.stream().filter(stream -> !isDependent(stream)).toList();
+    return fileDefault(eligible).or(() -> fileDefault(complete));
+  }
+
+  /**
+   * The session's audio track, then each other eligible stream in its language, in stream order
+   * (ADR 0043). Two tracks share a language only when their tags name the same one, or none names
+   * one. The session's track counts even when it is not eligible.
+   */
+  public List<StreamInfo> defaultTrackCandidates() {
+    var tracks = audioStreams();
+    if (tracks.isEmpty()) {
+      return List.of();
+    }
+
+    var sessionTrack = tracks.getFirst();
+    var sessionLanguage = canonicalLanguageOf(sessionTrack);
+    var others =
+        tracks.stream()
+            .skip(1)
+            .filter(MediaProbe::isEligibleSessionAudio)
+            .filter(stream -> canonicalLanguageOf(stream).equals(sessionLanguage))
+            .sorted(Comparator.comparingInt(StreamInfo::index))
+            .toList();
+    return Stream.concat(Stream.of(sessionTrack), others.stream()).toList();
   }
 
   private static Optional<StreamInfo> fileDefault(List<StreamInfo> candidates) {
@@ -298,9 +336,19 @@ public record MediaProbe(
     return stream.language().flatMap(Language::ofFileCode);
   }
 
+  // An absent tag, a blank tag and "und" name one unspecified language, which matches only another
+  // unspecified track.
+  private static Optional<String> canonicalLanguageOf(StreamInfo stream) {
+    return stream
+        .language()
+        .map(LanguageCodes::canonical)
+        .filter(tag -> !tag.isEmpty() && !tag.equals("und"));
+  }
+
   private static boolean isEligibleSessionAudio(StreamInfo stream) {
     if (stream.comment().orElse(false)
-        || AudioTrackMarks.isNamedCommentaryOrAudioDescription(stream)) {
+        || AudioTrackMarks.isNamedCommentaryOrAudioDescription(stream)
+        || AudioTrackMarks.isNamedMusicAndEffects(stream)) {
       return false;
     }
 

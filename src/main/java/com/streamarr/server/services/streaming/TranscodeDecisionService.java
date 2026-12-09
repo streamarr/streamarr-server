@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.DefaultTrackRanking;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
@@ -211,6 +212,47 @@ public class TranscodeDecisionService {
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
             .build());
+  }
+
+  /**
+   * The request's source with the candidate whose delivery ranks best as the session's audio track
+   * (ADR 0043): the copy or encode it gets as the default track, after the audio step that the
+   * viewer's maximum bitrate takes beside a video copy (ADR 0050).
+   */
+  public MediaProbe withBestDefaultTrack(@NonNull TranscodeDecisionRequest request) {
+    var source = request.source();
+    var candidates = source.defaultTrackCandidates();
+    if (candidates.size() < 2) {
+      return source;
+    }
+
+    var fileDefaultTrack = source.defaultAudioTrack();
+    var ranked =
+        candidates.stream()
+            .map(
+                candidate ->
+                    new DefaultTrackRanking.DefaultTrackCandidate(
+                        candidate,
+                        deliveredAudio(
+                            request.toBuilder()
+                                .source(source.withSessionAudioStream(candidate))
+                                .build())))
+            .toList();
+    return source.withSessionAudioStream(DefaultTrackRanking.best(ranked, fileDefaultTrack));
+  }
+
+  // An encoded video meets the maximum bitrate by lowering its picture before its audio, so only a
+  // copy steps the audio here. The check counts no copy refusal: the session's own decision does.
+  private AudioDecision deliveredAudio(TranscodeDecisionRequest request) {
+    var audio = decideAudio(request.source(), request.capabilityDeclaration()).decision();
+    if (request.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY) {
+      return audio;
+    }
+
+    return switch (copyChoice(request, audio, false)) {
+      case VideoCopyChoice.Copied copied -> copied.audio();
+      case VideoCopyChoice.Refused _ -> audio;
+    };
   }
 
   // What each entry of the source's codec family refuses, so media info can show why the stream was

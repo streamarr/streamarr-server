@@ -3,9 +3,9 @@ package com.streamarr.server.domain.streaming;
 import lombok.NonNull;
 
 /**
- * The commentary and audio description marks that a track's written name gives by a whole word in
- * any case, when no disposition does (ADR 0043). The written name is the title, or else a handler
- * name that is not generic, such as "SoundHandler".
+ * The commentary, audio description and music and effects marks that a track's written name gives
+ * by a whole word in any case, when no disposition does (ADR 0043). The written name is the title,
+ * or else a handler name that is not generic, such as "SoundHandler".
  */
 public final class AudioTrackMarks {
 
@@ -15,5 +15,9 @@ public final class AudioTrackMarks {
     return WrittenNames.writtenName(stream)
         .filter(name -> WrittenNames.isCommentary(name) || WrittenNames.isAudioDescription(name))
         .isPresent();
+  }
+
+  public static boolean isNamedMusicAndEffects(@NonNull StreamInfo stream) {
+    return WrittenNames.writtenName(stream).filter(WrittenNames::isMusicAndEffects).isPresent();
   }
 }

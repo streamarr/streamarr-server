@@ -35,10 +35,11 @@ final class LanguageCodes {
   private LanguageCodes() {}
 
   /**
-   * The ISO 639-2 terminological code of the language that the tag names, or the tag lowercased.
+   * The ISO 639-2 terminological code of the language that the tag names, or the tag lowercased
+   * with each underscore written as a hyphen, so {@code pt_br} and {@code pt-BR} name one language.
    */
   static String canonical(String tag) {
-    var code = tag.strip().toLowerCase(Locale.ROOT);
+    var code = tag.strip().replace('_', '-').toLowerCase(Locale.ROOT);
     if (code.length() == 2) {
       code = terminologicalOf(code);
     }
