@@ -28,6 +28,9 @@ class WebVttDocumentTest {
 
   private static final char BYTE_ORDER_MARK = 0xFEFF;
 
+  // The longest first or second line of a block that the cut reads, so its memory stays bounded.
+  private static final int HEAD_LINE_LIMIT = 4_096;
+
   @ParameterizedTest
   @ValueSource(strings = {"WEBVTT", "WEBVTT\n", "WEBVTT title\n", "WEBVTT\ttitle\n\n"})
   @DisplayName(
@@ -740,6 +743,42 @@ class WebVttDocumentTest {
             00:01.000 --> 00:02.000
             Hello
             """);
+  }
+
+  @Test
+  @DisplayName("Should keep a cue when its identifier is as long as the head line limit")
+  void shouldKeepACueWhenItsIdentifierIsAsLongAsTheHeadLineLimit() {
+    var identifier = "A".repeat(HEAD_LINE_LIMIT);
+    var document = documentOf("WEBVTT\n\n" + identifier + "\n00:01.000 --> 00:02.000\nHello\n");
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(SEGMENT_HEADER + "\n" + identifier + "\n00:01.000 --> 00:02.000\nHello\n");
+  }
+
+  @Test
+  @DisplayName("Should leave a cue out when its identifier runs past the head line limit")
+  void shouldLeaveACueOutWhenItsIdentifierRunsPastTheHeadLineLimit() {
+    var document =
+        documentOf(
+            "WEBVTT\n\n"
+                + "A".repeat(HEAD_LINE_LIMIT + 1)
+                + "\n00:01.000 --> 00:02.000\nLeft out\n\n00:02.000 --> 00:03.000\nKept\n");
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(SEGMENT_HEADER + "\n00:02.000 --> 00:03.000\nKept\n");
+  }
+
+  @Test
+  @DisplayName("Should leave a style block out when its second line runs past the head line limit")
+  void shouldLeaveAStyleBlockOutWhenItsSecondLineRunsPastTheHeadLineLimit() {
+    var document =
+        documentOf(
+            "WEBVTT\n\nSTYLE\n::cue { color: "
+                + "a".repeat(HEAD_LINE_LIMIT)
+                + " }\n\n00:01.000 --> 00:02.000\nHello\n");
+
+    assertThat(document.segment(interval(0, 3_000)))
+        .isEqualTo(SEGMENT_HEADER + "\n00:01.000 --> 00:02.000\nHello\n");
   }
 
   @Test

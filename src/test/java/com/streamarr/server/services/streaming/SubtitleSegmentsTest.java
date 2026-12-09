@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -79,6 +80,12 @@ class SubtitleSegmentsTest {
       00:00:21.000 --> 00:00:22.000
       After the end
       """;
+
+  // The one cue in the copy's second segment, [7 s, 13 s), and the segment that holds only it.
+  private static final String SECOND_SEGMENTS_CUE =
+      "00:00:08.000 --> 00:00:09.000\nInside the second segment\n";
+  private static final String SECOND_SEGMENT =
+      "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n" + SECOND_SEGMENTS_CUE;
 
   @TempDir private Path storagePath;
 
@@ -185,24 +192,77 @@ class SubtitleSegmentsTest {
     assertThat(allocated).isLessThan(document.length() / 10L);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("documentsWithALargeBlockOrALongLineLeftOut")
   @DisplayName(
-      "Should keep no line of a note or cue that the segment leaves out when the player reads past"
-          + " large ones")
-  void shouldKeepNoLineOfANoteOrCueThatTheSegmentLeavesOutWhenThePlayerReadsPastLargeOnes() {
+      "Should keep no line that the segment leaves out when the player reads past a large block or"
+          + " a long line")
+  void shouldKeepNoLineThatTheSegmentLeavesOutWhenThePlayerReadsPastALargeBlockOrALongLine(
+      String document) {
     var attemptId = UUID.randomUUID();
     var session =
         copyOfUnevenKeyframes()
             .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
             .build();
-    var document = documentWithALargeNoteAndCueBeforeTheSecondSegment(200_000);
     writeDocument(session, attemptId, document);
     // The first read loads the classes that cutting needs, which allocates too.
     segments.segment(session, TRACK, 1);
+    var segment = new AtomicReference<Optional<String>>();
 
-    var allocated = bytesAllocatedBy(() -> segments.segment(session, TRACK, 1));
+    var allocated = bytesAllocatedBy(() -> segment.set(segments.segment(session, TRACK, 1)));
 
+    assertThat(segment.get()).contains(SECOND_SEGMENT);
     assertThat(allocated).isLessThan(document.length() / 10L);
+  }
+
+  // Each leaves out a block of many lines or a line of a million characters, before or after the
+  // second segment's one cue.
+  static Stream<Arguments> documentsWithALargeBlockOrALongLineLeftOut() {
+    var longText = "A".repeat(1_000_000);
+    return Stream.of(
+        Arguments.of(
+            Named.of(
+                "a note and a cue of many lines",
+                documentWithALargeNoteAndCueBeforeTheSecondSegment(200_000))),
+        Arguments.of(
+            Named.of(
+                "a note's long first line",
+                "WEBVTT\n\nNOTE " + longText + "\n\n" + SECOND_SEGMENTS_CUE)),
+        Arguments.of(
+            Named.of(
+                "a note's long second line",
+                "WEBVTT\n\nNOTE\n" + longText + "\n\n" + SECOND_SEGMENTS_CUE)),
+        Arguments.of(
+            Named.of(
+                "an earlier cue's long identifier",
+                "WEBVTT\n\n"
+                    + longText
+                    + "\n00:00:01.000 --> 00:00:02.000\nEarlier\n\n"
+                    + SECOND_SEGMENTS_CUE)),
+        Arguments.of(
+            Named.of(
+                "a later cue's long identifier",
+                "WEBVTT\n\n"
+                    + SECOND_SEGMENTS_CUE
+                    + "\n"
+                    + longText
+                    + "\n00:00:14.000 --> 00:00:15.000\nLater\n")),
+        Arguments.of(
+            Named.of(
+                "a later cue's long timing line",
+                "WEBVTT\n\n"
+                    + SECOND_SEGMENTS_CUE
+                    + "\n00:00:14.000"
+                    + " ".repeat(1_000_000)
+                    + "--> 00:00:15.000\nLater\n")),
+        Arguments.of(
+            Named.of(
+                "the signature line's long description",
+                "WEBVTT " + longText + "\n\n" + SECOND_SEGMENTS_CUE)),
+        Arguments.of(
+            Named.of(
+                "a long header line",
+                "WEBVTT\nX-Note: " + longText + "\n\n" + SECOND_SEGMENTS_CUE)));
   }
 
   @Test
@@ -341,14 +401,15 @@ class SubtitleSegmentsTest {
     return document.toString();
   }
 
-  // A note and a cue at 1 s, each of the given number of lines, then a cue in [7 s, 13 s).
+  // A note and a cue at 1 s, each of the given number of lines, then the second segment's cue.
   private static String documentWithALargeNoteAndCueBeforeTheSecondSegment(int lines) {
     var payload = "A line\n".repeat(lines);
     return "WEBVTT\n\nNOTE\n"
         + payload
         + "\n00:00:01.000 --> 00:00:02.000\n"
         + payload
-        + "\n00:00:08.000 --> 00:00:09.000\nInside the second segment\n";
+        + "\n"
+        + SECOND_SEGMENTS_CUE;
   }
 
   private static String timestamp(int seconds) {
