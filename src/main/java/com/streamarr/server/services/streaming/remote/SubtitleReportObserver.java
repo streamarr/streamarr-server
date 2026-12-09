@@ -18,6 +18,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,12 +50,15 @@ final class SubtitleReportObserver
   private final StreamObserver<ReportSubtitleExtractionAttemptResponse> call;
   private final Map<Integer, Set<SubtitleDocumentFormat>> documents = new HashMap<>();
   private final Map<Integer, SubtitleFont> fonts = new LinkedHashMap<>();
+  private final Set<Integer> unsignedWebVttDocuments = new HashSet<>();
 
   // Unset until the metadata names an attempt that this call may report.
   private SubtitleExtractionAttempts.ReportedAttempt attempt;
   private Uuid attemptId;
   // The document or delivered font whose chunks come next, until its last byte.
   private OutputStream file;
+  // The first bytes of that file when it is a WebVTT document; unset for any other file.
+  private WebVttHead webVttHead;
   private long missingBytes;
   private long acceptedBytes;
   // Unset until the result arrives.
@@ -173,6 +177,10 @@ final class SubtitleReportObserver
     }
 
     formats.add(format);
+    if (format == SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT) {
+      webVttHead = new WebVttHead(position);
+    }
+
     open(attemptFile.get(), header.getContentLengthBytes());
   }
 
@@ -274,6 +282,10 @@ final class SubtitleReportObserver
       return;
     }
 
+    if (webVttHead != null) {
+      webVttHead.read(chunk);
+    }
+
     missingBytes -= chunk.size();
     acceptedBytes += chunk.size();
     if (missingBytes == 0) {
@@ -284,11 +296,20 @@ final class SubtitleReportObserver
   private void finishFile() {
     var finished = file;
     file = null;
+    readWebVttSignature();
     try {
       finished.close();
     } catch (IOException e) {
       failToStore(e);
     }
+  }
+
+  private void readWebVttSignature() {
+    if (webVttHead != null && !webVttHead.opensWithTheSignature()) {
+      unsignedWebVttDocuments.add(webVttHead.trackPosition());
+    }
+
+    webVttHead = null;
   }
 
   private void judge(SubtitleExtractionAttemptResult result) {
@@ -299,7 +320,10 @@ final class SubtitleReportObserver
 
     var verdict =
         SubtitleReportResults.judge(
-            result, attempt.target().tracks(), documents, List.copyOf(fonts.values()));
+            result,
+            attempt.target().tracks(),
+            new ReportedDocuments(documents, Set.copyOf(unsignedWebVttDocuments)),
+            List.copyOf(fonts.values()));
     switch (verdict) {
       case SubtitleReportVerdict.Broken(var rule) -> breakRule(rule);
       case SubtitleReportVerdict.Kept reported -> kept = reported;

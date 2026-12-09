@@ -115,6 +115,8 @@ class RemoteSubtitleExtractionReportTest {
   private static final ByteString SUBRIP_TRACK_WEBVTT = content("WEBVTT track 8 ", 700);
   private static final ByteString SUBRIP_TRACK_ORIGINAL = content("1 00:00:01,000 ", 500);
   private static final ByteString FONT = content("OTTO ", FONT_LENGTH_LIMIT_BYTES);
+  // A document of cues alone, which lacks the WEBVTT signature.
+  private static final ByteString UNSIGNED_WEBVTT = content("00:00:01.000 --> 00:00:02.000 ", 700);
 
   @TempDir Path tempDir;
 
@@ -129,44 +131,12 @@ class RemoteSubtitleExtractionReportTest {
 
       assertThat(running.end())
           .contains(
-              new SubtitleExtractionAttemptEnd.Reported(
-                  new SubtitleExtractionOutcome.Extracted(
-                      List.of(
-                          new SubtitleTrackResult(
-                              TRACKS.get(0),
-                              SubtitleTrackOutcome.Extracted.builder()
-                                  .cueCount(812)
-                                  .lostLines(
-                                      Map.of(
-                                          LostLineReason.NOT_UTF8, 3L,
-                                          LostLineReason.ASS_DRAWING, 12L))
-                                  .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
-                                  .build()),
-                          new SubtitleTrackResult(
-                              TRACKS.get(1),
-                              SubtitleTrackOutcome.Extracted.builder()
-                                  .cueCount(640)
-                                  .lostLines(Map.of(LostLineReason.OTHER, 2L))
-                                  .originalDocument(Optional.of(OriginalDocumentFormat.SUBRIP))
-                                  .build()),
-                          new SubtitleTrackResult(
-                              TRACKS.get(2),
-                              new SubtitleTrackOutcome.Failed(
-                                  SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC))),
-                      List.of(
-                          SubtitleFont.builder()
-                              .streamIndex(7)
-                              .fileName(Optional.of("Gandhi Sans Bold.otf"))
-                              .mediaType(Optional.of("font/otf"))
-                              .outcome(new SubtitleFontOutcome.Delivered(FONT_LENGTH_LIMIT_BYTES))
-                              .build(),
-                          SubtitleFont.builder()
-                              .streamIndex(9)
-                              .mediaType(Optional.of("font/ttf"))
-                              .outcome(
-                                  new SubtitleFontOutcome.Failed(
-                                      SubtitleFontFailureReason.TOO_LARGE))
-                              .build()))));
+              fullReportsEnd(
+                  SubtitleTrackOutcome.Extracted.builder()
+                      .cueCount(640)
+                      .lostLines(Map.of(LostLineReason.OTHER, 2L))
+                      .originalDocument(Optional.of(OriginalDocumentFormat.SUBRIP))
+                      .build()));
     }
   }
 
@@ -209,12 +179,7 @@ class RemoteSubtitleExtractionReportTest {
           .isEqualTo(
               ReportSubtitleExtractionAttemptResponse.newBuilder()
                   .setSubtitleExtractionAttemptId(running.attemptId())
-                  .setAcceptedLengthBytes(
-                      (long) ASS_TRACK_WEBVTT.size()
-                          + ASS_TRACK_ORIGINAL.size()
-                          + SUBRIP_TRACK_WEBVTT.size()
-                          + SUBRIP_TRACK_ORIGINAL.size()
-                          + FONT.size())
+                  .setAcceptedLengthBytes(fullReportsBytes(SUBRIP_TRACK_WEBVTT))
                   .build());
     }
   }
@@ -325,6 +290,86 @@ class RemoteSubtitleExtractionReportTest {
                                       new SubtitleTrackOutcome.Failed(reasons.get(position))))
                           .toList(),
                       List.of())));
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("webVttDocumentsWithoutTheSignature")
+  @DisplayName(
+      "Should end the track as failed when its WebVTT document does not open with the WEBVTT"
+          + " signature")
+  void shouldEndTheTrackAsFailedWhenItsWebVttDocumentDoesNotOpenWithTheWebVttSignature(
+      List<ByteString> chunks) throws Exception {
+    var track = TRACKS.getFirst();
+    try (var running = runningAttempt(List.of(track))) {
+      reportOneExtractedTrack(running.report(), chunks);
+
+      assertThat(running.end())
+          .contains(
+              reportedTrack(
+                  track,
+                  new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the other tracks' outcomes and the fonts when one track's WebVTT document lacks"
+          + " the signature")
+  void shouldKeepTheOtherTracksOutcomesAndTheFontsWhenOneTracksWebVttDocumentLacksTheSignature()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      sendFullReport(running.report(), UNSIGNED_WEBVTT);
+
+      assertThat(running.end())
+          .contains(
+              fullReportsEnd(
+                  new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer with the attempt and every accepted byte when one track's WebVTT document"
+          + " lacks the signature")
+  void shouldAnswerWithTheAttemptAndEveryAcceptedByteWhenOneTracksWebVttDocumentLacksTheSignature()
+      throws Exception {
+    try (var running = runningAttempt(TRACKS)) {
+      var answer = sendFullReport(running.report(), UNSIGNED_WEBVTT);
+
+      assertThat(answer)
+          .succeedsWithin(BOUND)
+          .isEqualTo(
+              ReportSubtitleExtractionAttemptResponse.newBuilder()
+                  .setSubtitleExtractionAttemptId(running.attemptId())
+                  .setAcceptedLengthBytes(fullReportsBytes(UNSIGNED_WEBVTT))
+                  .build());
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("webVttDocumentsWithTheSignature")
+  @DisplayName(
+      "Should end the track as extracted when its WebVTT document opens with the WEBVTT signature")
+  void shouldEndTheTrackAsExtractedWhenItsWebVttDocumentOpensWithTheWebVttSignature(
+      List<ByteString> chunks) throws Exception {
+    var track = TRACKS.getFirst();
+    try (var running = runningAttempt(List.of(track))) {
+      reportOneExtractedTrack(running.report(), chunks);
+
+      assertThat(running.end())
+          .contains(
+              reportedTrack(
+                  track,
+                  SubtitleTrackOutcome.Extracted.builder()
+                      .cueCount(1)
+                      .lostLines(
+                          Map.of(
+                              LostLineReason.NOT_UTF8, 0L,
+                              LostLineReason.ASS_DRAWING, 0L,
+                              LostLineReason.OTHER, 0L))
+                      .originalDocument(Optional.empty())
+                      .build()));
     }
   }
 
@@ -498,6 +543,30 @@ class RemoteSubtitleExtractionReportTest {
                                 .setFailure(SubtitleFontFailure.SUBTITLE_FONT_FAILURE_TOO_LARGE))
                         .data(cue()))),
         broken("a chunk without a header", call -> extractEveryTrack(call.data(cue()))));
+  }
+
+  // WebVTT's signature is an optional byte order mark, then WEBVTT, then a space, a tab, a line
+  // end or the document's end.
+  static Stream<Arguments> webVttDocumentsWithoutTheSignature() {
+    return Stream.of(
+        chunked("cues without a signature", "00:00:01.000 --> 00:00:02.000\nHello\n"),
+        chunked("a lowercase signature", "webvtt\n\n00:00:01.000 --> 00:00:02.000\nHello\n"),
+        chunked("a blank line before the signature", "\nWEBVTT\n"),
+        chunked("a byte order mark before cues", "\uFEFF00:00:01.000 --> 00:00:02.000\nHi\n"),
+        chunked("a signature that runs into a word, in two chunks", "WEBVTT", "X\n"));
+  }
+
+  static Stream<Arguments> webVttDocumentsWithTheSignature() {
+    return Stream.of(
+        chunked("the signature alone", "WEBVTT"),
+        chunked("a byte order mark before the signature", "\uFEFFWEBVTT\n"),
+        chunked("a signature ended by a carriage return", "WEBVTT\r\n"),
+        chunked("a signature and a title after a tab", "WEBVTT\tTitle\n"),
+        chunked("a signature split across two chunks", "WEB", "VTT\n\nNOTE\n"));
+  }
+
+  private static Arguments chunked(String name, String... chunks) {
+    return arguments(named(name, Stream.of(chunks).map(ByteString::copyFromUtf8).toList()));
   }
 
   static Stream<Arguments> brokenResults() {
@@ -857,10 +926,16 @@ class RemoteSubtitleExtractionReportTest {
   // font that failed, and a result whose last track failed.
   private static CompletableFuture<ReportSubtitleExtractionAttemptResponse> sendFullReport(
       WorkerSubtitleReportCall call) {
+    return sendFullReport(call, SUBRIP_TRACK_WEBVTT);
+  }
+
+  // The full report, with the given WebVTT document for the request's second track.
+  private static CompletableFuture<ReportSubtitleExtractionAttemptResponse> sendFullReport(
+      WorkerSubtitleReportCall call, ByteString secondWebVtt) {
     return call.document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, ASS_TRACK_WEBVTT)
         .document(0, SUBTITLE_DOCUMENT_FORMAT_ASS, ASS_TRACK_ORIGINAL)
         .font(fontHeader(7).setFileName("Gandhi Sans Bold.otf").setMediaType("font/otf"), FONT)
-        .document(1, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, SUBRIP_TRACK_WEBVTT)
+        .document(1, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, secondWebVtt)
         .document(1, SUBTITLE_DOCUMENT_FORMAT_SUBRIP, SUBRIP_TRACK_ORIGINAL)
         .header(
             fontHeader(9)
@@ -904,6 +979,65 @@ class RemoteSubtitleExtractionReportTest {
   private static Arguments changed(
       String name, UnaryOperator<SubtitleExtractionAttemptReportMetadata.Builder> change) {
     return arguments(named(name, change));
+  }
+
+  private static void reportOneExtractedTrack(
+      WorkerSubtitleReportCall call, List<ByteString> chunks) {
+    var lengthBytes = chunks.stream().mapToLong(ByteString::size).sum();
+    call.header(
+        documentHeader(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT).setContentLengthBytes(lengthBytes));
+    chunks.forEach(call::data);
+    call.finish(trackResults(extractedTrackResult()));
+  }
+
+  private static SubtitleExtractionAttemptEnd reportedTrack(
+      SubtitleExtractionTrack track, SubtitleTrackOutcome outcome) {
+    return new SubtitleExtractionAttemptEnd.Reported(
+        new SubtitleExtractionOutcome.Extracted(
+            List.of(new SubtitleTrackResult(track, outcome)), List.of()));
+  }
+
+  // The end of the full report's attempt, with the given outcome for the request's second track.
+  private static SubtitleExtractionAttemptEnd fullReportsEnd(SubtitleTrackOutcome secondTrack) {
+    return new SubtitleExtractionAttemptEnd.Reported(
+        new SubtitleExtractionOutcome.Extracted(
+            List.of(
+                new SubtitleTrackResult(
+                    TRACKS.get(0),
+                    SubtitleTrackOutcome.Extracted.builder()
+                        .cueCount(812)
+                        .lostLines(
+                            Map.of(
+                                LostLineReason.NOT_UTF8, 3L,
+                                LostLineReason.ASS_DRAWING, 12L))
+                        .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
+                        .build()),
+                new SubtitleTrackResult(TRACKS.get(1), secondTrack),
+                new SubtitleTrackResult(
+                    TRACKS.get(2),
+                    new SubtitleTrackOutcome.Failed(
+                        SubtitleTrackFailureReason.IMAGE_SUBTITLE_CODEC))),
+            List.of(
+                SubtitleFont.builder()
+                    .streamIndex(7)
+                    .fileName(Optional.of("Gandhi Sans Bold.otf"))
+                    .mediaType(Optional.of("font/otf"))
+                    .outcome(new SubtitleFontOutcome.Delivered(FONT_LENGTH_LIMIT_BYTES))
+                    .build(),
+                SubtitleFont.builder()
+                    .streamIndex(9)
+                    .mediaType(Optional.of("font/ttf"))
+                    .outcome(new SubtitleFontOutcome.Failed(SubtitleFontFailureReason.TOO_LARGE))
+                    .build())));
+  }
+
+  // The bytes of the full report's documents and font, with the given second WebVTT document.
+  private static long fullReportsBytes(ByteString secondWebVtt) {
+    return (long) ASS_TRACK_WEBVTT.size()
+        + ASS_TRACK_ORIGINAL.size()
+        + secondWebVtt.size()
+        + SUBRIP_TRACK_ORIGINAL.size()
+        + FONT.size();
   }
 
   // Ends a report that extracts every track, so the rest of the report breaks no rule.
