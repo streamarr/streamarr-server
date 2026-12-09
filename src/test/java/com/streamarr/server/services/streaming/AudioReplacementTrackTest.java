@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
@@ -68,6 +69,12 @@ class AudioReplacementTrackTest {
           .build();
 
   private final AudioSessionRig rig = new AudioSessionRig();
+  private final HlsPlaylistService playlists =
+      new HlsPlaylistService(
+          StreamingProperties.builder()
+              .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
+              .sessionTimeout(Duration.ofSeconds(60))
+              .build());
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
@@ -174,6 +181,18 @@ class AudioReplacementTrackTest {
     assertThat(session.getReplacementAudioTracks())
         .extracting(ReplacementAudioTrack::name)
         .containsExactly("English · AC-3 5.1 2");
+  }
+
+  @Test
+  @DisplayName(
+      "Should name an audio rendition apart from a replacement audio track whose name it would"
+          + " share")
+  void shouldNameAnAudioRenditionApartFromAReplacementAudioTrackWhoseNameItWouldShare() {
+    var session = rig.createSession(englishBesideALaterEnglishTrack());
+
+    var playlist = playlists.generateMultivariantPlaylist(session, "t");
+
+    assertThat(playlist).contains(",NAME=\"English · AC-3 5.1\",");
   }
 
   @Test

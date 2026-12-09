@@ -71,7 +71,11 @@ public sealed interface SessionAudioDelivery {
           .toList();
     }
 
-    private Map<Integer, RenditionName> audioGroupNames(MediaProbe source) {
+    /**
+     * The name of each audio rendition and replacement audio track, by stream index: they share one
+     * menu, so they share one set of names (ADR 0114).
+     */
+    public Map<Integer, RenditionName> audioGroupNames(@NonNull MediaProbe source) {
       var group =
           source.audioStreamsInStreamOrder().stream().filter(this::isInTheAudioGroup).toList();
       var names = RenditionNames.forAudioTracks(group.stream().map(this::renditionTrack).toList());

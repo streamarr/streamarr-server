@@ -32,4 +32,19 @@ class SessionAudioDeliveryTest {
         .isThrownBy(withoutReplacementAudioTracks::build)
         .withMessageContaining("replacementAudioTrackStreamIndexes");
   }
+
+  @Test
+  @DisplayName("Should refuse to name the audio group when the source is missing")
+  void shouldRefuseToNameTheAudioGroupWhenTheSourceIsMissing() {
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(1)
+            .renditions(List.of(new AudioRendition(1, AudioDecision.stereoAac())))
+            .replacementAudioTrackStreamIndexes(List.of())
+            .build();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> renditions.audioGroupNames(null))
+        .withMessageContaining("source");
+  }
 }
