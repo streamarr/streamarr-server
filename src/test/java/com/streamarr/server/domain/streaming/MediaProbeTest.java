@@ -291,19 +291,21 @@ class MediaProbeTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"Non-Forced", "non forced", "Not Forced", "English (NOT-FORCED)", "No Forced"})
-  @DisplayName("Should find no forced subtitle when the title negates the forced word")
-  void shouldFindNoForcedSubtitleWhenTheTitleNegatesTheForcedWord(String title) {
-    var probe =
-        probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "eng").title(Optional.of(title)).build());
-
-    assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"Reinforced", "Forcedly", "Unforced"})
-  @DisplayName("Should find no forced subtitle when the title only holds forced inside a word")
-  void shouldFindNoForcedSubtitleWhenTheTitleOnlyHoldsForcedInsideAWord(String title) {
+      strings = {
+        "Non-Forced",
+        "non forced",
+        "Not Forced",
+        "English (NOT-FORCED)",
+        "No Forced",
+        "Reinforced",
+        "Forcedly",
+        "Unforced"
+      })
+  @DisplayName(
+      "Should find no forced subtitle when the title negates the forced word or holds it only"
+          + " inside a word")
+  void shouldFindNoForcedSubtitleWhenTheTitleNegatesTheForcedWordOrHoldsItOnlyInsideAWord(
+      String title) {
     var probe =
         probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "eng").title(Optional.of(title)).build());
 
