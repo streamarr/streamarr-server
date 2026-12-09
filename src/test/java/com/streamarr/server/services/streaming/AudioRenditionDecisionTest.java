@@ -52,6 +52,8 @@ class AudioRenditionDecisionTest {
   private static final TrackLayout SEVEN_POINT_ZERO = new TrackLayout("7.0", 7);
   private static final Duration MEDIA_END = Duration.ofSeconds(7_200);
   private static final Duration A_SEGMENT_BEFORE_THE_END = Duration.ofSeconds(7_194);
+  // On 6 s segments, media that ends here has a last segment of 3 s, which starts at 7,194 s.
+  private static final Duration END_OF_A_SHORT_LAST_SEGMENT = Duration.ofSeconds(7_197);
 
   private final AudioSessionRig rig = new AudioSessionRig();
   private final HlsPlaylistService playlists =
@@ -848,6 +850,63 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
   }
 
+  // A track that a scan ends at or before the last segment's start ends less than a segment before
+  // the media end here, so the rule of ADR 0094 for tracks that end early leaves it a copy.
+  @ParameterizedTest(name = "{0}, track ending at {1} ms")
+  @CsvSource({
+    "COPY_OR_ENCODE, 7193000",
+    "COPY_OR_ENCODE, 7194000",
+    "ENCODE_ONLY, 7193000",
+    "ENCODE_ONLY, 7194000"
+  })
+  @DisplayName(
+      "Should encode a copyable track in the session's codec when a keyframe packet scan ends it at"
+          + " or before the start of the last segment")
+  void
+      shouldEncodeACopyableTrackInTheSessionsCodecWhenAKeyframePacketScanEndsItAtOrBeforeTheStartOfTheLastSegment(
+          VideoFormatConstraint constraint, long frenchEndMillis) {
+    var session =
+        rig.createSession(
+            fileWhoseFrenchTrackEndsAt(Duration.ofMillis(frenchEndMillis))
+                .scannedEnds(true)
+                .videoFormatConstraint(constraint));
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo())
+        .isEqualTo(constraint == VideoFormatConstraint.COPY_OR_ENCODE);
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.encoded(2, "ac3", 6));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = VideoFormatConstraint.class,
+      names = {"COPY_OR_ENCODE", "ENCODE_ONLY"})
+  @DisplayName(
+      "Should copy a track's rendition when a keyframe packet scan ends it after the start of the"
+          + " last segment")
+  void shouldCopyATracksRenditionWhenAKeyframePacketScanEndsItAfterTheStartOfTheLastSegment(
+      VideoFormatConstraint constraint) {
+    var session =
+        rig.createSession(
+            fileWhoseFrenchTrackEndsAt(Duration.ofMillis(7_194_001))
+                .scannedEnds(true)
+                .videoFormatConstraint(constraint));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy a track's rendition when only its header ends it before the start of the last"
+          + " segment")
+  void shouldCopyATracksRenditionWhenOnlyItsHeaderEndsItBeforeTheStartOfTheLastSegment() {
+    var session = rig.createSession(fileWhoseFrenchTrackEndsAt(Duration.ofSeconds(7_193)));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
   // A keyframe packet scan read the ends, so the French track's end does not make the video end
   // early, and the video is copied (ADR 0037).
   @Test
@@ -892,6 +951,18 @@ class AudioRenditionDecisionTest {
         .videoEnd(Optional.of(A_SEGMENT_BEFORE_THE_END))
         .probe(endingAt(MEDIA_END))
         .scannedEnds(true)
+        .declaration(declaring(upTo(AudioCodec.AC3, 6)));
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder fileWhoseFrenchTrackEndsAt(
+      Duration frenchEnd) {
+    return sessionWith(
+            english("ac3", SURROUND)
+                .isDefault(true)
+                .endTime(Optional.of(END_OF_A_SHORT_LAST_SEGMENT)),
+            track("fre", "ac3", SURROUND).endTime(Optional.of(frenchEnd)))
+        .videoEnd(Optional.of(END_OF_A_SHORT_LAST_SEGMENT))
+        .probe(endingAt(END_OF_A_SHORT_LAST_SEGMENT))
         .declaration(declaring(upTo(AudioCodec.AC3, 6)));
   }
 
