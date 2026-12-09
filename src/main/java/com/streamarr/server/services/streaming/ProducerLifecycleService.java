@@ -4,7 +4,6 @@ import com.streamarr.server.domain.streaming.CompletedJobAttempt;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
-import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -622,8 +621,8 @@ public class ProducerLifecycleService {
   // stored, across every rendition the session delivers, scanned from the run's start. The
   // replacement starts at `bound` anyway, so the scan cannot lower the start further (ADR 0043).
   private int firstMissingRenditionSegment(StreamSession session, int runStart, int bound) {
-    if (!(session.getTranscodeDecision().audioDelivery()
-        instanceof SessionAudioDelivery.Renditions renditions)) {
+    var streamIndexes = session.getTranscodeDecision().audioRenditionStreamIndexes();
+    if (streamIndexes.isEmpty()) {
       return Integer.MAX_VALUE;
     }
 
@@ -631,7 +630,7 @@ public class ProducerLifecycleService {
     var index = runStart;
     while (index < bound
         && timeline.advertises(index)
-        && everyRenditionSegmentStored(session, renditions, index)) {
+        && everyRenditionSegmentStored(session, streamIndexes, index)) {
       index++;
     }
 
@@ -639,14 +638,14 @@ public class ProducerLifecycleService {
   }
 
   private boolean everyRenditionSegmentStored(
-      StreamSession session, SessionAudioDelivery.Renditions renditions, int index) {
-    return renditions.renditions().stream()
+      StreamSession session, List<Integer> streamIndexes, int index) {
+    return streamIndexes.stream()
         .allMatch(
-            rendition ->
+            streamIndex ->
                 segmentStore.segmentExists(
                     session.getSessionId(),
                     SegmentNames.storedAudioRenditionSegmentName(
-                        rendition.streamIndex(), SegmentNames.mediaSegmentName(index))));
+                        streamIndex, SegmentNames.mediaSegmentName(index))));
   }
 
   // Every later job attempt of a pinned variant runs only where its encoder backend runs.

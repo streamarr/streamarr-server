@@ -9,6 +9,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import lombok.NonNull;
 
 /**
@@ -82,7 +83,7 @@ public final class HeldSegmentRequests {
    */
   public void wakeVariant(UUID sessionId, String variantLabel) {
     fire(wakes.remove(new VariantKey(sessionId, variantLabel)));
-    fireEvery(renditionWakes.remove(sessionId));
+    fireRenditionWakes(sessionId);
   }
 
   /**
@@ -104,7 +105,7 @@ public final class HeldSegmentRequests {
         .filter(key -> key.sessionId().equals(sessionId))
         .map(wakes::remove)
         .forEach(HeldSegmentRequests::fire);
-    fireEvery(renditionWakes.remove(sessionId));
+    fireRenditionWakes(sessionId);
   }
 
   /**
@@ -121,6 +122,10 @@ public final class HeldSegmentRequests {
   public void releaseRenditionDemand(@NonNull UUID sessionId, @NonNull String variantLabel) {
     renditionDemands.computeIfPresent(
         new VariantKey(sessionId, variantLabel), (_, count) -> count == 1 ? null : count - 1);
+  }
+
+  private void fireRenditionWakes(UUID sessionId) {
+    fireEvery(renditionWakes.remove(sessionId));
   }
 
   private static void fireEvery(ConcurrentHashMap<RenditionKey, WakeState> renditions) {
@@ -181,13 +186,11 @@ public final class HeldSegmentRequests {
   }
 
   private double heldRequestCount() {
-    var held = wakes.values().stream().mapToInt(wake -> wake.holders.get()).sum();
-    var renditionHolders =
-        renditionWakes.values().stream()
-            .flatMap(renditions -> renditions.values().stream())
-            .mapToInt(wake -> wake.holders.get())
-            .sum();
-    return held + renditionHolders;
+    var renditionWakeStates =
+        renditionWakes.values().stream().flatMap(renditions -> renditions.values().stream());
+    return Stream.concat(wakes.values().stream(), renditionWakeStates)
+        .mapToInt(wake -> wake.holders.get())
+        .sum();
   }
 
   private record VariantKey(UUID sessionId, String variantLabel) {}
