@@ -27,6 +27,11 @@ final class WrittenNames {
 
   private static final Pattern SDH = Pattern.compile("\\b(SDH|CC|HoH)\\b", MARK_FLAGS);
 
+  private static final Pattern FORCED = Pattern.compile("\\bforced\\b", MARK_FLAGS);
+
+  private static final Pattern NEGATED_FORCED =
+      Pattern.compile("\\b(?:no|non|not)[ -]+forced\\b", MARK_FLAGS);
+
   private WrittenNames() {}
 
   static Optional<String> writtenName(@NonNull StreamInfo stream) {
@@ -43,6 +48,11 @@ final class WrittenNames {
 
   static boolean isCommentary(@NonNull String name) {
     return COMMENTARY.matcher(name).find();
+  }
+
+  // A negated forced word marks nothing (ADR 0114), yet a plain forced word in the same name does.
+  static boolean isForced(@NonNull String name) {
+    return FORCED.matcher(NEGATED_FORCED.matcher(name).replaceAll(" ")).find();
   }
 
   static boolean isAudioDescription(@NonNull String name) {

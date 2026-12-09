@@ -126,6 +126,39 @@ class RenditionNamesTest {
     }
 
     @Test
+    @DisplayName("Should add Forced to the language when a shared title says forced")
+    void shouldAddForcedToTheLanguageWhenASharedTitleSaysForced() {
+      var names =
+          subtitleNames(
+              subtitle("eng").title(Optional.of("Forced")).build(),
+              subtitle("fre").title(Optional.of("Forced")).build());
+
+      assertThat(names).containsExactly("English Forced", "French Forced");
+    }
+
+    @Test
+    @DisplayName("Should add Forced to the language when an untitled track's handler says forced")
+    void shouldAddForcedToTheLanguageWhenAnUntitledTracksHandlerSaysForced() {
+      var names =
+          subtitleNames(
+              subtitle("eng").handlerName(Optional.of("Forced")).build(),
+              subtitle("fre").handlerName(Optional.of("Forced")).build());
+
+      assertThat(names).containsExactly("English Forced", "French Forced");
+    }
+
+    @Test
+    @DisplayName("Should add no Forced to the language when a shared title negates forced")
+    void shouldAddNoForcedToTheLanguageWhenASharedTitleNegatesForced() {
+      var names =
+          subtitleNames(
+              subtitle("eng").title(Optional.of("Non-Forced")).build(),
+              subtitle("fre").title(Optional.of("Non-Forced")).build());
+
+      assertThat(names).containsExactly("English", "French");
+    }
+
+    @Test
     @DisplayName("Should give the SDH characteristics when the hearing-impaired flag is set")
     void shouldGiveTheSdhCharacteristicsWhenTheHearingImpairedFlagIsSet() {
       var names =
