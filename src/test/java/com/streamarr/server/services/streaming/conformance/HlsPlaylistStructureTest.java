@@ -411,8 +411,9 @@ class HlsPlaylistStructureTest {
     // the tags of one group have different NAMEs.
     @Test
     @DisplayName(
-        "Should give every subtitle rendition a GROUP-ID, a URI and a NAME unique in its group (§4.3.4.1)")
-    void shouldGiveEverySubtitleRenditionAGroupIdAUriAndANameUniqueInItsGroup() {
+        "Should give every subtitle rendition a GROUP-ID, a URI and a NAME unique in its group when generating a multivariant playlist (§4.3.4.1)")
+    void
+        shouldGiveEverySubtitleRenditionAGroupIdAUriAndANameUniqueInItsGroupWhenGeneratingAMultivariantPlaylist() {
       var renditions =
           subtitleRenditionLines(
                   service.generateMultivariantPlaylist(sessionWithSubtitles(30), TOKEN))
