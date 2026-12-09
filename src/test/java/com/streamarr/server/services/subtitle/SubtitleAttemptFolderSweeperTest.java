@@ -2,6 +2,7 @@ package com.streamarr.server.services.subtitle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import com.streamarr.server.config.persistence.SecurityAuditActorSource;
@@ -542,6 +543,21 @@ class SubtitleAttemptFolderSweeperTest {
   }
 
   @Test
+  @DisplayName("Should sweep again when a sweep ended in an error")
+  void shouldSweepAgainWhenASweepEndedInAnError() throws IOException {
+    var mediaFileId = UUID.randomUUID();
+    var superseded = writtenAttempt(mediaFileId, LONG_AGO);
+    accept(writtenAttempt(mediaFileId, LONG_AGO));
+    var sweeper = sweeperBuilder().foldersInUse(erringAtFirstRead()).build();
+
+    assertThatThrownBy(sweeper::sweep).isInstanceOf(RegistryError.class);
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(pathOf(superseded)).doesNotExist();
+  }
+
+  @Test
   @DisplayName(
       "Should delete nothing and keep the remembered folders when a sweep cannot read the live"
           + " stream sessions")
@@ -687,6 +703,18 @@ class SubtitleAttemptFolderSweeperTest {
     };
   }
 
+  // Reads no live stream session, and ends the first read in an error that is not an exception.
+  private static SubtitleAttemptFoldersInUse erringAtFirstRead() {
+    var reads = new AtomicInteger();
+    return () -> {
+      if (reads.incrementAndGet() == 1) {
+        throw new RegistryError();
+      }
+
+      return Set.of();
+    };
+  }
+
   private static Path withPermissions(Path folder, String permissions) throws IOException {
     return Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(permissions));
   }
@@ -717,6 +745,13 @@ class SubtitleAttemptFolderSweeperTest {
         Thread.currentThread().interrupt();
         throw new IllegalStateException(e);
       }
+    }
+  }
+
+  private static final class RegistryError extends Error {
+
+    private RegistryError() {
+      super("The stream session registry ended in an error");
     }
   }
 }
