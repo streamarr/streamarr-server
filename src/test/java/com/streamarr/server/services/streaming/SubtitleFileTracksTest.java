@@ -1,7 +1,15 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.MediaFile;
@@ -18,11 +26,17 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.SubtitleAttemptFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -86,12 +100,17 @@ class SubtitleFileTracksTest {
   private final FakeSubtitleExtractionRepository extractions =
       new FakeSubtitleExtractionRepository();
   private final FakeSubtitleExtractor extractor = new FakeSubtitleExtractor();
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
   private final HlsPlaylistService playlists = new HlsPlaylistService(PROPERTIES);
   private SubtitleDocumentStore documents;
   private SubtitleSegments segments;
   private StoredSubtitleRenditions renditions;
   private SubtitleExtractionExecution execution;
   private SubtitleExtractionRequester requester;
+  private HlsStreamingService streaming;
+  private PlaybackSessionService playback;
+  private SubtitleTrackSwitcher switcher;
   private MediaFile mediaFile;
   private MediaProbe probe;
 
@@ -123,6 +142,10 @@ class SubtitleFileTracksTest {
             .build();
     extractor.answerWith(this::reportEveryTrackWithTheTextOfItsSource);
     probeMovie();
+    streaming = streaming();
+    playback = playbackServiceBuilder(streaming).build();
+    switcher =
+        new SubtitleTrackSwitcher(playback, new ReplacementSubtitleTracks(renditions, mediaFiles));
   }
 
   @Test
@@ -259,6 +282,56 @@ class SubtitleFileTracksTest {
     assertThat(segmentText(earlier, 1)).contains("A line of the deleted file");
   }
 
+  @Test
+  @DisplayName(
+      "Should start a stream session on a subtitle file's rendition when the command chooses the"
+          + " subtitle file's position")
+  void shouldStartAStreamSessionOnASubtitleFilesRenditionWhenTheCommandChoosesItsPosition() {
+    write("Movie.fr.srt", "Une ligne");
+    extract();
+
+    var session =
+        accepted(
+            streaming.createSession(
+                createStreamSessionCommandBuilder(mediaFile.getId(), UUID.randomUUID())
+                    .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(1))
+                    .build()));
+
+    assertThat(session.getStartingSubtitleRendition())
+        .get()
+        .extracting(SubtitleRendition::position, rendition -> rendition.name().name())
+        .containsExactly(1, "French");
+  }
+
+  @Test
+  @DisplayName(
+      "Should replace the stream session with one that starts on a subtitle file's rendition when"
+          + " the viewer switches to it after its extraction finished")
+  void shouldReplaceTheStreamSessionWithOneOnASubtitleFilesRenditionWhenTheViewerSwitchesToIt() {
+    var command = startPlaybackBuilder().mediaFileId(mediaFile.getId()).build();
+    var started = acceptedPlayback(playback.start(command));
+    write("Movie.fr.srt", "Une ligne");
+    extract();
+
+    var switched =
+        switcher.switchSubtitleTrack(
+            SwitchPlaybackSubtitleTrackCommand.builder()
+                .playbackSessionId(started.playbackSessionId())
+                .streamSessionId(started.currentFormatAttempt().streamSessionId())
+                .identity(command.identity())
+                .subtitleTrackPosition(OptionalInt.of(1))
+                .position(Duration.ofSeconds(4))
+                .build());
+
+    var replacement = streamSessionOf(accepted(switched));
+    assertThat(replacement.getSessionId())
+        .isNotEqualTo(started.currentFormatAttempt().streamSessionId());
+    assertThat(replacement.getStartingSubtitleRendition())
+        .get()
+        .extracting(SubtitleRendition::position, rendition -> rendition.name().name())
+        .containsExactly(1, "French");
+  }
+
   // Movie.mkv in the folder, probed with video, English AAC audio and an English SubRip stream.
   private void probeMovie() throws IOException {
     var moviePath = Files.writeString(folder.resolve("Movie.mkv"), "media bytes");
@@ -272,6 +345,7 @@ class SubtitleFileTracksTest {
             .size(snapshot.size())
             .build();
     mediaFile.setId(UUID.randomUUID());
+    mediaFiles.save(mediaFile);
     var timeline =
         defaultProbeBuilder()
             .duration(MEDIA_DURATION)
@@ -374,6 +448,40 @@ class SubtitleFileTracksTest {
   // Every cue lies from 1 s to 2 s, inside the first segment. Empty when the session serves none.
   private String segmentText(StreamSession session, int trackNumber) {
     return segments.segment(session, trackNumber, 0).orElse("");
+  }
+
+  private static StreamSession streamSessionOf(PlaybackSessionSnapshot snapshot) {
+    return ((PlaybackFormatAttempt.Ready) snapshot.currentFormatAttempt()).session();
+  }
+
+  private HlsStreamingService streaming() {
+    var segmentStore = new FakeSegmentStore();
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    var meters = new SimpleMeterRegistry();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(workers)
+            .segmentStore(segmentStore)
+            .properties(PROPERTIES)
+            .runtimeRegistry(registry)
+            .heldRequests(workers.heldSegmentRequests())
+            .build();
+    return hlsStreamingServiceBuilder()
+        .mediaFileRepository(mediaFiles)
+        .transcodeExecutor(workers)
+        .segmentStore(segmentStore)
+        .playbackProbeService(playbackProbeServiceBuilder(probes).build())
+        .transcodeDecisionService(new TranscodeDecisionService(PROPERTIES, meters))
+        .qualityLadderService(new QualityLadderService())
+        .properties(PROPERTIES)
+        .authorityGate(new FakePlaybackAuthorityGate())
+        .runtimeRegistry(registry)
+        .producerLifecycle(rig.lifecycle())
+        .deliveryCoordinator(rig.coordinator())
+        .unservedSegments(rig.unservedSegments())
+        .meterRegistry(meters)
+        .sessionMedia(new SessionMediaChooser(noLanguagePreferences(), renditions))
+        .build();
   }
 
   private static List<Integer> trackNumbersOf(StreamSession session) {
