@@ -162,13 +162,13 @@ class SubtitleFileTracksTest {
 
     assertThat(subtitleRenditionLines(playlists.generateMultivariantPlaylist(session, TOKEN)))
         .containsExactly(
-            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",LANGUAGE=\"en\","
-                + "AUTOSELECT=NO,URI=\"subtitles/0/stream.m3u8?t=playback-token\"",
-            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English Forced\","
+            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English · SRT\","
+                + "LANGUAGE=\"en\",AUTOSELECT=NO,URI=\"subtitles/0/stream.m3u8?t=playback-token\"",
+            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English Forced · SRT\","
                 + "LANGUAGE=\"en\",FORCED=YES,AUTOSELECT=YES,"
                 + "URI=\"subtitles/1/stream.m3u8?t=playback-token\"",
-            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Unknown\",AUTOSELECT=NO,"
-                + "URI=\"subtitles/2/stream.m3u8?t=playback-token\"");
+            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Unknown · SRT\","
+                + "AUTOSELECT=NO,URI=\"subtitles/2/stream.m3u8?t=playback-token\"");
     assertThat(session.getSubtitles().renditions())
         .extracting(SubtitleRendition::position)
         .containsExactly(0, 1, 2);
@@ -191,7 +191,7 @@ class SubtitleFileTracksTest {
 
     assertThat(session.getSubtitles().renditions())
         .extracting(rendition -> rendition.name().name())
-        .containsExactly("English", "Commentary", "French", "English SDH");
+        .containsExactly("English · SRT", "Commentary · SRT", "French · SRT", "English SDH · SRT");
     assertThat(subtitleRenditionLines(playlists.generateMultivariantPlaylist(session, TOKEN)))
         .last(InstanceOfAssertFactories.STRING)
         .contains(
@@ -201,8 +201,8 @@ class SubtitleFileTracksTest {
 
   @ParameterizedTest(name = "{0}")
   @CsvSource({
-    "Movie.ckb.srt, Central Kurdish, ckb",
-    "Movie.ckb_IQ.srt, Central Kurdish (Iraq), ckb-IQ"
+    "Movie.ckb.srt, Central Kurdish · SRT, ckb",
+    "Movie.ckb_IQ.srt, Central Kurdish (Iraq) · SRT, ckb-IQ"
   })
   @DisplayName(
       "Should give a subtitle file's rendition the language its name gives when the language"
@@ -300,7 +300,7 @@ class SubtitleFileTracksTest {
     assertThat(session.getStartingSubtitleRendition())
         .get()
         .extracting(SubtitleRendition::position, rendition -> rendition.name().name())
-        .containsExactly(1, "French");
+        .containsExactly(1, "French · SRT");
   }
 
   @Test
@@ -329,7 +329,7 @@ class SubtitleFileTracksTest {
     assertThat(replacement.getStartingSubtitleRendition())
         .get()
         .extracting(SubtitleRendition::position, rendition -> rendition.name().name())
-        .containsExactly(1, "French");
+        .containsExactly(1, "French · SRT");
   }
 
   // Movie.mkv in the folder, probed with video, English AAC audio and an English SubRip stream.

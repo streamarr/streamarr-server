@@ -88,7 +88,7 @@ public final class RenditionNames {
         .builtName(builtName(stream, flags))
         .characteristics(characteristics)
         .sdh(sdh)
-        .formatAndLayout(Optional.empty())
+        .formatAndLayout(SubtitleFormatWord.of(stream))
         .build();
   }
 
@@ -174,22 +174,30 @@ public final class RenditionNames {
     var plainNames =
         baseNames.stream()
             .filter(base -> !base.track().sdh())
-            .map(BaseName::name)
+            .map(RenditionNames::nameWithFormatWord)
             .collect(Collectors.toSet());
     return baseNames.stream().map(base -> nameWithoutSdhToken(base, plainNames)).toList();
   }
 
   private static String nameWithoutSdhToken(BaseName base, Set<String> plainNames) {
     if (!base.track().sdh()) {
-      return base.name();
+      return nameWithFormatWord(base);
     }
 
-    var withoutToken = withoutSdhToken(base.name());
+    var withoutToken = withFormatWord(withoutSdhToken(base.name()), base.track());
     if (plainNames.contains(withoutToken)) {
-      return base.name();
+      return nameWithFormatWord(base);
     }
 
     return withoutToken;
+  }
+
+  private static String nameWithFormatWord(BaseName base) {
+    return withFormatWord(base.name(), base.track());
+  }
+
+  private static String withFormatWord(String name, Track track) {
+    return track.formatAndLayout().map(format -> name + " · " + format).orElse(name);
   }
 
   // A bracketed token holds the bare token too, so a name without the bare token stays as written.
