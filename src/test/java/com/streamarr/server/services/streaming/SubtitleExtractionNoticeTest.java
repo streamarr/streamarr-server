@@ -20,6 +20,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 /**
  * Issue #508's notice: a stream session that started before its media file's subtitle extraction
@@ -46,19 +48,32 @@ class SubtitleExtractionNoticeTest {
 
   private final Map<UUID, StreamSessionSubtitles> storedExtractions = new ConcurrentHashMap<>();
   private final AtomicInteger announcerReads = new AtomicInteger();
+  private boolean storeUnreadable;
   private final SubtitleRenditionSource stored =
       (mediaFileId, _) -> {
         announcerReads.incrementAndGet();
+        if (storeUnreadable) {
+          throw new DataAccessResourceFailureException("The database is unreachable");
+        }
+
         return storedFor(mediaFileId);
       };
+  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams).eventPublisher(this::publishAsSpringDoes).build();
   private final ReplacementSubtitleTracks replacementTracks = new ReplacementSubtitleTracks(stored);
   private final SubtitleExtractionAnnouncer announcer =
-      new SubtitleExtractionAnnouncer(playback, replacementTracks, events);
+      SubtitleExtractionAnnouncer.builder()
+          .playbackSessions(playback)
+          .replacementTracks(replacementTracks)
+          .eventPublisher(this::publishNotice)
+          .containedFailures(new ContainedFailureMetrics(meterRegistry))
+          .checkExecutor(Runnable::run)
+          .build();
   private boolean directPlay;
+  private boolean noticeUndeliverable;
   private Runnable afterTheNextStreamSessionReadTheStore = () -> {};
 
   @BeforeEach
@@ -270,6 +285,82 @@ class SubtitleExtractionNoticeTest {
         .containsExactly(started.playbackSessionId(), started.playbackSessionId());
   }
 
+  // A format attempt whose start fails is discarded with its stream session, so the announcer's
+  // failed read must not reach the code that started the stream session.
+  @Test
+  @DisplayName(
+      "Should keep the playback session playing when the stored extraction cannot be read as its"
+          + " first stream session starts")
+  void
+      shouldKeepThePlaybackSessionPlayingWhenTheStoredExtractionCannotBeReadAsItsFirstStreamSessionStarts() {
+    var command = startPlaybackBuilder().build();
+    storeUnreadable = true;
+
+    var started = acceptedPlayback(playback.start(command));
+
+    assertThat(playback.access(playbackRequest(started, command)))
+        .map(PlaybackSessionSnapshot::currentFormatAttempt)
+        .contains(started.currentFormatAttempt());
+    assertThat(streams.getAllSessions()).containsExactly(streamSessionOf(started));
+    assertThat(noticeFailures()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the next stream session playing when the stored extraction cannot be read as it"
+          + " becomes the current one")
+  void
+      shouldKeepTheNextStreamSessionPlayingWhenTheStoredExtractionCannotBeReadAsItBecomesTheCurrentOne() {
+    var command = startPlaybackBuilder().build();
+    var started = acceptedPlayback(playback.start(command));
+    storeUnreadable = true;
+
+    startTheNextFormatAttemptOf(started);
+
+    var current = playback.access(playbackRequest(started, command)).orElseThrow();
+    assertThat(current.currentFormatAttempt().streamSessionId())
+        .isNotEqualTo(started.currentFormatAttempt().streamSessionId());
+    assertThat(streams.getAllSessions()).containsExactly(streamSessionOf(current));
+    assertThat(noticeFailures()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell the stream session at its next change when the stored extraction could not be"
+          + " read as the extraction finished")
+  void
+      shouldTellTheStreamSessionAtItsNextChangeWhenTheStoredExtractionCouldNotBeReadAsTheExtractionFinished() {
+    var command = startPlaybackBuilder().build();
+    var started = acceptedPlayback(playback.start(command));
+    storeUnreadable = true;
+    finishExtraction(command.mediaFileId(), ENGLISH);
+    var toldWhileUnreadable = List.copyOf(told());
+    storeUnreadable = false;
+
+    changeTwice(started);
+
+    assertThat(toldWhileUnreadable).isEmpty();
+    assertThat(told()).containsExactly(noticeFor(started));
+    assertThat(noticeFailures()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should tell the stream session at its next change when its notice was not sent")
+  void shouldTellTheStreamSessionAtItsNextChangeWhenItsNoticeWasNotSent() {
+    var command = startPlaybackBuilder().build();
+    var started = acceptedPlayback(playback.start(command));
+    noticeUndeliverable = true;
+    finishExtraction(command.mediaFileId(), ENGLISH);
+    var toldWhileUndeliverable = List.copyOf(told());
+    noticeUndeliverable = false;
+
+    changeTwice(started);
+
+    assertThat(toldWhileUndeliverable).isEmpty();
+    assertThat(told()).containsExactly(noticeFor(started));
+    assertThat(noticeFailures()).isEqualTo(1);
+  }
+
   @Test
   @DisplayName("Should list no replacement track when a stream session serves its extraction")
   void shouldListNoReplacementTrackWhenAStreamSessionServesItsExtraction() {
@@ -319,6 +410,28 @@ class SubtitleExtractionNoticeTest {
     if (event instanceof PlaybackSessionChangedEvent changed) {
       announcer.onPlaybackSessionChanged(changed);
     }
+  }
+
+  private void publishNotice(Object notice) {
+    if (noticeUndeliverable) {
+      throw new IllegalStateException("The notice's listener failed");
+    }
+
+    events.publishEvent(notice);
+  }
+
+  // A playback session changes with each timeline report of its client.
+  private void changeTwice(PlaybackSessionSnapshot snapshot) {
+    var changed = new PlaybackSessionChangedEvent(snapshot.playbackSessionId());
+    announcer.onPlaybackSessionChanged(changed);
+    announcer.onPlaybackSessionChanged(changed);
+  }
+
+  private double noticeFailures() {
+    return meterRegistry
+        .counter(
+            "streamarr.streaming.contained_failures", "operation", "subtitle_extraction_notice")
+        .count();
   }
 
   private void startTheNextFormatAttemptOf(PlaybackSessionSnapshot snapshot) {
