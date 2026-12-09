@@ -2,6 +2,7 @@ package com.streamarr.server.controllers;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.services.authorization.AuthorizationService;
@@ -15,6 +16,7 @@ import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleLayerFile;
 import com.streamarr.server.services.streaming.SubtitleLayerFiles;
 import com.streamarr.server.services.streaming.SubtitleSegments;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -23,8 +25,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.InputStream;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.AbstractResource;
@@ -32,6 +37,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpRange;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -57,6 +63,29 @@ public class StreamController {
   private static final MediaType WEBVTT_MEDIA_TYPE =
       MediaType.parseMediaType("text/vtt;charset=UTF-8");
   private static final MediaType MP4_MEDIA_TYPE = MediaType.parseMediaType("video/mp4");
+  private static final MediaType SUBRIP_MEDIA_TYPE =
+      MediaType.parseMediaType("application/x-subrip;charset=UTF-8");
+  private static final MediaType ASS_MEDIA_TYPE =
+      MediaType.parseMediaType("text/x-ssa;charset=UTF-8");
+  // The media file states its font's media type, so no type outside this list reaches an answer.
+  private static final Set<MediaType> FONT_MEDIA_TYPES =
+      Stream.of(
+              "font/ttf",
+              "font/otf",
+              "font/sfnt",
+              "font/collection",
+              "font/woff",
+              "font/woff2",
+              "application/font-sfnt",
+              "application/vnd.ms-opentype",
+              "application/x-font",
+              "application/x-font-opentype",
+              "application/x-font-otf",
+              "application/x-font-truetype",
+              "application/x-font-ttf",
+              "application/x-truetype-font")
+          .map(MediaType::parseMediaType)
+          .collect(Collectors.toUnmodifiableSet());
   private static final String SOURCE_PATH = "/{sessionId}/source.{extension}";
   private static final String MEDIA_SEGMENT_PATH_VARIABLE =
       "{segmentName:.+\\Q" + SegmentNames.MEDIA_SEGMENT_EXTENSION + "\\E}";
@@ -293,6 +322,108 @@ public class StreamController {
     }
 
     return ResponseEntity.ok().contentType(WEBVTT_MEDIA_TYPE).body(segment.get());
+  }
+
+  /**
+   * Serves a text subtitle track's original document as the subtitle extraction wrote it, for a
+   * client's subtitle layer (ADR 0112). A stream session of either delivery serves it.
+   */
+  @GetMapping(SUBTITLE_TRACK_PATH + "/original")
+  @ApiResponse(
+      responseCode = "200",
+      content = {
+        @Content(mediaType = "application/x-subrip", schema = @Schema(type = "string")),
+        @Content(mediaType = "text/x-ssa", schema = @Schema(type = "string"))
+      })
+  @ApiResponse(
+      responseCode = "206",
+      description = "The requested byte range",
+      content = {
+        @Content(mediaType = "application/x-subrip", schema = @Schema(type = "string")),
+        @Content(mediaType = "text/x-ssa", schema = @Schema(type = "string"))
+      })
+  @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(
+      responseCode = "416",
+      description = "The requested range lies outside the document",
+      content = @Content)
+  public ResponseEntity<Resource> getOriginalDocument(
+      @PathVariable UUID sessionId, @PathVariable int trackNumber) {
+    requireTokenBoundTo(sessionId);
+    return subtitleLayerFiles
+        .openOriginalDocument(sessionId, authorizationService.currentIdentity(), trackNumber)
+        .map(document -> layerFileAnswer(document.file(), mediaTypeOf(document.format())))
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  /**
+   * Serves one font of the media file byte for byte, for a subtitle layer that draws an ASS
+   * original document (ADR 0112). {@code attachmentIndex} is the index of the font's attachment
+   * stream.
+   */
+  @GetMapping("/{sessionId}/fonts/{attachmentIndex:\\d+}")
+  @ApiResponse(
+      responseCode = "200",
+      content = {
+        @Content(mediaType = "font/*", schema = @Schema(type = "string", format = "binary")),
+        @Content(mediaType = "application/*", schema = @Schema(type = "string", format = "binary"))
+      })
+  @ApiResponse(
+      responseCode = "206",
+      description = "The requested byte range",
+      content = {
+        @Content(mediaType = "font/*", schema = @Schema(type = "string", format = "binary")),
+        @Content(mediaType = "application/*", schema = @Schema(type = "string", format = "binary"))
+      })
+  @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
+  @ApiResponse(
+      responseCode = "416",
+      description = "The requested range lies outside the font",
+      content = @Content)
+  public ResponseEntity<Resource> getFont(
+      @PathVariable UUID sessionId, @PathVariable int attachmentIndex) {
+    requireTokenBoundTo(sessionId);
+    return subtitleLayerFiles
+        .openFont(sessionId, authorizationService.currentIdentity(), attachmentIndex)
+        .map(font -> layerFileAnswer(font.file(), fontMediaTypeOf(font.mediaType())))
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  private static ResponseEntity<Resource> layerFileAnswer(
+      SubtitleLayerFile file, MediaType mediaType) {
+    closeWhenRequestCompletes(SubtitleLayerFile.class, file::close);
+    var resource =
+        OpenedFileResource.builder()
+            .length(file.length())
+            .streams(file::newInputStream)
+            .description("subtitle layer file")
+            .build();
+    var range = currentRequest().getHeader(HttpHeaders.RANGE);
+    return unsatisfiableRangeAnswer(range, resource, file.length())
+        .orElseGet(() -> ResponseEntity.ok().contentType(mediaType).body(resource));
+  }
+
+  private static MediaType mediaTypeOf(OriginalDocumentFormat format) {
+    return switch (format) {
+      case SUBRIP -> SUBRIP_MEDIA_TYPE;
+      case ASS -> ASS_MEDIA_TYPE;
+    };
+  }
+
+  private static MediaType fontMediaTypeOf(Optional<String> stated) {
+    return stated
+        .flatMap(StreamController::parsedMediaType)
+        .map(type -> new MediaType(type.getType(), type.getSubtype()))
+        .filter(FONT_MEDIA_TYPES::contains)
+        .orElse(MediaType.APPLICATION_OCTET_STREAM);
+  }
+
+  private static Optional<MediaType> parsedMediaType(String stated) {
+    try {
+      return Optional.of(MediaType.parseMediaType(stated));
+    } catch (InvalidMediaTypeException _) {
+      return Optional.empty();
+    }
   }
 
   /**

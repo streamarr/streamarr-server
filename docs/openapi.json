@@ -1226,6 +1226,102 @@
         ]
       }
     },
+    "/api/stream/{sessionId}/fonts/{attachmentIndex}": {
+      "get": {
+        "operationId": "getFont",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachmentIndex",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Playback token bound to this stream session",
+            "in": "query",
+            "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "font/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "206": {
+            "content": {
+              "application/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "font/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The requested byte range"
+          },
+          "404": {
+            "description": "Stream resource not found"
+          },
+          "416": {
+            "description": "The requested range lies outside the font"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            },
+            "description": "Refusal: route on `code`, `message` is displayable"
+          }
+        },
+        "security": [
+          {
+            "playbackQuery": [
+              "SCOPE_PLAYBACK"
+            ]
+          }
+        ],
+        "tags": [
+          "stream-controller"
+        ]
+      }
+    },
     "/api/stream/{sessionId}/init.mp4": {
       "get": {
         "operationId": "getInitSegment",
@@ -1562,6 +1658,98 @@
           },
           "503": {
             "description": "Authorization unavailable"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            },
+            "description": "Refusal: route on `code`, `message` is displayable"
+          }
+        },
+        "security": [
+          {
+            "playbackQuery": [
+              "SCOPE_PLAYBACK"
+            ]
+          }
+        ],
+        "tags": [
+          "stream-controller"
+        ]
+      }
+    },
+    "/api/stream/{sessionId}/subtitles/{trackNumber}/original": {
+      "get": {
+        "operationId": "getOriginalDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "trackNumber",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Playback token bound to this stream session",
+            "in": "query",
+            "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-subrip": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/x-ssa": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "206": {
+            "content": {
+              "application/x-subrip": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/x-ssa": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The requested byte range"
+          },
+          "404": {
+            "description": "Stream resource not found"
+          },
+          "416": {
+            "description": "The requested range lies outside the document"
           },
           "default": {
             "content": {
