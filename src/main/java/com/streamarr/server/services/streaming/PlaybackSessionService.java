@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -130,6 +131,7 @@ public class PlaybackSessionService implements AutoCloseable {
     // The stream session that a track switch starts while the one it replaces stays current.
     @Builder.Default private Optional<PendingReplacement> replacement = Optional.empty();
     @Builder.Default private List<VideoQuality> offeredChoices = List.of();
+    @Builder.Default private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
     // The format attempts that count against the budget. A track switch's format attempt does
     // not (ADR 0043), nor does a software continuation after a hardware encoder failure (ADR 0044),
     // so it differs from startedFormatAttempts, which numbers each decision.
@@ -235,15 +237,17 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // Every format attempt plays the same source to the same declaration, so the first one fixes the
-  // offered choices.
+  // offered choices and the image subtitle tracks.
   private void offerWhatTheSourceHolds(PlaybackSession playback, StreamSession session) {
     var offered =
         QualityTier.offeredChoicesFor(
             session.getMediaProbe(), playback.command.capabilityDeclaration());
+    var imageSubtitleTracks = ImageSubtitleTrack.allOf(session.getMediaProbe());
     locked(
         playback,
         () -> {
           playback.offeredChoices = offered;
+          playback.imageSubtitleTracks = imageSubtitleTracks;
           return true;
         });
   }
@@ -2100,6 +2104,7 @@ public class PlaybackSessionService implements AutoCloseable {
                   .playbackChoice(playback.choice.playbackChoice())
                   .formatChange(playback.choice.formatChange())
                   .offeredChoices(playback.offeredChoices)
+                  .imageSubtitleTracks(playback.imageSubtitleTracks)
                   .currentFormatAttempt(playback.current)
                   .decisions(List.copyOf(playback.decisions))
                   .trackSwitchFailure(

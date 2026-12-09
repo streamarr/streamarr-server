@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.List;
 import java.util.Optional;
@@ -21,6 +22,7 @@ public record PlaybackSessionSnapshot(
     @NonNull VideoQuality playbackChoice,
     @NonNull Optional<PlaybackFormatChange> formatChange,
     @NonNull List<VideoQuality> offeredChoices,
+    @NonNull List<ImageSubtitleTrack> imageSubtitleTracks,
     @NonNull PlaybackFormatAttempt currentFormatAttempt,
     @NonNull List<PlaybackDecision> decisions,
     @NonNull Optional<SwitchedTrack> trackSwitchFailure) {}
