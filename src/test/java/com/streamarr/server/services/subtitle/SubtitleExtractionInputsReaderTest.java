@@ -16,6 +16,7 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import java.nio.file.FileSystems;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,12 +31,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 class SubtitleExtractionInputsReaderTest {
 
   private static final SourceFileSnapshot SNAPSHOT = SubtitleExtractionFixture.SNAPSHOT;
+  private static final String FILEPATH_URI = "file:///library/Movie%20(2026)/Movie%20(2026).mkv";
 
   private final UUID mediaFileId = UUID.randomUUID();
   private final FakeMediaFileContainerInfoRepository outcomes =
       new FakeMediaFileContainerInfoRepository();
   private final SubtitleExtractionInputsReader reader =
-      new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes));
+      new SubtitleExtractionInputsReader(
+          new PersistedProbeReader(outcomes), FileSystems.getDefault());
 
   @Test
   @DisplayName(
@@ -55,19 +58,21 @@ class SubtitleExtractionInputsReaderTest {
             subtitleStream(7, "ssa", "und"),
             subtitleStream(8, "dvd_subtitle", "fra")));
 
-    var inputs = reader.inputsOf(mediaFileId);
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
 
     assertThat(inputs)
         .contains(
-            new SubtitleExtractionInputs(
-                SNAPSHOT,
-                SubtitleExtractionVersion.CURRENT,
-                List.of(
-                    inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
-                    inFileTrack(1, 4).languageTag(Optional.of("ar")).rightToLeft(true).build(),
-                    inFileTrack(2, 5).build(),
-                    inFileTrack(3, 6).languageTag(Optional.of("he")).rightToLeft(true).build(),
-                    inFileTrack(4, 7).build())));
+            SubtitleExtractionInputs.builder()
+                .snapshot(SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .tracks(
+                    List.of(
+                        inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
+                        inFileTrack(1, 4).languageTag(Optional.of("ar")).rightToLeft(true).build(),
+                        inFileTrack(2, 5).build(),
+                        inFileTrack(3, 6).languageTag(Optional.of("he")).rightToLeft(true).build(),
+                        inFileTrack(4, 7).build()))
+                .build());
   }
 
   @Test
@@ -81,7 +86,7 @@ class SubtitleExtractionInputsReaderTest {
             subtitleStream(5, "subrip", "eng"),
             subtitleStream(3, "ass", "fre")));
 
-    var inputs = reader.inputsOf(mediaFileId);
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
 
     assertThat(inputs)
         .map(SubtitleExtractionInputs::tracks)
@@ -108,7 +113,7 @@ class SubtitleExtractionInputsReaderTest {
     outcomes.publish(
         probedWith(mediaFileId, SNAPSHOT, subtitleStream(2, "subrip", streamLanguage)));
 
-    var inputs = reader.inputsOf(mediaFileId);
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
 
     assertThat(inputs)
         .hasValueSatisfying(
@@ -126,17 +131,21 @@ class SubtitleExtractionInputsReaderTest {
     outcomes.publish(
         probedWith(mediaFileId, SNAPSHOT, subtitleStream(1, "hdmv_pgs_subtitle", "eng")));
 
-    var inputs = reader.inputsOf(mediaFileId);
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
 
     assertThat(inputs)
         .contains(
-            new SubtitleExtractionInputs(SNAPSHOT, SubtitleExtractionVersion.CURRENT, List.of()));
+            SubtitleExtractionInputs.builder()
+                .snapshot(SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .tracks(List.of())
+                .build());
   }
 
   @Test
   @DisplayName("Should read no inputs when the media file has no stored outcome")
   void shouldReadNoInputsWhenTheMediaFileHasNoStoredOutcome() {
-    assertThat(reader.inputsOf(mediaFileId)).isEmpty();
+    assertThat(reader.inputsOf(mediaFileId, FILEPATH_URI)).isEmpty();
   }
 
   @Test
@@ -150,6 +159,6 @@ class SubtitleExtractionInputsReaderTest {
             .outcome(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA))
             .build());
 
-    assertThat(reader.inputsOf(mediaFileId)).isEmpty();
+    assertThat(reader.inputsOf(mediaFileId, FILEPATH_URI)).isEmpty();
   }
 }

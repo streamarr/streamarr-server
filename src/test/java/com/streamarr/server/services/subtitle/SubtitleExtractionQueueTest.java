@@ -28,6 +28,7 @@ import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
@@ -61,7 +62,8 @@ class SubtitleExtractionQueueTest {
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final SignallingMeterRegistry meters = new SignallingMeterRegistry();
   private final SubtitleExtractionInputsReader inputs =
-      new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes));
+      new SubtitleExtractionInputsReader(
+          new PersistedProbeReader(outcomes), FileSystems.getDefault());
   private SubtitleExtractionQueue queue = queueBuilder().build();
 
   @AfterEach
@@ -396,7 +398,7 @@ class SubtitleExtractionQueueTest {
 
   private ProbedMediaFile extractedFile() {
     var file = probedFile();
-    var current = inputs.inputsOf(file.mediaFileId()).orElseThrow();
+    var current = inputs.inputsOf(file.mediaFileId(), file.filepathUri()).orElseThrow();
     assertThat(
             extractions.publish(
                 SubtitleExtractionFixture.withoutTracksBuilder(file.mediaFileId())

@@ -9,6 +9,7 @@ import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import java.nio.file.FileSystem;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -27,12 +28,13 @@ public class SubtitleExtractionInputsReader {
       Set.of("subrip", "ass", "ssa", "webvtt", "mov_text");
 
   private final PersistedProbeReader probes;
+  private final FileSystem fileSystem;
 
   /**
    * The stored outcome's source snapshot, the current extraction version and each text subtitle
    * stream as a track numbered from 0 in stream order. Empty without a successful stored outcome.
    */
-  public Optional<SubtitleExtractionInputs> inputsOf(UUID mediaFileId) {
+  public Optional<SubtitleExtractionInputs> inputsOf(UUID mediaFileId, String filepathUri) {
     var stored = probes.find(mediaFileId);
     if (stored.isEmpty()) {
       return Optional.empty();
@@ -44,10 +46,11 @@ public class SubtitleExtractionInputsReader {
     }
 
     return Optional.of(
-        new SubtitleExtractionInputs(
-            stored.get().snapshot(),
-            SubtitleExtractionVersion.CURRENT,
-            tracksOf(success.streams())));
+        SubtitleExtractionInputs.builder()
+            .snapshot(stored.get().snapshot())
+            .extractionVersion(SubtitleExtractionVersion.CURRENT)
+            .tracks(tracksOf(success.streams()))
+            .build());
   }
 
   private static List<SubtitleExtractionTrack> tracksOf(List<StreamInfo> streams) {

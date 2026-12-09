@@ -3,27 +3,36 @@ package com.streamarr.server.domain.subtitle;
 import com.google.common.hash.Hasher;
 import com.google.common.hash.Hashing;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * What a subtitle extraction is asked to read: the media file's source snapshot, the subtitle
- * extraction version and every text track, in track number order.
+ * extraction version, every text track in track number order, and each subtitle file's snapshot.
  */
 @Builder
 public record SubtitleExtractionInputs(
     @NonNull SourceFileSnapshot snapshot,
     int extractionVersion,
-    @NonNull List<SubtitleExtractionTrack> tracks) {
+    @NonNull List<SubtitleExtractionTrack> tracks,
+    @NonNull Map<URI, SourceFileSnapshot> subtitleFileSnapshots) {
 
   public SubtitleExtractionInputs {
     tracks =
         tracks.stream()
             .sorted(Comparator.comparingInt(SubtitleExtractionTrack::trackNumber))
             .toList();
+    subtitleFileSnapshots = Map.copyOf(subtitleFileSnapshots);
+  }
+
+  // Lombok skips its own builder() because this one exists.
+  public static SubtitleExtractionInputsBuilder builder() {
+    return new SubtitleExtractionInputsBuilder().subtitleFileSnapshots(Map.of());
   }
 
   /**

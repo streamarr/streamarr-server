@@ -38,7 +38,7 @@ public class SubtitleExtractionExecution {
   private final FileSystem fileSystem;
 
   public SubtitleExtractionResult execute(SubtitleExtractionTaskRequest request) {
-    var stored = inputs.inputsOf(request.mediaFileId());
+    var stored = inputs.inputsOf(request.mediaFileId(), request.filepathUri());
     if (stored.isEmpty()) {
       return new SubtitleExtractionResult.Completed();
     }
@@ -82,7 +82,7 @@ public class SubtitleExtractionExecution {
         return new SubtitleExtractionResult.Deferred();
       }
 
-      var current = inputs.inputsOf(attempt.mediaFileId());
+      var current = inputs.inputsOf(attempt.mediaFileId(), attempt.filepathUri());
       if (current.isEmpty()) {
         return new SubtitleExtractionResult.Completed();
       }

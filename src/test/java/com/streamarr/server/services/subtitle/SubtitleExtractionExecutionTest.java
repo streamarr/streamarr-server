@@ -80,7 +80,9 @@ class SubtitleExtractionExecutionTest {
             new FakeServerSettingsRepository());
     execution =
         SubtitleExtractionExecution.builder()
-            .inputs(new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes)))
+            .inputs(
+                new SubtitleExtractionInputsReader(
+                    new PersistedProbeReader(outcomes), FileSystems.getDefault()))
             .extractor(extractor)
             .store(store)
             .repository(extractions)
@@ -107,10 +109,11 @@ class SubtitleExtractionExecutionTest {
     assertThat(attempt.filepathUri()).isEqualTo(request.filepathUri());
     assertThat(attempt.inputs())
         .isEqualTo(
-            new SubtitleExtractionInputs(
-                request.snapshot(),
-                SubtitleExtractionVersion.CURRENT,
-                List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build())));
+            SubtitleExtractionInputs.builder()
+                .snapshot(request.snapshot())
+                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .tracks(List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build()))
+                .build());
     assertThat(extractions.findCurrent(mediaFileId, request.snapshot()))
         .contains(extractionOf(attempt).outcome(everyTrackExtracted(attempt)).build());
   }
@@ -170,8 +173,11 @@ class SubtitleExtractionExecutionTest {
               assertThat(stored.extractionVersion()).isEqualTo(SubtitleExtractionVersion.CURRENT);
               assertThat(stored.inputsDigest())
                   .isEqualTo(
-                      new SubtitleExtractionInputs(
-                              request.snapshot(), SubtitleExtractionVersion.CURRENT, List.of())
+                      SubtitleExtractionInputs.builder()
+                          .snapshot(request.snapshot())
+                          .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                          .tracks(List.of())
+                          .build()
                           .digest());
             });
   }

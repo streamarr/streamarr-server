@@ -27,7 +27,7 @@ public class SubtitleExtractionRequester {
    */
   public boolean requestIfNeeded(
       UUID mediaFileId, String filepathUri, SubtitleExtractionPriority priority) {
-    var current = inputs.inputsOf(mediaFileId);
+    var current = inputs.inputsOf(mediaFileId, filepathUri);
     if (current.isEmpty() || extractions.holdsExtractionOf(mediaFileId, current.get())) {
       return false;
     }
