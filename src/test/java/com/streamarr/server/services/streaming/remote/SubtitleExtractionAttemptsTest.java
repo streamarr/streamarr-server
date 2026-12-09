@@ -8,6 +8,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.ByteString;
@@ -44,6 +45,7 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -232,6 +234,44 @@ class SubtitleExtractionAttemptsTest {
                 .subtitleExtractions()
                 .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should offer the worker session's capacity when the worker receives the session's"
+          + " acceptance")
+  void shouldOfferTheWorkerSessionsCapacityWhenTheWorkerReceivesTheSessionsAcceptance() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var registration = registration(1);
+    var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
+
+    registry.register(
+        workerId(registration),
+        registration,
+        onAcceptance(() -> capacityAtAcceptance.add(capacityOf(registry))));
+
+    assertThat(capacityAtAcceptance)
+        .containsExactly(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should withdraw the worker session's capacity when the session's acceptance cannot reach"
+          + " the worker")
+  void shouldWithdrawTheWorkerSessionsCapacityWhenTheSessionsAcceptanceCannotReachTheWorker() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var registration = registration(1);
+    var workerId = workerId(registration);
+    var cancelledCall =
+        onAcceptance(
+            () -> {
+              throw Status.CANCELLED.withDescription("call already cancelled").asRuntimeException();
+            });
+
+    assertThatThrownBy(() -> registry.register(workerId, registration, cancelledCall))
+        .isInstanceOf(StatusRuntimeException.class);
+
+    assertThat(capacityOf(registry)).isEqualTo(SubtitleExtractionCapacity.NONE);
   }
 
   @Test
@@ -764,6 +804,34 @@ class SubtitleExtractionAttemptsTest {
         // The tests observe only the commands that the server sends.
       }
     };
+  }
+
+  // A worker's call that runs the action as the session's acceptance arrives.
+  private static StreamObserver<EstablishWorkerSessionResponse> onAcceptance(Runnable action) {
+    return new StreamObserver<>() {
+      @Override
+      public void onNext(EstablishWorkerSessionResponse response) {
+        if (response.hasSessionAccepted()) {
+          action.run();
+        }
+      }
+
+      @Override
+      public void onError(Throwable error) {
+        // The tests observe the registry as the acceptance arrives.
+      }
+
+      @Override
+      public void onCompleted() {
+        // The tests observe the registry as the acceptance arrives.
+      }
+    };
+  }
+
+  private static SubtitleExtractionCapacity capacityOf(LiveWorkerConnectionRegistry registry) {
+    return registry
+        .subtitleExtractions()
+        .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT);
   }
 
   private static SubtitleExtractionRequest.Builder request(UUID attemptId) {

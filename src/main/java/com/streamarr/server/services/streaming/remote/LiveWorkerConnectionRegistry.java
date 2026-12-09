@@ -211,13 +211,11 @@ final class LiveWorkerConnectionRegistry {
     synchronized (connection) {
       replaced = connections.put(workerId, connection);
       try {
-        connection.accept();
+        connection.accept(registration);
       } catch (RuntimeException e) {
         rollbackRegistration(workerId, connection, replaced);
         throw e;
       }
-
-      subtitleExtractions.connect(connection.workerSessionId(), registration, connection::trySend);
 
       abandonedJobs = replaced == null ? List.of() : replaced.abandonAllJobsWithoutWaiting();
     }
@@ -295,6 +293,7 @@ final class LiveWorkerConnectionRegistry {
 
   private void rollbackRegistration(
       UUID workerId, WorkerConnection connection, WorkerConnection replaced) {
+    subtitleExtractions.disconnect(connection.workerSessionId());
     if (replaced == null) {
       connections.remove(workerId, connection);
       return;
@@ -1208,7 +1207,9 @@ final class LiveWorkerConnectionRegistry {
       return new ExecutionTargetId(workerSessionId.toString());
     }
 
-    private synchronized void accept() {
+    // A subtitle extraction start takes only the outbound lock, so the session's capacity is
+    // offered under that lock: a start that it admits reaches the worker after the acceptance.
+    private synchronized void accept(WorkerRegistration registration) {
       var accepted =
           WorkerSessionAccepted.newBuilder()
               .setWorkerSessionId(toProto(workerSessionId))
@@ -1227,6 +1228,7 @@ final class LiveWorkerConnectionRegistry {
               .setSubtitleFontMediaTypeLengthLimitBytes(
                   SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
       synchronized (outbound) {
+        subtitleExtractions.connect(workerSessionId, registration, this::trySend);
         responseObserver.onNext(
             EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
       }
