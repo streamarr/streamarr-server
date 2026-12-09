@@ -67,6 +67,7 @@ class SubtitleExtractionNoticeContentionTest {
   private final CountDownLatch clockReadWaits = new CountDownLatch(1);
   private final CountDownLatch clockReadMayReturn = new CountDownLatch(1);
   private final AtomicBoolean nextClockReadWaits = new AtomicBoolean();
+  private final AtomicBoolean changesReachTheAnnouncer = new AtomicBoolean(true);
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackSessionService playback =
@@ -264,6 +265,37 @@ class SubtitleExtractionNoticeContentionTest {
     assertThat(told()).isEmpty();
   }
 
+  // A check first reads the playback session, and that read waits for the playback session's
+  // lock. The announcer hears of this playback session only once a request holds the lock.
+  @Test
+  @DisplayName(
+      "Should read no stored extraction when the announcer closes while a check waits for its"
+          + " first read of the playback session")
+  void
+      shouldReadNoStoredExtractionWhenTheAnnouncerClosesWhileACheckFirstWaitsForThePlaybackSession()
+          throws Exception {
+    var command = startPlaybackBuilder().build();
+    storeExtraction(command.mediaFileId());
+    changesReachTheAnnouncer.set(false);
+    var started = startWithinTheBound(command);
+    nextClockReadWaits.set(true);
+
+    try (var request =
+        BoundedTask.start(() -> playback.access(playbackRequest(started, command)))) {
+      awaitLatch(clockReadWaits);
+      announcer.onPlaybackSessionChanged(
+          new PlaybackSessionChangedEvent(started.playbackSessionId()));
+      BoundedTask.runWithin(RETURN_BOUND, announcer::close);
+      clockReadMayReturn.countDown();
+      request.await(RETURN_BOUND);
+    }
+
+    // A second close waits for the check's thread to end.
+    announcer.close();
+    assertThat(reads).hasValue(0);
+    assertThat(told()).isEmpty();
+  }
+
   @Test
   @DisplayName("Should let a playback session change and end when the announcer has closed")
   void shouldLetAPlaybackSessionChangeAndEndWhenTheAnnouncerHasClosed() {
@@ -352,7 +384,7 @@ class SubtitleExtractionNoticeContentionTest {
 
   // Spring calls the announcer on the thread that publishes a playback session's change.
   private void publishAsSpringDoes(Object event) {
-    if (event instanceof PlaybackSessionChangedEvent changed) {
+    if (changesReachTheAnnouncer.get() && event instanceof PlaybackSessionChangedEvent changed) {
       announcer.onPlaybackSessionChanged(changed);
     }
   }
