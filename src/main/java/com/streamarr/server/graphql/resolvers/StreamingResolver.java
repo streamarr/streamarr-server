@@ -46,6 +46,7 @@ import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedPayload;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.services.auth.AccessToken;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
@@ -68,6 +69,8 @@ import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.streamarr.server.services.watchprogress.WatchStatusService;
+import graphql.execution.DataFetcherResult;
+import graphql.schema.DataFetchingEnvironment;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -96,6 +99,8 @@ public class StreamingResolver {
 
   private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
       finishedSubtitleExtractions;
+
+  private final SubscriptionPayloads payloads;
 
   private PlaybackSessionDto toCreatedSessionDto(PlaybackSessionSnapshot session) {
     try {
@@ -313,10 +318,11 @@ public class StreamingResolver {
   }
 
   // Each delivery reads the playback session as its caller, so another caller's operation
-  // receives nothing, as for an id that no playback session has (ADR 0042).
+  // receives nothing, as for an id that no playback session has (ADR 0042). Only that read's
+  // refusal ends the operation.
   @DgsSubscription
-  public Publisher<PlaybackSessionDto> playbackSubtitleExtractionFinished(
-      @InputArgument String playbackSessionId) {
+  public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
+      @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var identity = authorizationService.currentIdentity();
     playbackSessions.requirePlaybackAuthority(identity);
     var request =
@@ -331,7 +337,7 @@ public class StreamingResolver {
                 playbackSessions
                     .access(request)
                     .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
-                    .map(snapshot -> toPlaybackDto(snapshot, identity))
+                    .map(snapshot -> payloads.read(field, () -> toPlaybackDto(snapshot, identity)))
                     .ifPresent(delivery::next));
   }
 
