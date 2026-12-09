@@ -1415,7 +1415,6 @@ class TranscodeDecisionServiceTest {
             .build());
   }
 
-  // A keyframe packet scan ends the video and every audio track at 20 s.
   private MediaProbe scannedToTwentySeconds(
       KeyframeKnowledge keyframes, List<StreamInfo> audioTracks) {
     var end = Duration.ofSeconds(20);
