@@ -489,7 +489,10 @@ input SwitchPlaybackSubtitleTrackInput {
     the Profile's preferences choose the starting subtitle rendition, as at the start of a playback session.
     """
     subtitleTrackNumber: Int
-    "Where the viewer watches now, in seconds from the start of the media. The new stream session starts there."
+    """
+    Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+    A negative position is refused with StartPositionOutOfRangeError, whatever else the input names.
+    """
     positionSeconds: Float!
 }
 

@@ -22,10 +22,17 @@ public class SubtitleTrackSwitcher {
   /**
    * Replaces the named stream session when a replacement would serve the chosen track. The playback
    * session stays as it is when the named stream session is not its current one, already serves the
-   * track, or would gain no track. A track that no extraction holds is refused.
+   * track, or would gain no track. A negative position or a track in no extraction is refused.
    */
   public Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
+    // Creating the replacement refuses this position too, but only after an encode ended for it.
+    if (command.position().isNegative()) {
+      return Outcome.rejected(
+          new SubtitleTrackSwitchRejection.StreamSessionRefused(
+              new CreateStreamSessionRejection.StartPositionOutOfRange()));
+    }
+
     var snapshot =
         playbackSessions.access(
             PlaybackSessionRequest.builder()

@@ -312,23 +312,15 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Replaces the named stream session with one that serves the media file's stored subtitle
-   * extraction (ADR 0097) from the viewer's position, spending no format attempt (ADR 0043). The
-   * replaced one plays until the replacement is ready, unless it encodes: then it ends first.
+   * Replaces the named stream session with one that serves the stored subtitle extraction (ADR
+   * 0097) from the viewer's position, which the switcher has checked, spending no format attempt
+   * (ADR 0043). The replaced one plays until then, unless it encodes: then it ends first.
    */
-  public Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
+  Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
     var accessible = accessibleSession(command.playbackSessionId(), command.identity());
     if (accessible.isEmpty()) {
       return Outcome.rejected(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
-    }
-
-    // The streaming service refuses this position too, but only once an encode has ended to make
-    // room for its replacement.
-    if (command.position().isNegative()) {
-      return Outcome.rejected(
-          new SubtitleTrackSwitchRejection.StreamSessionRefused(
-              new CreateStreamSessionRejection.StartPositionOutOfRange()));
     }
 
     var playback = accessible.get();
