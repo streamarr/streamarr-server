@@ -568,14 +568,17 @@ class AudioRenditionBandwidthTest {
     return new Bandwidths(Long.parseLong(matcher.group(1)), Long.parseLong(matcher.group(2)));
   }
 
-  private static List<Long> averageBandwidths(String playlist) {
-    var matcher = BANDWIDTHS.matcher(playlist);
-    var averages = new ArrayList<Long>();
-    while (matcher.find()) {
-      averages.add(Long.parseLong(matcher.group(2)));
-    }
+  private static List<Bandwidths> everyBandwidths(String playlist) {
+    return BANDWIDTHS
+        .matcher(playlist)
+        .results()
+        .map(
+            match -> new Bandwidths(Long.parseLong(match.group(1)), Long.parseLong(match.group(2))))
+        .toList();
+  }
 
-    return averages;
+  private static List<Long> averageBandwidths(String playlist) {
+    return everyBandwidths(playlist).stream().map(Bandwidths::average).toList();
   }
 
   private static StreamMeasurementFixture.CopySource.CopySourceBuilder copySource() {
