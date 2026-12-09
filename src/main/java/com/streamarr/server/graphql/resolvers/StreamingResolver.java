@@ -93,6 +93,8 @@ public class StreamingResolver {
   private static final String ITEM_ID = "itemId";
   private static final String PLAYBACK_SESSION_ID = "playbackSessionId";
   private static final String STREAM_SESSION_ID = "streamSessionId";
+  private static final String MEDIA_FILE_GONE =
+      "This video's file is no longer on the server. Go back to your library. If the video is still there, open it again.";
   private static final String INVALID_ITEM_ID = "Enter a valid item ID.";
   private static final String ITEM_NOT_FOUND = "This item no longer exists.";
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
@@ -170,8 +172,7 @@ public class StreamingResolver {
               "The server can't start this video right now. Try again in a few minutes.");
       case CreateStreamSessionRejection.MediaFileNotFound _ ->
           new CreateStreamSessionError.MediaFileNotFoundError(
-              "This video's file is no longer on the server. Go back to your library. If the video is still there, open it again.",
-              InputPath.of("mediaFileId"));
+              MEDIA_FILE_GONE, InputPath.of("mediaFileId"));
       case CreateStreamSessionRejection.ProbeNotReady() ->
           new CreateStreamSessionError.MediaFileProbeNotReadyError(
               "The server is still preparing this video. Try again in a few minutes.");
@@ -356,6 +357,10 @@ public class StreamingResolver {
           new CreateStreamSessionError.StartPositionOutOfRangeError(
               "The subtitle track can't start at that point. Choose the subtitle track again.",
               InputPath.of("positionSeconds"));
+      case SubtitleTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.MediaFileNotFound _) ->
+          new CreateStreamSessionError.MediaFileNotFoundError(
+              MEDIA_FILE_GONE, InputPath.of(PLAYBACK_SESSION_ID));
       case SubtitleTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           createSessionError(refusal);
     };
