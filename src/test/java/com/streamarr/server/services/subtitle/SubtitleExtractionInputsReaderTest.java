@@ -33,6 +33,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -267,6 +269,24 @@ class SubtitleExtractionInputsReaderTest {
     var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
 
     assertThat(inputs).map(SubtitleExtractionInputs::tracks).contains(List.of());
+  }
+
+  @Test
+  @EnabledOnOs(
+      value = OS.LINUX,
+      disabledReason = "macOS file systems refuse a name that is not valid UTF-8")
+  @DisplayName("Should leave out a subtitle file when its name is not valid UTF-8")
+  void shouldLeaveOutASubtitleFileWhenItsNameIsNotValidUtf8() throws IOException {
+    var mediaFile = write("Movie.mkv");
+    var english = write("Movie.en.srt");
+    Files.writeString(Path.of(URI.create(folder.toUri() + "Movie.%FF.srt")), CUE);
+    outcomes.publish(probedWith(mediaFileId, SNAPSHOT));
+
+    var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
+
+    assertThat(inputs)
+        .map(SubtitleExtractionInputs::tracks)
+        .contains(List.of(subtitleFileTrack(0, english).languageTag(Optional.of("en")).build()));
   }
 
   private Path write(String fileName) throws IOException {

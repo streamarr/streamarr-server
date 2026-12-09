@@ -99,18 +99,28 @@ public class SubtitleExtractionInputsReader {
   }
 
   private static Optional<SubtitleFileBeside> subtitleFileBeside(Path mediaFile, Path entry) {
+    var uri = FilepathCodec.encode(entry);
     var name =
-        SubtitleFileName.belongingTo(
-            mediaFile.getFileName().toString(), entry.getFileName().toString());
+        utf8NameOf(uri)
+            .flatMap(
+                entryName ->
+                    SubtitleFileName.belongingTo(mediaFile.getFileName().toString(), entryName));
     if (name.isEmpty()) {
       return Optional.empty();
     }
 
     return regularFileSnapshotOf(entry)
-        .map(
-            snapshot ->
-                new SubtitleFileBeside(
-                    URI.create(FilepathCodec.encode(entry)), name.get(), snapshot));
+        .map(snapshot -> new SubtitleFileBeside(URI.create(uri), name.get(), snapshot));
+  }
+
+  // The worker contract names a file in UTF-8, so a file whose name is not valid UTF-8 is no
+  // track.
+  private static Optional<String> utf8NameOf(String filepathUri) {
+    try {
+      return Optional.of(FilepathCodec.filenameOf(filepathUri));
+    } catch (IllegalArgumentException _) {
+      return Optional.empty();
+    }
   }
 
   private static Optional<SourceFileSnapshot> regularFileSnapshotOf(Path entry) {
