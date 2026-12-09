@@ -20,15 +20,13 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Callable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,7 +47,7 @@ class AudioRenditionDeliveryTest {
   private static final Duration STALL_THRESHOLD = Duration.ofMinutes(10);
 
   private final List<UUID> sessionIds = new ArrayList<>();
-  private final ExecutorService requests = Executors.newVirtualThreadPerTaskExecutor();
+  private final List<BoundedTask<SegmentDelivery>> requests = new ArrayList<>();
   private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
@@ -82,14 +80,13 @@ class AudioRenditionDeliveryTest {
 
   // Destroying each session ends every request still held on it, so no request outlives its test.
   @AfterEach
-  void tearDown() throws InterruptedException {
+  void tearDown() {
     sessionIds.forEach(
         sessionId -> {
           runtimeRegistry.removeById(sessionId);
           coordinator.forgetSession(sessionId);
         });
-    requests.shutdownNow();
-    assertThat(requests.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+    requests.forEach(BoundedTask::close);
   }
 
   // A ladder session whose audio tracks 1 and 2 are audio renditions, and whose first-listed
@@ -117,22 +114,26 @@ class AudioRenditionDeliveryTest {
         .build();
   }
 
-  private CompletableFuture<SegmentDelivery> audioAsync(
+  private BoundedTask<SegmentDelivery> audioAsync(
       UUID sessionId, int streamIndex, String segmentName) {
-    return CompletableFuture.supplyAsync(
-        () -> coordinator.deliverAudioRendition(sessionId, streamIndex, segmentName), requests);
+    return inFlight(() -> coordinator.deliverAudioRendition(sessionId, streamIndex, segmentName));
   }
 
-  private CompletableFuture<SegmentDelivery> videoAsync(
+  private BoundedTask<SegmentDelivery> videoAsync(
       UUID sessionId, String variantLabel, int segmentIndex) {
-    return CompletableFuture.supplyAsync(
-        () -> coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex)),
-        requests);
+    return inFlight(
+        () -> coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex)));
+  }
+
+  private BoundedTask<SegmentDelivery> inFlight(Callable<SegmentDelivery> request) {
+    var task = BoundedTask.start(request);
+    requests.add(task);
+    return task;
   }
 
   // Returns once the request has looked at the requested variant's job attempt and found no
   // segment, so that it is held.
-  private CompletableFuture<SegmentDelivery> heldAudio(
+  private BoundedTask<SegmentDelivery> heldAudio(
       UUID sessionId, int streamIndex, String segmentName) {
     var looks = transcodeExecutor.livenessChecks();
     var delivery = audioAsync(sessionId, streamIndex, segmentName);
@@ -140,7 +141,7 @@ class AudioRenditionDeliveryTest {
     return delivery;
   }
 
-  private CompletableFuture<SegmentDelivery> relocatingAudio(
+  private BoundedTask<SegmentDelivery> relocatingAudio(
       UUID sessionId, int streamIndex, String segmentName) {
     var starts = transcodeExecutor.getStartedRequests().size();
     var delivery = audioAsync(sessionId, streamIndex, segmentName);
@@ -148,7 +149,7 @@ class AudioRenditionDeliveryTest {
     return delivery;
   }
 
-  private CompletableFuture<SegmentDelivery> startingVideo(
+  private BoundedTask<SegmentDelivery> startingVideo(
       UUID sessionId, String variantLabel, int segmentIndex) {
     var starts = transcodeExecutor.getStartedRequests().size();
     var delivery = videoAsync(sessionId, variantLabel, segmentIndex);
@@ -156,7 +157,7 @@ class AudioRenditionDeliveryTest {
     return delivery;
   }
 
-  private CompletableFuture<SegmentDelivery> heldVideo(
+  private BoundedTask<SegmentDelivery> heldVideo(
       UUID sessionId, String variantLabel, int segmentIndex) {
     var looks = transcodeExecutor.livenessChecks(sessionId, variantLabel);
     var delivery = videoAsync(sessionId, variantLabel, segmentIndex);
@@ -216,9 +217,8 @@ class AudioRenditionDeliveryTest {
     return request.variantLabel() + "@" + request.startSequenceNumber();
   }
 
-  private static SegmentDelivery answer(CompletableFuture<SegmentDelivery> delivery)
-      throws Exception {
-    return delivery.get(5, TimeUnit.SECONDS);
+  private static SegmentDelivery answer(BoundedTask<SegmentDelivery> delivery) throws Exception {
+    return delivery.await(Duration.ofSeconds(5));
   }
 
   @Test
@@ -637,8 +637,7 @@ class AudioRenditionDeliveryTest {
     assertThat(starts(sessionId)).contains(variantLabel + "@0");
   }
 
-  private CompletableFuture<SegmentDelivery> audioBehindStoredVideo(UUID sessionId)
-      throws Exception {
+  private BoundedTask<SegmentDelivery> audioBehindStoredVideo(UUID sessionId) throws Exception {
     var audio = relocatingAudio(sessionId, OTHER_TRACK, "segment101.m4s");
     var seek = startingVideo(sessionId, FIRST_LISTED_VARIANT, 100);
     uploadVideo(sessionId, FIRST_LISTED_VARIANT, 100);
@@ -646,7 +645,7 @@ class AudioRenditionDeliveryTest {
     storeBothRenditions(sessionId, 100, 100);
     storeRendition(sessionId, DEFAULT_TRACK, "segment101.m4s");
     uploadVideo(sessionId, FIRST_LISTED_VARIANT, 101);
-    assertThat(audio).isNotDone();
+    assertThat(audio.isDone()).isFalse();
     return audio;
   }
 
