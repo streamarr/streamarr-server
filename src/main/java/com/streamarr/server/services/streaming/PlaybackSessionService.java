@@ -618,11 +618,26 @@ public class PlaybackSessionService implements AutoCloseable {
     return currentSnapshot(playback);
   }
 
+  // Another switch can start its replacement while the ended one's stream session is destroyed,
+  // and the recovery then waits for that replacement too.
   private void recoverFromHeldBackFailure(PlaybackSession playback, PendingReplacement ended) {
     ended
         .heldBackRecovery()
-        .flatMap(recovery -> locked(playback, () -> recovery.apply(playback)))
+        .flatMap(
+            recovery ->
+                locked(playback, () -> reserveOrHoldBack(playback, ended.replacedId(), recovery)))
         .ifPresent(this::scheduleAfterChange);
+  }
+
+  private Optional<FormatAttemptReservation> reserveOrHoldBack(
+      PlaybackSession playback,
+      UUID failedId,
+      Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery) {
+    if (deferToReplacement(playback, failedId, recovery)) {
+      return Optional.empty();
+    }
+
+    return recovery.apply(playback);
   }
 
   private void forgetStream(PlaybackSession playback, UUID streamId) {
@@ -835,12 +850,11 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback,
       UUID failedId,
       Function<PlaybackSession, Optional<FormatAttemptReservation>> reserve) {
-    if (failPendingReplacement(playback, failedId)
-        || deferToReplacement(playback, failedId, reserve)) {
+    if (failPendingReplacement(playback, failedId)) {
       return Optional.empty();
     }
 
-    return reserve.apply(playback);
+    return reserveOrHoldBack(playback, failedId, reserve);
   }
 
   private void recover(
@@ -851,13 +865,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveRecovery(
       PlaybackSession playback, UUID failedId, PlaybackSessionFailure fixedFailure) {
-    Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery =
-        failed -> reserveFormatAttempt(failed, failedId, fixedFailure);
-    if (deferToReplacement(playback, failedId, recovery)) {
-      return Optional.empty();
-    }
-
-    return recovery.apply(playback);
+    return reserveOrHoldBack(
+        playback, failedId, failed -> reserveFormatAttempt(failed, failedId, fixedFailure));
   }
 
   private Optional<FormatAttemptReservation> reserveFailure(
