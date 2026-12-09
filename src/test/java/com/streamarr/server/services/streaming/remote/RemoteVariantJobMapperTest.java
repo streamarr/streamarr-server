@@ -3,10 +3,12 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 import com.streamarr.server.domain.streaming.AssumedSourceMatrix;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.DolbyVision;
@@ -20,6 +22,7 @@ import com.streamarr.server.domain.streaming.FieldOrder;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -75,6 +78,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 class RemoteVariantJobMapperTest {
 
   private static final Path SOURCE_ROOT = Path.of("/media/movies");
+  private static final AudioDecision FLAC_FIVE_POINT_ONE_ENCODE =
+      AudioDecision.builder()
+          .mode(AudioMode.TRANSCODE)
+          .codec("flac")
+          .channels(6)
+          .bitrate(4_492_800L)
+          .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE))
+          .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)))
+          .build();
 
   private final RemoteVariantJobMapper mapper =
       new RemoteVariantJobMapper(SOURCE_NAMESPACE_ID, SOURCE_ROOT);
@@ -419,6 +431,154 @@ class RemoteVariantJobMapperTest {
     assertThat(job.getDecision().getVideo().getHoldLastFrameToAdvertisedEnd()).isFalse();
     assertThat(job.getDecision().getAudio().getPadWithSilenceToAdvertisedEnd()).isFalse();
     assertThat(job.getExecution().hasAdvertisedEnd()).isFalse();
+  }
+
+  // A rendition's identity is its track's stream index, which the map's key carries (#1025).
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  @Test
+  @DisplayName(
+      "Should list each audio rendition under its track's stream index and leave the multiplexed"
+          + " audio out when the session delivers audio renditions")
+  void
+      shouldListEachAudioRenditionUnderItsTracksStreamIndexWhenTheSessionDeliversAudioRenditions() {
+    var copy = copyDecisionBuilder().build();
+    var request =
+        copyAttempt()
+            .transcodeDecision(
+                withRenditions(
+                    copy,
+                    new AudioRendition(1, copy.audioDecision()),
+                    new AudioRendition(2, FLAC_FIVE_POINT_ONE_ENCODE)))
+            .build();
+
+    var decision = mapper.map(request).getDecision();
+
+    assertThat(decision.hasAudio()).isFalse();
+    assertThat(decision.getAudioRenditions().hasDefaultTrackStreamIndex()).isTrue();
+    assertThat(decision.getAudioRenditions().getDefaultTrackStreamIndex()).isEqualTo(1);
+    assertThat(decision.getAudioRenditions().getRenditionsByStreamIndexMap())
+        .containsOnly(
+            entry(
+                1,
+                renditionOf(
+                    com.streamarr.transcode.v1.AudioDecision.newBuilder()
+                        .setMode(com.streamarr.transcode.v1.AudioMode.AUDIO_MODE_COPY)
+                        .setCodec("aac")
+                        .setChannels(2))),
+            entry(
+                2,
+                renditionOf(
+                    com.streamarr.transcode.v1.AudioDecision.newBuilder()
+                        .setMode(com.streamarr.transcode.v1.AudioMode.AUDIO_MODE_TRANSCODE)
+                        .setCodec("flac")
+                        .setChannels(6)
+                        .setBitrateBitsPerSecond(4_492_800L)
+                        .setChannelLayout(
+                            AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE_SIDE)
+                        .setOutputBitDepth(24))));
+  }
+
+  // Only an encode can pad with silence; a copied track keeps the source's bytes (ADR 0037).
+  @Test
+  @DisplayName(
+      "Should pad only the encoded renditions when an attempt with audio renditions carries an"
+          + " advertised end")
+  void shouldPadOnlyTheEncodedRenditionsWhenAnAttemptWithAudioRenditionsCarriesAnAdvertisedEnd() {
+    var copy = copyDecisionBuilder().build();
+    var request =
+        copyAttempt()
+            .transcodeDecision(
+                withRenditions(
+                    copy,
+                    new AudioRendition(1, copy.audioDecision()),
+                    new AudioRendition(2, FLAC_FIVE_POINT_ONE_ENCODE)))
+            .advertisedEnd(Optional.of(Duration.ofSeconds(60)))
+            .build();
+
+    var renditions = mapper.map(request).getDecision().getAudioRenditions();
+
+    assertThat(
+            renditions
+                .getRenditionsByStreamIndexOrThrow(1)
+                .getDecision()
+                .getPadWithSilenceToAdvertisedEnd())
+        .isFalse();
+    assertThat(
+            renditions
+                .getRenditionsByStreamIndexOrThrow(2)
+                .getDecision()
+                .getPadWithSilenceToAdvertisedEnd())
+        .isTrue();
+  }
+
+  // The job's mode names an audio encode exactly when a rendition encodes (#1025), although the
+  // default track's own copy leaves the decision's mode without one.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("modesOfJobsWithAudioRenditions")
+  @DisplayName(
+      "Should name an audio encode in the job's mode exactly when an audio rendition encodes")
+  void shouldNameAnAudioEncodeInTheJobsModeExactlyWhenAnAudioRenditionEncodes(
+      String jobWithRenditions,
+      TranscodeMode videoMode,
+      AudioDecision otherTrack,
+      com.streamarr.transcode.v1.TranscodeMode jobMode) {
+    var decision = attemptIn(videoMode).build().transcodeDecision();
+    var request =
+        attemptIn(videoMode)
+            .transcodeDecision(
+                withRenditions(
+                    decision,
+                    new AudioRendition(1, decision.audioDecision()),
+                    new AudioRendition(2, otherTrack)))
+            .build();
+
+    assertThat(mapper.map(request).getDecision().getMode()).isEqualTo(jobMode);
+  }
+
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  static Stream<Arguments> modesOfJobsWithAudioRenditions() {
+    var copiedTrack = copyDecisionBuilder().build().audioDecision();
+    return Stream.of(
+        Arguments.of(
+            "a copied video beside two copied tracks",
+            TranscodeMode.REMUX,
+            copiedTrack,
+            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_REMUX),
+        Arguments.of(
+            "a copied video beside a copied default track and an encoded track",
+            TranscodeMode.REMUX,
+            FLAC_FIVE_POINT_ONE_ENCODE,
+            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE),
+        Arguments.of(
+            "an encoded video beside two copied tracks",
+            TranscodeMode.VIDEO_TRANSCODE,
+            copiedTrack,
+            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE),
+        Arguments.of(
+            "an encoded video beside a copied default track and an encoded track",
+            TranscodeMode.VIDEO_TRANSCODE,
+            FLAC_FIVE_POINT_ONE_ENCODE,
+            com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE));
+  }
+
+  // The first rendition plays as the default track.
+  private static TranscodeDecision withRenditions(
+      TranscodeDecision decision, AudioRendition... renditions) {
+    return decision.toBuilder()
+        .audioDelivery(
+            SessionAudioDelivery.Renditions.builder()
+                .defaultTrackStreamIndex(renditions[0].streamIndex())
+                .renditions(List.of(renditions))
+                .replacementAudioTrackStreamIndexes(List.of())
+                .build())
+        .build();
+  }
+
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.AudioRendition renditionOf(
+      com.streamarr.transcode.v1.AudioDecision.Builder decision) {
+    return com.streamarr.transcode.v1.AudioRendition.newBuilder().setDecision(decision).build();
   }
 
   private static TranscodeRequest.TranscodeRequestBuilder attemptIn(TranscodeMode mode) {

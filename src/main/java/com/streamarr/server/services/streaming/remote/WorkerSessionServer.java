@@ -279,6 +279,11 @@ public final class WorkerSessionServer
     return workerConnections.videoCopySupportByWorker(sourceNamespaceId);
   }
 
+  public synchronized boolean deliversAudioRenditions(UUID sourceNamespaceId) {
+    requireStarted();
+    return workerConnections.deliversAudioRenditions(sourceNamespaceId);
+  }
+
   public synchronized List<WorkerVerifiedEncoder> encodableVideoEncoders(UUID sourceNamespaceId) {
     requireStarted();
     return workerConnections.encodableVideoEncoders(sourceNamespaceId);

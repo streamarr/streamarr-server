@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.MasteringDisplayColorVolume;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.SubtitleMode;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -80,10 +81,24 @@ final class RemoteVariantJobMapper {
               copy(transcodeDecision, transcodeDecision.videoSource().orElseThrow());
         };
     var projection = decision(transcodeDecision);
-    var audio =
-        projection.getAudio().toBuilder()
-            .setPadWithSilenceToAdvertisedEnd(padsWithSilence(request));
-    return projection.toBuilder().setVideo(video).setAudio(audio).build();
+    var builder = projection.toBuilder().setVideo(video);
+    padAudioDelivery(request, transcodeDecision.audioDelivery(), builder);
+    return builder.build();
+  }
+
+  // Only an encoded rendition pads with silence; a copied track keeps the source's bytes (#1025).
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static void padAudioDelivery(
+      TranscodeRequest request,
+      SessionAudioDelivery delivery,
+      com.streamarr.transcode.v1.TranscodeDecision.Builder builder) {
+    switch (delivery) {
+      case SessionAudioDelivery.Multiplexed _ ->
+          builder.getAudioBuilder().setPadWithSilenceToAdvertisedEnd(padsWithSilence(request));
+      case SessionAudioDelivery.Renditions renditions ->
+          builder.setAudioRenditions(
+              audioRenditions(renditions, request.advertisedEnd().isPresent()));
+    }
   }
 
   // Only an encoded stream can hold its last frame or pad with silence; a copied stream keeps the
@@ -317,12 +332,13 @@ final class RemoteVariantJobMapper {
     plannedCopyOutput(video, decision.plannedVideoOutput());
     plannedEncodeOutput(video, decision);
     var projection =
-        com.streamarr.transcode.v1.TranscodeDecision.newBuilder()
-            .setMode(mode(decision.transcodeMode()))
-            .setVideo(video)
-            .setAudio(audio(decision))
-            // Every HLS variant is fMP4 (ADR 0037); the additive contract keeps the field.
-            .setContainer(ContainerFormat.CONTAINER_FORMAT_FMP4);
+        audioDelivery(
+            decision,
+            com.streamarr.transcode.v1.TranscodeDecision.newBuilder()
+                .setMode(jobMode(decision))
+                .setVideo(video)
+                // Every HLS variant is fMP4 (ADR 0037); the additive contract keeps the field.
+                .setContainer(ContainerFormat.CONTAINER_FORMAT_FMP4));
     var burnedIn = decision.burnedInSubtitle();
     if (burnedIn.isPresent()) {
       return projection.setBurnedInSubtitle(burnedInSubtitle(burnedIn.get())).build();
@@ -338,6 +354,55 @@ final class RemoteVariantJobMapper {
         .setStreamIndex(burnedIn.streamIndex())
         .setFormat(RemoteImageSubtitleFormatMapper.toProto(burnedIn.format()))
         .build();
+  }
+
+  // The job names an audio encode exactly when a rendition encodes (#1025), although the default
+  // track's own copy leaves the decision's mode without one.
+  private static com.streamarr.transcode.v1.TranscodeMode jobMode(TranscodeDecision decision) {
+    return switch (decision.audioDelivery()) {
+      case SessionAudioDelivery.Multiplexed _ -> mode(decision.transcodeMode());
+      case SessionAudioDelivery.Renditions renditions ->
+          mode(
+              TranscodeMode.of(
+                  decision.transcodeMode().copiesVideo(),
+                  renditions.encodesAnyTrack() ? AudioMode.TRANSCODE : AudioMode.COPY));
+    };
+  }
+
+  // The multiplexed audio and the audio renditions are one alternative; a renditions job leaves the
+  // multiplexed audio out (#1025).
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.TranscodeDecision.Builder audioDelivery(
+      TranscodeDecision decision, com.streamarr.transcode.v1.TranscodeDecision.Builder builder) {
+    return switch (decision.audioDelivery()) {
+      case SessionAudioDelivery.Multiplexed _ -> builder.setAudio(audio(decision));
+      case SessionAudioDelivery.Renditions renditions ->
+          builder.setAudioRenditions(audioRenditions(renditions, false));
+    };
+  }
+
+  // A rendition's identity is its track's stream index, which the map's key carries; the job leaves
+  // each rendition decision's own stream index out (#1025).
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.AudioRenditions audioRenditions(
+      SessionAudioDelivery.Renditions renditions, boolean padEncoded) {
+    var builder =
+        com.streamarr.transcode.v1.AudioRenditions.newBuilder()
+            .setDefaultTrackStreamIndex(renditions.defaultTrackStreamIndex());
+    renditions
+        .renditions()
+        .forEach(
+            rendition ->
+                builder.putRenditionsByStreamIndex(
+                    rendition.streamIndex(),
+                    com.streamarr.transcode.v1.AudioRendition.newBuilder()
+                        .setDecision(
+                            audioDecision(rendition.decision())
+                                .setPadWithSilenceToAdvertisedEnd(
+                                    padEncoded
+                                        && rendition.decision().mode() == AudioMode.TRANSCODE))
+                        .build()));
+    return builder.build();
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")

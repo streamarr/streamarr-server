@@ -41,7 +41,7 @@ final class MediaSegmentTimelines {
 
   static Optional<Duration> endOfCopiedAudioSegment(
       MediaProbe probe, TranscodeDecision decision, StreamingProperties properties) {
-    if (decision.audioDecision().mode() != AudioMode.COPY) {
+    if (decision.defaultTrackAudio().mode() != AudioMode.COPY) {
       return Optional.empty();
     }
 

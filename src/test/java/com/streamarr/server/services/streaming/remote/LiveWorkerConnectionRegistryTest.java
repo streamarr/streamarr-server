@@ -26,7 +26,10 @@ import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.AudioDecision;
+import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.AudioMode;
+import com.streamarr.transcode.v1.AudioRendition;
+import com.streamarr.transcode.v1.AudioRenditions;
 import com.streamarr.transcode.v1.BitstreamRewrite;
 import com.streamarr.transcode.v1.CompatibleBase;
 import com.streamarr.transcode.v1.ContentLightLevel;
@@ -691,6 +694,92 @@ class LiveWorkerConnectionRegistryTest {
         .singleElement()
         .isIn(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo));
     assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo)).hasSize(2);
+  }
+
+  // A worker that knows no audio renditions reads a job with renditions as a job without an audio
+  // mode and refuses it (#1025).
+  @Test
+  @DisplayName(
+      "Should dispatch, count and offer a job with audio renditions only on a worker that lists"
+          + " audio renditions")
+  void shouldDispatchCountAndOfferAJobWithAudioRenditionsOnlyOnAWorkerThatListsAudioRenditions() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var listingWorkerId = UUID.randomUUID();
+    var otherResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var listingResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    registry.register(
+        WORKER_ID, registrationListingProbeVersion(WORKER_ID, 7), collecting(otherResponses));
+    var job = renditionsJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO);
+
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision())).isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision())).isEmpty();
+    assertThat(registry.dispatch(job)).isEmpty();
+
+    registry.register(
+        listingWorkerId,
+        registrationListingAudioRenditions(listingWorkerId, 7),
+        collecting(listingResponses));
+
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision()))
+        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision())).hasSize(1);
+    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(otherResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(listingResponses)
+        .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
+        .singleElement()
+        .extracting(response -> response.getStartVariant().getJob())
+        .isEqualTo(job);
+  }
+
+  // The layout rule of the multiplexed audio covers every rendition of a job (ADR 0105).
+  @Test
+  @DisplayName(
+      "Should dispatch a job with audio renditions only to a worker that lists probe version 7"
+          + " when a rendition other than the default track's names a 7.1 layout")
+  void
+      shouldDispatchAJobWithAudioRenditionsOnlyToAProbeVersion7WorkerWhenARenditionNamesA71Layout() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var version7WorkerId = UUID.randomUUID();
+    var version7Responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    registry.register(
+        WORKER_ID, registrationListingAudioRenditions(WORKER_ID, 6), new CancellableObserver());
+    var job = renditionsJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE);
+
+    assertThat(registry.dispatch(job)).isEmpty();
+
+    registry.register(
+        version7WorkerId,
+        registrationListingAudioRenditions(version7WorkerId, 7),
+        collecting(version7Responses));
+
+    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(version7Responses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
+  }
+
+  // A session delivers audio renditions when a connected worker of its source, busy or not, lists
+  // them (ADR 0043).
+  @Test
+  @DisplayName(
+      "Should report that a worker delivers audio renditions only for the source namespace of a"
+          + " connected worker that lists them, even without a free slot")
+  void shouldReportThatAWorkerDeliversAudioRenditionsOnlyForTheSourceOfAWorkerThatListsThem() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var listingWorkerId = UUID.randomUUID();
+    registry.register(
+        WORKER_ID, registrationListingProbeVersion(WORKER_ID, 7), new CancellableObserver());
+
+    assertThat(registry.deliversAudioRenditions(SOURCE_NAMESPACE_ID)).isFalse();
+
+    registry.register(
+        listingWorkerId,
+        registrationListingAudioRenditions(listingWorkerId, 7).toBuilder()
+            .setAvailableSlots(0)
+            .build(),
+        new CancellableObserver());
+
+    assertThat(registry.deliversAudioRenditions(SOURCE_NAMESPACE_ID)).isTrue();
+    assertThat(registry.deliversAudioRenditions(UUID.randomUUID())).isFalse();
   }
 
   // A worker that predates a rewrite ignores the field and would deliver the copy unchanged, so
@@ -2623,6 +2712,13 @@ class LiveWorkerConnectionRegistryTest {
     return registration.build();
   }
 
+  private static WorkerRegistration registrationListingAudioRenditions(
+      UUID workerId, int probeVersion) {
+    var registration = registrationListingProbeVersion(workerId, probeVersion).toBuilder();
+    registration.getCapabilitiesBuilder().addAudioFeatures(AudioFeature.AUDIO_FEATURE_RENDITIONS);
+    return registration.build();
+  }
+
   private static WorkerRegistration registrationSupporting(
       UUID workerId, WorkerCapabilities.Builder copySupport) {
     var registration = registration(workerId, 1).toBuilder();
@@ -2712,6 +2808,36 @@ class LiveWorkerConnectionRegistryTest {
                         .setMode(AudioMode.AUDIO_MODE_TRANSCODE)
                         .setCodec("flac")
                         .setChannelLayout(layout)))
+        .build();
+  }
+
+  // The video and the default track's audio are copied, and the second track is encoded to FLAC.
+  private static VariantJob renditionsJob(AudioChannelLayout encodedLayout) {
+    var copiedTrack =
+        AudioDecision.newBuilder()
+            .setMode(AudioMode.AUDIO_MODE_COPY)
+            .setCodec("flac")
+            .setChannels(2);
+    var encodedTrack =
+        AudioDecision.newBuilder()
+            .setMode(AudioMode.AUDIO_MODE_TRANSCODE)
+            .setCodec("flac")
+            .setChannelLayout(encodedLayout);
+    return variantJob().toBuilder()
+        .setDecision(
+            TranscodeDecision.newBuilder()
+                .setMode(TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE)
+                .setVideo(
+                    VideoDecision.newBuilder()
+                        .setMode(VideoMode.VIDEO_MODE_COPY)
+                        .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264))
+                .setAudioRenditions(
+                    AudioRenditions.newBuilder()
+                        .setDefaultTrackStreamIndex(1)
+                        .putRenditionsByStreamIndex(
+                            1, AudioRendition.newBuilder().setDecision(copiedTrack).build())
+                        .putRenditionsByStreamIndex(
+                            2, AudioRendition.newBuilder().setDecision(encodedTrack).build())))
         .build();
   }
 

@@ -185,10 +185,9 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
     return workerServer.videoCopySupportByWorker(sourceNamespaceId);
   }
 
-  // No worker advertises audio renditions to this server yet (#503).
   @Override
   public boolean deliversAudioRenditions() {
-    return false;
+    return workerServer.deliversAudioRenditions(sourceNamespaceId);
   }
 
   @Override

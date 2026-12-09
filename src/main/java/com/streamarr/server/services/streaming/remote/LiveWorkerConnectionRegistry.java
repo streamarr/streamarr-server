@@ -29,6 +29,7 @@ import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
+import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -648,6 +649,12 @@ final class LiveWorkerConnectionRegistry {
     return connectionsFor(sourceNamespaceId).map(WorkerConnection::videoCopySupport).toList();
   }
 
+  // A session delivers audio renditions when any connected worker of its source lists them, busy or
+  // not (ADR 0043).
+  boolean deliversAudioRenditions(UUID sourceNamespaceId) {
+    return connectionsFor(sourceNamespaceId).anyMatch(WorkerConnection::deliversAudioRenditions);
+  }
+
   List<WorkerVerifiedEncoder> encodableVideoEncoders(UUID sourceNamespaceId) {
     return encodersOfWorkersWithFreeSlot(sourceNamespaceId).toList();
   }
@@ -1123,6 +1130,7 @@ final class LiveWorkerConnectionRegistry {
     private final Set<Integer> videoCopyFeatures;
     // What the worker's burn-in of each image subtitle format adds to every one of its encoders.
     private final Set<VideoEncodeFeature> burnInFeatures;
+    private final Set<Integer> audioFeatures;
     // The worker-verified encoder that counts for each codec family, keyed by family name. A start
     // report that names another backend withdraws the family's entry for this worker session.
     private final Map<String, WorkerVerifiedEncoder> countedEncoders;
@@ -1169,6 +1177,7 @@ final class LiveWorkerConnectionRegistry {
               .flatMap(Optional::stream)
               .map(ImageSubtitleFormat::burnInFeature)
               .collect(Collectors.toUnmodifiableSet());
+      audioFeatures = Set.copyOf(registration.getCapabilities().getAudioFeaturesValueList());
       countedEncoders =
           new ConcurrentHashMap<>(
               byCodecFamily(
@@ -1253,7 +1262,7 @@ final class LiveWorkerConnectionRegistry {
       if (dispatch.isEmpty()
           || terminalFailures.containsKey(fromProto(job.getStreamSessionId()))
           || !canAccessSource(job)
-          || !canEncodeAudioLayout(job.getDecision())
+          || !canDeliverAudio(job.getDecision())
           || !canDeliverVideoAsPlanned(job.getDecision().getVideo())
           || (!copiesVideo(job) && availableSlots() == 0)) {
         return Optional.empty();
@@ -1533,7 +1542,7 @@ final class LiveWorkerConnectionRegistry {
 
     private boolean canEncode(TranscodeDecision decision) {
       return (!encodesVideo(decision) || encoderWritesThePlannedOutput(decision))
-          && canEncodeAudioLayout(decision)
+          && canDeliverAudio(decision)
           && canDeliverVideoAsPlanned(decision.getVideo());
     }
 
@@ -1580,9 +1589,19 @@ final class LiveWorkerConnectionRegistry {
           && videoCopyFeatures.containsAll(RemoteVideoCopyRequirements.features(video));
     }
 
+    // A worker that knows no audio renditions reads a job with renditions as one without an audio
+    // mode and refuses it (#1025).
+    private boolean canDeliverAudio(TranscodeDecision decision) {
+      return (!decision.hasAudioRenditions() || deliversAudioRenditions())
+          && canEncodeAudioLayout(decision);
+    }
+
+    private boolean deliversAudioRenditions() {
+      return audioFeatures.contains(AudioFeature.AUDIO_FEATURE_RENDITIONS_VALUE);
+    }
+
     private boolean canEncodeAudioLayout(TranscodeDecision decision) {
-      return !RemoteAudioChannelLayouts.needsLayoutEncodingWorker(
-              decision.getAudio().getChannelLayout())
+      return !RemoteAudioChannelLayouts.needsLayoutEncodingWorker(decision)
           || probeVersions.stream()
               .anyMatch(
                   version ->
@@ -1643,7 +1662,7 @@ final class LiveWorkerConnectionRegistry {
     private boolean canEncodeOnPinnedEncoder(
         TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
       return runsPinnedEncoderWritingThePlannedOutput(pinnedEncoder, decision)
-          && canEncodeAudioLayout(decision)
+          && canDeliverAudio(decision)
           && canDeliverVideoAsPlanned(decision.getVideo());
     }
 

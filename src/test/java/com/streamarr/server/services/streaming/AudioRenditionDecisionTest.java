@@ -669,6 +669,26 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.encoded(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
   }
 
+  // The default track's rendition is encoded and padded (#511), so the copied track's early end
+  // does not end the stream session.
+  @Test
+  @DisplayName(
+      "Should end the session at the video's end when its copied default track ends a segment or"
+          + " more before it")
+  void shouldEndTheSessionAtTheVideosEndWhenItsCopiedDefaultTrackEndsASegmentOrMoreBeforeIt() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(session.getMediaEnd()).isEqualTo(MEDIA_END);
+  }
+
   @Test
   @DisplayName(
       "Should list a track as a replacement audio track when it ends a segment or more after both"
