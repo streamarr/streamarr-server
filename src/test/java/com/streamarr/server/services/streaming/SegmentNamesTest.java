@@ -33,6 +33,20 @@ class SegmentNamesTest {
         .isEqualTo("720p/segment3.m4s");
   }
 
+  // Every job of a stream session names a track by its source stream index (#1025).
+  @Test
+  @DisplayName(
+      "Should store an audio rendition's segment under its stream index in the variant's naming"
+          + " scheme when the segment belongs to a rendition")
+  void shouldStoreARenditionsSegmentUnderItsStreamIndexWhenTheSegmentBelongsToARendition() {
+    var mediaSegment = SegmentNames.storedAudioRenditionSegmentName(2, "segment3.m4s");
+
+    assertThat(SegmentNames.storedAudioRenditionSegmentName(2, "init.mp4"))
+        .isEqualTo("audio/2/init.mp4");
+    assertThat(mediaSegment).isEqualTo("audio/2/segment3.m4s");
+    assertThat(SegmentNames.indexOf(mediaSegment)).hasValue(3);
+  }
+
   @Test
   @DisplayName("Should parse the timeline index when the name is a canonical media segment")
   void shouldParseTimelineIndexWhenNameIsCanonicalMediaSegment() {

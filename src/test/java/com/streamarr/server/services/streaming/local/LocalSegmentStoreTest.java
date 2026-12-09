@@ -633,6 +633,21 @@ class LocalSegmentStoreTest {
         .isEqualTo(segmentData);
   }
 
+  @Test
+  @DisplayName(
+      "Should store an audio rendition's segment in folders named by its stream index when the"
+          + " segment is published")
+  void shouldStoreARenditionsSegmentInFoldersNamedByItsStreamIndexWhenTheSegmentIsPublished() {
+    var sessionId = UUID.randomUUID();
+    var segmentData = "moof mdat of the 5.1 track".getBytes();
+
+    store.storeSegment(sessionId, "audio/2/segment0.m4s", segmentData);
+
+    assertThat(sessionFolder(sessionId).resolve("audio").resolve("2").resolve("segment0.m4s"))
+        .isRegularFile()
+        .hasBinaryContent(segmentData);
+  }
+
   // The folder layout on disk is a fixed contract: the start's leftover cleanup reads it.
   private Path sessionFolder(UUID sessionId) {
     return tempDir.resolve(sessionId.toString());

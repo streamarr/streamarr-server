@@ -20,6 +20,7 @@ import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -960,6 +961,12 @@ final class LiveWorkerConnectionRegistry {
       return;
     }
 
+    // A rendition's segment is no output of the variant, so it reports no progress of the
+    // variant and wakes no held request (#1025).
+    if (metadata.hasAudioRenditionSegment()) {
+      return;
+    }
+
     publishProgress(
         metadata.getStreamSessionId(), metadata.getJobAttemptId(), metadata.getVariantLabel());
   }
@@ -1093,6 +1100,11 @@ final class LiveWorkerConnectionRegistry {
     }
 
     var outcome = connection.publishIfStillAuthorized(metadata, publish);
+    if (metadata.hasAudioRenditionSegment()) {
+      announceRenditionSegmentStored(outcome, metadata);
+      return outcome;
+    }
+
     // Credited before the wake, so that a woken request finds the segment counted as the job
     // attempt's output.
     outcome
@@ -1117,6 +1129,34 @@ final class LiveWorkerConnectionRegistry {
                         SegmentNames.storedSegmentName(
                             metadata.getVariantLabel(), metadata.getSegmentName()))));
     return outcome;
+  }
+
+  // A rendition's segment is no output of the variant, so it wakes no held request and credits
+  // no production speed; it only announces that this job attempt stored it (#1025).
+  private void announceRenditionSegmentStored(
+      Optional<SegmentPublication> outcome, SegmentUploadMetadata metadata) {
+    outcome
+        .filter(SegmentPublication.PUBLISHED::equals)
+        .ifPresent(
+            _ ->
+                eventPublisher.publishEvent(
+                    AudioRenditionSegmentStoredEvent.builder()
+                        .streamSessionId(fromProto(metadata.getStreamSessionId()))
+                        .jobAttemptId(fromProto(metadata.getJobAttemptId()))
+                        .streamIndex(metadata.getAudioRenditionSegment().getStreamIndex())
+                        .segmentName(metadata.getSegmentName())
+                        .build()));
+  }
+
+  // The store keeps a rendition's segment under its stream index and a variant's under the
+  // variant's label (#1025).
+  static String storedSegmentName(SegmentUploadMetadata metadata) {
+    if (metadata.hasAudioRenditionSegment()) {
+      return SegmentNames.storedAudioRenditionSegmentName(
+          metadata.getAudioRenditionSegment().getStreamIndex(), metadata.getSegmentName());
+    }
+
+    return SegmentNames.storedSegmentName(metadata.getVariantLabel(), metadata.getSegmentName());
   }
 
   private final class WorkerConnection implements WorkerCapacityMeters.Session {
@@ -1992,9 +2032,28 @@ final class LiveWorkerConnectionRegistry {
       if (job == null) {
         return false;
       }
+
+      return jobMatchesUpload(job, metadata) && namesNoStreamOrOneOfTheJobs(job, metadata);
+    }
+
+    private boolean jobMatchesUpload(VariantJob job, SegmentUploadMetadata metadata) {
       return job.getStreamSessionId().equals(metadata.getStreamSessionId())
           && job.getJobId().equals(metadata.getJobId())
           && job.getVariant().getVariantLabel().equals(metadata.getVariantLabel());
+    }
+
+    // A named stream must be one of the job's audio renditions (#1025). An upload naming none is
+    // a variant's, or a rendition's that the metadata check refuses as invalid.
+    private static boolean namesNoStreamOrOneOfTheJobs(
+        VariantJob job, SegmentUploadMetadata metadata) {
+      var rendition = metadata.getAudioRenditionSegment();
+      if (!rendition.hasStreamIndex()) {
+        return true;
+      }
+
+      return job.getDecision()
+          .getAudioRenditions()
+          .containsRenditionsByStreamIndex(rendition.getStreamIndex());
     }
 
     private synchronized Optional<SegmentPublication> publishIfStillAuthorized(
@@ -2110,11 +2169,11 @@ final class LiveWorkerConnectionRegistry {
       var stopped = tryStop(jobAttemptId);
       initializationSegmentMismatches.increment();
       log.warn(
-          "Refused the initialization segment of job attempt {} for stream session {} variant {}"
-              + " because it differs from the one stored for the variant; attempt stopped: {}",
+          "Refused the initialization segment of job attempt {} for stream session {} because"
+              + " it differs from the one stored for {}; attempt stopped: {}",
           jobAttemptId,
           fromProto(metadata.getStreamSessionId()),
-          metadata.getVariantLabel(),
+          storedSegmentName(metadata),
           stopped);
     }
 

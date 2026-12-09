@@ -105,13 +105,24 @@ public class LocalSegmentStore implements SegmentStore {
 
     @Override
     public SegmentPublication publish() {
-      getOutputDirectory();
+      var sessionDir = getOutputDirectory();
       var segmentPath = resolveSegmentPath();
       try {
-        createOrReuseFolder(segmentPath.getParent());
+        createFoldersFrom(sessionDir, segmentPath.getParent());
         return publishOnce(segmentPath);
       } catch (IOException e) {
         throw new UncheckedIOException("Failed to store segment: " + segmentName, e);
+      }
+    }
+
+    // A rendition's segment sits two folders below the session directory, so each folder down
+    // to the segment's parent is created one level at a time: a soft link that replaced one of
+    // them is refused instead of written through.
+    private static void createFoldersFrom(Path sessionDir, Path parent) throws IOException {
+      var folder = sessionDir;
+      for (var name : sessionDir.relativize(parent)) {
+        folder = folder.resolve(name);
+        createOrReuseFolder(folder);
       }
     }
 
