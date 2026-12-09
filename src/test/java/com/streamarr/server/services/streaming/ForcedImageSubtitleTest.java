@@ -13,7 +13,9 @@ import static com.streamarr.server.services.streaming.ImageSubtitleSessions.file
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.libx264;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.subtitleTrack;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
@@ -26,7 +28,10 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
@@ -59,6 +64,13 @@ class ForcedImageSubtitleTest {
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(90);
   private static final BurnedInSubtitle PGS_AT_INDEX_2 =
       new BurnedInSubtitle(2, ImageSubtitleFormat.PGS);
+  private static final BurnedInSubtitle PGS_AT_INDEX_3 =
+      new BurnedInSubtitle(3, ImageSubtitleFormat.PGS);
+  private static final int ENGLISH_AUDIO = 0;
+  private static final int FRENCH_AUDIO = 1;
+  private static final AudioTrackSwitchRejection REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT =
+      new AudioTrackSwitchRejection.StreamSessionRefused(
+          new CreateStreamSessionRejection.NoEligibleVideoFormat());
 
   private StreamSessionSubtitles stored = StreamSessionSubtitles.none();
   private LanguagePreference preference = noLanguagePreferenceBuilder().build();
@@ -316,6 +328,303 @@ class ForcedImageSubtitleTest {
     assertThat(readySession(text).getStartingSubtitleRendition()).contains(english);
   }
 
+  @Test
+  @DisplayName(
+      "Should replace the stream session at the viewer's position when an audio change brings a"
+          + " forced image track")
+  void shouldReplaceTheStreamSessionAtTheViewersPositionWhenAnAudioChangeBringsAForcedTrack() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+
+    var switched = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    var replacement = readySession(switched);
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(replacement.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+    assertThat(switched.decisions())
+        .extracting(PlaybackDecision::formatAttempt, PlaybackDecision::streamSessionId)
+        .containsExactly(
+            tuple(1, readySession(copy).getSessionId()), tuple(2, replacement.getSessionId()));
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video again when an audio change leaves no forced image track to burn in")
+  void shouldCopyTheVideoAgainWhenAnAudioChangeLeavesNoForcedImageTrackToBurnIn() {
+    preference = noLanguagePreferenceBuilder().audioLanguages(List.of(Language.FR)).build();
+    var forcedTrack = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+
+    var switched = accepted(playback.switchAudioTrack(changingAudioTo(forcedTrack, ENGLISH_AUDIO)));
+
+    var replacement = readySession(switched);
+    assertThat(readySession(forcedTrack).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_3);
+    assertCopiesWithoutABurnedInTrack(replacement);
+    assertThat(replacement.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
+    assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+  }
+
+  // One job slot holds one encode, so the encode that plays ends before its replacement starts.
+  @Test
+  @DisplayName(
+      "Should burn in the next forced track when an audio change alters it while the only job slot"
+          + " encodes the earlier one")
+  void shouldBurnInTheNextForcedTrackWhenAnAudioChangeAltersItWhileTheOnlyJobSlotEncodes() {
+    rig.transcodeExecutor().limitJobSlots(1);
+    var english =
+        start(
+            englishAndFrenchWith(
+                forced("hdmv_pgs_subtitle", "eng"), forced("hdmv_pgs_subtitle", "fra")));
+
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(english, FRENCH_AUDIO)));
+
+    assertThat(readySession(french).getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
+    assertThat(readySession(french).getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
+  }
+
+  // Original that reaches an encode plays it in Auto (ADR 0052), and the change says why.
+  @Test
+  @DisplayName(
+      "Should play Auto with the audio track switched when an audio change in Original starts an"
+          + " encode")
+  void shouldPlayAutoWithTheAudioTrackSwitchedWhenAnAudioChangeInOriginalStartsAnEncode() {
+    var copy =
+        start(
+            englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra"))
+                .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL)));
+
+    var switched = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    assertThat(readySession(copy).getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_3);
+    assertThat(switched.requestedChoice()).isEqualTo(VideoQuality.ORIGINAL);
+    assertThat(switched.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(switched.formatChange()).contains(PlaybackFormatChange.AUDIO_TRACK_SWITCHED);
+  }
+
+  @Test
+  @DisplayName("Should name no format change when an audio change in Auto starts an encode")
+  void shouldNameNoFormatChangeWhenAnAudioChangeInAutoStartsAnEncode() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+
+    var switched = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_3);
+    assertThat(switched.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(switched.formatChange()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("audioChangesThatLeaveTheBurnedInTrackAsItIs")
+  @DisplayName(
+      "Should keep the stream session when an audio change leaves the burned-in track as it is")
+  void shouldKeepTheStreamSessionWhenAnAudioChangeLeavesTheBurnedInTrackAsItIs(
+      String name, SubtitlePreferenceMode mode, StreamInfo.StreamInfoBuilder track, int audio) {
+    preference = noLanguagePreferenceBuilder().subtitleMode(mode).build();
+    var playing = start(englishAndFrenchWith(track));
+    var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var kept = accepted(playback.switchAudioTrack(changingAudioTo(playing, audio)));
+
+    assertThat(kept.currentFormatAttempt()).isEqualTo(playing.currentFormatAttempt());
+    assertThat(kept.decisions()).isEqualTo(playing.decisions());
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
+  }
+
+  private static Stream<Arguments> audioChangesThatLeaveTheBurnedInTrackAsItIs() {
+    return Stream.of(
+        Arguments.of(
+            "no forced image track in either audio's language",
+            SubtitlePreferenceMode.FORCED,
+            forced("hdmv_pgs_subtitle", "deu"),
+            FRENCH_AUDIO),
+        Arguments.of(
+            "a forced image track in the chosen audio's language under OFF",
+            SubtitlePreferenceMode.OFF,
+            forced("hdmv_pgs_subtitle", "fra"),
+            FRENCH_AUDIO),
+        Arguments.of(
+            "the audio track that plays",
+            SubtitlePreferenceMode.FORCED,
+            forced("hdmv_pgs_subtitle", "fra"),
+            ENGLISH_AUDIO));
+  }
+
+  // The player switched to the served rendition itself, so a forced track burned in beside it
+  // would show two subtitles at once.
+  @Test
+  @DisplayName(
+      "Should keep showing the served text track without a forced track when the viewer changes"
+          + " to French audio")
+  void shouldKeepShowingTheServedTextTrackWithoutAForcedTrackWhenTheViewerChangesToFrenchAudio() {
+    var english = storeEnglishTextTrackAt(0);
+    var copy = start(englishAndFrenchWith(subtitleTrack("subrip"), forced("dvd_subtitle", "fra")));
+    var text = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+    var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(text, FRENCH_AUDIO)));
+
+    assertThat(text.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertThat(french.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertCopiesWithoutABurnedInTrack(readySession(french));
+    assertThat(readySession(french).getSubtitles().renditions()).containsExactly(english);
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the chosen English forced track burned in when the viewer changes to French"
+          + " audio")
+  void shouldKeepTheChosenEnglishForcedTrackBurnedInWhenTheViewerChangesToFrenchAudio() {
+    var english =
+        start(
+            englishAndFrenchWith(
+                forced("hdmv_pgs_subtitle", "eng"), forced("hdmv_pgs_subtitle", "fra")));
+    var chosen = accepted(switcher.switchSubtitleTrack(switchingTo(english, 0)));
+    var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(chosen, FRENCH_AUDIO)));
+
+    assertThat(chosen.currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
+    assertThat(french.currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
+    assertThat(readySession(french).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_3);
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
+  }
+
+  // The stream session plays on after the audio change, so turning subtitles off reads the forced
+  // track of the chosen audio, not of the audio that the stream session started with.
+  @Test
+  @DisplayName(
+      "Should burn in the forced track of the chosen audio when the viewer turns subtitles off"
+          + " after an audio change kept the stream session")
+  void
+      shouldBurnInTheForcedTrackOfTheChosenAudioWhenTheViewerTurnsSubtitlesOffAfterAnAudioChange() {
+    var english =
+        start(
+            englishAndFrenchWith(
+                forced("hdmv_pgs_subtitle", "eng"), forced("hdmv_pgs_subtitle", "fra")));
+    var chosen = accepted(switcher.switchSubtitleTrack(switchingTo(english, 0)));
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(chosen, FRENCH_AUDIO)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(french)));
+
+    var replacement = readySession(off);
+    assertThat(french.currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
+    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
+    assertThat(replacement.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
+  }
+
+  // A later format attempt plays the audio track that the player plays, so the forced track that
+  // it burns in is the one in that track's language.
+  @Test
+  @DisplayName(
+      "Should play the chosen audio track in the next format attempt when an audio change kept the"
+          + " stream session")
+  void shouldPlayTheChosenAudioTrackInTheNextFormatAttemptWhenAnAudioChangeKeptTheSession() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "deu")));
+    var kept = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    var recovered =
+        playback
+            .reportFormatFailure(
+                ReportPlaybackFormatFailureCommand.builder()
+                    .playbackSessionId(kept.playbackSessionId())
+                    .streamSessionId(readySession(kept).getSessionId())
+                    .identity(viewer)
+                    .reason(PlaybackFormatFailure.DECODE_ERROR)
+                    .build())
+            .orElseThrow();
+
+    assertThat(kept.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertThat(readySession(recovered).getSessionId())
+        .isNotEqualTo(readySession(kept).getSessionId());
+    assertThat(readySession(recovered).getMediaProbe().sessionAudioTrackPosition())
+        .hasValue(FRENCH_AUDIO);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the audio change and play the copy on when no worker burns in the forced"
+          + " track of the chosen audio")
+  void shouldRefuseTheAudioChangeAndPlayTheCopyOnWhenNoWorkerBurnsInTheChosenAudiosForcedTrack() {
+    acceptOnlyPgsBurnIn();
+    var copy = start(englishAndFrenchWith(forced("dvd_subtitle", "fra")));
+
+    var outcome = playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
+    assertThat(current(copy).currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(copy));
+  }
+
+  // The encode that played made room for the replacement, so the earlier audio track's stream
+  // session starts again at the viewer's position.
+  @Test
+  @DisplayName(
+      "Should burn in the earlier forced track again when no worker burns in the forced track of"
+          + " the chosen audio")
+  void shouldBurnInTheEarlierForcedTrackAgainWhenNoWorkerBurnsInTheForcedTrackOfTheChosenAudio() {
+    acceptOnlyPgsBurnIn();
+    var english =
+        start(
+            englishAndFrenchWith(
+                forced("hdmv_pgs_subtitle", "eng"), forced("dvd_subtitle", "fra")));
+
+    var outcome = playback.switchAudioTrack(changingAudioTo(english, FRENCH_AUDIO));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
+    var restarted = readySession(current(english));
+    assertThat(restarted.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(restarted.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(restarted.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
+    assertThat(restarted.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(current(english).formatAttemptCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should refuse the audio change when the viewer's position is negative")
+  void shouldRefuseTheAudioChangeWhenTheViewersPositionIsNegative() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+
+    var outcome =
+        playback.switchAudioTrack(
+            audioChange(copy)
+                .audioTrackPosition(FRENCH_AUDIO)
+                .position(Duration.ofMillis(-1))
+                .build());
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(
+            new AudioTrackSwitchRejection.StreamSessionRefused(
+                new CreateStreamSessionRejection.StartPositionOutOfRange()));
+    assertThat(current(copy).currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the current stream session when the audio change names one that no longer"
+          + " plays")
+  void shouldKeepTheCurrentStreamSessionWhenTheAudioChangeNamesOneThatNoLongerPlays() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    var late = accepted(playback.switchAudioTrack(changingAudioTo(copy, ENGLISH_AUDIO)));
+
+    assertThat(late.currentFormatAttempt()).isEqualTo(french.currentFormatAttempt());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
+  }
+
   private void preferOnlyTheModeOff() {
     preference =
         noLanguagePreferenceBuilder()
@@ -355,6 +664,36 @@ class ForcedImageSubtitleTest {
                 .options(request.options().build())
                 .capabilityDeclaration(request.declaration())
                 .build()));
+  }
+
+  private PlaybackSessionSnapshot current(PlaybackSessionSnapshot snapshot) {
+    return playback
+        .access(
+            PlaybackSessionRequest.builder()
+                .playbackSessionId(snapshot.playbackSessionId())
+                .identity(viewer)
+                .build())
+        .orElseThrow();
+  }
+
+  private void acceptOnlyPgsBurnIn() {
+    rig.transcodeExecutor()
+        .setTargetEncoders(
+            ExecutionTargetId.LOCAL, List.of(libx264(Set.of(VideoEncodeFeature.BURN_IN_PGS))));
+  }
+
+  private SwitchPlaybackAudioTrackCommand changingAudioTo(
+      PlaybackSessionSnapshot snapshot, int audioTrackPosition) {
+    return audioChange(snapshot).audioTrackPosition(audioTrackPosition).build();
+  }
+
+  private SwitchPlaybackAudioTrackCommand.SwitchPlaybackAudioTrackCommandBuilder audioChange(
+      PlaybackSessionSnapshot snapshot) {
+    return SwitchPlaybackAudioTrackCommand.builder()
+        .playbackSessionId(snapshot.playbackSessionId())
+        .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+        .identity(viewer)
+        .position(VIEWER_POSITION);
   }
 
   private SwitchPlaybackSubtitleTrackCommand switchingTo(

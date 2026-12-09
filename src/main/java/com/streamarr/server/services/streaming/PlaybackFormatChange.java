@@ -17,8 +17,8 @@ public enum PlaybackFormatChange {
    */
   DOLBY_VISION_STRIPPED,
   /**
-   * The viewer switched audio tracks during direct play, and the server rules out the HLS copy, so
-   * an encode plays.
+   * The viewer switched audio tracks in Original, and the stream session for the chosen track
+   * encodes, so it plays in Auto (ADR 0052).
    */
   AUDIO_TRACK_SWITCHED,
   /**

@@ -2856,8 +2856,7 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands).hasSize(1);
   }
 
-  // Only direct play moves for an audio switch. A second switch names the retired direct-play
-  // stream session, so it starts nothing.
+  // A second switch names the retired direct-play stream session, so it starts nothing.
   @Test
   @DisplayName(
       "Should start one HLS format attempt when the viewer switches twice during direct play")
@@ -2915,8 +2914,9 @@ class PlaybackSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should leave an HLS format attempt as it is when the viewer switches audio tracks")
-  void shouldLeaveAnHlsFormatAttemptAsItIsWhenTheViewerSwitchesAudioTracks() {
+  @DisplayName(
+      "Should leave an HLS format attempt as it is when an audio switch changes no burned-in track")
+  void shouldLeaveAnHlsFormatAttemptAsItIsWhenAnAudioSwitchChangesNoBurnedInTrack() {
     streams.sourceProbe = probeWithTwoAudioTracks();
     var command = startCommand().build();
     var hls = accepted(service.start(command));

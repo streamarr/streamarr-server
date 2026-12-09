@@ -209,6 +209,7 @@ class StreamingResolverTest {
   private static final String AUDIO_SWITCH_ERROR = "data.switchPlaybackAudioTrack.userErrors[0]";
   private static final String TO_THE_SECOND_TRACK = "audioTrackPosition: 1, positionSeconds: 12";
   private static final String SUBTITLE_SWITCH = "data.switchPlaybackSubtitleTrack";
+  private static final String AUDIO_SWITCH = "data.switchPlaybackAudioTrack";
   private static final String SUBTITLE_SWITCH_ERROR = SUBTITLE_SWITCH + ".userErrors[0]";
   private static final String READ_PLAYBACK = "data.playbackSession";
 
@@ -1609,6 +1610,67 @@ class StreamingResolverTest {
         .isEqualTo("PlaybackSessionClosedError");
   }
 
+  // ADR 0097: the forced image track in the chosen audio's language takes the place of none.
+  @Test
+  @DisplayName(
+      "Should replace the stream session at the viewer's position when an HLS audio change brings a"
+          + " forced image track")
+  void shouldReplaceTheStreamSessionAtTheViewersPositionWhenAnHlsAudioChangeBringsAForcedTrack() {
+    var created = startPlaybackOf(hlsSessionWithAForcedTrackInTheSecondAudiosLanguage().build());
+    STUB_SERVICE.setNextResult(hlsSessionWithAForcedTrackInTheSecondAudiosLanguage().build());
+
+    var switched =
+        switchAudioTrack(
+            created.playbackSessionId(),
+            created.streamSessionId(),
+            "audioTrackPosition: 1, positionSeconds: 90.5");
+
+    assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
+    assertThat(
+            switched.read(
+                SWITCHED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class))
+        .isNotEqualTo(created.streamSessionId());
+    assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(90_500));
+  }
+
+  @Test
+  @DisplayName(
+      "Should return a typed input error when the viewer's position in an audio switch is negative")
+  void shouldReturnATypedInputErrorWhenTheViewersPositionInAnAudioSwitchIsNegative() {
+    var created = startPlaybackOf(hlsSessionWithAForcedTrackInTheSecondAudiosLanguage().build());
+
+    var switched =
+        switchAudioTrack(
+            created.playbackSessionId(),
+            created.streamSessionId(),
+            "audioTrackPosition: 1, positionSeconds: -0.5");
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH + ".userErrors[0].__typename", String.class))
+        .isEqualTo("StartPositionOutOfRangeError");
+    List<String> inputPath = switched.read(AUDIO_SWITCH + ".userErrors[0].inputPath");
+    assertThat(inputPath).containsExactly("positionSeconds");
+  }
+
+  // English, the session's audio track, at index 1, French at index 2, and a forced French PGS
+  // track at index 3.
+  private StreamSession.StreamSessionBuilder hlsSessionWithAForcedTrackInTheSecondAudiosLanguage() {
+    var session = buildSession(UUID.randomUUID());
+    var probe =
+        session.getMediaProbe().toBuilder()
+            .streams(
+                List.of(
+                    audioStreamBuilder("aac").index(1).language(Optional.of("eng")).build(),
+                    audioStreamBuilder("aac").index(2).language(Optional.of("fra")).build(),
+                    subtitleStream("hdmv_pgs_subtitle")
+                        .language(Optional.of("fra"))
+                        .isForced(true)
+                        .index(3)
+                        .build()))
+            .build();
+    return sessionBuilderLike(session).mediaProbe(probe);
+  }
+
   @Test
   @DisplayName(
       "Should replace the stream session at the viewer's position when the viewer switches"
@@ -2012,7 +2074,10 @@ class StreamingResolverTest {
           ) {
             playbackSession {
               id playbackChoice formatChange
-              currentFormatAttempt { __typename }
+              currentFormatAttempt {
+                __typename
+                ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+              }
             }
             userErrors { __typename ... on InputMutationError { inputPath } }
           }
