@@ -27,6 +27,7 @@ import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedE
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
@@ -366,7 +367,8 @@ class SubtitleExtractionQueueTest {
                 extractions,
                 new SubtitleDocumentStore(
                     new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
-                    new FakeServerSettingsRepository())))
+                    new FakeServerSettingsRepository()),
+                new SimpleMeterRegistry()))
         .requests(requests)
         .build();
   }

@@ -124,7 +124,8 @@ class TextSubtitleRenditionsTest {
             new FakeServerSettingsRepository());
     streaming =
         streaming(
-            new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents)));
+            new StoredSubtitleRenditions(
+                new SubtitleExtractionReader(extractions, documents, new SimpleMeterRegistry())));
     segments = new SubtitleSegments(documents, PROPERTIES);
   }
 
@@ -366,7 +367,9 @@ class TextSubtitleRenditionsTest {
   void shouldListNoSubtitleRenditionWhenTheProbeHasNoSourceSnapshot() {
     var file = probedFileWith(subtitle("eng"));
     storeExtraction(file, extracted(0));
-    var source = new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents));
+    var source =
+        new StoredSubtitleRenditions(
+            new SubtitleExtractionReader(extractions, documents, new SimpleMeterRegistry()));
 
     var subtitles = source.subtitlesOf(file.getId(), defaultProbeBuilder().build());
 
@@ -378,7 +381,9 @@ class TextSubtitleRenditionsTest {
   void shouldFailWhenTheProbeLacksAStreamThatTheStoredExtractionRead() {
     var file = probedFileWith(subtitle("eng"));
     storeExtraction(file, extracted(0));
-    var source = new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents));
+    var source =
+        new StoredSubtitleRenditions(
+            new SubtitleExtractionReader(extractions, documents, new SimpleMeterRegistry()));
     var mediaFileId = file.getId();
     var probeWithoutTheStream = defaultProbeBuilder().sourceSnapshot(Optional.of(SNAPSHOT)).build();
 

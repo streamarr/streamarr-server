@@ -20,8 +20,10 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -46,6 +48,7 @@ class SubtitleExtractionRequesterTest {
   private final FakeSubtitleExtractionScheduler scheduler = new FakeSubtitleExtractionScheduler();
   private final SubtitleExtractionInputsReader inputs =
       new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes));
+  private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
   @TempDir private Path storagePath;
   private SubtitleDocumentStore store;
   private SubtitleExtractionRequester requester;
@@ -54,12 +57,12 @@ class SubtitleExtractionRequesterTest {
   void setUp() {
     store =
         new SubtitleDocumentStore(
-            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
-            new FakeServerSettingsRepository());
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)), serverSettings);
     requester =
         SubtitleExtractionRequester.builder()
             .inputs(inputs)
-            .extractions(new SubtitleExtractionReader(extractions, store))
+            .extractions(
+                new SubtitleExtractionReader(extractions, store, new SimpleMeterRegistry()))
             .requests(scheduler)
             .build();
   }
@@ -146,6 +149,29 @@ class SubtitleExtractionRequesterTest {
 
     assertThat(needed).isFalse();
     assertThat(scheduler.scheduledFor(mediaFileId)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule nothing and keep the stored extraction when the store cannot check its"
+          + " files")
+  void shouldScheduleNothingAndKeepTheStoredExtractionWhenTheStoreCannotCheckItsFiles()
+      throws IOException {
+    storeOutcomeWithASubRipStream();
+    var extraction = extractionOfTheCurrentInputs();
+    assertThat(extractions.publish(extraction)).isTrue();
+    var mediaFileFolder =
+        Files.createDirectories(storagePath.resolve(serverSettings.databaseId().toString()))
+            .resolve(mediaFileId.toString());
+    Files.createSymbolicLink(mediaFileFolder, mediaFileFolder.getFileName());
+
+    var needed =
+        requester.requestIfNeeded(
+            mediaFileId, FILEPATH_URI, SubtitleExtractionPriority.STREAM_SESSION);
+
+    assertThat(needed).isFalse();
+    assertThat(scheduler.scheduledFor(mediaFileId)).isEmpty();
+    assertThat(extractions.findCurrent(mediaFileId, SNAPSHOT)).contains(extraction);
   }
 
   @Test
