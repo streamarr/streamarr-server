@@ -8,7 +8,7 @@ import com.google.protobuf.ByteString;
  */
 final class WebVttHead {
 
-  private static final ByteString BYTE_ORDER_MARK = ByteString.copyFromUtf8("﻿");
+  private static final ByteString BYTE_ORDER_MARK = ByteString.copyFromUtf8("\uFEFF");
   private static final ByteString SIGNATURE = ByteString.copyFromUtf8("WEBVTT");
   private static final int LENGTH_BYTES = BYTE_ORDER_MARK.size() + SIGNATURE.size() + 1;
 
