@@ -75,7 +75,7 @@ class ImageSubtitleBurnInTest {
           + " stream copy of the video")
   void shouldPlanAnEncodeWithTheSelectedImageTrackBurnedInWhenTheClientCouldPlayAStreamCopy(
       String codec, ImageSubtitleFormat format) {
-    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackPosition(first()));
+    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.Encode.class);
@@ -97,7 +97,7 @@ class ImageSubtitleBurnInTest {
   @ValueSource(strings = {"subrip", "ass", "ssa", "webvtt", "mov_text"})
   @DisplayName("Should copy the video and burn in nothing when the viewer selects a text track")
   void shouldCopyTheVideoAndBurnInNothingWhenTheViewerSelectsATextTrack(String codec) {
-    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackPosition(first()));
+    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.StreamCopy.class);
@@ -113,7 +113,7 @@ class ImageSubtitleBurnInTest {
     var session =
         rig.createSession(
             directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle"))
-                .subtitleTrackPosition(first()));
+                .subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
@@ -142,7 +142,7 @@ class ImageSubtitleBurnInTest {
                     subtitleTrack("subrip"),
                     subtitleTrack("hdmv_pgs_subtitle"),
                     subtitleTrack("dvd_subtitle"))
-                .subtitleTrackPosition(OptionalInt.of(2)));
+                .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(2)));
 
     assertThat(session.getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.VOBSUB));
@@ -155,7 +155,7 @@ class ImageSubtitleBurnInTest {
   void shouldSendEveryVariantsJobTheSameBurnedInTrackWhenTheLadderHoldsSeveralVariants() {
     var session =
         rig.createSession(
-            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
     var variants = session.getVariants().stream().map(QualityVariant::label).toList();
 
     variants.stream().skip(1).forEach(variant -> rig.requestVariant(session, variant));
@@ -189,7 +189,7 @@ class ImageSubtitleBurnInTest {
                     english("ac3", SURROUND),
                     subtitleTrack("hdmv_pgs_subtitle"))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6)))
-                .subtitleTrackPosition(first()));
+                .subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(session.getMediaProbe().audioStreams().getFirst().codec()).contains("ac3");
@@ -247,7 +247,7 @@ class ImageSubtitleBurnInTest {
     var refusal =
         rejectionOf(
             rig.requestSession(
-                fileWith(subtitleTrack("dvd_subtitle")).subtitleTrackPosition(first())));
+                fileWith(subtitleTrack("dvd_subtitle")).subtitleTrackChoice(first())));
 
     assertThat(refusal).isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
     assertThat(rig.transcodeExecutor().getStartedRequests()).isEmpty();
@@ -269,7 +269,7 @@ class ImageSubtitleBurnInTest {
     var refusal =
         rejectionOf(
             rig.requestSession(
-                fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first())));
+                fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first())));
 
     assertThat(refusal)
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
@@ -289,7 +289,7 @@ class ImageSubtitleBurnInTest {
 
     var session =
         rig.createSession(
-            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
 
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
     assertThat(
@@ -313,7 +313,7 @@ class ImageSubtitleBurnInTest {
 
     var session =
         rig.createSession(
-            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
 
     assertThat(plannedEncode(session).bitDepth()).isEqualTo(10);
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
@@ -329,7 +329,7 @@ class ImageSubtitleBurnInTest {
 
     var session =
         rig.createSession(
-            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
 
     assertThat(plannedEncode(session).bitDepth()).isEqualTo(8);
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
@@ -377,8 +377,8 @@ class ImageSubtitleBurnInTest {
     return (PlannedVideoOutput.Encode) planned;
   }
 
-  private static OptionalInt first() {
-    return OptionalInt.of(0);
+  private static SubtitleTrackChoice first() {
+    return new SubtitleTrackChoice.AtPosition(0);
   }
 
   // The same tracks beside 10-bit SDR HEVC video, for a client that plays 10-bit AV1 and no HEVC,
@@ -412,7 +412,7 @@ class ImageSubtitleBurnInTest {
   private static SessionRequest.SessionRequestBuilder softwareOnlyEncodeOf(
       StreamInfo.StreamInfoBuilder subtitleTrack) {
     return fileWith(subtitleTrack)
-        .subtitleTrackPosition(first())
+        .subtitleTrackChoice(first())
         .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareEncodeCodecFamily(Optional.of("h264"));
   }

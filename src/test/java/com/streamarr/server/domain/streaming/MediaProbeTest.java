@@ -148,9 +148,21 @@ class MediaProbeTest {
     var vobSub = subtitle("dvd_subtitle", "fra").index(5).isDefault(true).isForced(true).build();
     var probe = probe(vobSub, audioStreamBuilder("aac").index(3).build(), pgs, text);
 
-    assertThat(
-            List.of(probe.subtitleTrackAt(0), probe.subtitleTrackAt(1), probe.subtitleTrackAt(2)))
+    assertThat(Stream.of(0, 1, 2).map(probe::subtitleTrackAt).flatMap(Optional::stream).toList())
         .containsExactly(text, pgs, vobSub);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 3})
+  @DisplayName("Should name no subtitle track when the position is outside the file's tracks")
+  void shouldNameNoSubtitleTrackWhenThePositionIsOutsideTheFilesTracks(int position) {
+    var probe =
+        probe(
+            subtitle("subrip", "eng").index(2).build(),
+            subtitle("hdmv_pgs_subtitle", "eng").index(4).build(),
+            subtitle("dvd_subtitle", "fra").index(5).build());
+
+    assertThat(probe.subtitleTrackAt(position)).isEmpty();
   }
 
   // The session plays the first audio stream that the probe lists, and every audio decision reads

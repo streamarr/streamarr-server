@@ -371,20 +371,25 @@ public record MediaProbe(
     return subtitleStreams().stream().sorted(Comparator.comparingInt(StreamInfo::index)).toList();
   }
 
+  /**
+   * The subtitle track at {@code position}, counting from 0 among the file's subtitle tracks of
+   * every format in stream order, or empty when the file holds no track there.
+   */
+  public Optional<StreamInfo> subtitleTrackAt(int position) {
+    var tracks = subtitleTracksInStreamOrder();
+    if (position < 0 || position >= tracks.size()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(tracks.get(position));
+  }
+
   /** The language of the first subtitle stream that the file flags default, in stream order. */
   public Optional<Language> defaultSubtitleLanguage() {
     return subtitleStreams().stream()
         .filter(StreamInfo::isDefault)
         .min(Comparator.comparingInt(StreamInfo::index))
         .flatMap(MediaProbe::languageOf);
-  }
-
-  /**
-   * The subtitle track at {@code position}, counting from 0 among the file's subtitle tracks of
-   * every format in stream order. The position must be one of the file's.
-   */
-  public StreamInfo subtitleTrackAt(int position) {
-    return subtitleTracksInStreamOrder().get(position);
   }
 
   /** The chosen video stream's probed end time, or empty when the probe states none. */

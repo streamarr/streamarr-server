@@ -59,7 +59,7 @@ class ImageSubtitleTrackTest {
     assertThat(tracks)
         .allSatisfy(
             track ->
-                assertThat(BurnedInSubtitle.of(probe.subtitleTrackAt(track.position())))
+                assertThat(probe.subtitleTrackAt(track.position()).flatMap(BurnedInSubtitle::of))
                     .map(BurnedInSubtitle::format)
                     .contains(track.format()));
   }

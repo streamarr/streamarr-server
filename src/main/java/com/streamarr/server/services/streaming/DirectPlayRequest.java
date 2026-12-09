@@ -35,12 +35,10 @@ public record DirectPlayRequest(
 
   private static Optional<StreamInfo> selectedSubtitle(
       CreateStreamSessionCommand command, MediaProbe probe) {
-    var position = command.subtitleTrackPosition();
-    if (position.isEmpty()) {
-      return Optional.empty();
-    }
-
-    return Optional.of(probe.subtitleTrackAt(position.getAsInt()));
+    return switch (command.subtitleTrackChoice()) {
+      case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
+      case SubtitleTrackChoice.LanguagePreferences _, SubtitleTrackChoice.Off _ -> Optional.empty();
+    };
   }
 
   // Lombok builder default — its generated setter assigns it
