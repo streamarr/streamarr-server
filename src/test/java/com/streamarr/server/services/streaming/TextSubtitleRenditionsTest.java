@@ -350,6 +350,21 @@ class TextSubtitleRenditionsTest {
     assertThat(multivariant).doesNotContain("TYPE=SUBTITLES");
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the stored extraction when a session starts without one of its WebVTT"
+          + " documents")
+  void shouldKeepTheStoredExtractionWhenASessionStartsWithoutOneOfItsWebVttDocuments() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    var extraction = storeExtraction(file, extracted(0), extracted(1));
+    documents.deleteAttempt(folderOf(extraction));
+    writeDocument(extraction, 0);
+
+    startSession(file);
+
+    assertThat(extractions.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("groupsThatIssue60Names")
   @DisplayName("Should name each subtitle rendition by issue #60's rules when a group lists it")

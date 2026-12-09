@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -105,26 +106,11 @@ class SubtitleExtractionReaderTest {
   }
 
   @Test
-  @DisplayName("Should drop the stored extraction when a file that it lists is missing")
-  void shouldDropTheStoredExtractionWhenAFileThatItListsIsMissing() throws IOException {
+  @DisplayName("Should keep the stored extraction when it reads one whose file is missing")
+  void shouldKeepTheStoredExtractionWhenItReadsOneWhoseFileIsMissing() throws IOException {
     var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
     repository.publish(extraction);
-    var missing = new SubtitleAttemptFile.WebVttDocument(EMPTY_WEBVTT_TRACK);
-    writeFiles(
-        folderOf(extraction),
-        FILES_OF_THE_EXTRACTION.stream().filter(file -> !file.equals(missing)).toList());
-
-    reader.findCurrent(mediaFileId, SNAPSHOT);
-
-    assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should keep the stored extraction when every file it lists is on disk")
-  void shouldKeepTheStoredExtractionWhenEveryFileItListsIsOnDisk() throws IOException {
-    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
-    repository.publish(extraction);
-    writeFiles(folderOf(extraction), FILES_OF_THE_EXTRACTION);
+    writeFilesExcept(extraction, new SubtitleAttemptFile.WebVttDocument(EMPTY_WEBVTT_TRACK));
 
     reader.findCurrent(mediaFileId, SNAPSHOT);
 
@@ -132,12 +118,40 @@ class SubtitleExtractionReaderTest {
   }
 
   @Test
-  @DisplayName("Should keep the stored failure when the whole extraction failed")
-  void shouldKeepTheStoredFailureWhenTheWholeExtractionFailed() {
+  @DisplayName(
+      "Should drop the stored extraction when the extraction queue finds a file of it missing")
+  void shouldDropTheStoredExtractionWhenTheExtractionQueueFindsAFileOfItMissing()
+      throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    writeFilesExcept(extraction, new SubtitleAttemptFile.WebVttDocument(EMPTY_WEBVTT_TRACK));
+
+    reader.holdsExtractionOf(mediaFileId, inputsOfTheSnapshot());
+
+    assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the stored extraction when the extraction queue finds every file it lists")
+  void shouldKeepTheStoredExtractionWhenTheExtractionQueueFindsEveryFileItLists()
+      throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    writeFiles(folderOf(extraction), FILES_OF_THE_EXTRACTION);
+
+    reader.holdsExtractionOf(mediaFileId, inputsOfTheSnapshot());
+
+    assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName("Should keep the stored failure when the extraction queue reads it")
+  void shouldKeepTheStoredFailureWhenTheExtractionQueueReadsIt() {
     var extraction = SubtitleExtractionFixture.failedBuilder(mediaFileId).build();
     repository.publish(extraction);
 
-    reader.findCurrent(mediaFileId, SNAPSHOT);
+    reader.holdsExtractionOf(mediaFileId, inputsOfTheSnapshot());
 
     assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).contains(extraction);
   }
@@ -183,6 +197,22 @@ class SubtitleExtractionReaderTest {
 
   private static SubtitleAttemptFolder folderOf(SubtitleExtraction extraction) {
     return new SubtitleAttemptFolder(extraction.mediaFileId(), extraction.attemptId());
+  }
+
+  // Inputs of the stored snapshot whose digest no stored extraction matches.
+  private static SubtitleExtractionInputs inputsOfTheSnapshot() {
+    return SubtitleExtractionInputs.builder()
+        .snapshot(SNAPSHOT)
+        .extractionVersion(SubtitleExtractionFixture.EXTRACTION_VERSION)
+        .tracks(List.of())
+        .build();
+  }
+
+  private void writeFilesExcept(SubtitleExtraction extraction, SubtitleAttemptFile missing)
+      throws IOException {
+    writeFiles(
+        folderOf(extraction),
+        FILES_OF_THE_EXTRACTION.stream().filter(file -> !file.equals(missing)).toList());
   }
 
   private void writeFiles(SubtitleAttemptFolder folder, List<SubtitleAttemptFile> files)
