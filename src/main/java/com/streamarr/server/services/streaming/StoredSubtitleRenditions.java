@@ -53,8 +53,8 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
         .toList();
   }
 
-  // A track of the media file's streams keeps its rendition only when it extracted and its stream
-  // still exists in the probe. A subtitle file beside the media file has no rendition yet (#60).
+  // A track keeps its rendition when it extracted. A subtitle file beside the media file has no
+  // rendition yet (#60).
   private List<KeptTrack> keptTracks(List<SubtitleTrackResult> results, MediaProbe probe) {
     return results.stream()
         .filter(result -> result.outcome() instanceof SubtitleTrackOutcome.Extracted)
@@ -67,10 +67,10 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
       return Optional.empty();
     }
 
-    return probe.streams().stream()
-        .filter(stream -> stream.index() == streamIndex)
-        .map(stream -> new KeptTrack(track, stream))
-        .findFirst();
+    // The extraction read the probe's source snapshot, so the probe holds every stream it names.
+    var stream =
+        probe.streams().stream().filter(candidate -> candidate.index() == streamIndex).findFirst();
+    return Optional.of(new KeptTrack(track, stream.orElseThrow()));
   }
 
   private static SubtitleRendition renditionOf(KeptTrack kept, RenditionName name) {
