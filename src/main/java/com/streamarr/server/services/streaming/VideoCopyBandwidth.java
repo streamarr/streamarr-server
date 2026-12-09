@@ -48,7 +48,7 @@ final class VideoCopyBandwidth {
       @NonNull Function<AudioDecision, List<CountedAudioRendition>> renditionsUnderStep) {
     return new CopyCost(
         isKnown(source, playlist),
-        step -> averageBandwidthOfRenditions(source, renditionsUnderStep.apply(step), playlist));
+        step -> averageBandwidthOfRenditions(renditionsUnderStep.apply(step), playlist));
   }
 
   /**
@@ -69,9 +69,7 @@ final class VideoCopyBandwidth {
    * holds at least the session's audio, none included.
    */
   static long averageBandwidthOfRenditions(
-      @NonNull MediaProbe source,
-      @NonNull List<CountedAudioRendition> renditions,
-      @NonNull CopyMediaPlaylist playlist) {
+      @NonNull List<CountedAudioRendition> renditions, @NonNull CopyMediaPlaylist playlist) {
     return renditions.stream()
         .mapToLong(rendition -> averageBandwidth(rendition, playlist))
         .max()
@@ -125,9 +123,7 @@ final class VideoCopyBandwidth {
    * holds at least the session's audio, none included.
    */
   static OptionalLong peakBandwidthOfRenditions(
-      @NonNull MediaProbe source,
-      @NonNull List<CountedAudioRendition> renditions,
-      @NonNull CopyMediaPlaylist playlist) {
+      @NonNull List<CountedAudioRendition> renditions, @NonNull CopyMediaPlaylist playlist) {
     var peaks =
         renditions.stream()
             .map(rendition -> peakBandwidth(rendition.probe(), rendition.decision(), playlist))

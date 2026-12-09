@@ -141,8 +141,8 @@ public class HlsPlaylistService {
   // headroom to its average, or beside a FLAC or ALAC encode to the copy without its audio (#503).
   private Bandwidth copyBandwidth(MediaProbe probe, List<CountedAudioRendition> renditions) {
     var playlist = CopyMediaPlaylist.of(probe, properties);
-    var average = VideoCopyBandwidth.averageBandwidthOfRenditions(probe, renditions, playlist);
-    var peak = VideoCopyBandwidth.peakBandwidthOfRenditions(probe, renditions, playlist);
+    var average = VideoCopyBandwidth.averageBandwidthOfRenditions(renditions, playlist);
+    var peak = VideoCopyBandwidth.peakBandwidthOfRenditions(renditions, playlist);
     if (peak.isPresent()) {
       return new Bandwidth(peak.getAsLong(), average);
     }

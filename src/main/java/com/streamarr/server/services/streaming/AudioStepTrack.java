@@ -80,18 +80,23 @@ final class AudioStepTrack {
   }
 
   private SessionAudioDelivery cappedBy(AudioDecision step, SessionAudioDelivery delivery) {
-    if (!(delivery instanceof SessionAudioDelivery.Renditions renditions)) {
+    if (!(delivery
+        instanceof
+        SessionAudioDelivery.Renditions(
+            var defaultTrack,
+            var renditions,
+            var replacementAudioTracks))) {
       return delivery;
     }
 
-    var stepTrack = streamIndex.orElse(renditions.defaultTrackStreamIndex());
+    var stepTrack = streamIndex.orElse(defaultTrack);
     return SessionAudioDelivery.Renditions.builder()
-        .defaultTrackStreamIndex(renditions.defaultTrackStreamIndex())
+        .defaultTrackStreamIndex(defaultTrack)
         .renditions(
-            renditions.renditions().stream()
+            renditions.stream()
                 .map(rendition -> steppedRendition(step, rendition, stepTrack))
                 .toList())
-        .replacementAudioTrackStreamIndexes(renditions.replacementAudioTrackStreamIndexes())
+        .replacementAudioTrackStreamIndexes(replacementAudioTracks)
         .build();
   }
 

@@ -376,10 +376,11 @@ class VideoCopyBandwidthTest {
     var playlist = CopyMediaPlaylist.UNKNOWN;
     var calls =
         List.<RenditionsCall>of(
+            VideoCopyBandwidth::exceedsSegmentCap, VideoCopyBandwidth::estimateExceedsSegmentCap);
+    var costs =
+        List.<RenditionsCost>of(
             VideoCopyBandwidth::averageBandwidthOfRenditions,
-            VideoCopyBandwidth::peakBandwidthOfRenditions,
-            VideoCopyBandwidth::exceedsSegmentCap,
-            VideoCopyBandwidth::estimateExceedsSegmentCap);
+            VideoCopyBandwidth::peakBandwidthOfRenditions);
 
     for (var call : calls) {
       assertThatNullPointerException()
@@ -392,11 +393,24 @@ class VideoCopyBandwidthTest {
           .isThrownBy(() -> call.cost(source, renditions, null))
           .withMessageContaining("playlist");
     }
+
+    for (var cost : costs) {
+      assertThatNullPointerException()
+          .isThrownBy(() -> cost.of(null, playlist))
+          .withMessageContaining("renditions");
+      assertThatNullPointerException()
+          .isThrownBy(() -> cost.of(renditions, null))
+          .withMessageContaining("playlist");
+    }
   }
 
   private interface RenditionsCall {
     Object cost(
         MediaProbe source, List<CountedAudioRendition> renditions, CopyMediaPlaylist playlist);
+  }
+
+  private interface RenditionsCost {
+    Object of(List<CountedAudioRendition> renditions, CopyMediaPlaylist playlist);
   }
 
   @Test
