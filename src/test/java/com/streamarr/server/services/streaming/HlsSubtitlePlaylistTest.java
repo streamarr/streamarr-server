@@ -49,7 +49,7 @@ class HlsSubtitlePlaylistTest {
   private static final String SDH_CHARACTERISTICS =
       "\"public.accessibility.transcribes-spoken-dialog,"
           + "public.accessibility.describes-music-and-sound\"";
-  private static final Pattern ATTRIBUTE = Pattern.compile("([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)");
+  private static final Pattern ATTRIBUTE = Pattern.compile("[:,]([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)");
 
   private final HlsPlaylistService service = new HlsPlaylistService(PROPERTIES);
 
@@ -262,7 +262,7 @@ class HlsSubtitlePlaylistTest {
 
   private static Map<String, String> attributesOf(String line) {
     var attributes = new LinkedHashMap<String, String>();
-    var matcher = ATTRIBUTE.matcher(line.substring(line.indexOf(':') + 1));
+    var matcher = ATTRIBUTE.matcher(line);
     while (matcher.find()) {
       attributes.put(matcher.group(1), matcher.group(2));
     }
