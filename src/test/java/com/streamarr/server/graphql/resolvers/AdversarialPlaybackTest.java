@@ -95,12 +95,8 @@ class AdversarialPlaybackTest {
   @MockitoBean WatchStatusService watched;
 
   @BeforeEach
-  void allowPlayback() {
+  void setUp() throws IOException {
     authorityGate.allow();
-  }
-
-  @BeforeEach
-  void createSourceDirectory() throws IOException {
     directory =
         Files.createDirectories(sourceFileSystem.getPath("/media", UUID.randomUUID().toString()));
   }

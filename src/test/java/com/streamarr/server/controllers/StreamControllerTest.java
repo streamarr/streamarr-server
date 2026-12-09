@@ -411,22 +411,19 @@ class StreamControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"multivariant.m3u8", "stream.m3u8", "720p/stream.m3u8"})
-  @DisplayName("Should answer a playlist with 503 when no playback authority decision is made")
-  void shouldAnswerAPlaylistWith503WhenNoPlaybackAuthorityDecisionIsMade(String path)
-      throws Exception {
-    streamingService.failAccess(SESSION_ID, new AuthorizationUnavailableException());
-
-    mockMvc
-        .perform(get("/api/stream/{sessionId}/" + path, SESSION_ID).param("t", "unit-token"))
-        .andExpect(status().isServiceUnavailable());
-  }
-
-  @ParameterizedTest
   @ValueSource(
-      strings = {"init.mp4", "segment0.m4s", "720p/init.mp4", "720p/segment0.m4s", "source.mp4"})
-  @DisplayName("Should answer media with 503 when no playback authority decision is made")
-  void shouldAnswerMediaWith503WhenNoPlaybackAuthorityDecisionIsMade(String path) throws Exception {
+      strings = {
+        "multivariant.m3u8",
+        "stream.m3u8",
+        "720p/stream.m3u8",
+        "init.mp4",
+        "segment0.m4s",
+        "720p/init.mp4",
+        "720p/segment0.m4s",
+        "source.mp4"
+      })
+  @DisplayName("Should answer 503 when no playback authority decision is made")
+  void shouldAnswer503WhenNoPlaybackAuthorityDecisionIsMade(String path) throws Exception {
     streamingService.failAccess(SESSION_ID, new AuthorizationUnavailableException());
 
     mockMvc
