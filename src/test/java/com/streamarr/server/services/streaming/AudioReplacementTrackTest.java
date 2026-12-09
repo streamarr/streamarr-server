@@ -169,14 +169,7 @@ class AudioReplacementTrackTest {
       "Should name a replacement audio track apart from an audio rendition whose name it would"
           + " share")
   void shouldNameAReplacementAudioTrackApartFromAnAudioRenditionWhoseNameItWouldShare() {
-    var session =
-        rig.createSession(
-            sessionWith(
-                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
-                    english("ac3", SURROUND).endTime(Optional.of(LATE_END)))
-                .videoEnd(Optional.of(VIDEO_END))
-                .probe(defaultProbeBuilder().duration(LATE_END))
-                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+    var session = rig.createSession(englishBesideALaterEnglishTrack());
 
     assertThat(session.getReplacementAudioTracks())
         .extracting(ReplacementAudioTrack::name)
@@ -439,6 +432,16 @@ class AudioReplacementTrackTest {
         .mediaProbe(ENGLISH_AND_FRENCH)
         .fixedMediaEnd(Optional.of(VIDEO_END))
         .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build());
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder
+      englishBesideALaterEnglishTrack() {
+    return sessionWith(
+            english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+            english("ac3", SURROUND).endTime(Optional.of(LATE_END)))
+        .videoEnd(Optional.of(VIDEO_END))
+        .probe(defaultProbeBuilder().duration(LATE_END))
+        .declaration(declaring(upTo(AudioCodec.AC3, 6)));
   }
 
   private static AudioSessionRig.SessionRequest.SessionRequestBuilder frenchBeforeALaterGermanTrack(

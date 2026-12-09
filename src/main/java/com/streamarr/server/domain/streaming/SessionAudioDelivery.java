@@ -1,7 +1,8 @@
 package com.streamarr.server.domain.streaming;
 
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
@@ -56,23 +57,30 @@ public sealed interface SessionAudioDelivery {
      */
     public List<ReplacementAudioTrack> replacementAudioTracks(@NonNull MediaProbe source) {
       var inStreamOrder = source.audioStreamsInStreamOrder();
-      var group = inStreamOrder.stream().filter(this::isInTheAudioGroup).toList();
+      var names = audioGroupNames(source);
+      return inStreamOrder.stream()
+          .filter(this::isReplacementAudioTrack)
+          .map(
+              stream ->
+                  ReplacementAudioTrack.builder()
+                      .position(inStreamOrder.indexOf(stream))
+                      .name(names.get(stream.index()).name())
+                      .languageTag(RenditionLanguage.of(stream).map(RenditionLanguage::tag))
+                      .mediaEnd(source.withSessionAudioStream(stream).mediaEnd())
+                      .build())
+          .toList();
+    }
+
+    private Map<Integer, RenditionName> audioGroupNames(MediaProbe source) {
+      var group =
+          source.audioStreamsInStreamOrder().stream().filter(this::isInTheAudioGroup).toList();
       var names = RenditionNames.forAudioTracks(group.stream().map(this::renditionTrack).toList());
-      var tracks = new ArrayList<ReplacementAudioTrack>();
+      var byStreamIndex = new HashMap<Integer, RenditionName>();
       for (var member = 0; member < group.size(); member++) {
-        var stream = group.get(member);
-        if (isReplacementAudioTrack(stream)) {
-          tracks.add(
-              ReplacementAudioTrack.builder()
-                  .position(inStreamOrder.indexOf(stream))
-                  .name(names.get(member).name())
-                  .languageTag(RenditionLanguage.of(stream).map(RenditionLanguage::tag))
-                  .mediaEnd(source.withSessionAudioStream(stream).mediaEnd())
-                  .build());
-        }
+        byStreamIndex.put(group.get(member).index(), names.get(member));
       }
 
-      return List.copyOf(tracks);
+      return Map.copyOf(byStreamIndex);
     }
 
     private boolean isInTheAudioGroup(StreamInfo stream) {
