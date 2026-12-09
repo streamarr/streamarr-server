@@ -20,7 +20,11 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -59,10 +64,16 @@ class SubtitleExtractionNoticeContentionTest {
   private final AtomicInteger reads = new AtomicInteger();
   private final CountDownLatch readWaits = new CountDownLatch(1);
   private final CountDownLatch readMayReturn = new CountDownLatch(1);
+  private final CountDownLatch clockReadWaits = new CountDownLatch(1);
+  private final CountDownLatch clockReadMayReturn = new CountDownLatch(1);
+  private final AtomicBoolean nextClockReadWaits = new AtomicBoolean();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackSessionService playback =
-      playbackServiceBuilder(streams).eventPublisher(this::publishAsSpringDoes).build();
+      playbackServiceBuilder(streams)
+          .eventPublisher(this::publishAsSpringDoes)
+          .clock(new HeldClock())
+          .build();
   private final SubtitleExtractionAnnouncer announcer =
       SubtitleExtractionAnnouncer.builder()
           .playbackSessions(playback)
@@ -72,8 +83,9 @@ class SubtitleExtractionNoticeContentionTest {
           .build();
 
   @AfterEach
-  void endTheHeldRead() {
+  void endTheHeldReads() {
     readMayReturn.countDown();
+    clockReadMayReturn.countDown();
     announcer.close();
   }
 
@@ -223,6 +235,35 @@ class SubtitleExtractionNoticeContentionTest {
     assertThat(told()).isEmpty();
   }
 
+  // After it read the store, a check reads the playback session again, and that read waits for
+  // the playback session's lock. A request that reads its clock under the lock holds the lock here.
+  @Test
+  @DisplayName(
+      "Should tell no stream session when the announcer closes while a check that read the stored"
+          + " extraction waits for the playback session")
+  void shouldTellNoStreamSessionWhenTheAnnouncerClosesWhileACheckWaitsForThePlaybackSession()
+      throws Exception {
+    var command = startPlaybackBuilder().build();
+    storeExtraction(command.mediaFileId());
+    holdTheNextReadOf(command.mediaFileId());
+    var started = startWithinTheBound(command);
+    awaitLatch(readWaits);
+    nextClockReadWaits.set(true);
+
+    try (var request =
+        BoundedTask.start(() -> playback.access(playbackRequest(started, command)))) {
+      awaitLatch(clockReadWaits);
+      readMayReturn.countDown();
+      await().until(() -> waitingRead.get().getState() == Thread.State.WAITING);
+      BoundedTask.runWithin(RETURN_BOUND, announcer::close);
+      clockReadMayReturn.countDown();
+      request.await(RETURN_BOUND);
+    }
+
+    awaitTheEndOfTheWaitingReadsThread();
+    assertThat(told()).isEmpty();
+  }
+
   @Test
   @DisplayName("Should let a playback session change and end when the announcer has closed")
   void shouldLetAPlaybackSessionChangeAndEndWhenTheAnnouncerHasClosed() {
@@ -264,6 +305,31 @@ class SubtitleExtractionNoticeContentionTest {
 
   private void holdTheNextReadOf(UUID mediaFileId) {
     mediaFileWhoseNextReadWaits.set(mediaFileId);
+  }
+
+  /** The system clock, whose next read waits when a test asks for that. */
+  private final class HeldClock extends Clock {
+
+    @Override
+    public Instant instant() {
+      if (nextClockReadWaits.compareAndSet(true, false)) {
+        clockReadWaits.countDown();
+        Uninterruptibles.awaitUninterruptibly(
+            clockReadMayReturn, RETURN_BOUND.toMillis(), TimeUnit.MILLISECONDS);
+      }
+
+      return Instant.now();
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
   }
 
   private void storeExtraction(UUID mediaFileId) {
