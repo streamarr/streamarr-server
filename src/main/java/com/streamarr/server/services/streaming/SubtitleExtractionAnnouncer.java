@@ -182,8 +182,8 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
     }
 
     // The playback session may have ended or changed its stream session while the store was read,
-    // and the server may have stopped.
-    if (checksCancelled || !plays(playbackSessionId, streamSessionId)) {
+    // and the announcer may have closed while either read waited.
+    if (!plays(playbackSessionId, streamSessionId) || checksCancelled) {
       return;
     }
 
@@ -203,7 +203,7 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
   }
 
   /**
-   * Waits one second for the checks that run, then interrupts them. A check that returns later
+   * Waits one second for the checks that run, then interrupts them. A check that still reads then
    * tells no stream session, and later changes and completions start none.
    */
   @Override
