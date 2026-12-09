@@ -79,7 +79,8 @@ public record SubtitleFileName(
     return codecOf(fileName).isPresent();
   }
 
-  private static Optional<String> codecOf(String fileName) {
+  /** The FFmpeg codec of a SubRip, ASS, SSA or WebVTT file, which its extension names. */
+  public static Optional<String> codecOf(@NonNull String fileName) {
     var dot = fileName.lastIndexOf('.');
     if (dot <= 0) {
       return Optional.empty();

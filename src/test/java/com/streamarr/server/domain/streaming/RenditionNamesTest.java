@@ -39,7 +39,7 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("Signs and Songs")).build(),
               subtitle("eng").build());
 
-      assertThat(names).containsExactly("Signs and Songs", "English");
+      assertThat(names).containsExactly("Signs and Songs · SRT", "English · SRT");
     }
 
     @Test
@@ -50,7 +50,7 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("Full")).build(),
               subtitle("fre").title(Optional.of("Full")).build());
 
-      assertThat(names).containsExactly("English", "French");
+      assertThat(names).containsExactly("English · SRT", "French · SRT");
     }
 
     @Test
@@ -61,7 +61,7 @@ class RenditionNamesTest {
               subtitle("eng").handlerName(Optional.of("Signs and Songs")).build(),
               subtitle("eng").build());
 
-      assertThat(names).containsExactly("Signs and Songs", "English");
+      assertThat(names).containsExactly("Signs and Songs · SRT", "English · SRT");
     }
 
     @Test
@@ -70,7 +70,7 @@ class RenditionNamesTest {
       var names =
           subtitleNames(subtitle("eng").handlerName(Optional.of("SubtitleHandler")).build());
 
-      assertThat(names).containsExactly("English");
+      assertThat(names).containsExactly("English · SRT");
     }
 
     @Test
@@ -83,7 +83,7 @@ class RenditionNamesTest {
                   .handlerName(Optional.of("Signs and Songs"))
                   .build());
 
-      assertThat(names).containsExactly("Signs and Songs");
+      assertThat(names).containsExactly("Signs and Songs · SRT");
     }
 
     @Test
@@ -91,7 +91,7 @@ class RenditionNamesTest {
     void shouldTrimTheSpacesAroundATitleWhenTheTitleNamesTheSubtitle() {
       var names = subtitleNames(subtitle("eng").title(Optional.of("  Signs and Songs ")).build());
 
-      assertThat(names).containsExactly("Signs and Songs");
+      assertThat(names).containsExactly("Signs and Songs · SRT");
     }
 
     @Test
@@ -100,7 +100,7 @@ class RenditionNamesTest {
       var names =
           subtitleNames(subtitle("eng").build(), subtitle("eng").forcedDisposition(true).build());
 
-      assertThat(names).containsExactly("English", "English Forced");
+      assertThat(names).containsExactly("English · SRT", "English Forced · SRT");
     }
 
     @Test
@@ -110,7 +110,7 @@ class RenditionNamesTest {
           subtitleNames(
               subtitle("eng").build(), subtitle("eng").comment(Optional.of(true)).build());
 
-      assertThat(names).containsExactly("English", "English Commentary");
+      assertThat(names).containsExactly("English · SRT", "English Commentary · SRT");
     }
 
     @Test
@@ -122,7 +122,7 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("Director's Commentary")).build(),
               subtitle("fre").title(Optional.of("Director's Commentary")).build());
 
-      assertThat(names).containsExactly("English Commentary", "French Commentary");
+      assertThat(names).containsExactly("English Commentary · SRT", "French Commentary · SRT");
     }
 
     @Test
@@ -133,7 +133,7 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("Forced")).build(),
               subtitle("fre").title(Optional.of("Forced")).build());
 
-      assertThat(names).containsExactly("English Forced", "French Forced");
+      assertThat(names).containsExactly("English Forced · SRT", "French Forced · SRT");
     }
 
     @Test
@@ -144,7 +144,7 @@ class RenditionNamesTest {
               subtitle("eng").handlerName(Optional.of("Forced")).build(),
               subtitle("fre").handlerName(Optional.of("Forced")).build());
 
-      assertThat(names).containsExactly("English Forced", "French Forced");
+      assertThat(names).containsExactly("English Forced · SRT", "French Forced · SRT");
     }
 
     @Test
@@ -155,7 +155,80 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("Non-Forced")).build(),
               subtitle("fre").title(Optional.of("Non-Forced")).build());
 
-      assertThat(names).containsExactly("English", "French");
+      assertThat(names).containsExactly("English · SRT", "French · SRT");
+    }
+
+    @ParameterizedTest
+    @MethodSource("formatWords")
+    @DisplayName("Should end the name with the format's word when the track's format has a word")
+    void shouldEndTheNameWithTheFormatsWordWhenTheTracksFormatHasAWord(String codec, String name) {
+      var names = subtitleNames(subtitle("eng").codec(Optional.of(codec)).build());
+
+      assertThat(names).containsExactly(name);
+    }
+
+    static Stream<Arguments> formatWords() {
+      return Stream.of(
+          Arguments.of("subrip", "English · SRT"),
+          Arguments.of("ass", "English · ASS"),
+          Arguments.of("ssa", "English · SSA"),
+          Arguments.of("webvtt", "English · WebVTT"),
+          Arguments.of("mov_text", "English · MP4 Text"),
+          Arguments.of("hdmv_pgs_subtitle", "English · PGS"),
+          Arguments.of("dvd_subtitle", "English · VobSub"),
+          Arguments.of("dvb_subtitle", "English · DVB"),
+          Arguments.of("eia_608", "English · CEA-608"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("formatsWithoutAWord")
+    @DisplayName("Should end the name without a format when the track's format has no word")
+    void shouldEndTheNameWithoutAFormatWhenTheTracksFormatHasNoWord(Optional<String> codec) {
+      var names = subtitleNames(subtitle("eng").codec(codec).build());
+
+      assertThat(names).containsExactly("English");
+    }
+
+    static Stream<Named<Optional<String>>> formatsWithoutAWord() {
+      return Stream.of(
+          Named.of("HDMV text", Optional.of("hdmv_text_subtitle")),
+          Named.of("teletext", Optional.of("dvb_teletext")),
+          Named.of("no format", Optional.empty()));
+    }
+
+    @Test
+    @DisplayName("Should put the format after a unique title when the title names the subtitle")
+    void shouldPutTheFormatAfterAUniqueTitleWhenTheTitleNamesTheSubtitle() {
+      var names =
+          subtitleNames(
+              subtitle("eng").codec(Optional.of("ass")).title(Optional.of("Signs")).build(),
+              subtitle("eng")
+                  .forcedDisposition(true)
+                  .codec(Optional.of("hdmv_pgs_subtitle"))
+                  .build());
+
+      assertThat(names).containsExactly("Signs · ASS", "English Forced · PGS");
+    }
+
+    @Test
+    @DisplayName("Should number no name when tracks in one language differ in format")
+    void shouldNumberNoNameWhenTracksInOneLanguageDifferInFormat() {
+      var names =
+          subtitleNames(
+              subtitle("eng").build(), subtitle("eng").codec(Optional.of("dvd_subtitle")).build());
+
+      assertThat(names).containsExactly("English · SRT", "English · VobSub");
+    }
+
+    @Test
+    @DisplayName("Should number the names after the format when tracks share a language and format")
+    void shouldNumberTheNamesAfterTheFormatWhenTracksShareALanguageAndFormat() {
+      var names =
+          subtitleNames(
+              subtitle("eng").codec(Optional.of("hdmv_pgs_subtitle")).build(),
+              subtitle("eng").codec(Optional.of("hdmv_pgs_subtitle")).build());
+
+      assertThat(names).containsExactly("English · PGS", "English · PGS 2");
     }
 
     @Test
@@ -168,7 +241,7 @@ class RenditionNamesTest {
       assertThat(names)
           .containsExactly(
               new RenditionName(
-                  "English", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
+                  "English · SRT", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
     }
 
     @ParameterizedTest
@@ -199,7 +272,7 @@ class RenditionNamesTest {
       assertThat(names)
           .containsExactly(
               new RenditionName(
-                  "English", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
+                  "English · SRT", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
     }
 
     @ParameterizedTest
@@ -224,7 +297,7 @@ class RenditionNamesTest {
       assertThat(names)
           .containsExactly(
               new RenditionName(
-                  "English", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
+                  "English · SRT", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
     }
 
     @Test
@@ -243,7 +316,7 @@ class RenditionNamesTest {
       assertThat(names)
           .containsExactly(
               new RenditionName(
-                  "Signs", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
+                  "Signs · SRT", Set.of(TRANSCRIBES_SPOKEN_DIALOG, DESCRIBES_MUSIC_AND_SOUND)));
     }
 
     @Test
@@ -258,7 +331,7 @@ class RenditionNamesTest {
                       .handlerName(Optional.of("Gestionnaire de sous-titres SDH"))
                       .build()));
 
-      assertThat(names).containsExactly(new RenditionName("Signs", Set.of()));
+      assertThat(names).containsExactly(new RenditionName("Signs · SRT", Set.of()));
     }
 
     // Commentary words mark a subtitle the same way as audio (the user's decision of 2026-12-07):
@@ -275,7 +348,7 @@ class RenditionNamesTest {
                   .build(),
               subtitle("fre").title(Optional.of("Full")).build());
 
-      assertThat(names).containsExactly("English", "French");
+      assertThat(names).containsExactly("English · SRT", "French · SRT");
     }
 
     @ParameterizedTest
@@ -304,7 +377,7 @@ class RenditionNamesTest {
     void shouldDropTheSdhTokenWithItsBracketsAndSeparatorWhenATitleHoldsIt(String title) {
       var names = subtitleNames(subtitle("eng").title(Optional.of(title)).build());
 
-      assertThat(names).containsExactly("English");
+      assertThat(names).containsExactly("English · SRT");
     }
 
     @Test
@@ -317,7 +390,7 @@ class RenditionNamesTest {
                   .hearingImpaired(Optional.of(true))
                   .build());
 
-      assertThat(names).containsExactly("Part  1 -");
+      assertThat(names).containsExactly("Part  1 - · SRT");
     }
 
     @Test
@@ -327,7 +400,18 @@ class RenditionNamesTest {
           subtitleNames(
               subtitle("eng").build(), subtitle("eng").hearingImpaired(Optional.of(true)).build());
 
-      assertThat(names).containsExactly("English", "English SDH");
+      assertThat(names).containsExactly("English · SRT", "English SDH · SRT");
+    }
+
+    @Test
+    @DisplayName("Should drop the SDH token when the track that is not SDH has another format")
+    void shouldDropTheSdhTokenWhenTheTrackThatIsNotSdhHasAnotherFormat() {
+      var names =
+          subtitleNames(
+              subtitle("eng").codec(Optional.of("ass")).build(),
+              subtitle("eng").hearingImpaired(Optional.of(true)).build());
+
+      assertThat(names).containsExactly("English · ASS", "English · SRT");
     }
 
     @Test
@@ -338,7 +422,7 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("Signs")).build(),
               subtitle("eng").title(Optional.of("Signs SDH")).build());
 
-      assertThat(names).containsExactly("Signs", "Signs SDH");
+      assertThat(names).containsExactly("Signs · SRT", "Signs SDH · SRT");
     }
 
     @Test
@@ -349,7 +433,7 @@ class RenditionNamesTest {
               subtitle("eng").forcedDisposition(true).build(),
               subtitle("eng").forcedDisposition(true).hearingImpaired(Optional.of(true)).build());
 
-      assertThat(names).containsExactly("English Forced", "English Forced SDH");
+      assertThat(names).containsExactly("English Forced · SRT", "English Forced SDH · SRT");
     }
 
     @Test
@@ -365,7 +449,8 @@ class RenditionNamesTest {
                   .build());
 
       assertThat(names)
-          .containsExactly("English Commentary Forced", "English Commentary Forced SDH");
+          .containsExactly(
+              "English Commentary Forced · SRT", "English Commentary Forced SDH · SRT");
     }
 
     @Test
@@ -376,7 +461,7 @@ class RenditionNamesTest {
               subtitle("eng").hearingImpaired(Optional.of(true)).build(),
               subtitle("eng").title(Optional.of("English SDH")).build());
 
-      assertThat(names).containsExactly("English", "English 2");
+      assertThat(names).containsExactly("English · SRT", "English · SRT 2");
     }
 
     @Test
@@ -388,7 +473,7 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("SDH")).build(),
               subtitle("fre").title(Optional.of("(SDH)")).forcedDisposition(true).build());
 
-      assertThat(names).containsExactly("English", "French Forced");
+      assertThat(names).containsExactly("English · SRT", "French Forced · SRT");
     }
 
     @Test
@@ -398,7 +483,7 @@ class RenditionNamesTest {
           subtitleNames(
               subtitle("eng").title(Optional.of("English")).build(), subtitle("eng").build());
 
-      assertThat(names).containsExactly("English", "English 2");
+      assertThat(names).containsExactly("English · SRT", "English · SRT 2");
     }
 
     @Test
@@ -411,7 +496,8 @@ class RenditionNamesTest {
               subtitle("eng").build(),
               subtitle("eng").build());
 
-      assertThat(names).containsExactly("English", "French", "English 2", "English 3");
+      assertThat(names)
+          .containsExactly("English · SRT", "French · SRT", "English · SRT 2", "English · SRT 3");
     }
 
     @Test
@@ -421,9 +507,12 @@ class RenditionNamesTest {
           subtitleNames(
               subtitle("eng").build(),
               subtitle("eng").build(),
-              subtitle("eng").title(Optional.of("English 2")).build());
+              subtitle("eng")
+                  .codec(Optional.empty())
+                  .title(Optional.of("English · SRT 2"))
+                  .build());
 
-      assertThat(names).containsExactly("English", "English 3", "English 2");
+      assertThat(names).containsExactly("English · SRT", "English · SRT 3", "English · SRT 2");
     }
 
     @Test
@@ -957,7 +1046,7 @@ class RenditionNamesTest {
           subtitleNames(
               subtitle("eng").title(Optional.of("Signs \"and\" Songs\r\nPart\\Two")).build());
 
-      assertThat(names).containsExactly("Signs 'and' Songs  Part/Two");
+      assertThat(names).containsExactly("Signs 'and' Songs  Part/Two · SRT");
     }
 
     @Test
@@ -982,7 +1071,7 @@ class RenditionNamesTest {
               subtitle("eng").title(Optional.of("Signs \"Full\"")).build(),
               subtitle("fre").title(Optional.of("Signs 'Full'")).build());
 
-      assertThat(names).containsExactly("English", "French");
+      assertThat(names).containsExactly("English · SRT", "French · SRT");
     }
   }
 
@@ -996,7 +1085,7 @@ class RenditionNamesTest {
     void shouldNameTheLanguageInEnglishWhenATracksTagNamesALanguage(String tag, String word) {
       var names = subtitleNames(subtitle(tag).build());
 
-      assertThat(names).containsExactly(word);
+      assertThat(names).containsExactly(word + " · SRT");
     }
 
     // ADR 0096: the language table "holds the regional variants that viewers need, such as
@@ -1023,7 +1112,7 @@ class RenditionNamesTest {
     void shouldNumberUntitledTracksWhenTheirTagsNameOneTableLanguageInTwoRegions() {
       var names = subtitleNames(subtitle("en-US").build(), subtitle("en-GB").build());
 
-      assertThat(names).containsExactly("English", "English 2");
+      assertThat(names).containsExactly("English · SRT", "English · SRT 2");
     }
 
     // Whether the language has a name decides Unknown. A region or a script names no language.
@@ -1034,7 +1123,7 @@ class RenditionNamesTest {
     void shouldNameTheLanguageUnknownWhenATracksTagNamesNoLanguage(String tag) {
       var names = subtitleNames(subtitle(tag).forcedDisposition(true).build());
 
-      assertThat(names).containsExactly("Unknown Forced");
+      assertThat(names).containsExactly("Unknown Forced · SRT");
     }
 
     @Test
@@ -1057,7 +1146,7 @@ class RenditionNamesTest {
     void shouldKeepATitleAsWrittenWhenTheTrackHasNoLanguage() {
       var names = subtitleNames(subtitle("und").title(Optional.of("Signs")).build());
 
-      assertThat(names).containsExactly("Signs");
+      assertThat(names).containsExactly("Signs · SRT");
     }
   }
 

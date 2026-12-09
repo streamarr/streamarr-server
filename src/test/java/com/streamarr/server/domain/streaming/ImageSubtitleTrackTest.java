@@ -83,10 +83,10 @@ class ImageSubtitleTrackTest {
     assertThat(ImageSubtitleTrack.allOf(probe))
         .extracting(ImageSubtitleTrack::name, ImageSubtitleTrack::forced)
         .containsExactly(
-            tuple("English", false),
-            tuple("English Forced", true),
-            tuple("English 2", false),
-            tuple("Unknown", false));
+            tuple("English · PGS", false),
+            tuple("English Forced · PGS", true),
+            tuple("English · PGS 2", false),
+            tuple("Unknown · VobSub", false));
   }
 
   // A text track is a rendition, which the HLS subtitle group names. The image tracks are named
@@ -102,7 +102,7 @@ class ImageSubtitleTrackTest {
 
     assertThat(ImageSubtitleTrack.allOf(probe))
         .extracting(ImageSubtitleTrack::name)
-        .containsExactly("English");
+        .containsExactly("English · PGS");
   }
 
   // A player's menu appends " SDH" to an SDH rendition's name itself (ADR 0114). A client's own
@@ -129,7 +129,9 @@ class ImageSubtitleTrackTest {
     assertThat(ImageSubtitleTrack.allOf(probe))
         .extracting(ImageSubtitleTrack::name, ImageSubtitleTrack::hearingImpaired)
         .containsExactly(
-            tuple("English", true), tuple("Sous-titres", true), tuple("German", false));
+            tuple("English · PGS", true),
+            tuple("Sous-titres · PGS", true),
+            tuple("German · PGS", false));
   }
 
   @Test

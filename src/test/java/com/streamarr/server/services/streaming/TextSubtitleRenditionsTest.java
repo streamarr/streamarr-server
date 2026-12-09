@@ -79,6 +79,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -143,7 +144,7 @@ class TextSubtitleRenditionsTest {
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
-        .containsExactly("English", "French");
+        .containsExactly("English · SRT", "French · SRT");
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
         .containsExactly(
             "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
@@ -176,7 +177,7 @@ class TextSubtitleRenditionsTest {
             "a forced track",
             subtitle("eng").forcedDisposition(true),
             attributes(
-                entry("NAME", "\"English Forced\""),
+                entry("NAME", "\"English Forced · SRT\""),
                 entry("LANGUAGE", "\"en\""),
                 entry("FORCED", "YES"),
                 entry("AUTOSELECT", "YES"))),
@@ -184,7 +185,7 @@ class TextSubtitleRenditionsTest {
             "a track whose title alone says forced",
             subtitle("eng").title(Optional.of("Signs Forced")),
             attributes(
-                entry("NAME", "\"Signs Forced\""),
+                entry("NAME", "\"Signs Forced · SRT\""),
                 entry("LANGUAGE", "\"en\""),
                 entry("FORCED", "YES"),
                 entry("AUTOSELECT", "YES"))),
@@ -192,19 +193,19 @@ class TextSubtitleRenditionsTest {
             "a hearing-impaired track",
             subtitle("eng").hearingImpaired(Optional.of(true)),
             attributes(
-                entry("NAME", "\"English\""),
+                entry("NAME", "\"English · SRT\""),
                 entry("LANGUAGE", "\"en\""),
                 entry("AUTOSELECT", "NO"),
                 entry("CHARACTERISTICS", SDH_CHARACTERISTICS))),
         attributeCase(
             "a track without a language",
             subtitle("eng").language(Optional.empty()).title(Optional.of("Signs and Songs")),
-            attributes(entry("NAME", "\"Signs and Songs\""), entry("AUTOSELECT", "NO"))),
+            attributes(entry("NAME", "\"Signs and Songs · SRT\""), entry("AUTOSELECT", "NO"))),
         attributeCase(
             "a track in a language without a two-letter code",
             subtitle("fil"),
             attributes(
-                entry("NAME", "\"Filipino\""),
+                entry("NAME", "\"Filipino · SRT\""),
                 entry("LANGUAGE", "\"fil\""),
                 entry("AUTOSELECT", "NO"))));
   }
@@ -265,7 +266,7 @@ class TextSubtitleRenditionsTest {
 
     assertThat(session.getStartingSubtitleRendition())
         .map(rendition -> rendition.name().name())
-        .contains("French");
+        .contains("French · SRT");
   }
 
   @Test
@@ -280,7 +281,7 @@ class TextSubtitleRenditionsTest {
     var next = startSession(file);
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariantOf(next))))
-        .containsExactly("English", "French");
+        .containsExactly("English · SRT", "French · SRT");
     assertThat(multivariantOf(earlier)).doesNotContain("TYPE=SUBTITLES");
   }
 
@@ -296,7 +297,7 @@ class TextSubtitleRenditionsTest {
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
-        .containsExactly("English", "French");
+        .containsExactly("English · SRT", "French · SRT");
   }
 
   @Test
@@ -308,7 +309,8 @@ class TextSubtitleRenditionsTest {
 
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
-    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("German");
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("German · SRT");
   }
 
   @Test
@@ -326,7 +328,7 @@ class TextSubtitleRenditionsTest {
         .extracting(HlsPlaylistLines::attributesOf)
         .isEqualTo(
             attributes(
-                entry("NAME", "\"English\""),
+                entry("NAME", "\"English · CEA-608\""),
                 entry("LANGUAGE", "\"en\""),
                 entry("AUTOSELECT", "NO"),
                 entry("CHARACTERISTICS", SDH_CHARACTERISTICS)));
@@ -347,7 +349,7 @@ class TextSubtitleRenditionsTest {
         .extracting(HlsPlaylistLines::attributesOf)
         .isEqualTo(
             attributes(
-                entry("NAME", "\"Filipino\""),
+                entry("NAME", "\"Filipino · CEA-608\""),
                 entry("LANGUAGE", "\"fil\""),
                 entry("AUTOSELECT", "NO"),
                 entry("CHARACTERISTICS", SDH_CHARACTERISTICS)));
@@ -355,16 +357,16 @@ class TextSubtitleRenditionsTest {
 
   @Test
   @DisplayName(
-      "Should name the captions SDH when a subtitle track of the same language is listed beside"
-          + " them")
-  void shouldNameTheCaptionsSdhWhenASubtitleTrackOfTheSameLanguageIsListedBesideThem() {
+      "Should tell the captions from a subtitle track of the same language by their format when"
+          + " both are listed")
+  void shouldTellTheCaptionsFromASubtitleTrackOfTheSameLanguageByTheirFormatWhenBothAreListed() {
     var file = captionedFileWith(subtitle("eng"));
     storeExtraction(file, extracted(0), captions(1));
 
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
-        .containsExactly("English", "English SDH");
+        .containsExactly("English · SRT", "English · CEA-608");
   }
 
   @Test
@@ -395,7 +397,8 @@ class TextSubtitleRenditionsTest {
 
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
-    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("German");
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("German · SRT");
     assertThat(multivariant).doesNotContain("CLOSED-CAPTIONS");
   }
 
@@ -413,7 +416,7 @@ class TextSubtitleRenditionsTest {
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
-        .containsExactly("English", "Spanish");
+        .containsExactly("English · SRT", "Spanish · SRT");
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
         .containsExactly(
             "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/2/stream.m3u8?t=" + TOKEN);
@@ -448,7 +451,8 @@ class TextSubtitleRenditionsTest {
 
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
-    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("English");
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English · SRT");
   }
 
   @Test
@@ -475,10 +479,31 @@ class TextSubtitleRenditionsTest {
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
-        .containsExactly("English", "Unknown");
+        .containsExactly("English · SRT", "Unknown · SRT");
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
         .containsExactly(
             "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    ".en.ass, English · ASS",
+    ".en.ssa, English · SSA",
+    ".en.vtt, English · WebVTT",
+    ".en.SRT, English · SRT"
+  })
+  @DisplayName(
+      "Should end a subtitle file's rendition name with a format word when its extension names the"
+          + " format")
+  void shouldEndASubtitleFilesRenditionNameWithAFormatWordWhenItsExtensionNamesTheFormat(
+      String tokensAndExtension, String name) {
+    var file = probedFileWith();
+    storeExtraction(
+        file, extracted(0).subtitleFile(Optional.of(subtitleFileBeside(file, tokensAndExtension))));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly(name);
   }
 
   // The extraction numbers the English track 0, the failed French file 1 and the German file 2. The
