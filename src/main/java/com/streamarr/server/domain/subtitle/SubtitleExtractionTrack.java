@@ -6,8 +6,8 @@ import lombok.NonNull;
 
 /**
  * One text subtitle track that a subtitle extraction reads, numbered from 0 over the media file's
- * text subtitle streams in stream order, then its subtitle files by name; the subtitles routes use
- * the number. The language tag picks the code page and right-to-left wrapping of the track's lines.
+ * text subtitle streams in stream order. The language tag picks the code page and right-to-left
+ * wrapping of the track's lines.
  */
 @Builder(toBuilder = true)
 public record SubtitleExtractionTrack(

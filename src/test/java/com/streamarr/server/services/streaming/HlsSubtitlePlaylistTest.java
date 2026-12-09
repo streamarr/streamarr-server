@@ -3,6 +3,8 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.HlsPlaylistLines.subtitleRenditionLines;
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.RenditionCharacteristic;
@@ -12,6 +14,7 @@ import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.support.HlsPlaylistLines;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Arrays;
@@ -21,7 +24,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
@@ -50,7 +52,6 @@ class HlsSubtitlePlaylistTest {
   private static final String SDH_CHARACTERISTICS =
       "\"public.accessibility.transcribes-spoken-dialog,"
           + "public.accessibility.describes-music-and-sound\"";
-  private static final Pattern ATTRIBUTE = Pattern.compile("[:,]([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)");
 
   private final HlsPlaylistService service = new HlsPlaylistService(PROPERTIES);
 
@@ -67,7 +68,7 @@ class HlsSubtitlePlaylistTest {
 
     assertThat(subtitleRenditionLines(multivariant))
         .singleElement()
-        .extracting(HlsSubtitlePlaylistTest::attributesOf)
+        .extracting(HlsPlaylistLines::attributesOf)
         .isEqualTo(rendition.attributes());
   }
 
@@ -77,19 +78,19 @@ class HlsSubtitlePlaylistTest {
             "a track with a language",
             rendition(0, "English").languageTag(Optional.of("en")),
             attributes(
-                "NAME", "\"English\"",
-                "LANGUAGE", "\"en\"",
-                "AUTOSELECT", "NO",
-                "URI", "\"subtitles/0/stream.m3u8?t=" + TOKEN + "\"")),
+                entry("NAME", "\"English\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("AUTOSELECT", "NO"),
+                entry("URI", "\"subtitles/0/stream.m3u8?t=" + TOKEN + "\""))),
         renditionCase(
             "a forced track",
             rendition(3, "English Forced").languageTag(Optional.of("en")).forced(true),
             attributes(
-                "NAME", "\"English Forced\"",
-                "LANGUAGE", "\"en\"",
-                "FORCED", "YES",
-                "AUTOSELECT", "YES",
-                "URI", "\"subtitles/3/stream.m3u8?t=" + TOKEN + "\"")),
+                entry("NAME", "\"English Forced\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("FORCED", "YES"),
+                entry("AUTOSELECT", "YES"),
+                entry("URI", "\"subtitles/3/stream.m3u8?t=" + TOKEN + "\""))),
         renditionCase(
             "an SDH track",
             rendition(1, "English SDH")
@@ -101,18 +102,18 @@ class HlsSubtitlePlaylistTest {
                             RenditionCharacteristic.TRANSCRIBES_SPOKEN_DIALOG)))
                 .languageTag(Optional.of("en")),
             attributes(
-                "NAME", "\"English SDH\"",
-                "LANGUAGE", "\"en\"",
-                "AUTOSELECT", "NO",
-                "CHARACTERISTICS", SDH_CHARACTERISTICS,
-                "URI", "\"subtitles/1/stream.m3u8?t=" + TOKEN + "\"")),
+                entry("NAME", "\"English SDH\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("AUTOSELECT", "NO"),
+                entry("CHARACTERISTICS", SDH_CHARACTERISTICS),
+                entry("URI", "\"subtitles/1/stream.m3u8?t=" + TOKEN + "\""))),
         renditionCase(
             "a track without a language",
             rendition(2, "Signs and Songs"),
             attributes(
-                "NAME", "\"Signs and Songs\"",
-                "AUTOSELECT", "NO",
-                "URI", "\"subtitles/2/stream.m3u8?t=" + TOKEN + "\"")));
+                entry("NAME", "\"Signs and Songs\""),
+                entry("AUTOSELECT", "NO"),
+                entry("URI", "\"subtitles/2/stream.m3u8?t=" + TOKEN + "\""))));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -193,9 +194,9 @@ class HlsSubtitlePlaylistTest {
 
   @Test
   @DisplayName(
-      "Should point each segment at its WebVTT segment without an initialization segment when the"
-          + " subtitle playlist lists it")
-  void shouldPointEachSegmentAtItsWebVttSegmentWhenTheSubtitlePlaylistListsIt() {
+      "Should list each WebVTT segment without an initialization segment when the session has"
+          + " renditions")
+  void shouldListEachWebVttSegmentWithoutAnInitializationSegmentWhenTheSessionHasRenditions() {
     var session =
         copyOfUnevenKeyframes()
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), twoRenditions()))
@@ -238,15 +239,13 @@ class HlsSubtitlePlaylistTest {
         .languageTag(Optional.empty());
   }
 
-  // The attributes that every subtitle rendition carries, then these, by name.
-  private static Map<String, String> attributes(String... namesAndValues) {
+  // The attributes that every subtitle rendition carries, then these.
+  @SafeVarargs
+  private static Map<String, String> attributes(Map.Entry<String, String>... these) {
     var attributes = new LinkedHashMap<String, String>();
     attributes.put("TYPE", "SUBTITLES");
     attributes.put("GROUP-ID", "\"subs\"");
-    for (var i = 0; i < namesAndValues.length; i += 2) {
-      attributes.put(namesAndValues[i], namesAndValues[i + 1]);
-    }
-
+    Stream.of(these).forEach(attribute -> attributes.put(attribute.getKey(), attribute.getValue()));
     return attributes;
   }
 
@@ -263,23 +262,6 @@ class HlsSubtitlePlaylistTest {
 
   private static List<BigDecimal> seconds(int... values) {
     return Arrays.stream(values).mapToObj(BigDecimal::valueOf).toList();
-  }
-
-  private static List<String> subtitleRenditionLines(String multivariant) {
-    return multivariant
-        .lines()
-        .filter(line -> line.startsWith("#EXT-X-MEDIA:TYPE=SUBTITLES"))
-        .toList();
-  }
-
-  private static Map<String, String> attributesOf(String line) {
-    var attributes = new LinkedHashMap<String, String>();
-    var matcher = ATTRIBUTE.matcher(line);
-    while (matcher.find()) {
-      attributes.put(matcher.group(1), matcher.group(2));
-    }
-
-    return attributes;
   }
 
   private static List<BigDecimal> extinfSeconds(String playlist) {

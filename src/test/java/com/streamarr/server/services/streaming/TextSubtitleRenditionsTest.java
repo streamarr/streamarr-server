@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.support.HlsPlaylistLines.subtitleRenditionLines;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -139,20 +140,32 @@ class TextSubtitleRenditionsTest {
     var session = startSession(file);
     var attemptsOfTheSession = workers.getStartedRequests().size();
 
-    var playlist = playlists.generateSubtitlePlaylist(session, TOKEN);
+    playlists.generateSubtitlePlaylist(session, TOKEN);
+    segments.segment(session, 1, 0);
+
+    assertThat(workers.getStartedRequests()).hasSize(attemptsOfTheSession);
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve a cue in the WebVTT segment whose interval holds it when the player reads the"
+          + " track")
+  void shouldServeACueInTheWebVttSegmentWhoseIntervalHoldsItWhenThePlayerReadsTheTrack() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
+    storeExtraction(file, extracted(0), extracted(1));
+    var session = startSession(file);
+
     var firstSegment = segments.segment(session, 1, 0);
     var lastSegment = segments.segment(session, 1, 2);
 
-    assertThat(workers.getStartedRequests()).hasSize(attemptsOfTheSession);
-    assertThat(playlist).contains("segment0.vtt?t=" + TOKEN, "segment2.vtt?t=" + TOKEN);
     assertThat(firstSegment).hasValueSatisfying(text -> assertThat(text).contains(cueOf(1)));
     assertThat(lastSegment).hasValueSatisfying(text -> assertThat(text).doesNotContain(cueOf(1)));
   }
 
   @Test
   @DisplayName(
-      "Should start the stream session without subtitle renditions when the file's extraction has"
-          + " not finished")
+      "Should start the stream session without subtitle renditions when the extraction has not"
+          + " finished")
   void shouldStartTheStreamSessionWithoutSubtitleRenditionsWhenTheExtractionHasNotFinished() {
     var file = probedFileWith(subtitle("eng"), subtitle("fre"));
 
@@ -164,7 +177,7 @@ class TextSubtitleRenditionsTest {
   @Test
   @DisplayName(
       "Should list the subtitle renditions from the next playback when the extraction finishes"
-          + " during a stream session")
+          + " during a session")
   void shouldListTheSubtitleRenditionsFromTheNextPlaybackWhenTheExtractionFinishesDuringASession() {
     var file = probedFileWith(subtitle("eng"), subtitle("fre"));
     var earlier = startSession(file);
@@ -177,35 +190,51 @@ class TextSubtitleRenditionsTest {
     assertThat(multivariantOf(earlier)).doesNotContain("TYPE=SUBTITLES");
   }
 
-  // The English track lost cues that were not UTF-8 and the French track lost other lines, so both
-  // are damaged; the German track has no cues; the Italian track failed.
   @Test
-  @DisplayName(
-      "Should list damaged tracks and a track without cues and leave out a failed track when the"
-          + " extraction judged each track on its own")
-  void shouldListDamagedTracksAndATrackWithoutCuesAndLeaveOutAFailedTrackWhenEachTrackIsJudged() {
-    var file =
-        probedFileWith(
-            subtitle("eng"), subtitle("fre"), subtitle("ger"), subtitle("ita"), subtitle("spa"));
+  @DisplayName("Should list a damaged track when the extraction lost some of its lines")
+  void shouldListADamagedTrackWhenTheExtractionLostSomeOfItsLines() {
+    var file = probedFileWith(subtitle("eng"), subtitle("fre"));
     storeExtraction(
         file,
         extracted(0).outcome(lostLines(LostLineReason.NOT_UTF8)),
-        extracted(1).outcome(lostLines(LostLineReason.OTHER)),
-        extracted(2).outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(0).build()),
-        extracted(3)
-            .outcome(new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)),
-        extracted(4));
+        extracted(1).outcome(lostLines(LostLineReason.OTHER)));
 
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
-        .containsExactly("English", "French", "German", "Spanish");
+        .containsExactly("English", "French");
+  }
+
+  @Test
+  @DisplayName("Should list a track without cues when the extraction found none in it")
+  void shouldListATrackWithoutCuesWhenTheExtractionFoundNoneInIt() {
+    var file = probedFileWith(subtitle("ger"));
+    storeExtraction(
+        file, extracted(0).outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(0).build()));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("German");
+  }
+
+  @Test
+  @DisplayName("Should leave out a failed track when the extraction failed only that track")
+  void shouldLeaveOutAFailedTrackWhenTheExtractionFailedOnlyThatTrack() {
+    var file = probedFileWith(subtitle("eng"), subtitle("ita"), subtitle("spa"));
+    storeExtraction(
+        file,
+        extracted(0),
+        extracted(1)
+            .outcome(new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)),
+        extracted(2));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English", "Spanish");
     assertThat(valuesOf(URI, subtitleRenditionLines(multivariant)))
         .containsExactly(
-            "subtitles/0/stream.m3u8?t=" + TOKEN,
-            "subtitles/1/stream.m3u8?t=" + TOKEN,
-            "subtitles/2/stream.m3u8?t=" + TOKEN,
-            "subtitles/4/stream.m3u8?t=" + TOKEN);
+            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/2/stream.m3u8?t=" + TOKEN);
   }
 
   @Test
@@ -420,13 +449,6 @@ class TextSubtitleRenditionsTest {
 
   private String multivariantOf(StreamSession session) {
     return playlists.generateMultivariantPlaylist(session, TOKEN);
-  }
-
-  private static List<String> subtitleRenditionLines(String multivariant) {
-    return multivariant
-        .lines()
-        .filter(line -> line.startsWith("#EXT-X-MEDIA:TYPE=SUBTITLES"))
-        .toList();
   }
 
   private static List<String> streamInfLines(String multivariant) {
