@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.AudioSessionRig.TrackLayout;
 import java.time.Duration;
 import java.util.List;
@@ -53,6 +54,12 @@ class AudioRenditionDecisionTest {
   private static final Duration A_SEGMENT_BEFORE_THE_END = Duration.ofSeconds(7_194);
 
   private final AudioSessionRig rig = new AudioSessionRig();
+  private final HlsPlaylistService playlists =
+      new HlsPlaylistService(
+          StreamingProperties.builder()
+              .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
+              .sessionTimeout(Duration.ofSeconds(60))
+              .build());
 
   @BeforeEach
   void setUp() {
@@ -687,6 +694,51 @@ class AudioRenditionDecisionTest {
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
     assertThat(session.getMediaEnd()).isEqualTo(MEDIA_END);
+  }
+
+  // Playback details show the default track's delivery before the player's first audio request.
+  @Test
+  @DisplayName(
+      "Should report the default track's encode in the playback decision when its copied default"
+          + " track ends a segment or more before the video")
+  void shouldReportTheDefaultTracksEncodeInThePlaybackDecisionWhenItsCopiedDefaultTrackEndsEarly() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    var audio = PlaybackDecision.of(1, session, Optional.empty()).audio().orElseThrow();
+
+    assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.ENCODE);
+    assertThat(audio.output().codec()).isEqualTo("ac3");
+    assertThat(audio.output().channels()).hasValue(6);
+  }
+
+  @Test
+  @DisplayName(
+      "Should advertise the channels of the default track's encode when its copied AAC 7.1 default"
+          + " track ends a segment or more before the video")
+  void shouldAdvertiseTheChannelsOfTheDefaultTracksEncodeWhenItsCopiedAac71DefaultTrackEndsEarly() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("aac", SEVEN_ONE)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    track("fre", "aac", SEVEN_ONE).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AAC, 8))));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, "t");
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.encoded(1, "aac", 6), Delivered.copied(2, "aac", 8));
+    assertThat(playlist).contains("CHANNELS=\"6\"").doesNotContain("CHANNELS=\"8\"");
   }
 
   @Test

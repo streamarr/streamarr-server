@@ -279,7 +279,7 @@ public final class WorkerSessionServer
     return workerConnections.videoCopySupportByWorker(sourceNamespaceId);
   }
 
-  public synchronized boolean deliversAudioRenditions(UUID sourceNamespaceId) {
+  public synchronized boolean deliversAudioRenditions(@NonNull UUID sourceNamespaceId) {
     requireStarted();
     return workerConnections.deliversAudioRenditions(sourceNamespaceId);
   }
