@@ -155,6 +155,7 @@ public class StreamingResolver {
                   .capabilityDeclaration(input.capabilities().toDeclaration())
                   .startPosition(
                       Optional.ofNullable(input.startPositionSeconds()).map(this::toPosition))
+                  .subtitleTrackPosition(subtitleTrackPositionOf(input.subtitleTrackPosition()))
                   .build());
       return MutationPayloads.payload(
           outcome.map(this::toCreatedSessionDto),
@@ -165,11 +166,12 @@ public class StreamingResolver {
     }
   }
 
-  private CreateStreamSessionError startPlaybackError(StartPlaybackSessionRejection rejection) {
+  private MutationError startPlaybackError(StartPlaybackSessionRejection rejection) {
     return switch (rejection) {
       case CreateStreamSessionRejection streamRejection -> createSessionError(streamRejection);
       case CapabilityDeclarationRejection declarationRejection ->
           CapabilityDeclarationErrors.toError(declarationRejection);
+      case StartPlaybackSessionRejection.SubtitleTrackNotExtracted() -> subtitleTrackNotExtracted();
     };
   }
 
@@ -363,13 +365,16 @@ public class StreamingResolver {
     return OptionalInt.of(position);
   }
 
+  private static PlaybackSessionError.SubtitleTrackNotExtractedError subtitleTrackNotExtracted() {
+    return new PlaybackSessionError.SubtitleTrackNotExtractedError(
+        "This subtitle track isn't available. Choose another subtitle track.",
+        InputPath.of("subtitleTrackPosition"));
+  }
+
   private MutationError subtitleTrackSwitchError(SubtitleTrackSwitchRejection rejection) {
     return switch (rejection) {
       case SubtitleTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
-      case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() ->
-          new PlaybackSessionError.SubtitleTrackNotExtractedError(
-              "This subtitle track isn't available. Choose another subtitle track.",
-              InputPath.of("subtitleTrackPosition"));
+      case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() -> subtitleTrackNotExtracted();
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(SUBTITLE_TRACK_SWITCH_FAILED);
       case SubtitleTrackSwitchRejection.PlaybackSessionFailed(var failure) ->

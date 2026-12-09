@@ -6,4 +6,5 @@ public record CreatePlaybackSessionInput(
     String mediaFileId,
     StreamingOptionsInput options,
     ClientCapabilityDeclarationInput capabilities,
-    Double startPositionSeconds) {}
+    Double startPositionSeconds,
+    Integer subtitleTrackPosition) {}

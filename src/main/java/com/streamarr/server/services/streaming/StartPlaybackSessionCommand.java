@@ -5,13 +5,15 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * Every format attempt of the playback session replays the options and capability declaration. A
- * format attempt starts at {@code startPosition} until playback moves from it.
+ * format attempt starts at {@code startPosition} until playback moves from it, and on the subtitle
+ * track at {@code subtitleTrackPosition} until the viewer switches subtitle tracks.
  */
 @Builder
 public record StartPlaybackSessionCommand(
@@ -19,11 +21,13 @@ public record StartPlaybackSessionCommand(
     @NonNull AuthenticatedIdentity identity,
     @NonNull StreamingOptions options,
     @NonNull ClientCapabilityDeclaration capabilityDeclaration,
-    @NonNull Optional<Duration> startPosition) {
+    @NonNull Optional<Duration> startPosition,
+    @NonNull OptionalInt subtitleTrackPosition) {
 
   // Lombok builder default — its generated setter assigns it
   @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class StartPlaybackSessionCommandBuilder {
     private Optional<Duration> startPosition = Optional.empty();
+    private OptionalInt subtitleTrackPosition = OptionalInt.empty();
   }
 }

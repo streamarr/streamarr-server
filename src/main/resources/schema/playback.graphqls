@@ -502,6 +502,15 @@ input CreatePlaybackSessionInput {
     starts playback at the beginning of the media.
     """
     startPositionSeconds: Float
+    """
+    The subtitle track that playback starts on, by its position as ImageSubtitleTrack.position and
+    ReplacementSubtitleTrack.position count. The server burns in an image track that the client's
+    subtitle layer doesn't draw, and starts a text track as the stream session's starting subtitle
+    rendition. It refuses a position that holds neither an image track nor an extracted text track with
+    SubtitleTrackNotExtractedError. Null leaves the choice to the Profile's language preferences, and
+    then the forced image track in the audio's language may be burned in.
+    """
+    subtitleTrackPosition: Int
 }
 
 type CreatePlaybackSessionPayload {
@@ -509,7 +518,7 @@ type CreatePlaybackSessionPayload {
     userErrors: [CreatePlaybackSessionError!]!
 }
 
-union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | AudioMinBlockSizeInvalidError
+union CreatePlaybackSessionError = InvalidIdError | PlaybackSessionClosedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError | CapabilityValuesRequiredError | HlsAacCapabilityRequiredError | CapabilityListTooLongError | CapabilityMaximumInvalidError | CapabilityProfileMismatchError | AudioMinBlockSizeInvalidError | SubtitleTrackNotExtractedError
 
 input ReportPlaybackFormatFailureInput {
     playbackSessionId: ID!

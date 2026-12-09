@@ -2871,6 +2871,55 @@ class StreamingResolverTest {
     assertThat(inputPath).containsExactly("startPositionSeconds");
   }
 
+  @Test
+  @DisplayName("Should start the first stream session on the subtitle track that the input names")
+  void shouldStartTheFirstStreamSessionOnTheSubtitleTrackThatTheInputNames() {
+    STUB_SERVICE.setNextResult(sessionWithImageSubtitleTracks().build());
+
+    var context = startPlaybackOnSubtitleTrack(1);
+
+    assertThat(context.<List<Object>>read("data.createPlaybackSession.userErrors")).isEmpty();
+    assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+  }
+
+  @Test
+  @DisplayName(
+      "Should return a typed input error when the input names a subtitle track that no stored"
+          + " extraction holds")
+  void shouldReturnATypedInputErrorWhenTheInputNamesATextTrackThatNoStoredExtractionHolds() {
+    STUB_SERVICE.setNextResult(sessionWithImageSubtitleTracks().build());
+
+    var context = startPlaybackOnSubtitleTrack(0);
+
+    assertThat(context.read(CREATED_PLAYBACK, Object.class)).isNull();
+    assertThat(context.read("data.createPlaybackSession.userErrors[0].__typename", String.class))
+        .isEqualTo("SubtitleTrackNotExtractedError");
+    assertThat(context.read("data.createPlaybackSession.userErrors[0].message", String.class))
+        .isEqualTo("This subtitle track isn't available. Choose another subtitle track.");
+    List<String> inputPath = context.read("data.createPlaybackSession.userErrors[0].inputPath");
+    assertThat(inputPath).containsExactly("subtitleTrackPosition");
+  }
+
+  private DocumentContext startPlaybackOnSubtitleTrack(int subtitleTrackPosition) {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(input: {
+            mediaFileId: "%s", subtitleTrackPosition: %d, capabilities: %s
+          }) {
+            playbackSession { id }
+            userErrors {
+              __typename
+              ... on MutationError { message }
+              ... on InputMutationError { inputPath }
+            }
+          }
+        }
+        """
+            .formatted(UUID.randomUUID(), subtitleTrackPosition, CAPABILITIES));
+  }
+
   private DocumentContext startPlaybackAt(String mediaFileId, String startPositionSeconds) {
     return dgsQueryExecutor.executeAndGetDocumentContext(
         """
