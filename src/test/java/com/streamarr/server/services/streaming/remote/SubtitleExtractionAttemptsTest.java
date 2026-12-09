@@ -302,16 +302,48 @@ class SubtitleExtractionAttemptsTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration(1);
     var workerId = workerId(registration);
-    var cancelledCall =
-        onAcceptance(
-            () -> {
-              throw Status.CANCELLED.withDescription("call already cancelled").asRuntimeException();
-            });
+    var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
+    var cancelledCall = cancelledAtAcceptance(registry, capacityAtAcceptance);
 
     assertThatThrownBy(() -> registry.register(workerId, registration, cancelledCall))
         .isInstanceOf(StatusRuntimeException.class);
 
+    assertThat(capacityAtAcceptance)
+        .as("Capacity offered while the acceptance was being sent")
+        .containsExactly(SubtitleExtractionCapacity.builder().freeUnits(1).build());
     assertThat(capacityOf(registry)).isEqualTo(SubtitleExtractionCapacity.NONE);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the connected worker session's capacity and running attempt when its"
+          + " replacement's acceptance cannot reach the worker")
+  void shouldKeepTheConnectedSessionsCapacityAndRunningAttemptWhenItsReplacementCannotBeAccepted()
+      throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var registration = registration(2);
+    var workerId = workerId(registration);
+    var connectedSessionId =
+        registry.register(workerId, registration, controlStream(commands::add));
+    var attemptId = UUID.randomUUID();
+    var running =
+        registry.subtitleExtractions().start(request(attemptId).build(), UNREPORTED).orElseThrow();
+    var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
+    var cancelledCall = cancelledAtAcceptance(registry, capacityAtAcceptance);
+
+    assertThatThrownBy(() -> registry.register(workerId, registration, cancelledCall))
+        .isInstanceOf(StatusRuntimeException.class);
+
+    assertThat(capacityAtAcceptance)
+        .as("Capacity offered while the replacement's acceptance was being sent")
+        .containsExactly(
+            SubtitleExtractionCapacity.builder().freeUnits(3).waitedAttempts(1).build());
+    assertThat(capacityOf(registry))
+        .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
+    assertThat(registry.subtitleExtractions().endWithoutReport(connectedSessionId, attemptId))
+        .as("The connected session still runs the attempt")
+        .isTrue();
+    assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
   }
 
   @Test
@@ -866,6 +898,18 @@ class SubtitleExtractionAttemptsTest {
         // The tests observe the registry as the acceptance arrives.
       }
     };
+  }
+
+  // A worker's call that is cancelled as the session's acceptance arrives, after it reads the
+  // capacity that the registry offers at that moment.
+  private static StreamObserver<EstablishWorkerSessionResponse> cancelledAtAcceptance(
+      LiveWorkerConnectionRegistry registry,
+      List<SubtitleExtractionCapacity> capacityAtAcceptance) {
+    return onAcceptance(
+        () -> {
+          capacityAtAcceptance.add(capacityOf(registry));
+          throw Status.CANCELLED.withDescription("call already cancelled").asRuntimeException();
+        });
   }
 
   // A worker's call that holds the session's acceptance until the test releases it, and receives
