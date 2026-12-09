@@ -25,9 +25,8 @@ class SubtitleAttemptFolderSweepSchedulingIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should schedule the sweep at a fixed rate of the bound sweep interval when the application"
-          + " starts")
-  void shouldScheduleTheSweepAtAFixedRateOfTheBoundSweepIntervalWhenTheApplicationStarts() {
+      "Should schedule the sweep at a fixed rate of an hour when no sweep interval is configured")
+  void shouldScheduleTheSweepAtAFixedRateOfAnHourWhenNoSweepIntervalIsConfigured() {
     var sweeps =
         taskHolders.stream()
             .flatMap(holder -> holder.getScheduledTasks().stream())
@@ -40,7 +39,8 @@ class SubtitleAttemptFolderSweepSchedulingIT extends AbstractIntegrationTest {
         .isInstanceOfSatisfying(
             FixedRateTask.class,
             task -> {
-              assertThat(task.getIntervalDuration()).isEqualTo(subtitleProperties.sweepInterval());
+              assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+              assertThat(subtitleProperties.sweepInterval()).isEqualTo(Duration.ofHours(1));
               assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofMinutes(5));
             });
   }

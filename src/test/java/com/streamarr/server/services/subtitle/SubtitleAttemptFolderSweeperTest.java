@@ -52,6 +52,8 @@ class SubtitleAttemptFolderSweeperTest {
   private static final Duration ATTEMPT_TIMEOUT = Duration.ofHours(6);
   private static final Duration LESS_THAN_AN_HOUR_PAST_THE_TIMEOUT =
       ATTEMPT_TIMEOUT.plus(Duration.ofMinutes(59));
+  private static final Duration MORE_THAN_AN_HOUR_PAST_THE_TIMEOUT =
+      ATTEMPT_TIMEOUT.plus(Duration.ofMinutes(61));
   private static final Duration LONG_AGO = Duration.ofDays(2);
   private static final long BOUND_SECONDS = 10;
   private static final String OPEN = "rwx------";
@@ -177,6 +179,21 @@ class SubtitleAttemptFolderSweeperTest {
     sweeper.sweep();
 
     assertThat(pathOf(accepted)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete an attempt's folder at the second sweep when its last write is more than an"
+          + " hour past the attempt timeout")
+  void shouldDeleteAnAttemptsFolderAtTheSecondSweepWhenItsLastWriteIsMoreThanAnHourPastTheTimeout()
+      throws IOException {
+    var ended = writtenAttempt(UUID.randomUUID(), MORE_THAN_AN_HOUR_PAST_THE_TIMEOUT);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(pathOf(ended)).doesNotExist();
   }
 
   @Test
