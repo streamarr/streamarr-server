@@ -135,8 +135,8 @@ image:
 # system's temporary folder.
 subtitle:
   storage-path: ${SUBTITLE_STORAGE_PATH:}
-  # A sweep deletes an attempt folder that the sweep before it also found unused, so a folder goes
-  # one to two intervals after its last use.
+  # The interval of the subtitle attempt folder sweep (ADR 0112). A sweep deletes a folder that the
+  # sweep before it also found unused, so a folder goes one to two intervals after its last use.
   sweep-interval: ${SUBTITLE_SWEEP_INTERVAL:1h}
 
 # How many subtitle extractions one server runs at once. Each holds its thread while a worker reads

@@ -14,8 +14,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Deletes the attempt folders that no stored subtitle extraction accepted and no live stream
- * session reads, once the attempt that wrote one can no longer run.
+ * The periodic sweep of subtitle attempt folders (ADR 0112). It deletes a folder only when the
+ * sweep before it found the folder deletable too, so a stream session that starts between the two
+ * sweeps keeps its folder.
  */
 @Component
 @Builder
