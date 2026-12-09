@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.SubtitleExtractionFixture.SNAPSHOT;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.extractedBuilder;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.failedBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.kagkarlsson.scheduler.event.SchedulerListeners;
 import com.github.kagkarlsson.scheduler.task.Execution;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.transaction.TransactionSystemException;
 
 @Tag("UnitTest")
 @DisplayName("Subtitle Extraction Completion Tests")
@@ -103,6 +105,22 @@ class SubtitleExtractionCompletionTest {
     complete(request().build(), new SubtitleExtractionResult.Completed());
 
     assertThat(announcements).extracting(Announcement::commitsBefore).containsExactly(1);
+  }
+
+  // The rollback keeps the execution scheduled, so the extraction has not finished.
+  @Test
+  @DisplayName("Should announce nothing when the completion's transaction fails to commit")
+  void shouldAnnounceNothingWhenTheCompletionsTransactionFailsToCommit() {
+    extractions.storeProbeOutcome(MEDIA_FILE_ID, SNAPSHOT);
+    transactions.failNextCommitWith(new TransactionSystemException("The commit failed"));
+    var request = request().build();
+    var completed = new SubtitleExtractionResult.Completed();
+
+    assertThatThrownBy(() -> complete(request, completed))
+        .isInstanceOf(TransactionSystemException.class);
+
+    assertThat(transactions.commits()).isZero();
+    assertThat(announcements).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
