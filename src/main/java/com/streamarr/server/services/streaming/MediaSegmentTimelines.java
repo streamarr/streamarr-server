@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.StreamCopySegments;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.Optional;
@@ -36,7 +37,7 @@ final class MediaSegmentTimelines {
    */
   static MediaSegmentTimeline of(StreamSession session, StreamingProperties properties) {
     var grid = gridEndingAt(session.getMediaEnd(), properties);
-    return of(session.getMediaProbe(), grid, session.getTranscodeDecision());
+    return of(session.getMediaProbe(), grid, session.getTranscodeDecision().transcodeMode());
   }
 
   static Optional<Duration> endOfCopiedAudioSegment(
@@ -45,19 +46,24 @@ final class MediaSegmentTimelines {
       return Optional.empty();
     }
 
+    return endOfAudioSegment(probe, decision.transcodeMode(), properties);
+  }
+
+  private static Optional<Duration> endOfAudioSegment(
+      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
     return probe
         .probedSessionAudioEnd()
         .filter(Duration::isPositive)
         .map(
             audioEnd -> {
-              var timeline = of(probe, of(probe, properties), decision);
+              var timeline = of(probe, of(probe, properties), mode);
               return timeline.mediaSegmentEnd(timeline.mediaSegmentIndexAt(audioEnd.minusNanos(1)));
             });
   }
 
   private static MediaSegmentTimeline of(
-      MediaProbe probe, MediaSegmentTimeline.PlainGrid grid, TranscodeDecision decision) {
-    if (!decision.transcodeMode().copiesVideo()) {
+      MediaProbe probe, MediaSegmentTimeline.PlainGrid grid, TranscodeMode mode) {
+    if (!mode.copiesVideo()) {
       return encodeIn(probe, grid);
     }
 
