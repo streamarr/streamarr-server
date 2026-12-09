@@ -127,7 +127,7 @@ public final class HlsAudioEncodes {
       @NonNull ClientCapabilityDeclaration declaration,
       @NonNull AudioTrackChannels track,
       @NonNull StreamInfo stream) {
-    var samples = flacSamplesOf(stream);
+    var samples = writtenSamplesOf(stream);
     if (samples.isEmpty() || channelMaximum(declaration, FLAC).isEmpty()) {
       return Optional.empty();
     }
@@ -141,7 +141,7 @@ public final class HlsAudioEncodes {
                         layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
                     .stream())
         .max(Comparator.comparingInt(ChannelLayout::getChannels))
-        .map(layout -> flacDecision(layout, samples.get()));
+        .map(layout -> losslessDecision(FLAC, layout, samples.get()));
   }
 
   /**
@@ -165,7 +165,7 @@ public final class HlsAudioEncodes {
   // track to its own maximum, and the widest layout that accepts the encode's frames wins.
   private static Optional<AudioDecision> flacDownmix(
       ClientCapabilityDeclaration declaration, AudioTrackChannels track, StreamInfo stream) {
-    var samples = flacSamplesOf(stream);
+    var samples = writtenSamplesOf(stream);
     if (samples.isEmpty()) {
       return Optional.empty();
     }
@@ -179,12 +179,12 @@ public final class HlsAudioEncodes {
                         layout -> entry.acceptsHlsFlacEncode(layout.getChannels(), frameSamples))
                     .stream())
         .max(Comparator.comparingInt(ChannelLayout::getChannels))
-        .map(layout -> flacDecision(layout, samples.get()));
+        .map(layout -> losslessDecision(FLAC, layout, samples.get()));
   }
 
-  // The samples that a FLAC encode of the stream writes, or empty when the probe knows no sample
-  // rate at which a FLAC frame holds a sample.
-  private static Optional<WrittenSamples> flacSamplesOf(@NonNull StreamInfo stream) {
+  // The samples that a lossless encode of the stream writes, or empty when the probe knows no
+  // sample rate at which WrittenSamples exists.
+  private static Optional<WrittenSamples> writtenSamplesOf(@NonNull StreamInfo stream) {
     return stream.sampleRate().stream()
         .filter(WrittenSamples::holdsAFlacFrame)
         .mapToObj(rate -> new WrittenSamples(rate, WrittenBitDepth.of(stream)))
@@ -197,10 +197,13 @@ public final class HlsAudioEncodes {
     return FlacLayouts.downmixLayout(Math.min(channelsToEncode(track), maximum));
   }
 
-  private static AudioDecision flacDecision(ChannelLayout layout, WrittenSamples samples) {
+  // The encode of the track in a lossless codec, which counts 65 % of the PCM bitrate of the
+  // samples it writes (#503).
+  private static AudioDecision losslessDecision(
+      String codec, ChannelLayout layout, WrittenSamples samples) {
     return AudioDecision.builder()
         .mode(AudioMode.TRANSCODE)
-        .codec(FLAC)
+        .codec(codec)
         .channels(layout.getChannels())
         .channelLayout(Optional.of(layout))
         .writtenSamples(Optional.of(samples))
