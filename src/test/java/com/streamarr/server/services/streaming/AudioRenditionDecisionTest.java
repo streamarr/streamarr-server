@@ -738,7 +738,10 @@ class AudioRenditionDecisionTest {
 
     assertThat(plannedAudio(session).renditions())
         .containsExactly(Delivered.encoded(1, "aac", 6), Delivered.copied(2, "aac", 8));
-    assertThat(playlist).contains("CHANNELS=\"6\"").doesNotContain("CHANNELS=\"8\"");
+    assertThat(playlist.lines().filter(line -> line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO")))
+        .satisfiesExactly(
+            english -> assertThat(english).contains("DEFAULT=YES", "CHANNELS=\"6\"", "audio/1/"),
+            french -> assertThat(french).contains("CHANNELS=\"8\"", "audio/2/"));
   }
 
   // An AAC encode is AAC-LC whatever the copied track's profile.
