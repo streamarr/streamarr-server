@@ -27,10 +27,12 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -311,20 +313,24 @@ class BurnInWorkerEligibilityTest {
   void shouldStopSendingAWorkerBurnInJobsWhenItRegistersAgainWithoutTheFormat() {
     var workerId = UUID.randomUUID();
     var pgs = ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS;
+    var firstConnection = new EndedConnection();
     var firstSessionId =
-        registry.register(
-            workerId, identifiedAs(workerId, workerBurningIn(pgs)), untilItIsReplaced());
+        registry.register(workerId, identifiedAs(workerId, workerBurningIn(pgs)), firstConnection);
     var eligibleAtFirst =
         registry.eligibleWorkers(SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision());
 
-    registry.register(
-        workerId, identifiedAs(workerId, worker()), collecting(new CopyOnWriteArrayList<>()));
+    var secondConnection = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    registry.register(workerId, identifiedAs(workerId, worker()), collecting(secondConnection));
 
     assertThat(eligibleAtFirst).containsExactly(new ExecutionTargetId(firstSessionId.toString()));
+    assertThat(firstConnection.end).isCompletedWithValue(Status.Code.ABORTED);
     assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision()))
         .isEmpty();
     assertThat(registry.dispatch(burnInJob(pgs))).isEmpty();
     assertThat(registry.dispatch(h264Encode())).isPresent();
+    assertThat(secondConnection).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(firstConnection.responses)
+        .noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
   private static WorkerRegistration worker() {
@@ -402,18 +408,27 @@ class BurnInWorkerEligibilityTest {
         .build();
   }
 
-  // The registry ends a connection that a newer one replaces.
-  private static StreamObserver<EstablishWorkerSessionResponse> untilItIsReplaced() {
-    return new StreamObserver<>() {
-      @Override
-      public void onNext(EstablishWorkerSessionResponse value) {}
+  /** A worker's connection that remembers what the server sent and how the server ended it. */
+  private static final class EndedConnection
+      implements StreamObserver<EstablishWorkerSessionResponse> {
 
-      @Override
-      public void onError(Throwable throwable) {}
+    private final List<EstablishWorkerSessionResponse> responses = new CopyOnWriteArrayList<>();
+    private final CompletableFuture<Status.Code> end = new CompletableFuture<>();
 
-      @Override
-      public void onCompleted() {}
-    };
+    @Override
+    public void onNext(EstablishWorkerSessionResponse response) {
+      responses.add(response);
+    }
+
+    @Override
+    public void onError(Throwable failure) {
+      end.complete(Status.fromThrowable(failure).getCode());
+    }
+
+    @Override
+    public void onCompleted() {
+      end.complete(Status.Code.OK);
+    }
   }
 
   private static StreamObserver<EstablishWorkerSessionResponse> collecting(
