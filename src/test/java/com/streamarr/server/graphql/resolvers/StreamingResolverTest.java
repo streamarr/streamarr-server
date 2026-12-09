@@ -2765,6 +2765,7 @@ class StreamingResolverTest {
               .delivery(nextResult.getDelivery())
               .sourceContainer(nextResult.getSourceContainer().orElse(null))
               .directPlayAudioTrackPosition(nextResult.getDirectPlayAudioTrackPosition())
+              .startingSubtitleRendition(nextResult.getStartingSubtitleRendition())
               .options(command.options())
               .startPosition(command.startPosition().orElse(null))
               .createdAt(Instant.now())

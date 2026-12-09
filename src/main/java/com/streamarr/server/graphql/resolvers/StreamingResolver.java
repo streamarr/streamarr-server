@@ -16,6 +16,7 @@ import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
@@ -476,6 +477,11 @@ public class StreamingResolver {
               .mediaEndSeconds(
                   session.getNormalEnd().map(end -> end.toMillis() / 1000.0).orElse(null))
               .startPositionSeconds(startPositionSeconds(session))
+              .startingSubtitleRendition(
+                  session
+                      .getStartingSubtitleRendition()
+                      .map(StreamingResolver::subtitleRendition)
+                      .orElse(null))
               .build();
       case DIRECT_PLAY -> directPlayDto(session, session.getSourceContainer().orElseThrow());
     };
@@ -490,6 +496,13 @@ public class StreamingResolver {
         .startPositionSeconds(startPositionSeconds(session))
         .audioTrackPosition(audioTrackPosition(session))
         .audioTracks(audioTracks(session.getMediaProbe()))
+        .build();
+  }
+
+  private static StreamSessionDto.SubtitleRendition subtitleRendition(SubtitleRendition rendition) {
+    return StreamSessionDto.SubtitleRendition.builder()
+        .name(rendition.name().name())
+        .language(rendition.languageTag().orElse(null))
         .build();
   }
 
