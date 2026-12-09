@@ -13,7 +13,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 @DisplayName("Remote Image Subtitle Format Mapper Tests")
 class RemoteImageSubtitleFormatMapperTest {
 
-  // A job names a format and a worker lists the same contract value.
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   @ParameterizedTest
   @CsvSource({

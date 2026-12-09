@@ -181,23 +181,34 @@ class BurnInWorkerEligibilityTest {
   // the worker burns in the same formats.
   @Test
   @DisplayName(
-      "Should send a software burn-in job to the worker that advertises the format when another"
-          + " advertises none")
-  void shouldSendASoftwareBurnInJobToTheWorkerThatAdvertisesTheFormatWhenAnotherAdvertisesNone() {
+      "Should run a software burn-in job on the software encoder of the worker that advertises the"
+          + " format when each worker's counted encoder is hardware")
+  void shouldRunASoftwareBurnInJobOnTheSoftwareEncoderWhenEachWorkersCountedEncoderIsHardware() {
     var withoutBurnIn = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var withBurnIn = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var pgs = ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS;
-    registry.register(UUID.randomUUID(), withASoftwareEncoder(worker()), collecting(withoutBurnIn));
+    registry.register(
+        UUID.randomUUID(),
+        withASoftwareEncoder(countingOn(H264_NVENC, worker())),
+        collecting(withoutBurnIn));
     var burnInSessionId =
         registry.register(
-            UUID.randomUUID(), withASoftwareEncoder(workerBurningIn(pgs)), collecting(withBurnIn));
+            UUID.randomUUID(),
+            withASoftwareEncoder(countingOn(H264_NVENC, workerBurningIn(pgs))),
+            collecting(withBurnIn));
     var job = burnInJob(pgs).toBuilder();
     job.getDecisionBuilder().getVideoBuilder().setSoftwareEncoder(true);
 
     assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision()))
         .containsExactly(new ExecutionTargetId(burnInSessionId.toString()));
-    assertThat(registry.dispatch(job.build())).isPresent();
-    assertThat(withBurnIn).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(registry.dispatch(job.build()))
+        .flatMap(VariantDispatch::encoder)
+        .map(encoder -> encoder.backend().encoder())
+        .contains("libx264");
+    assertThat(withBurnIn)
+        .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
+        .extracting(response -> response.getStartVariant().getJob().getDecision())
+        .containsExactly(job.getDecision());
     assertThat(withoutBurnIn).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -241,18 +252,27 @@ class BurnInWorkerEligibilityTest {
 
   @Test
   @DisplayName(
-      "Should keep sending burn-in jobs to a worker when it reports its video encoders again")
-  void shouldKeepSendingBurnInJobsToAWorkerWhenItReportsItsVideoEncodersAgain() {
+      "Should send a burn-in job to a worker's new encoder when the worker reports another video"
+          + " encoder")
+  void shouldSendABurnInJobToAWorkersNewEncoderWhenTheWorkerReportsAnotherVideoEncoder() {
     var workerId = UUID.randomUUID();
-    var registration = workerBurningIn(ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_VOBSUB);
+    var vobSub = ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_VOBSUB;
     var sessionId =
-        registry.register(workerId, registration, collecting(new CopyOnWriteArrayList<>()));
+        registry.register(
+            workerId, workerBurningIn(vobSub), collecting(new CopyOnWriteArrayList<>()));
 
     registry.changeVideoEncoders(
-        workerId, sessionId, VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
+        workerId,
+        sessionId,
+        VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
 
-    assertThat(registry.dispatch(burnInJob(ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_VOBSUB)))
-        .isPresent();
+    assertThat(registry.dispatch(burnInJob(vobSub)))
+        .flatMap(VariantDispatch::encoder)
+        .hasValueSatisfying(
+            encoder -> {
+              assertThat(encoder.backend().encoder()).isEqualTo("h264_nvenc");
+              assertThat(encoder.encodeFeatures()).contains(VideoEncodeFeature.BURN_IN_VOBSUB);
+            });
   }
 
   // A newer worker can list a format that this server's contract does not know.
@@ -283,7 +303,8 @@ class BurnInWorkerEligibilityTest {
     assertThat(registry.dispatch(h264Encode())).isPresent();
   }
 
-  // A worker that connects again states its capabilities afresh.
+  // A worker that registers again states its capabilities afresh, and its new connection replaces
+  // the one that still stands.
   @Test
   @DisplayName(
       "Should stop sending a worker burn-in jobs when it registers again without the format")
@@ -291,11 +312,15 @@ class BurnInWorkerEligibilityTest {
     var workerId = UUID.randomUUID();
     var pgs = ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS;
     var firstSessionId =
-        registry.register(workerId, workerBurningIn(pgs), collecting(new CopyOnWriteArrayList<>()));
+        registry.register(
+            workerId, identifiedAs(workerId, workerBurningIn(pgs)), untilItIsReplaced());
+    var eligibleAtFirst =
+        registry.eligibleWorkers(SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision());
 
-    registry.disconnect(workerId, firstSessionId);
-    registry.register(workerId, worker(), collecting(new CopyOnWriteArrayList<>()));
+    registry.register(
+        workerId, identifiedAs(workerId, worker()), collecting(new CopyOnWriteArrayList<>()));
 
+    assertThat(eligibleAtFirst).containsExactly(new ExecutionTargetId(firstSessionId.toString()));
     assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision()))
         .isEmpty();
     assertThat(registry.dispatch(burnInJob(pgs))).isEmpty();
@@ -321,17 +346,26 @@ class BurnInWorkerEligibilityTest {
         .build();
   }
 
-  // The worker with its counted encoder replaced by a hardware encoder that also writes 10 bits.
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static WorkerRegistration writing10Bits(WorkerRegistration worker) {
+    return countingOn(
+        H264_NVENC.toBuilder()
+            .addEncodeFeatures(
+                com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT)
+            .build(),
+        worker);
+  }
+
+  private static WorkerRegistration countingOn(
+      WorkerVerifiedVideoEncoder encoder, WorkerRegistration worker) {
     var registration = worker.toBuilder();
-    registration
-        .getCapabilitiesBuilder()
-        .clearVideoEncoders()
-        .addVideoEncoders(
-            H264_NVENC.toBuilder()
-                .addEncodeFeatures(
-                    com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT));
+    registration.getCapabilitiesBuilder().clearVideoEncoders().addVideoEncoders(encoder);
+    return registration.build();
+  }
+
+  private static WorkerRegistration identifiedAs(UUID workerId, WorkerRegistration worker) {
+    var registration = worker.toBuilder();
+    registration.getWorkerBuilder().setWorkerId(toProto(workerId));
     return registration.build();
   }
 
@@ -366,6 +400,20 @@ class BurnInWorkerEligibilityTest {
                         .setMode(VideoMode.VIDEO_MODE_ENCODE)
                         .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264)))
         .build();
+  }
+
+  // The registry ends a connection that a newer one replaces.
+  private static StreamObserver<EstablishWorkerSessionResponse> untilItIsReplaced() {
+    return new StreamObserver<>() {
+      @Override
+      public void onNext(EstablishWorkerSessionResponse value) {}
+
+      @Override
+      public void onError(Throwable throwable) {}
+
+      @Override
+      public void onCompleted() {}
+    };
   }
 
   private static StreamObserver<EstablishWorkerSessionResponse> collecting(
