@@ -154,9 +154,10 @@ public class TranscodeDecisionService {
   }
 
   // A player that switches audio tracks inside the file would show no forced track of the new
-  // language, so a forced image track in any audio track's language rules out direct play.
+  // language, so a forced image track in any audio track's language rules out direct play, unless
+  // the viewer named a track.
   private static boolean showsForcedSubtitles(DirectPlayRequest request) {
-    return request.subtitleMode() != SubtitlePreferenceMode.OFF;
+    return !request.namesASubtitleTrack() && request.subtitleMode() != SubtitlePreferenceMode.OFF;
   }
 
   // The server draws a selected image track into the video unless the client's subtitle layer

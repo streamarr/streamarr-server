@@ -393,6 +393,39 @@ class TranscodeDecisionDirectPlayTest {
             refused(DecisionReason.FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE)));
   }
 
+  // ADR 0097: a track that the viewer names replaces the forced track of every audio language.
+  @Test
+  @DisplayName(
+      "Should direct-play the file when the viewer names a drawn track beside a forced VobSub track"
+          + " in an audio track's language")
+  void shouldDirectPlayTheFileWhenTheViewerNamesADrawnTrackBesideAForcedVobSubTrack() {
+    var forced =
+        StreamInfo.builder()
+            .codecType("subtitle")
+            .codec(Optional.of("dvd_subtitle"))
+            .language(Optional.of("fra"))
+            .isForced(true)
+            .build();
+    var named = subtitleTrack("hdmv_pgs_subtitle");
+    var source = h264Source().streams(List.of(aac("eng"), aac("fra"), forced, named)).build();
+    var declaration =
+        declarationBuilderListing(List.of(SourceContainer.MATROSKA))
+            .selectsAudioTrackInDirectPlay(true)
+            .subtitleLayerFormats(List.of(SubtitleLayerFormat.PGS))
+            .build();
+
+    var choice =
+        service.decideDirectPlay(
+            request()
+                .capabilityDeclaration(declaration)
+                .source(source)
+                .selectedSubtitle(Optional.of(named))
+                .namesASubtitleTrack(true)
+                .build());
+
+    assertThat(choice).isEqualTo(MATROSKA_DIRECT_PLAY);
+  }
+
   // Direct play sends the file as it is, and a client without a subtitle layer draws no image
   // track.
   @ParameterizedTest

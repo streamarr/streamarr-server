@@ -226,6 +226,29 @@ class StartingSubtitleTrackTest {
     assertThat(rig.streamingService().getAllSessions()).isEmpty();
   }
 
+  // Only the forced-track rule refuses direct play here, and it applies only when the start names
+  // no track.
+  @Test
+  @DisplayName(
+      "Should direct-play the file when the start names a PGS track that the subtitle layer draws"
+          + " beside a forced VobSub track in the audio's language")
+  void shouldDirectPlayTheFileWhenTheStartNamesADrawnPgsTrackBesideAForcedVobSubTrack() {
+    preferOnlyForcedSubtitles();
+
+    var started =
+        accepted(
+            startOn(
+                directPlayableFileWith(
+                        forcedEnglish("dvd_subtitle"), subtitleTrack("hdmv_pgs_subtitle"))
+                    .declaration(
+                        directPlayDeclarationBuilder()
+                            .subtitleLayerFormats(List.of(SubtitleLayerFormat.PGS))
+                            .build()),
+                OptionalInt.of(1)));
+
+    assertThat(readySession(started).getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
   @Test
   @DisplayName(
       "Should refuse the start and leave no stream session when no stored extraction holds the"
