@@ -10,9 +10,9 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Probe version")
 class ProbeVersionTest {
 
-  // ADR 0032 keeps the same media time zero through version 9. Raising the version must
+  // ADR 0032 keeps the same media time zero through version 10. Raising the version must
   // explicitly record whether the new probe preserves that timeline.
-  private static final int LAST_VERSION_WITH_A_DECIDED_KEYFRAME_TIMELINE = 9;
+  private static final int LAST_VERSION_WITH_A_DECIDED_KEYFRAME_TIMELINE = 10;
 
   @Test
   @DisplayName("Should have a decided keyframe timeline when the current probe version rises")
