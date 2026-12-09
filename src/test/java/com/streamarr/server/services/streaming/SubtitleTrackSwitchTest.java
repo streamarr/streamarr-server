@@ -375,6 +375,73 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
   }
 
+  // A transcode slot holds one encode. The replacement of an encode encodes too, so on a worker
+  // with one slot it could never start beside the stream session that it replaces.
+  @Test
+  @DisplayName(
+      "Should end an encoding stream session before its replacement starts when the worker has"
+          + " one transcode slot")
+  void shouldEndAnEncodingStreamSessionBeforeItsReplacementStartsWhenTheWorkerHasOneSlot() {
+    streams.limitEncodingStreamSessionsTo(1);
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+
+    var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
+
+    assertThat(streamSessionOf(switched).getSubtitles().renditions()).containsExactly(ENGLISH);
+    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(switched.formatAttemptCount()).isEqualTo(encoding.formatAttemptCount());
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
+  }
+
+  // The encode ended to make room, so nothing plays once its replacement is refused. A stream
+  // session on the earlier subtitle choice starts in its place.
+  @Test
+  @DisplayName(
+      "Should start the earlier subtitle choice again at the viewer's position when the"
+          + " replacement of an encoding stream session is refused")
+  void shouldStartTheEarlierSubtitleChoiceAgainWhenTheReplacementOfAnEncodeIsRefused() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    streams.rejectNextCreation(noCapacity);
+
+    var outcome = switchTo(encoding, OptionalInt.of(0));
+
+    var restarted = current(encoding);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionRefused(noCapacity));
+    assertThat(creations.getLast().subtitleTrackNumber()).isEmpty();
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(restarted.formatAttemptCount()).isEqualTo(encoding.formatAttemptCount());
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(restarted));
+  }
+
+  @Test
+  @DisplayName(
+      "Should end playback with the refusal when the earlier subtitle choice cannot start again"
+          + " either")
+  void shouldEndPlaybackWithTheRefusalWhenTheEarlierSubtitleChoiceCannotStartAgainEither() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    streams.rejectNextCreation(noCapacity);
+    whileTheNextStreamSessionStarts = () -> streams.rejectNextCreation(noCapacity);
+
+    var outcome = switchTo(encoding, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionRefused(noCapacity));
+    assertThat(current(encoding).currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            failed ->
+                assertThat(failed.reason())
+                    .isEqualTo(new PlaybackSessionFailure.CreationRejected(noCapacity)));
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
   @Test
   @DisplayName("Should refuse the switch as closed when another caller names the playback session")
   void shouldRefuseTheSwitchAsClosedWhenAnotherCallerNamesThePlaybackSession() {
@@ -389,6 +456,13 @@ class SubtitleTrackSwitchTest {
     assertThat(rejectionOf(outcome))
         .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
     assertThat(creations).hasSize(1);
+  }
+
+  // The copy fails, and the format attempt after it encodes.
+  private PlaybackSessionSnapshot startEncodingAfterAFailedCopy() {
+    var started = acceptedPlayback(playback.start(command));
+    failTheCopyOf(started);
+    return current(started);
   }
 
   private PlaybackSessionSnapshot startOriginalDirectPlay() {
