@@ -13,7 +13,10 @@ public sealed interface SubtitleTrackSwitchRejection {
   /** The stream session for the chosen track failed before it played, so the old one goes on. */
   record StreamSessionFailed() implements SubtitleTrackSwitchRejection {}
 
-  /** The stream session for the chosen track did not start, so the old one goes on. */
+  /**
+   * The stream session for the chosen track did not start. The old one goes on, or one on the
+   * earlier subtitle choice plays in its place when the old one encoded and so ended first.
+   */
   record StreamSessionRefused(@NonNull CreateStreamSessionRejection rejection)
       implements SubtitleTrackSwitchRejection {}
 }
