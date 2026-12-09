@@ -13,7 +13,6 @@ import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.ProbeError;
-import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
@@ -45,6 +44,7 @@ import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedPayload;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkWatchedPayload;
+import com.streamarr.server.services.auth.AccessToken;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
@@ -467,11 +467,14 @@ public class StreamingResolver {
   }
 
   private StreamSessionDto toDto(StreamSession session) {
+    var urls = streamUrlsOf(session);
     return switch (session.getDelivery()) {
       case HLS ->
           StreamSessionDto.HlsStreamSession.builder()
               .id(session.getSessionId().toString())
-              .streamUrl(streamUrl(session, "multivariant.m3u8"))
+              .streamUrl(urls.of("multivariant.m3u8"))
+              .subtitleTracks(subtitleTracks(session, urls))
+              .fonts(fonts(session, urls))
               .transcodeMode(session.getTranscodeDecision().transcodeMode().name())
               .videoRange(session.getVideoRange().name())
               .mediaEndSeconds(
@@ -483,14 +486,17 @@ public class StreamingResolver {
                       .map(StreamingResolver::subtitleRendition)
                       .orElse(null))
               .build();
-      case DIRECT_PLAY -> directPlayDto(session, session.getSourceContainer().orElseThrow());
+      case DIRECT_PLAY -> directPlayDto(session, urls);
     };
   }
 
-  private StreamSessionDto directPlayDto(StreamSession session, SourceContainer container) {
+  private StreamSessionDto directPlayDto(StreamSession session, StreamUrls urls) {
+    var container = session.getSourceContainer().orElseThrow();
     return StreamSessionDto.DirectPlayStreamSession.builder()
         .id(session.getSessionId().toString())
-        .streamUrl(streamUrl(session, "source." + container.getExtension()))
+        .streamUrl(urls.of("source." + container.getExtension()))
+        .subtitleTracks(subtitleTracks(session, urls))
+        .fonts(fonts(session, urls))
         .sourceContainer(container.name())
         .videoRange(session.getVideoRange().name())
         .startPositionSeconds(startPositionSeconds(session))
@@ -504,6 +510,42 @@ public class StreamingResolver {
         .name(rendition.name().name())
         .language(rendition.languageTag().orElse(null))
         .build();
+  }
+
+  private static List<StreamSessionDto.SubtitleTrack> subtitleTracks(
+      StreamSession session, StreamUrls urls) {
+    return session.getSubtitles().renditions().stream()
+        .map(track -> subtitleTrack(track, urls))
+        .toList();
+  }
+
+  // GraphQL's null names a track without an original document.
+  private static StreamSessionDto.SubtitleTrack subtitleTrack(
+      SubtitleRendition track, StreamUrls urls) {
+    var originalUrl = urls.of("subtitles/" + track.trackNumber() + "/original");
+    return StreamSessionDto.SubtitleTrack.builder()
+        .number(track.trackNumber())
+        .name(track.name().name())
+        .language(track.languageTag().orElse(null))
+        .forced(track.forced())
+        .originalDocument(
+            track
+                .originalDocument()
+                .map(format -> new StreamSessionDto.OriginalDocument(format.name(), originalUrl))
+                .orElse(null))
+        .build();
+  }
+
+  private static List<StreamSessionDto.Font> fonts(StreamSession session, StreamUrls urls) {
+    return session.getSubtitles().fonts().stream()
+        .map(
+            font ->
+                StreamSessionDto.Font.builder()
+                    .fileName(font.fileName().orElse(null))
+                    .mediaType(font.mediaType().orElse(null))
+                    .url(urls.of("fonts/" + font.streamIndex()))
+                    .build())
+        .toList();
   }
 
   private static Double startPositionSeconds(StreamSession session) {
@@ -538,11 +580,19 @@ public class StreamingResolver {
 
   // The issuer refuses to mint for sessions the caller does not own — every DTO carries a playback
   // token, so the ownership check rides along wherever this is called from.
-  private String streamUrl(StreamSession session, String resource) {
+  private StreamUrls streamUrlsOf(StreamSession session) {
     var token =
         playbackTokenIssuer.issue(
             authorizationService.currentIdentity(), session, playbackTokenValidity(session));
-    return "/api/stream/" + session.getSessionId() + "/" + resource + "?t=" + token.value();
+    return new StreamUrls(session.getSessionId(), token);
+  }
+
+  /** The URLs of one stream session's resources, which all carry one playback token. */
+  private record StreamUrls(UUID sessionId, AccessToken token) {
+
+    String of(String resource) {
+      return "/api/stream/" + sessionId + "/" + resource + "?t=" + token.value();
+    }
   }
 
   // The token lasts through the media end, where the stream session's media ends, and not the

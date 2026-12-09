@@ -220,6 +220,11 @@ class HlsCopyPlaylistApiSmokeTest {
             .build();
     playbackSessions = PlaybackSessionFixture.playbackServiceBuilder(streamingService).build();
     var directPlayMetrics = new DirectPlayMetrics(new SimpleMeterRegistry());
+    var subtitleDocuments =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(
+                temporaryDirectory.resolve("subtitles").toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     streamEndpoints =
         MockMvcBuilders.standaloneSetup(
                 new StreamController(
@@ -232,13 +237,8 @@ class HlsCopyPlaylistApiSmokeTest {
                         new RemoteTranscodeProperties(namespaceId, sourceRoot.toString()),
                         directPlayMetrics),
                     directPlayMetrics,
-                    new SubtitleSegments(
-                        new SubtitleDocumentStore(
-                            new SubtitleProperties(
-                                temporaryDirectory.resolve("subtitles").toString(),
-                                Duration.ofHours(1)),
-                            new FakeServerSettingsRepository()),
-                        properties)))
+                    new SubtitleSegments(subtitleDocuments, properties),
+                    new SubtitleLayerFiles(streamingService, subtitleDocuments)))
             .build();
   }
 

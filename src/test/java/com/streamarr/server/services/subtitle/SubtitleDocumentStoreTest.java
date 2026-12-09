@@ -83,6 +83,20 @@ class SubtitleDocumentStoreTest {
   }
 
   @Test
+  @DisplayName(
+      "Should fail rather than open nothing for a subtitle layer when the media file's folder is a"
+          + " file")
+  void shouldFailRatherThanOpenNothingForASubtitleLayerWhenTheMediaFilesFolderIsAFile()
+      throws IOException {
+    Files.writeString(
+        Files.createDirectories(databaseFolder()).resolve(mediaFileId.toString()), "not a folder");
+    var file = new SubtitleAttemptFile.Font(7);
+
+    assertThatThrownBy(() -> store.openFile(attempt, file))
+        .isInstanceOf(UncheckedIOException.class);
+  }
+
+  @Test
   @DisplayName("Should keep each document and font apart when they share a number")
   void shouldKeepEachDocumentAndFontApartWhenTheyShareANumber() throws IOException {
     var webVtt = new SubtitleAttemptFile.WebVttDocument(3);
