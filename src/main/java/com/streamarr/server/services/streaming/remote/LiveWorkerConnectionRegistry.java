@@ -31,11 +31,13 @@ import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HoldBackCommand;
+import com.streamarr.transcode.v1.HoldBackJobAttempts;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.PauseJobAttempts;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptReportMetadata;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
@@ -43,6 +45,8 @@ import com.streamarr.transcode.v1.ProbeCancelReason;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeRequest;
+import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
+import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
@@ -113,6 +117,8 @@ final class LiveWorkerConnectionRegistry {
           ProbeRefusal.NO_COMPATIBLE_WORKER,
           ProbeRefusal.NO_CONNECTED_WORKER);
   private static final Duration DEFERRAL_WARNING_INTERVAL = Duration.ofMinutes(1);
+  // A worker ignores a hold or pause whose release time or hold limit is longer than this.
+  private static final Duration LONGEST_WORKER_DELAY = Duration.ofNanos(Long.MAX_VALUE);
   private static final Executor PROBE_DEADLINE_CALLBACKS =
       command -> Thread.ofVirtual().name("worker-probe-deadline").start(command);
   // Ends the open report call of a probe attempt that ended with its worker session.
@@ -211,13 +217,11 @@ final class LiveWorkerConnectionRegistry {
     synchronized (connection) {
       replaced = connections.put(workerId, connection);
       try {
-        connection.accept();
+        connection.accept(registration);
       } catch (RuntimeException e) {
         rollbackRegistration(workerId, connection, replaced);
         throw e;
       }
-
-      subtitleExtractions.connect(connection.workerSessionId(), registration, connection::trySend);
 
       abandonedJobs = replaced == null ? List.of() : replaced.abandonAllJobsWithoutWaiting();
     }
@@ -295,6 +299,7 @@ final class LiveWorkerConnectionRegistry {
 
   private void rollbackRegistration(
       UUID workerId, WorkerConnection connection, WorkerConnection replaced) {
+    subtitleExtractions.disconnect(connection.workerSessionId());
     if (replaced == null) {
       connections.remove(workerId, connection);
       return;
@@ -1200,7 +1205,9 @@ final class LiveWorkerConnectionRegistry {
       return new ExecutionTargetId(workerSessionId.toString());
     }
 
-    private synchronized void accept() {
+    // A subtitle extraction start takes only the outbound lock, so the session's capacity is
+    // offered under that lock: a start that it admits reaches the worker after the acceptance.
+    private synchronized void accept(WorkerRegistration registration) {
       var accepted =
           WorkerSessionAccepted.newBuilder()
               .setWorkerSessionId(toProto(workerSessionId))
@@ -1219,6 +1226,7 @@ final class LiveWorkerConnectionRegistry {
               .setSubtitleFontMediaTypeLengthLimitBytes(
                   SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
       synchronized (outbound) {
+        subtitleExtractions.connect(workerSessionId, registration, this::trySend);
         responseObserver.onNext(
             EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
       }
@@ -1866,32 +1874,59 @@ final class LiveWorkerConnectionRegistry {
     }
 
     private void yieldToSeek(Set<UUID> jobAttemptIds, Duration holdLimit) {
-      var command =
-          YieldToSeekCommand.newBuilder()
-              .setTarget(worker)
-              .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
-      command
-          .getHoldLimitBuilder()
-          .setSeconds(holdLimit.getSeconds())
-          .setNanos(holdLimit.getNano());
+      var command = yieldCommand(jobAttemptIds, holdLimit).setTarget(worker);
       if (trySend(EstablishWorkerSessionResponse.newBuilder().setYieldToSeek(command).build())) {
         yieldCommands.increment();
       }
     }
 
+    private static YieldToSeekCommand.Builder yieldCommand(
+        Set<UUID> jobAttemptIds, Duration holdLimit) {
+      if (jobAttemptIds.isEmpty()) {
+        return YieldToSeekCommand.newBuilder()
+            .setResume(ResumePausedJobAttempts.getDefaultInstance());
+      }
+
+      var pause =
+          PauseJobAttempts.newBuilder()
+              .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
+      var schedulableHoldLimit = schedulable(holdLimit);
+      pause
+          .getHoldLimitBuilder()
+          .setSeconds(schedulableHoldLimit.getSeconds())
+          .setNanos(schedulableHoldLimit.getNano());
+      return YieldToSeekCommand.newBuilder().setPause(pause);
+    }
+
     private void holdBack(Map<UUID, Duration> releaseAfterByJobAttempt) {
-      var command = HoldBackCommand.newBuilder().setTarget(worker);
-      releaseAfterByJobAttempt.forEach(
-          (jobAttemptId, releaseAfter) ->
-              command
-                  .addJobAttemptsBuilder()
-                  .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
-                  .getReleaseAfterBuilder()
-                  .setSeconds(releaseAfter.getSeconds())
-                  .setNanos(releaseAfter.getNano()));
+      var command = holdBackCommand(releaseAfterByJobAttempt).setTarget(worker);
       if (trySend(EstablishWorkerSessionResponse.newBuilder().setHoldBack(command).build())) {
         holdBackCommands.increment();
       }
+    }
+
+    private static HoldBackCommand.Builder holdBackCommand(
+        Map<UUID, Duration> releaseAfterByJobAttempt) {
+      if (releaseAfterByJobAttempt.isEmpty()) {
+        return HoldBackCommand.newBuilder()
+            .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance());
+      }
+
+      var hold = HoldBackJobAttempts.newBuilder();
+      releaseAfterByJobAttempt.forEach(
+          (jobAttemptId, releaseAfter) -> {
+            var schedulableReleaseAfter = schedulable(releaseAfter);
+            hold.addJobAttemptsBuilder()
+                .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
+                .getReleaseAfterBuilder()
+                .setSeconds(schedulableReleaseAfter.getSeconds())
+                .setNanos(schedulableReleaseAfter.getNano());
+          });
+      return HoldBackCommand.newBuilder().setHold(hold);
+    }
+
+    private static Duration schedulable(Duration delay) {
+      return delay.compareTo(LONGEST_WORKER_DELAY) > 0 ? LONGEST_WORKER_DELAY : delay;
     }
 
     private synchronized void stopStreamSession(UUID streamSessionId) {

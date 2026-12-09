@@ -9,7 +9,9 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -33,6 +35,8 @@ import com.streamarr.transcode.v1.DolbyVisionOutput;
 import com.streamarr.transcode.v1.DolbyVisionPresent;
 import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.HeldBackJobAttempt;
+import com.streamarr.transcode.v1.HoldBackCommand;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MasteringDisplayColorVolume;
@@ -54,6 +58,7 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.DistributionSummary;
@@ -1691,6 +1696,139 @@ class LiveWorkerConnectionRegistryTest {
         .isEqualTo(2);
     assertThat(meterRegistry.counter("streamarr.streaming.hold_back_commands").count())
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should pause the listed job attempts for the hold limit or resume every paused one when the"
+          + " server yields a worker to a seek")
+  void shouldPauseTheListedJobAttemptsOrResumeEveryPausedOneWhenTheServerYieldsAWorkerToASeek() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    var registration = registration();
+    registry.register(WORKER_ID, registration, collecting(responses));
+    var target = runningTargetOf(registry);
+    var jobAttemptId = UUID.randomUUID();
+    var otherJobAttemptId = UUID.randomUUID();
+
+    registry.yieldToSeek(target, Set.of(jobAttemptId, otherJobAttemptId), Duration.ofMillis(3_500));
+    registry.yieldToSeek(target, Set.of(), Duration.ofMillis(3_500));
+
+    var yields =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasYieldToSeek)
+            .map(EstablishWorkerSessionResponse::getYieldToSeek)
+            .toList();
+    assertThat(yields)
+        .extracting(YieldToSeekCommand::getTarget, YieldToSeekCommand::getActionCase)
+        .containsExactly(
+            tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.PAUSE),
+            tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.RESUME));
+    assertThat(yields.getFirst().getPause().getJobAttemptIdsList())
+        .containsExactlyInAnyOrder(toProto(jobAttemptId), toProto(otherJobAttemptId));
+    assertThat(yields.getFirst().getPause().getHoldLimit())
+        .extracting(DurationOrBuilder::getSeconds, DurationOrBuilder::getNanos)
+        .containsExactly(3L, 500_000_000);
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold the listed job attempts until their release times or release every held one"
+          + " when the server holds a worker back")
+  void shouldHoldTheListedJobAttemptsOrReleaseEveryHeldOneWhenTheServerHoldsAWorkerBack() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    var registration = registration();
+    registry.register(WORKER_ID, registration, collecting(responses));
+    var target = runningTargetOf(registry);
+    var jobAttemptId = UUID.randomUUID();
+    var otherJobAttemptId = UUID.randomUUID();
+
+    registry.holdBack(
+        target,
+        Map.of(jobAttemptId, Duration.ofMillis(30_250), otherJobAttemptId, Duration.ofSeconds(12)));
+    registry.holdBack(target, Map.of());
+
+    var holdBacks =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasHoldBack)
+            .map(EstablishWorkerSessionResponse::getHoldBack)
+            .toList();
+    assertThat(holdBacks)
+        .extracting(HoldBackCommand::getTarget, HoldBackCommand::getActionCase)
+        .containsExactly(
+            tuple(registration.getWorker(), HoldBackCommand.ActionCase.HOLD),
+            tuple(registration.getWorker(), HoldBackCommand.ActionCase.RELEASE));
+    assertThat(holdBacks.getFirst().getHold().getJobAttemptsList())
+        .extracting(
+            HeldBackJobAttempt::getJobAttemptId,
+            held -> held.getReleaseAfter().getSeconds(),
+            held -> held.getReleaseAfter().getNanos())
+        .containsExactlyInAnyOrder(
+            tuple(toProto(jobAttemptId), 30L, 250_000_000),
+            tuple(toProto(otherJobAttemptId), 12L, 0));
+  }
+
+  @Test
+  @DisplayName(
+      "Should cap the hold limit at the longest that the worker schedules when the server yields a"
+          + " worker to a seek for longer")
+  void shouldCapTheHoldLimitAtTheLongestThatTheWorkerSchedulesWhenTheServerYieldsForLonger() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    registry.register(WORKER_ID, registration(), collecting(responses));
+    var target = runningTargetOf(registry);
+
+    registry.yieldToSeek(
+        target, Set.of(UUID.randomUUID()), Duration.ofNanos(Long.MAX_VALUE).plusNanos(1));
+
+    var holdLimits =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasYieldToSeek)
+            .map(response -> response.getYieldToSeek().getPause().getHoldLimit())
+            .toList();
+    assertThat(holdLimits)
+        .extracting(DurationOrBuilder::getSeconds, DurationOrBuilder::getNanos)
+        .containsExactly(
+            tuple(Long.MAX_VALUE / 1_000_000_000, (int) (Long.MAX_VALUE % 1_000_000_000)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should cap each release time at the longest that the worker schedules when the server holds"
+          + " a job attempt back for longer")
+  void shouldCapEachReleaseTimeAtTheLongestThatTheWorkerSchedulesWhenTheServerHoldsBackForLonger() {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registry = registryMetering(new SimpleMeterRegistry());
+    registry.register(WORKER_ID, registration(), collecting(responses));
+    var target = runningTargetOf(registry);
+    var heldLonger = UUID.randomUUID();
+    var heldBriefly = UUID.randomUUID();
+
+    registry.holdBack(
+        target,
+        Map.of(
+            heldLonger,
+            Duration.ofNanos(Long.MAX_VALUE).plusNanos(1),
+            heldBriefly,
+            Duration.ofSeconds(30)));
+
+    var held =
+        responses.stream()
+            .filter(EstablishWorkerSessionResponse::hasHoldBack)
+            .flatMap(response -> response.getHoldBack().getHold().getJobAttemptsList().stream())
+            .toList();
+    assertThat(held)
+        .extracting(
+            HeldBackJobAttempt::getJobAttemptId,
+            attempt -> attempt.getReleaseAfter().getSeconds(),
+            attempt -> attempt.getReleaseAfter().getNanos())
+        .containsExactlyInAnyOrder(
+            tuple(
+                toProto(heldLonger),
+                Long.MAX_VALUE / 1_000_000_000,
+                (int) (Long.MAX_VALUE % 1_000_000_000)),
+            tuple(toProto(heldBriefly), 30L, 0));
   }
 
   @Test

@@ -44,6 +44,7 @@ import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HeldBackJobAttempt;
+import com.streamarr.transcode.v1.HoldBackCommand;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
 import io.grpc.ManagedChannel;
@@ -193,9 +194,10 @@ class HoldBackIT {
 
     // The first hold comes with segment 11: at segment 10 the lead equals the high-water mark, and
     // a hold then would release after 30 s.
-    assertThat(held.getLast().getHoldBack().getJobAttemptsList())
+    assertThat(held.getLast().getHoldBack().getHold().getJobAttemptsList())
         .containsExactly(heldBack(playing.job(), Duration.ofSeconds(36)));
-    assertThat(released.getLast().getHoldBack().getJobAttemptsList()).isEmpty();
+    assertThat(released.getLast().getHoldBack().getActionCase())
+        .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
     assertThat(released).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(attemptOf(playing)).isEqualTo(playing.job().getJobAttemptId());
   }
@@ -215,9 +217,10 @@ class HoldBackIT {
         .isInstanceOf(SegmentDelivery.Ready.class);
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
-    assertThat(held.getLast().getHoldBack().getJobAttemptsList())
+    assertThat(held.getLast().getHoldBack().getHold().getJobAttemptsList())
         .containsExactly(heldBack(playing.job(), Duration.ofSeconds(36)));
-    assertThat(released.getLast().getHoldBack().getJobAttemptsList()).isEmpty();
+    assertThat(released.getLast().getHoldBack().getActionCase())
+        .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
   }
 
   @Test
@@ -235,7 +238,8 @@ class HoldBackIT {
     var waiting = request(playing.sessionId(), segmentName(12));
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
-    assertThat(released.getLast().getHoldBack().getJobAttemptsList()).isEmpty();
+    assertThat(released.getLast().getHoldBack().getActionCase())
+        .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
     assertThat(released).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     upload(playing, 12, 12);
     assertThat(waiting.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -278,7 +282,7 @@ class HoldBackIT {
             .getJob();
     worker.reportStarted(relocation);
     var yielded = worker.responsesThrough(EstablishWorkerSessionResponse::hasYieldToSeek);
-    assertThat(yielded.getLast().getYieldToSeek().getJobAttemptIdsList())
+    assertThat(yielded.getLast().getYieldToSeek().getPause().getJobAttemptIdsList())
         .contains(playing.job().getJobAttemptId());
 
     assertSegmentSixArrivesAndReleasesTheHoldWhileAPublicationAndADispatchWait(playing);
@@ -304,8 +308,9 @@ class HoldBackIT {
 
     // The worker ignores a listing of a job attempt whose hold ended at its release time until a
     // command leaves it out, since the listing may have been sent before that time.
-    assertThat(released.getLast().getHoldBack().getJobAttemptsList()).isEmpty();
-    assertThat(renewed.getLast().getHoldBack().getJobAttemptsList())
+    assertThat(released.getLast().getHoldBack().getActionCase())
+        .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
+    assertThat(renewed.getLast().getHoldBack().getHold().getJobAttemptsList())
         .containsExactly(heldBack(playing.job(), Duration.ofSeconds(42)));
   }
 
@@ -361,8 +366,7 @@ class HoldBackIT {
     var sent = worker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
 
     assertThat(sent)
-        .noneMatch(
-            response -> response.hasHoldBack() && response.getHoldBack().getJobAttemptsCount() > 0);
+        .noneMatch(response -> response.hasHoldBack() && response.getHoldBack().hasHold());
   }
 
   @Test
@@ -382,7 +386,8 @@ class HoldBackIT {
     lifecycle.suspend(playing.sessionId());
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
-    assertThat(released.getLast().getHoldBack().getJobAttemptsList()).isEmpty();
+    assertThat(released.getLast().getHoldBack().getActionCase())
+        .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
     assertThat(released)
         .anyMatch(
             response ->
@@ -409,7 +414,8 @@ class HoldBackIT {
 
       assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
       var released = playing.worker().responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
-      assertThat(released.getLast().getHoldBack().getJobAttemptsList()).isEmpty();
+      assertThat(released.getLast().getHoldBack().getActionCase())
+          .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
       publications.releasePublication();
       publishing.get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS);
       assertThat(waitingDispatch.await(REQUEST_LIMIT)).isFalse();
