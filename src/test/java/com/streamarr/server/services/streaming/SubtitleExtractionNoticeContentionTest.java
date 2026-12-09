@@ -195,6 +195,35 @@ class SubtitleExtractionNoticeContentionTest {
   }
 
   @Test
+  @DisplayName(
+      "Should close, keep the interrupt and tell no stream session when its own close is"
+          + " interrupted while a stored extraction read waits")
+  void shouldCloseKeepTheInterruptAndTellNoStreamSessionWhenItsOwnCloseIsInterrupted()
+      throws Exception {
+    var command = startPlaybackBuilder().build();
+    storeExtraction(command.mediaFileId());
+    holdTheNextReadOf(command.mediaFileId());
+    startWithinTheBound(command);
+    awaitLatch(readWaits);
+    boolean closingThreadKeptItsInterrupt;
+
+    try (var shutdown =
+        BoundedTask.start(
+            () -> {
+              Thread.currentThread().interrupt();
+              announcer.close();
+              return Thread.currentThread().isInterrupted();
+            })) {
+      closingThreadKeptItsInterrupt = shutdown.await(RETURN_BOUND);
+    }
+
+    readMayReturn.countDown();
+    awaitTheEndOfTheWaitingReadsThread();
+    assertThat(closingThreadKeptItsInterrupt).isTrue();
+    assertThat(told()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should let a playback session change and end when the announcer has closed")
   void shouldLetAPlaybackSessionChangeAndEndWhenTheAnnouncerHasClosed() {
     var command = startPlaybackBuilder().build();
