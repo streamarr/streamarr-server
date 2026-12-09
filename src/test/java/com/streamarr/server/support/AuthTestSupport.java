@@ -118,6 +118,24 @@ public class AuthTestSupport {
                 householdOf.household(), account -> account.householdRole(HouseholdRole.MEMBER)));
   }
 
+  /** The same Account and Profile signed in once more, as on a second device: a new session. */
+  public TestIdentity signInAgain(TestIdentity identity) {
+    var issued =
+        transactionTemplate.execute(
+            _ ->
+                refreshTokenService.createSession(
+                    CreateAuthSessionCommand.builder()
+                        .accountId(identity.account().getId())
+                        .deviceName("auth-test-support-second-sign-in")
+                        .contextHouseholdId(identity.household().getId())
+                        .selectedProfileId(identity.profile().getId())
+                        .build()));
+    return identity.toBuilder()
+        .session(issued.session())
+        .rawRefreshToken(issued.rawToken())
+        .build();
+  }
+
   public String password() {
     return password;
   }
@@ -333,7 +351,7 @@ public class AuthTestSupport {
         .profileId(Optional.of(identity.profile().getId()));
   }
 
-  @Builder
+  @Builder(toBuilder = true)
   public record TestIdentity(
       UserAccount account,
       Household household,

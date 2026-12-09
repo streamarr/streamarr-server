@@ -18,6 +18,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDe
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
@@ -2872,6 +2873,17 @@ class PlaybackSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should refuse a caller when live authority is denied and no playback session is named")
+  void shouldRefuseACallerWhenLiveAuthorityIsDeniedAndNoPlaybackSessionIsNamed() {
+    var identity = startCommand().build().identity();
+    authority.deny();
+
+    assertThatThrownBy(() -> service.requirePlaybackAuthority(identity))
+        .isInstanceOf(AuthenticationRequiredException.class);
+  }
+
+  @Test
+  @DisplayName(
       "Should refuse playback status as unavailable when no live authority decision is made")
   void shouldRefusePlaybackStatusAsUnavailableWhenNoLiveAuthorityDecisionIsMade() {
     var command = startCommand().build();
@@ -2881,6 +2893,15 @@ class PlaybackSessionServiceTest {
 
     assertThatThrownBy(() -> service.access(statusRequest))
         .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should accept a caller when live authority is allowed and no playback session exists")
+  void shouldAcceptACallerWhenLiveAuthorityIsAllowedAndNoPlaybackSessionExists() {
+    var identity = startCommand().build().identity();
+
+    assertThatCode(() -> service.requirePlaybackAuthority(identity)).doesNotThrowAnyException();
   }
 
   @Test

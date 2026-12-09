@@ -46,6 +46,10 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
     decision = PlaybackAuthorityDecision.UNAVAILABLE;
   }
 
+  public void allow() {
+    allowed = true;
+  }
+
   public void failWith(RuntimeException failure) {
     this.failure = failure;
   }
