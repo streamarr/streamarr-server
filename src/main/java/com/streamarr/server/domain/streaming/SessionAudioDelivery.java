@@ -1,6 +1,8 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -46,6 +48,52 @@ public sealed interface SessionAudioDelivery {
     public boolean encodesAnyTrack() {
       return renditions.stream()
           .anyMatch(rendition -> rendition.decision().mode() == AudioMode.TRANSCODE);
+    }
+
+    /**
+     * The session's replacement audio tracks in stream order. Each one takes its name from the same
+     * audio group as the renditions (ADR 0114), so no rendition shares it.
+     */
+    public List<ReplacementAudioTrack> replacementAudioTracks(@NonNull MediaProbe source) {
+      var inStreamOrder = source.audioStreamsInStreamOrder();
+      var group = inStreamOrder.stream().filter(this::isInTheAudioGroup).toList();
+      var names = RenditionNames.forAudioTracks(group.stream().map(this::renditionTrack).toList());
+      var tracks = new ArrayList<ReplacementAudioTrack>();
+      for (var member = 0; member < group.size(); member++) {
+        var stream = group.get(member);
+        if (isReplacementAudioTrack(stream)) {
+          tracks.add(
+              ReplacementAudioTrack.builder()
+                  .position(inStreamOrder.indexOf(stream))
+                  .name(names.get(member).name())
+                  .languageTag(RenditionLanguage.of(stream).map(RenditionLanguage::tag))
+                  .mediaEnd(source.withSessionAudioStream(stream).mediaEnd())
+                  .build());
+        }
+      }
+
+      return List.copyOf(tracks);
+    }
+
+    private boolean isInTheAudioGroup(StreamInfo stream) {
+      return renditionOf(stream).isPresent() || isReplacementAudioTrack(stream);
+    }
+
+    private boolean isReplacementAudioTrack(StreamInfo stream) {
+      return replacementAudioTrackStreamIndexes.contains(stream.index());
+    }
+
+    private Optional<AudioRendition> renditionOf(StreamInfo stream) {
+      return renditions.stream()
+          .filter(rendition -> rendition.streamIndex() == stream.index())
+          .findFirst();
+    }
+
+    // A replacement audio track has no rendition, so nothing copies it.
+    private AudioRenditionTrack renditionTrack(StreamInfo stream) {
+      var copied =
+          renditionOf(stream).filter(rendition -> rendition.decision().mode() == AudioMode.COPY);
+      return AudioRenditionTrack.builder().stream(stream).copied(copied.isPresent()).build();
     }
   }
 }

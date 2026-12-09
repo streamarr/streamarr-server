@@ -36,6 +36,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.CapabilityEntryDelivery;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
@@ -53,6 +54,7 @@ import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -824,6 +826,72 @@ class StreamingResolverTest {
         }
         """
             .formatted(mediaFileId, CAPABILITIES));
+  }
+
+  // The probe states no video stream, so each media end is the container's duration.
+  @Test
+  @DisplayName(
+      "Should list each replacement audio track of an HLS stream session with its media end in"
+          + " seconds")
+  void shouldListEachReplacementAudioTrackOfAnHlsStreamSessionWithItsMediaEndInSeconds() {
+    STUB_SERVICE.setNextResult(sessionWithTwoReplacementAudioTracks());
+
+    var created =
+        dgsQueryExecutor.executeAndGetDocumentContext(
+            """
+            mutation {
+              createPlaybackSession(
+                input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+              ) {
+                playbackSession {
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt {
+                      streamSession {
+                        ... on HlsStreamSession {
+                          replacementAudioTracks { position name language mediaEndSeconds }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """
+                .formatted(UUID.randomUUID(), CAPABILITIES));
+
+    assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".replacementAudioTracks"))
+        .isEqualTo(
+            json(
+                """
+                [
+                  {"position": 1, "name": "French", "language": "fr", "mediaEndSeconds": 130.5},
+                  {"position": 2, "name": "Unknown", "language": null, "mediaEndSeconds": 130.5}
+                ]
+                """));
+  }
+
+  private StreamSession sessionWithTwoReplacementAudioTracks() {
+    var session = buildSession(UUID.randomUUID());
+    var decision = session.getTranscodeDecision();
+    var probe =
+        session.getMediaProbe().toBuilder()
+            .duration(Duration.ofMillis(130_500))
+            .streams(
+                List.of(
+                    audioStreamBuilder("aac").index(1).language(Optional.of("eng")).build(),
+                    audioStreamBuilder("aac").index(2).language(Optional.of("fre")).build(),
+                    audioStreamBuilder("aac").index(3).build()))
+            .build();
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(1)
+            .renditions(List.of(new AudioRendition(1, decision.audioDecision())))
+            .replacementAudioTrackStreamIndexes(List.of(2, 3))
+            .build();
+    return sessionBuilderLike(session)
+        .mediaProbe(probe)
+        .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build())
+        .build();
   }
 
   @Test

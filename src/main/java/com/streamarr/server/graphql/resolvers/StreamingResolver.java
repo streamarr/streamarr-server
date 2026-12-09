@@ -605,6 +605,7 @@ public class StreamingResolver {
               .id(session.getSessionId().toString())
               .streamUrl(urls.of("multivariant.m3u8"))
               .subtitleTracks(subtitleTracks(session, urls))
+              .replacementAudioTracks(replacementAudioTracks(session))
               .session(session)
               .fonts(fonts(session, urls))
               .transcodeMode(session.getTranscodeDecision().transcodeMode().name())
@@ -677,6 +678,21 @@ public class StreamingResolver {
                     .fileName(font.fileName().orElse(null))
                     .mediaType(font.mediaType().orElse(null))
                     .url(urls.of("fonts/" + font.streamIndex()))
+                    .build())
+        .toList();
+  }
+
+  // GraphQL's null names a track without a language.
+  private static List<StreamSessionDto.ReplacementAudioTrack> replacementAudioTracks(
+      StreamSession session) {
+    return session.getReplacementAudioTracks().stream()
+        .map(
+            track ->
+                StreamSessionDto.ReplacementAudioTrack.builder()
+                    .position(track.position())
+                    .name(track.name())
+                    .language(track.languageTag().orElse(null))
+                    .mediaEndSeconds(track.mediaEnd().toNanos() / NANOSECONDS_PER_SECOND)
                     .build())
         .toList();
   }

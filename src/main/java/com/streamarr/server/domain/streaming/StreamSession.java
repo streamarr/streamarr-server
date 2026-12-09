@@ -139,6 +139,23 @@ public class StreamSession {
     };
   }
 
+  /**
+   * The session's replacement audio tracks: the audio tracks that play in no audio rendition and
+   * that a stream session replacing this one plays as its default track (ADR 0043). Empty for a
+   * direct-play session and for one that multiplexes its audio.
+   */
+  public List<ReplacementAudioTrack> getReplacementAudioTracks() {
+    if (delivery != StreamDelivery.HLS) {
+      return List.of();
+    }
+
+    return switch (transcodeDecision.audioDelivery()) {
+      case SessionAudioDelivery.Renditions renditions ->
+          renditions.replacementAudioTracks(mediaProbe);
+      case SessionAudioDelivery.Multiplexed _ -> List.of();
+    };
+  }
+
   public boolean isOwnedBy(UUID candidateProfileId) {
     return authority.profileId().equals(candidateProfileId);
   }
