@@ -32,8 +32,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Issue #508's notice: a stream session that started before its media file's subtitle extraction
- * was stored learns that the extraction finished. Each stream session starts on the extraction
- * that is stored then, as the HLS streaming service starts it.
+ * was stored learns that the extraction finished. Each stream session starts on the extraction that
+ * is stored then, as the HLS streaming service starts it.
  */
 @Tag("UnitTest")
 @DisplayName("Subtitle Extraction Notice Tests")
@@ -70,7 +70,8 @@ class SubtitleExtractionNoticeTest {
   @DisplayName(
       "Should tell the playback session when its media file's extraction finishes after its stream"
           + " session started")
-  void shouldTellThePlaybackSessionWhenItsMediaFilesExtractionFinishesAfterItsStreamSessionStarted() {
+  void
+      shouldTellThePlaybackSessionWhenItsMediaFilesExtractionFinishesAfterItsStreamSessionStarted() {
     var command = startPlaybackBuilder().build();
     var started = acceptedPlayback(playback.start(command));
     var withoutTracks = replacementTracks.of(streamSessionOf(started));
