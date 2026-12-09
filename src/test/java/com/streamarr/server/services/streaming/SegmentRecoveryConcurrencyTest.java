@@ -21,6 +21,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -232,6 +233,7 @@ class SegmentRecoveryConcurrencyTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .runtimeRegistry(registry)
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getSessionId();

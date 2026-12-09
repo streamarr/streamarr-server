@@ -67,7 +67,7 @@ class ProducerLifecyclePositioningRaceTest {
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
             .seekPriority(seekPriority)
             .build();
-    publications = new MediaSegmentPublicationListener(seekPriority);
+    publications = new MediaSegmentPublicationListener(seekPriority, lifecycle);
   }
 
   @Test

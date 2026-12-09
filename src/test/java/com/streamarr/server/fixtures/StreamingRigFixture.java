@@ -4,6 +4,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.AnsweredWithoutSegmentMetrics;
 import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
@@ -73,12 +74,13 @@ public final class StreamingRigFixture {
             .eventPublisher(eventPublisher == null ? new CapturingEventPublisher() : eventPublisher)
             .unservedSegments(unservedSegments)
             .runtimeRegistry(runtimeRegistry)
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(meters))
             .build();
     return StreamingRig.builder()
         .lifecycle(lifecycle)
         .coordinator(coordinator)
         .unservedSegments(unservedSegments)
-        .mediaSegmentPublications(new MediaSegmentPublicationListener(seekPriority))
+        .mediaSegmentPublications(new MediaSegmentPublicationListener(seekPriority, lifecycle))
         .build();
   }
 

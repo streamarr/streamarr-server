@@ -163,7 +163,8 @@ class HlsStreamingSmokeTest {
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
             .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(
+        new MediaSegmentPublicationListener(seekPriority, producerLifecycle));
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     streamingService =
         hlsStreamingServiceBuilder()
@@ -186,6 +187,8 @@ class HlsStreamingSmokeTest {
                     .eventPublisher(new CapturingEventPublisher())
                     .unservedSegments(unservedSegments)
                     .runtimeRegistry(sessionRegistry)
+                    .answeredWithoutSegment(
+                        new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
                     .build())
             .unservedSegments(unservedSegments)
             .build();

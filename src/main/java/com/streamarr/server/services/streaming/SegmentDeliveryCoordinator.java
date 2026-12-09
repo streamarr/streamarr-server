@@ -26,6 +26,7 @@ public class SegmentDeliveryCoordinator {
   @NonNull private final ApplicationEventPublisher eventPublisher;
   @NonNull private final UnservedSegments unservedSegments;
   @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
+  @NonNull private final AnsweredWithoutSegmentMetrics answeredWithoutSegment;
 
   private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
@@ -110,6 +111,11 @@ public class SegmentDeliveryCoordinator {
           Optional.of(unrecoverableDelivery(examined.sessionId(), examined.segmentName()));
       case HARDWARE_ENCODER_FAILED -> Optional.of(continueInSoftware(examined));
       case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
+      // Recovery checked under the session lock that the segment is absent, so no read here.
+      case PASSED_OVER -> {
+        answeredWithoutSegment.countPassedOver();
+        yield Optional.of(new SegmentDelivery.PassedOver());
+      }
       case WAITING, PAST_THE_NORMAL_END -> Optional.empty();
     };
   }

@@ -118,7 +118,7 @@ class HlsEncodedEndSmokeTest {
             .serverSettings(ServerSettingsFixture.defaultServerSettings())
             .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority, lifecycle));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)
@@ -127,6 +127,7 @@ class HlsEncodedEndSmokeTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .runtimeRegistry(runtimeRegistry)
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
     playlistService = new HlsPlaylistService(properties);
     decisionService = new TranscodeDecisionService(properties, new SimpleMeterRegistry());
