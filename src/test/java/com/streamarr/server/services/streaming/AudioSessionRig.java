@@ -163,7 +163,7 @@ final class AudioSessionRig {
       streams.add(track.index(video.index() + streams.size()).build());
     }
 
-    storeProbe(probe.streams(streams).build(), request.scannedEnds());
+    storeProbe(probe.streams(streams).build(), request);
     return service.createSession(
         createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
             .options(request.options().build())
@@ -173,12 +173,13 @@ final class AudioSessionRig {
             .subtitleTrackChoice(request.subtitleTrackChoice())
             .subtitleTrackPosition(request.subtitleTrackPosition())
             .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
+            .fixedMediaEnd(request.fixedMediaEnd())
             .build());
   }
 
-  private void storeProbe(MediaProbe probe, boolean scannedEnds) {
-    if (scannedEnds) {
-      publishWithScannedEnds(probe);
+  private void storeProbe(MediaProbe probe, SessionRequest request) {
+    if (request.scannedEnds()) {
+      publishWithScannedEnds(probe, request.keyframeInterval());
       return;
     }
 
@@ -186,8 +187,8 @@ final class AudioSessionRig {
   }
 
   // The probe stored the streams with no end in their headers and asked for a keyframe packet
-  // scan, which read the keyframes, every 2 seconds, and each stream's end.
-  private void publishWithScannedEnds(MediaProbe probe) {
+  // scan, which read the keyframes, one every keyframe interval, and each stream's end.
+  private void publishWithScannedEnds(MediaProbe probe, Duration keyframeInterval) {
     var headerless =
         probe.streams().stream()
             .map(stream -> stream.toBuilder().endTime(Optional.empty()).build())
@@ -209,7 +210,9 @@ final class AudioSessionRig {
             .mediaFileId(file.getId())
             .snapshot(SNAPSHOT)
             .probeVersion(ProbeVersion.CURRENT)
-            .keyframes(scannedKeyframesUpTo(probe.videoEndTime().orElse(probe.duration())))
+            .keyframes(
+                scannedKeyframesUpTo(
+                    probe.videoEndTime().orElse(probe.duration()), keyframeInterval))
             .streamEnds(
                 probe.streams().stream()
                     .flatMap(
@@ -220,9 +223,10 @@ final class AudioSessionRig {
             .build());
   }
 
-  private static KeyframeKnowledge scannedKeyframesUpTo(Duration videoEnd) {
+  private static KeyframeKnowledge scannedKeyframesUpTo(Duration videoEnd, Duration interval) {
     var positions =
-        LongStream.iterate(0, time -> time < videoEnd.toMillis(), time -> time + 2_000)
+        LongStream.iterate(
+                0, time -> time < videoEnd.toMillis(), time -> time + interval.toMillis())
             .mapToObj(time -> new KeyframePosition(time, time))
             .toList();
     return new KeyframeKnowledge.Known(
@@ -293,6 +297,8 @@ final class AudioSessionRig {
       @NonNull SubtitleTrackChoice subtitleTrackChoice,
       @NonNull OptionalInt subtitleTrackPosition,
       @NonNull Optional<String> softwareEncodeCodecFamily,
+      @NonNull Duration keyframeInterval,
+      @NonNull Optional<Duration> fixedMediaEnd,
       boolean scannedEnds) {
 
     // Lombok builder defaults — its generated setters assign them
@@ -309,6 +315,8 @@ final class AudioSessionRig {
           new SubtitleTrackChoice.LanguagePreferences();
       private OptionalInt subtitleTrackPosition = OptionalInt.empty();
       private Optional<String> softwareEncodeCodecFamily = Optional.empty();
+      private Duration keyframeInterval = Duration.ofSeconds(2);
+      private Optional<Duration> fixedMediaEnd = Optional.empty();
     }
   }
 }

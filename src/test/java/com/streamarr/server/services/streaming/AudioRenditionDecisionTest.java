@@ -54,6 +54,9 @@ class AudioRenditionDecisionTest {
   private static final Duration A_SEGMENT_BEFORE_THE_END = Duration.ofSeconds(7_194);
   // On 6 s segments, media that ends here has a last segment of 3 s, which starts at 7,194 s.
   private static final Duration END_OF_A_SHORT_LAST_SEGMENT = Duration.ofSeconds(7_197);
+  // Keyframes this far apart open a copied video's segments at 0, 6.5, 13, 19.5 and 26 s.
+  private static final Duration KEYFRAMES_APART = Duration.ofMillis(6_500);
+  private static final Duration FRENCH_END = Duration.ofSeconds(23);
 
   private final AudioSessionRig rig = new AudioSessionRig();
   private final HlsPlaylistService playlists =
@@ -907,6 +910,79 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
   }
 
+  // A keyframe less than 2 s before the media end opens no segment, so the last starts at 19.5 s.
+  @Test
+  @DisplayName(
+      "Should copy a track's rendition when it ends after the keyframe that opens a copied video's"
+          + " last segment")
+  void shouldCopyATracksRenditionWhenItEndsAfterTheKeyframeThatOpensACopiedVideosLastSegment() {
+    var session =
+        rig.createSession(
+            scannedFileEndingAt(Duration.ofSeconds(27)).keyframeInterval(KEYFRAMES_APART));
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a copyable track when it ends before the start of an encoded video's last"
+          + " segment on the grid")
+  void shouldEncodeACopyableTrackWhenItEndsBeforeTheStartOfAnEncodedVideosLastSegmentOnTheGrid() {
+    var session =
+        rig.createSession(
+            scannedFileEndingAt(Duration.ofSeconds(27))
+                .keyframeInterval(KEYFRAMES_APART)
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.encoded(2, "ac3", 6));
+  }
+
+  // The grid's final slot of 1 s merges into the segment that starts at 18 s.
+  @Test
+  @DisplayName(
+      "Should copy a track's rendition when it ends in a last segment that merges the grid's final"
+          + " slot")
+  void shouldCopyATracksRenditionWhenItEndsInALastSegmentThatMergesTheGridsFinalSlot() {
+    var session =
+        rig.createSession(
+            scannedFileEndingAt(Duration.ofSeconds(25))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
+  // A copy of the video fixed the media end at 26 s, and the encode that replaces it keeps that
+  // end, whose last segment starts at 24 s: after the end of each track here.
+  @Test
+  @DisplayName(
+      "Should encode each copyable track that ends before the last segment of a fixed media end"
+          + " when a format is recovered")
+  void
+      shouldEncodeEachCopyableTrackThatEndsBeforeTheLastSegmentOfAFixedMediaEndWhenAFormatIsRecovered() {
+    var fixedMediaEnd = Duration.ofSeconds(26);
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofMillis(20_100))),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(FRENCH_END)))
+                .videoEnd(Optional.of(fixedMediaEnd))
+                .probe(endingAt(fixedMediaEnd))
+                .scannedEnds(true)
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .fixedMediaEnd(Optional.of(fixedMediaEnd))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY));
+
+    assertThat(session.getMediaEnd()).isEqualTo(fixedMediaEnd);
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.encoded(1, "ac3", 6), Delivered.encoded(2, "ac3", 6));
+  }
+
   // A keyframe packet scan read the ends, so the French track's end does not make the video end
   // early, and the video is copied (ADR 0037).
   @Test
@@ -963,6 +1039,19 @@ class AudioRenditionDecisionTest {
             track("fre", "ac3", SURROUND).endTime(Optional.of(frenchEnd)))
         .videoEnd(Optional.of(END_OF_A_SHORT_LAST_SEGMENT))
         .probe(endingAt(END_OF_A_SHORT_LAST_SEGMENT))
+        .declaration(declaring(upTo(AudioCodec.AC3, 6)));
+  }
+
+  // A keyframe packet scan ends the video and the English default track at the media end, and the
+  // French track at 23 s.
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder scannedFileEndingAt(
+      Duration mediaEnd) {
+    return sessionWith(
+            english("ac3", SURROUND).isDefault(true).endTime(Optional.of(mediaEnd)),
+            track("fre", "ac3", SURROUND).endTime(Optional.of(FRENCH_END)))
+        .videoEnd(Optional.of(mediaEnd))
+        .probe(endingAt(mediaEnd))
+        .scannedEnds(true)
         .declaration(declaring(upTo(AudioCodec.AC3, 6)));
   }
 
