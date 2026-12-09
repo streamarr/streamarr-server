@@ -318,9 +318,8 @@ public class StreamingResolver {
                 invalidPlaybackId(PLAYBACK_SESSION_ID), DestroyPlaybackSessionPayload::new));
   }
 
-  // Only the playback session's own caller registers for its notices. Any other operation stays
-  // open and holds none, so no notice can end it and tell its caller that the session exists.
-  // Each delivery reads the session as its caller again (ADR 0042), and only a refusal ends it.
+  // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal
+  // of the caller ends the operation.
   @DgsSubscription
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
@@ -331,12 +330,7 @@ public class StreamingResolver {
             .playbackSessionId(parseUuid(playbackSessionId))
             .identity(identity)
             .build();
-    if (playbackSessions.access(request).isEmpty()) {
-      return Flux.never();
-    }
-
-    return finishedSubtitleExtractions
-        .register(request.playbackSessionId())
+    return noticesFor(request)
         .handle(
             (finished, delivery) ->
                 playbackSessions
@@ -344,6 +338,17 @@ public class StreamingResolver {
                     .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
                     .map(snapshot -> payloads.read(field, () -> toPlaybackDto(snapshot, identity)))
                     .ifPresent(delivery::next));
+  }
+
+  // Only the playback session's own caller registers for its notices. Any other operation is
+  // open and registered under no key, so no notice can end it and tell its caller that the
+  // playback session exists.
+  private Flux<PlaybackSubtitleExtractionFinishedEvent> noticesFor(PlaybackSessionRequest request) {
+    if (playbackSessions.access(request).isEmpty()) {
+      return finishedSubtitleExtractions.registerWithoutKey();
+    }
+
+    return finishedSubtitleExtractions.register(request.playbackSessionId());
   }
 
   private static boolean plays(PlaybackSessionSnapshot snapshot, UUID streamSessionId) {

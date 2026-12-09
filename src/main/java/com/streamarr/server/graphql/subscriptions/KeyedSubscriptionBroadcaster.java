@@ -18,6 +18,7 @@ import reactor.core.scheduler.Scheduler;
 public final class KeyedSubscriptionBroadcaster<K, T> {
 
   private final Map<K, Set<FluxSink<T>>> registrationsByKey = new ConcurrentHashMap<>();
+  private final Set<FluxSink<T>> registrationsWithoutKey = ConcurrentHashMap.newKeySet();
   private final SubscriptionDelivery delivery;
 
   @Builder
@@ -27,10 +28,11 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
       @NonNull Scheduler deliveryScheduler,
       int operationBuffer) {
     this.delivery = new SubscriptionDelivery(field, deliveryScheduler, operationBuffer);
+    var withoutKey = registrationsWithoutKey;
     delivery.countRegistrations(
         meterRegistry,
         registrationsByKey,
-        registrations -> registrations.values().stream().mapToInt(Set::size).sum());
+        byKey -> byKey.values().stream().mapToInt(Set::size).sum() + withoutKey.size());
   }
 
   /** The subscription field this broadcaster serves, as named in the schema. */
@@ -58,6 +60,18 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
           if (!scopeExists.getAsBoolean()) {
             sink.complete();
           }
+        });
+  }
+
+  /**
+   * A lazy registration under no key: the operation counts as registered, and no broadcast reaches
+   * it. Cancelling releases it.
+   */
+  public Flux<T> registerWithoutKey() {
+    return delivery.register(
+        sink -> {
+          registrationsWithoutKey.add(sink);
+          sink.onDispose(() -> registrationsWithoutKey.remove(sink));
         });
   }
 
