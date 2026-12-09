@@ -1456,6 +1456,25 @@ class StreamingResolverTest {
         .containsExactly("positionSeconds");
   }
 
+  // The switch's input names no media file, so the error points at the playback session.
+  @Test
+  @DisplayName(
+      "Should point at the playback session when the media file of a subtitle switch is gone")
+  void shouldPointAtThePlaybackSessionWhenTheMediaFileOfASubtitleSwitchIsGone() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setRejection(
+        new CreateStreamSessionRejection.MediaFileNotFound(UUID.randomUUID()));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("MediaFileNotFoundError");
+    assertThat(switched.<List<String>>read(SUBTITLE_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("playbackSessionId");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"playbackSessionId", "streamSessionId"})
   @DisplayName("Should identify the malformed field when a subtitle track switch has an invalid ID")
