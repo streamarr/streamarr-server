@@ -492,6 +492,20 @@ class AudioStepsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should step within the encode's own channels when an Opus encode holds fewer channels than"
+          + " its track")
+  void shouldStepWithinTheEncodesOwnChannelsWhenAnOpusEncodeHoldsFewerChannelsThanItsTrack() {
+    var declaration = defaultDeclarationBuilder().audio(entries(AudioCodec.OPUS, 1)).build();
+    var track = new AudioTrackChannels(2, Optional.of("stereo"));
+    var opusMono = HlsAudioEncodes.opusEncode(declaration, track);
+
+    var steps = AudioSteps.below(opusMono, track, declaration);
+
+    assertThat(describe(steps)).isEqualTo("opus 1 96000, aac 1 96000");
+  }
+
+  @Test
   @DisplayName("Should keep only the session's audio when the session has no audio")
   void shouldKeepOnlyTheSessionsAudioWhenTheSessionHasNoAudio() {
     var steps =

@@ -48,11 +48,25 @@ public record AudioSteps(@NonNull List<AudioDecision> highestFirst) {
       return new AudioSteps(List.of(sessionAudio));
     }
 
+    var stepped = withinTheEncode(sessionAudio, track);
     var candidates = new ArrayList<AudioDecision>();
     candidates.add(sessionAudio);
-    candidates.addAll(multichannelSteps(sessionAudio, declaration, track));
-    candidates.addAll(downmixSteps(HlsAudioEncodes.aacForTrack(declaration, track)));
+    candidates.addAll(multichannelSteps(sessionAudio, declaration, stepped));
+    candidates.addAll(downmixSteps(HlsAudioEncodes.aacForTrack(declaration, stepped)));
     return new AudioSteps(eachLowerThanTheStepsBefore(candidates));
+  }
+
+  // A step never raises the channels of the audio it steps from (#503), so an encode with fewer
+  // channels than its track, such as a FLAC, ALAC or Opus encode under its entry's maximum, steps
+  // as a track of its own layout.
+  private static AudioTrackChannels withinTheEncode(
+      AudioDecision sessionAudio, AudioTrackChannels track) {
+    if (sessionAudio.mode() != AudioMode.TRANSCODE || sessionAudio.channels() >= track.count()) {
+      return track;
+    }
+
+    return new AudioTrackChannels(
+        sessionAudio.channels(), sessionAudio.channelLayout().map(ChannelLayout::getFfmpegName));
   }
 
   /**

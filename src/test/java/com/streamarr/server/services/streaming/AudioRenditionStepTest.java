@@ -181,6 +181,29 @@ class AudioRenditionStepTest {
 
   @Test
   @DisplayName(
+      "Should step the step track within its rendition's own channels when its FLAC encode holds"
+          + " fewer channels than the track")
+  void shouldStepTheStepTrackWithinItsRenditionsOwnChannelsWhenItsFlacEncodeHoldsFewerChannels() {
+    var session =
+        createSession(
+            StepRequest.builder()
+                .tracks(
+                    List.of(
+                        english("flac", STEREO)
+                            .isDefault(true)
+                            .bitDepth(OptionalInt.of(16))
+                            .bitrate(OptionalLong.of(700_000)),
+                        french("ac3", SURROUND).bitrate(OptionalLong.of(640_000))))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 2), upTo(AudioCodec.EAC3, 6)))
+                .maxBitrate(1_500_000)
+                .build());
+
+    assertThat(delivered(session))
+        .containsExactly(encoded(1, "aac", 2).at(128_000L), encoded(2, "aac", 2).at(128_000L));
+  }
+
+  @Test
+  @DisplayName(
       "Should step from the default track's encoded rendition when its copy ends early and the"
           + " encode is the largest rendition")
   void
