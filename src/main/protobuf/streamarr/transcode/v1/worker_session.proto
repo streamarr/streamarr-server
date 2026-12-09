@@ -680,6 +680,7 @@ message ProbeStreamInfo {
   optional uint32 flac_minimum_block_size_samples = 47;
   optional string sample_entry = 48;
   Fraction maximum_frame_rate = 49;
+  Presence caption_data = 50;
 }
 
 message ContainerCropping {
