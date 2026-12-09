@@ -171,6 +171,7 @@ final class AudioSessionRig {
             .videoFormatConstraint(request.videoFormatConstraint())
             .audioTrackPosition(request.audioTrackPosition())
             .subtitleTrackPosition(request.subtitleTrackPosition())
+            .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
             .build());
   }
 
@@ -289,6 +290,7 @@ final class AudioSessionRig {
       @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull OptionalInt audioTrackPosition,
       @NonNull OptionalInt subtitleTrackPosition,
+      @NonNull Optional<String> softwareEncodeCodecFamily,
       boolean scannedEnds) {
 
     // Lombok builder defaults — its generated setters assign them
@@ -302,6 +304,7 @@ final class AudioSessionRig {
       private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
       private OptionalInt audioTrackPosition = OptionalInt.empty();
       private OptionalInt subtitleTrackPosition = OptionalInt.empty();
+      private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     }
   }
 }

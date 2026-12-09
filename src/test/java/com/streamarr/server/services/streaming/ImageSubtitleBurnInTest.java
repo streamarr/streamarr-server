@@ -5,13 +5,17 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
@@ -177,6 +181,65 @@ class ImageSubtitleBurnInTest {
             });
   }
 
+  // The session ranks the default language's audio tracks before it decides, and keeps the
+  // viewer's subtitle selection through the ranking.
+  @Test
+  @DisplayName(
+      "Should burn in the selected track when the session ranks two audio tracks of the default"
+          + " language")
+  void shouldBurnInTheSelectedTrackWhenTheSessionRanksTwoAudioTracksOfTheDefaultLanguage() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("truehd", SEVEN_ONE).isDefault(true),
+                    english("ac3", SURROUND),
+                    subtitleTrack("hdmv_pgs_subtitle"))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .subtitleTrackPosition(first()));
+
+    var decision = session.getTranscodeDecision();
+    assertThat(session.getMediaProbe().audioStreams().getFirst().codec()).contains("ac3");
+    assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.Encode.class);
+    assertThat(decision.burnedInSubtitle())
+        .contains(new BurnedInSubtitle(3, ImageSubtitleFormat.PGS));
+  }
+
+  // A software encode after a hardware encoder failure reads the workers' software encoders, so
+  // the software encoder is the one that must list the format.
+  @Test
+  @DisplayName(
+      "Should burn the track into a software-only encode when the worker's software encoder lists"
+          + " the format")
+  void shouldBurnTheTrackIntoASoftwareOnlyEncodeWhenTheWorkersSoftwareEncoderListsTheFormat() {
+    var workers = rig.transcodeExecutor();
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(nvenc(Set.of())));
+    workers.setTargetSoftwareEncoders(
+        ExecutionTargetId.LOCAL, List.of(libx264(EVERY_BURN_IN_FORMAT)));
+
+    var session = rig.createSession(softwareOnlyEncodeOf(subtitleTrack("hdmv_pgs_subtitle")));
+
+    var decision = session.getTranscodeDecision();
+    assertThat(decision.softwareEncoder()).isTrue();
+    assertThat(decision.burnedInSubtitle())
+        .contains(new BurnedInSubtitle(2, ImageSubtitleFormat.PGS));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a software-only session when only the worker's hardware encoder lists the"
+          + " selected track's format")
+  void shouldRefuseASoftwareOnlySessionWhenOnlyTheWorkersHardwareEncoderListsTheFormat() {
+    var workers = rig.transcodeExecutor();
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(nvenc(EVERY_BURN_IN_FORMAT)));
+    workers.setTargetSoftwareEncoders(ExecutionTargetId.LOCAL, List.of(libx264(Set.of())));
+
+    var refusal =
+        rejectionOf(rig.requestSession(softwareOnlyEncodeOf(subtitleTrack("hdmv_pgs_subtitle"))));
+
+    assertThat(refusal).isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
+    assertThat(workers.getStartedRequests()).isEmpty();
+  }
+
   // A worker that lists another format would encode the video without the selected track.
   @Test
   @DisplayName(
@@ -293,7 +356,6 @@ class ImageSubtitleBurnInTest {
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isEmpty();
   }
 
-  // One worker's AV1 encoder writes 10 bits, and the other worker burns in PGS in 8 bits.
   private static ExecutionTargetId tenBitWorkerBesideAWorkerBurningIn(
       FakeTranscodeExecutor workers) {
     var burningIn = new ExecutionTargetId("burning-in");
@@ -334,7 +396,6 @@ class ImageSubtitleBurnInTest {
     return sessionWith(tracks).declaration(declaring());
   }
 
-  // The same tracks in a Matroska file whose video and audio the client declares for direct play.
   private static SessionRequest.SessionRequestBuilder directPlayableFileWith(
       StreamInfo.StreamInfoBuilder... subtitleTracks) {
     var matroska = List.of(SourceContainer.MATROSKA);
@@ -386,6 +447,15 @@ class ImageSubtitleBurnInTest {
                 .build());
   }
 
+  // The request that continues an H.264 encode in software, with the first subtitle track selected.
+  private static SessionRequest.SessionRequestBuilder softwareOnlyEncodeOf(
+      StreamInfo.StreamInfoBuilder subtitleTrack) {
+    return fileWith(subtitleTrack)
+        .subtitleTrackPosition(first())
+        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .softwareEncodeCodecFamily(Optional.of("h264"));
+  }
+
   private static StreamInfo.StreamInfoBuilder subtitleTrack(String codec) {
     return StreamInfo.builder()
         .codecType("subtitle")
@@ -396,6 +466,19 @@ class ImageSubtitleBurnInTest {
   private static WorkerVerifiedEncoder libx264(Set<VideoEncodeFeature> features) {
     return softwareEncoder(
         EncoderBackend.builder().codecFamily("h264").encoder("libx264"), features);
+  }
+
+  private static WorkerVerifiedEncoder nvenc(Set<VideoEncodeFeature> features) {
+    return WorkerVerifiedEncoder.builder()
+        .backend(
+            EncoderBackend.builder()
+                .codecFamily("h264")
+                .encoder("h264_nvenc")
+                .kind(EncoderBackend.Kind.HARDWARE)
+                .build())
+        .keyframeVerified(true)
+        .encodeFeatures(features)
+        .build();
   }
 
   private static WorkerVerifiedEncoder svtAv1(Set<VideoEncodeFeature> features) {
