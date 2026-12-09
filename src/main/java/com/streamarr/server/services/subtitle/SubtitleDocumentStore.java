@@ -106,7 +106,7 @@ public class SubtitleDocumentStore {
    * entry whose name is not an id, a folder that a delete removes, and an entry it cannot read,
    * whose failure goes to {@code failures}.
    */
-  public List<StoredAttemptFolder> attemptFolders(@NonNull Consumer<Exception> failures) {
+  public List<StoredAttemptFolder> attemptFolders(Consumer<Exception> failures) {
     return idFolders(root, failures).stream()
         .flatMap(
             mediaFileFolder ->
@@ -124,7 +124,7 @@ public class SubtitleDocumentStore {
    * folder that it cannot read or delete stays, and the failure goes to {@code failures}.
    */
   public void deleteEmptyMediaFileFoldersWrittenBefore(
-      @NonNull Instant cutoff, @NonNull Consumer<Exception> failures) {
+      Instant cutoff, Consumer<Exception> failures) {
     idFolders(root, failures).stream()
         .filter(folder -> folder.lastModified().isBefore(cutoff))
         .forEach(folder -> deleteIfEmpty(folder.path(), failures));
