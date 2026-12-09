@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
@@ -37,6 +38,7 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
+import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -74,7 +76,9 @@ class ForcedImageSubtitleTest {
 
   private StreamSessionSubtitles stored = StreamSessionSubtitles.none();
   private LanguagePreference preference = noLanguagePreferenceBuilder().build();
-  private final AudioSessionRig rig = new AudioSessionRig((_, _) -> preference, (_, _) -> stored);
+  private Runnable whileTheNextStreamSessionStarts = () -> {};
+  private final AudioSessionRig rig =
+      new AudioSessionRig(this::preferenceReadAsAStreamSessionStarts, (_, _) -> stored);
   private final AuthenticatedIdentity viewer =
       identityFor(defaultPlaybackAuthorityBuilder().build());
   private final PlaybackSessionService playback =
@@ -421,6 +425,25 @@ class ForcedImageSubtitleTest {
     assertThat(switched.formatChange()).isEmpty();
   }
 
+  // The encode leaves the copy's output, so the copy's failure cannot fail it too.
+  @Test
+  @DisplayName(
+      "Should keep the audio change's encode without spending a format attempt when the worker"
+          + " fails the replaced copy while the encode starts")
+  void shouldKeepTheAudioChangesEncodeWhenTheWorkerFailsTheReplacedCopyWhileTheEncodeStarts() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    whileTheNextStreamSessionStarts = () -> failTheCopyOf(copy);
+
+    var switched = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    var encode = readySession(switched);
+    assertThat(encode.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(encode.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+    assertThat(switched.formatChange()).isEmpty();
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(encode);
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("audioChangesThatLeaveTheBurnedInTrackAsItIs")
   @DisplayName(
@@ -652,6 +675,19 @@ class ForcedImageSubtitleTest {
             .build();
     stored = StreamSessionSubtitles.of(UUID.randomUUID(), List.of(english));
     return english;
+  }
+
+  private LanguagePreference preferenceReadAsAStreamSessionStarts(UUID profileId, MediaFile file) {
+    var interleaved = whileTheNextStreamSessionStarts;
+    whileTheNextStreamSessionStarts = () -> {};
+    interleaved.run();
+    return preference;
+  }
+
+  private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
   }
 
   private PlaybackSessionSnapshot start(SessionRequest.SessionRequestBuilder file) {
