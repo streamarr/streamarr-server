@@ -23,6 +23,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.InputStream;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.Resource;
@@ -58,7 +60,7 @@ public class StreamController {
   private static final String MEDIA_SEGMENT_PATH_VARIABLE =
       "{segmentName:.+\\Q" + SegmentNames.MEDIA_SEGMENT_EXTENSION + "\\E}";
   // trackNumber is the track's number in the media file's subtitle extraction.
-  private static final String SUBTITLE_RENDITION_PATH = "/{sessionId}/subtitles/{trackNumber}";
+  private static final String SUBTITLE_TRACK_PATH = "/{sessionId}/subtitles/{trackNumber}";
 
   private final StreamingService streamingService;
   private final HlsPlaylistService playlistService;
@@ -253,7 +255,7 @@ public class StreamController {
   /**
    * Serves the media playlist of the stream session's WebVTT rendition of a text subtitle track.
    */
-  @GetMapping(SUBTITLE_RENDITION_PATH + "/stream.m3u8")
+  @GetMapping(SUBTITLE_TRACK_PATH + "/stream.m3u8")
   @ApiResponse(responseCode = "200")
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   public ResponseEntity<String> getSubtitlePlaylist(
@@ -271,7 +273,7 @@ public class StreamController {
   }
 
   /** Serves one WebVTT segment of the stream session's rendition of a text subtitle track. */
-  @GetMapping(SUBTITLE_RENDITION_PATH + "/segment{segmentIndex:\\d+}.vtt")
+  @GetMapping(SUBTITLE_TRACK_PATH + "/segment{segmentIndex:\\d+}.vtt")
   @ApiResponse(
       responseCode = "200",
       content = @Content(mediaType = "text/vtt", schema = @Schema(type = "string")))
@@ -426,7 +428,12 @@ public class StreamController {
   private static ResponseEntity<Resource> segmentAnswer(StoredSegment segment) {
     closeWhenRequestCompletes(StoredSegment.class, segment::close);
     var request = currentRequest();
-    var resource = new StoredSegmentResource(segment);
+    var resource =
+        OpenedFileResource.builder()
+            .length(segment.length())
+            .streams(segment::newInputStream)
+            .description("stored segment")
+            .build();
     var range = request.getHeader(HttpHeaders.RANGE);
     return unsatisfiableRangeAnswer(range, resource, segment.length())
         .or(() -> TomcatSendfile.answer(request, segment, MP4_MEDIA_TYPE))
@@ -528,30 +535,29 @@ public class StreamController {
   }
 
   /**
-   * Serves the segment that the request opened. Spring reads one stream for each range, and each
-   * stream starts at the segment's first byte.
+   * Serves the file that the request opened. Spring reads one stream for each range, and each
+   * stream starts at the file's first byte.
    */
-  private static final class StoredSegmentResource extends AbstractResource {
+  @Builder
+  private static final class OpenedFileResource extends AbstractResource {
 
-    private final StoredSegment segment;
-
-    private StoredSegmentResource(StoredSegment segment) {
-      this.segment = segment;
-    }
+    private final long length;
+    private final Supplier<InputStream> streams;
+    private final String description;
 
     @Override
     public InputStream getInputStream() {
-      return segment.newInputStream();
+      return streams.get();
     }
 
     @Override
     public long contentLength() {
-      return segment.length();
+      return length;
     }
 
     @Override
     public String getDescription() {
-      return "stored segment";
+      return description;
     }
 
     @Override
