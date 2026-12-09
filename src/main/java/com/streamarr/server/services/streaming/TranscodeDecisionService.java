@@ -7,6 +7,7 @@ import com.streamarr.server.domain.streaming.AudioSteps;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.AudioTrackChannels;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
@@ -47,6 +48,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -111,6 +113,10 @@ public class TranscodeDecisionService {
 
     var source = request.source();
     var refusals = new ArrayList<>(sourceDirectPlayRefusals(source));
+    if (burnedInSubtitle(request.selectedSubtitle()).isPresent()) {
+      refusals.add(DecisionReason.IMAGE_SUBTITLE_BURNED_IN);
+    }
+
     var container = source.sourceContainer();
     if (container.isEmpty()) {
       refusals.add(DecisionReason.SOURCE_CONTAINER_UNKNOWN);
@@ -139,6 +145,12 @@ public class TranscodeDecisionService {
     return declaration.selectsAudioTrackInDirectPlay()
         || (source.sessionAudioTrackPosition().orElse(0) == 0
             && source.startsOnTheFirstAudioTrack());
+  }
+
+  // No client declares a subtitle layer yet, so the server draws every selected image subtitle
+  // track into the video (ADR 0097). A selected text track burns nothing in.
+  private static Optional<BurnedInSubtitle> burnedInSubtitle(Optional<StreamInfo> selected) {
+    return selected.flatMap(BurnedInSubtitle::of);
   }
 
   // No player's direct play of an interlaced file was measured.
@@ -217,6 +229,7 @@ public class TranscodeDecisionService {
                 encodeCodecProfile.isPresent() && request.softwareEncodeCodecFamily().isPresent())
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
+            .burnedInSubtitle(burnedInSubtitle(request.selectedSubtitle()))
             .audioDelivery(audioDelivery)
             .build());
   }
@@ -406,6 +419,11 @@ public class TranscodeDecisionService {
   // the copy again only to name why it was refused.
   private VideoCopyChoice copyChoice(
       TranscodeDecisionRequest request, AudioDecision sessionAudio, boolean countsRefusals) {
+    // Only an encode draws on the picture, and a copy would play without the selected subtitle.
+    if (burnedInSubtitle(request.selectedSubtitle()).isPresent()) {
+      return new VideoCopyChoice.Refused(List.of(DecisionReason.IMAGE_SUBTITLE_BURNED_IN));
+    }
+
     var source = request.source();
     var declaration = request.capabilityDeclaration();
     var limits = request.viewerLimits();
@@ -1094,22 +1112,30 @@ public class TranscodeDecisionService {
         request.viewerLimits().dynamicRangeChoice());
   }
 
-  // Any format beyond 8-bit SDR needs one encoder of the codec family that lists every feature the
-  // format needs. A format that failed earlier in the playback session stays out.
+  // Any format beyond 8-bit SDR, and any burned-in subtitle, needs one encoder of the codec family
+  // that lists every feature the encode needs. A format that failed earlier in the playback session
+  // stays out.
   private static List<EncodeFormat> encodeFormats(
       TranscodeDecisionRequest request,
       EncodeCodecProfile profile,
       List<WorkerVerifiedEncoder> encoders) {
     return permittedEncodeFormats(encodeFitting(request), profile).stream()
         .filter(format -> !request.excludedEncodeFormats().contains(format))
-        .filter(
-            format ->
-                isWrittenByAnEncoder(
-                    format.encodeFeaturesFrom(sourceBase(request.source())), profile, encoders))
+        .filter(format -> isWrittenByAnEncoder(encodeFeatures(request, format), profile, encoders))
         .toList();
   }
 
-  // 8-bit SDR needs no feature, so the encodable codec families alone decide it.
+  private static Set<VideoEncodeFeature> encodeFeatures(
+      TranscodeDecisionRequest request, EncodeFormat format) {
+    var features = new HashSet<>(format.encodeFeaturesFrom(sourceBase(request.source())));
+    burnedInSubtitle(request.selectedSubtitle())
+        .map(burnedIn -> burnedIn.format().burnInFeature())
+        .ifPresent(features::add);
+    return features;
+  }
+
+  // 8-bit SDR without a burned-in subtitle needs no feature, so the encodable codec families alone
+  // decide it.
   private static boolean isWrittenByAnEncoder(
       Set<VideoEncodeFeature> needed,
       EncodeCodecProfile profile,

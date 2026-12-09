@@ -1,9 +1,12 @@
 package com.streamarr.server.services.streaming.remote;
 
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.transcode.v1.CompatibleBase;
+import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoMode;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -14,11 +17,27 @@ final class RemoteVideoEncodeRequirements {
 
   private RemoteVideoEncodeRequirements() {}
 
-  static Set<VideoEncodeFeature> features(VideoDecision video) {
+  static Set<VideoEncodeFeature> features(TranscodeDecision decision) {
+    var video = decision.getVideo();
     if (video.getMode() != VideoMode.VIDEO_MODE_ENCODE) {
       return Set.of();
     }
 
+    var features = new HashSet<>(outputFeatures(video));
+    burnInFeature(decision).ifPresent(features::add);
+    return features;
+  }
+
+  private static Optional<VideoEncodeFeature> burnInFeature(TranscodeDecision decision) {
+    if (!decision.hasBurnedInSubtitle()) {
+      return Optional.empty();
+    }
+
+    return RemoteImageSubtitleFormatMapper.fromProto(decision.getBurnedInSubtitle().getFormat())
+        .map(ImageSubtitleFormat::burnInFeature);
+  }
+
+  private static Set<VideoEncodeFeature> outputFeatures(VideoDecision video) {
     return switch (video.getOutputDynamicRange().getCompatibleBase()) {
       case COMPATIBLE_BASE_PQ -> pqFeaturesFrom(video.getSourceDynamicRange().getCompatibleBase());
       case COMPATIBLE_BASE_HLG -> Set.of(VideoEncodeFeature.HLG);

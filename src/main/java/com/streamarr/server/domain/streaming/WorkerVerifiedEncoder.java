@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.HashSet;
 import java.util.Set;
 import lombok.Builder;
 import lombok.NonNull;
@@ -17,6 +18,13 @@ public record WorkerVerifiedEncoder(
 
   public WorkerVerifiedEncoder {
     encodeFeatures = Set.copyOf(encodeFeatures);
+  }
+
+  /** This encoder with the features that its worker offers for every encode beside its own. */
+  public WorkerVerifiedEncoder withWorkerFeatures(@NonNull Set<VideoEncodeFeature> offered) {
+    var features = new HashSet<>(encodeFeatures);
+    features.addAll(offered);
+    return new WorkerVerifiedEncoder(backend, keyframeVerified, features);
   }
 
   // Lombok builder default — its generated setter assigns it

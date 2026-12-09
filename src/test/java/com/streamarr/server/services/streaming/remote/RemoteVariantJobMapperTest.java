@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.streaming.AssumedSourceMatrix;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
@@ -17,6 +18,7 @@ import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ExactSegmentStarts;
 import com.streamarr.server.domain.streaming.FieldOrder;
 import com.streamarr.server.domain.streaming.Fraction;
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
@@ -44,6 +46,7 @@ import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.MasteringDisplayColorVolume;
 import com.streamarr.transcode.v1.MatrixCoefficients;
 import com.streamarr.transcode.v1.Presence;
+import com.streamarr.transcode.v1.SubtitleMode;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoCodecProfile;
 import com.streamarr.transcode.v1.VideoCodecTier;
@@ -117,6 +120,48 @@ class RemoteVariantJobMapperTest {
     var job = mapper.map(remuxRequest(OptionalInt.empty(), AudioDecision.none()));
 
     assertThat(job.getDecision().getAudio().hasStreamIndex()).isFalse();
+  }
+
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  @ParameterizedTest
+  @CsvSource({
+    "PGS, IMAGE_SUBTITLE_FORMAT_PGS",
+    "VOBSUB, IMAGE_SUBTITLE_FORMAT_VOBSUB",
+    "DVB, IMAGE_SUBTITLE_FORMAT_DVB"
+  })
+  @DisplayName(
+      "Should name the burned-in subtitle's stream and format in place of the subtitle decision"
+          + " when the decision burns a subtitle in")
+  void shouldNameTheBurnedInSubtitlesStreamAndFormatWhenTheDecisionBurnsASubtitleIn(
+      ImageSubtitleFormat format, com.streamarr.transcode.v1.ImageSubtitleFormat sent) {
+    var job = mapper.map(encodeAttemptBurningIn(new BurnedInSubtitle(4, format)));
+
+    assertThat(job.getDecision().hasSubtitle()).isFalse();
+    assertThat(job.getDecision().getBurnedInSubtitle())
+        .isEqualTo(
+            com.streamarr.transcode.v1.BurnedInSubtitle.newBuilder()
+                .setStreamIndex(4)
+                .setFormat(sent)
+                .build());
+  }
+
+  @Test
+  @DisplayName("Should exclude subtitles in the job when the decision burns no subtitle in")
+  void shouldExcludeSubtitlesInTheJobWhenTheDecisionBurnsNoSubtitleIn() {
+    var job = mapper.map(encodeAttempt("h264").build());
+
+    assertThat(job.getDecision().hasBurnedInSubtitle()).isFalse();
+    assertThat(job.getDecision().getSubtitle().getMode())
+        .isEqualTo(SubtitleMode.SUBTITLE_MODE_EXCLUDE);
+  }
+
+  private static TranscodeRequest encodeAttemptBurningIn(BurnedInSubtitle burnedIn) {
+    var attempt = encodeAttempt("h264");
+    var decision =
+        attempt.build().transcodeDecision().toBuilder()
+            .burnedInSubtitle(Optional.of(burnedIn))
+            .build();
+    return attempt.transcodeDecision(decision).build();
   }
 
   private static TranscodeRequest remuxRequest(OptionalInt audioStreamIndex, AudioDecision audio) {

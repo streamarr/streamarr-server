@@ -43,6 +43,7 @@ import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.mutation.Outcome;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -77,6 +78,7 @@ final class AudioSessionRig {
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
   private final HlsStreamingService service;
+  private final ProducerLifecycleService lifecycle;
   private final MediaFile file;
 
   AudioSessionRig() {
@@ -102,6 +104,7 @@ final class AudioSessionRig {
             .runtimeRegistry(runtimeRegistry)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .build();
+    lifecycle = rig.lifecycle();
     service =
         hlsStreamingServiceBuilder()
             .mediaFileRepository(mediaFiles)
@@ -137,6 +140,17 @@ final class AudioSessionRig {
   }
 
   StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
+    return accepted(requestSession(requestBuilder));
+  }
+
+  /** The player asks for the variant's first media segment, which starts the variant's job. */
+  void requestVariant(StreamSession session, String variantLabel) {
+    lifecycle.prepareRequestedVariant(
+        session.getSessionId(), variantLabel, variantLabel + "/segment0.m4s");
+  }
+
+  Outcome<StreamSession, CreateStreamSessionRejection> requestSession(
+      SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
     var probe = request.probe();
     var video =
@@ -150,14 +164,15 @@ final class AudioSessionRig {
     }
 
     storeProbe(probe.streams(streams).build(), request.scannedEnds());
-    return accepted(
-        service.createSession(
-            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-                .options(request.options().build())
-                .capabilityDeclaration(request.declaration())
-                .videoFormatConstraint(request.videoFormatConstraint())
-                .audioTrackPosition(request.audioTrackPosition())
-                .build()));
+    return service.createSession(
+        createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+            .options(request.options().build())
+            .capabilityDeclaration(request.declaration())
+            .videoFormatConstraint(request.videoFormatConstraint())
+            .audioTrackPosition(request.audioTrackPosition())
+            .subtitleTrackPosition(request.subtitleTrackPosition())
+            .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
+            .build());
   }
 
   private void storeProbe(MediaProbe probe, boolean scannedEnds) {
@@ -274,6 +289,8 @@ final class AudioSessionRig {
       @NonNull StreamingOptions.StreamingOptionsBuilder options,
       @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull OptionalInt audioTrackPosition,
+      @NonNull OptionalInt subtitleTrackPosition,
+      @NonNull Optional<String> softwareEncodeCodecFamily,
       boolean scannedEnds) {
 
     // Lombok builder defaults — its generated setters assign them
@@ -286,6 +303,8 @@ final class AudioSessionRig {
           StreamingOptions.builder().quality(VideoQuality.AUTO);
       private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
       private OptionalInt audioTrackPosition = OptionalInt.empty();
+      private OptionalInt subtitleTrackPosition = OptionalInt.empty();
+      private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     }
   }
 }

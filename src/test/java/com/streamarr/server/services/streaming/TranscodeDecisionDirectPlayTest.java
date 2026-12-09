@@ -48,6 +48,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The direct-play decision (ADR 0045, streamarr/streamarr-server#59): the first format attempt of
@@ -349,6 +350,43 @@ class TranscodeDecisionDirectPlayTest {
         Arguments.of(
             "forced track in an alias of the second audio track's code", "fre", forcedSubtitle),
         Arguments.of("forced track in no audio track's language", "deu", MATROSKA_DIRECT_PLAY));
+  }
+
+  // Direct play sends the file as it is, and no client draws an image subtitle itself yet.
+  @ParameterizedTest
+  @ValueSource(strings = {"hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"})
+  @DisplayName("Should refuse direct play when the viewer selects an image subtitle track")
+  void shouldRefuseDirectPlayWhenTheViewerSelectsAnImageSubtitleTrack(String codec) {
+    var selected = subtitleTrack(codec);
+    var source = h264Source().streams(List.of(englishAac(), selected)).build();
+
+    var choice =
+        service.decideDirectPlay(
+            request().source(source).selectedSubtitle(Optional.of(selected)).build());
+
+    assertThat(choice).isEqualTo(refused(DecisionReason.IMAGE_SUBTITLE_BURNED_IN));
+  }
+
+  @Test
+  @DisplayName("Should direct-play the file when the viewer selects a text subtitle track")
+  void shouldDirectPlayTheFileWhenTheViewerSelectsATextSubtitleTrack() {
+    var selected = subtitleTrack("subrip");
+    var source = h264Source().streams(List.of(englishAac(), selected)).build();
+
+    var choice =
+        service.decideDirectPlay(
+            request().source(source).selectedSubtitle(Optional.of(selected)).build());
+
+    assertThat(choice).isEqualTo(MATROSKA_DIRECT_PLAY);
+  }
+
+  private static StreamInfo subtitleTrack(String codec) {
+    return StreamInfo.builder()
+        .index(2)
+        .codecType("subtitle")
+        .codec(Optional.of(codec))
+        .language(Optional.of("deu"))
+        .build();
   }
 
   // The keyframe grid, the interim HDR rule and the codec string bind only HLS copies.

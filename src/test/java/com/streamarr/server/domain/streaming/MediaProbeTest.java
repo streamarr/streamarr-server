@@ -137,6 +137,22 @@ class MediaProbeTest {
     assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
   }
 
+  // A position names one track for good, whatever order or flags the probe stores.
+  @Test
+  @DisplayName(
+      "Should name the subtitle track at each position in stream order when the probe lists a"
+          + " default forced track first")
+  void shouldNameTheSubtitleTrackAtEachPositionInStreamOrderWhenADefaultForcedTrackIsFirst() {
+    var text = subtitle("subrip", "eng").index(2).build();
+    var pgs = subtitle("hdmv_pgs_subtitle", "eng").index(4).build();
+    var vobSub = subtitle("dvd_subtitle", "fra").index(5).isDefault(true).isForced(true).build();
+    var probe = probe(vobSub, audioStreamBuilder("aac").index(3).build(), pgs, text);
+
+    assertThat(
+            List.of(probe.subtitleTrackAt(0), probe.subtitleTrackAt(1), probe.subtitleTrackAt(2)))
+        .containsExactly(text, pgs, vobSub);
+  }
+
   // The session plays the first audio stream that the probe lists, and every audio decision reads
   // the probe's audio facts.
   @Test

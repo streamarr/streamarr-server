@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import java.util.List;
 import java.util.Optional;
@@ -34,7 +35,8 @@ public record TranscodeDecisionRequest(
     @NonNull List<WorkerVerifiedEncoder> verifiedVideoEncoders,
     @NonNull List<DecisionReason> directPlayRefusals,
     @NonNull Optional<String> softwareEncodeCodecFamily,
-    boolean audioRenditionsDeliverable) {
+    boolean audioRenditionsDeliverable,
+    @NonNull Optional<StreamInfo> selectedSubtitle) {
 
   public TranscodeDecisionRequest {
     // A codec family that a worker with a free slot encodes has a worker-verified encoder.
@@ -66,6 +68,7 @@ public record TranscodeDecisionRequest(
     private List<WorkerVerifiedEncoder> verifiedVideoEncoders = List.of();
     private List<DecisionReason> directPlayRefusals = List.of();
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
+    private Optional<StreamInfo> selectedSubtitle = Optional.empty();
 
     public TranscodeDecisionRequest build() {
       return new TranscodeDecisionRequest(
@@ -83,7 +86,8 @@ public record TranscodeDecisionRequest(
           verifiedVideoEncoders,
           directPlayRefusals,
           softwareEncodeCodecFamily,
-          audioRenditionsDeliverable);
+          audioRenditionsDeliverable,
+          selectedSubtitle);
     }
   }
 }

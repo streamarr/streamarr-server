@@ -29,7 +29,8 @@ public record TranscodeDecision(
     boolean softwareEncoder,
     @NonNull EncodeFormat videoEncodeFormat,
     @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix,
-    @NonNull SessionAudioDelivery audioDelivery) {
+    @NonNull SessionAudioDelivery audioDelivery,
+    @NonNull Optional<BurnedInSubtitle> burnedInSubtitle) {
 
   public TranscodeDecision {
     var copiesVideo = transcodeMode != null && transcodeMode.copiesVideo();
@@ -38,19 +39,13 @@ public record TranscodeDecision(
           "A decision that copies the video needs the source's codec string");
     }
 
-    if (copiesVideo && encodeCodecProfile.isPresent()) {
-      throw new IllegalArgumentException(
-          "A decision that copies the video cannot hold an encode codec profile");
+    if (copiesVideo) {
+      requireNothingOfAnEncode(encodeCodecProfile, videoEncodeFormat, burnedInSubtitle);
     }
 
     if (!copiesVideo && !videoBitstreamRewrites.isEmpty()) {
       throw new IllegalArgumentException(
           "A decision that encodes the video cannot list a bitstream rewrite");
-    }
-
-    if (copiesVideo && !videoEncodeFormat.equals(EncodeFormat.SDR_8_BIT)) {
-      throw new IllegalArgumentException(
-          "A decision that copies the video cannot hold an encode format");
     }
 
     if (!copiesVideo && videoDolbyVisionOutput.isPresent()) {
@@ -72,6 +67,26 @@ public record TranscodeDecision(
         .isPresent()) {
       throw new IllegalArgumentException(
           "An encode codec profile must belong to the decision's video codec family");
+    }
+  }
+
+  private static void requireNothingOfAnEncode(
+      Optional<EncodeCodecProfile> encodeCodecProfile,
+      EncodeFormat videoEncodeFormat,
+      Optional<BurnedInSubtitle> burnedInSubtitle) {
+    if (encodeCodecProfile.isPresent()) {
+      throw new IllegalArgumentException(
+          "A decision that copies the video cannot hold an encode codec profile");
+    }
+
+    if (!videoEncodeFormat.equals(EncodeFormat.SDR_8_BIT)) {
+      throw new IllegalArgumentException(
+          "A decision that copies the video cannot hold an encode format");
+    }
+
+    if (burnedInSubtitle.isPresent()) {
+      throw new IllegalArgumentException(
+          "A decision that copies the video cannot burn in a subtitle");
     }
   }
 
@@ -168,5 +183,6 @@ public record TranscodeDecision(
     private EncodeFormat videoEncodeFormat = EncodeFormat.SDR_8_BIT;
     private Optional<AssumedSourceMatrix> assumedSourceMatrix = Optional.empty();
     private SessionAudioDelivery audioDelivery = new SessionAudioDelivery.Multiplexed();
+    private Optional<BurnedInSubtitle> burnedInSubtitle = Optional.empty();
   }
 }

@@ -354,6 +354,11 @@ enum DecisionReason {
     client declares a subtitle layer.
     """
     DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN
+    """
+    The viewer selected an image subtitle track, PGS, VobSub or DVB. The server draws the track into the video, which
+    only an encode can do, so the session neither direct-plays the file nor copies its video.
+    """
+    IMAGE_SUBTITLE_BURNED_IN
     "The direct play of the format attempt before this one failed, so this one plays over HLS."
     DIRECT_PLAY_FAILED
     "The copy of the format attempt before this one failed, so this one encodes the video."

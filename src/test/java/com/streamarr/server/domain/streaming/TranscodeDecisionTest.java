@@ -85,7 +85,8 @@ class TranscodeDecisionTest {
   }
 
   // The builder defaults the entry refusals, the audio stream index, the HDR choice, the assumed
-  // matrix and the audio delivery, so only the canonical constructor can receive null for them.
+  // matrix, the audio delivery and the burned-in subtitle, so only the canonical constructor can
+  // receive null for them.
   @ParameterizedTest(name = "{0}")
   @MethodSource("decisionsConstructedWithoutAValue")
   @DisplayName("Should refuse a decision when its constructor receives no value for a component")
@@ -120,7 +121,8 @@ class TranscodeDecisionTest {
                         false,
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
-                        new SessionAudioDelivery.Multiplexed())),
+                        new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty())),
         Arguments.of(
             "audioStreamIndex",
             (ThrowingCallable)
@@ -141,7 +143,8 @@ class TranscodeDecisionTest {
                         false,
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
-                        new SessionAudioDelivery.Multiplexed())),
+                        new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty())),
         Arguments.of(
             "dynamicRangeChoice",
             (ThrowingCallable)
@@ -162,7 +165,8 @@ class TranscodeDecisionTest {
                         false,
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
-                        new SessionAudioDelivery.Multiplexed())),
+                        new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty())),
         Arguments.of(
             "assumedSourceMatrix",
             (ThrowingCallable)
@@ -183,7 +187,8 @@ class TranscodeDecisionTest {
                         false,
                         EncodeFormat.SDR_8_BIT,
                         null,
-                        new SessionAudioDelivery.Multiplexed())),
+                        new SessionAudioDelivery.Multiplexed(),
+                        Optional.empty())),
         Arguments.of(
             "audioDelivery",
             (ThrowingCallable)
@@ -204,6 +209,29 @@ class TranscodeDecisionTest {
                         false,
                         EncodeFormat.SDR_8_BIT,
                         Optional.empty(),
+                        null,
+                        Optional.empty())),
+        Arguments.of(
+            "burnedInSubtitle",
+            (ThrowingCallable)
+                () ->
+                    new TranscodeDecision(
+                        TranscodeMode.FULL_TRANSCODE,
+                        "h264",
+                        Optional.empty(),
+                        audio,
+                        subtitles,
+                        Optional.empty(),
+                        List.of(),
+                        Optional.empty(),
+                        List.of(),
+                        List.of(),
+                        OptionalInt.empty(),
+                        Optional.empty(),
+                        false,
+                        EncodeFormat.SDR_8_BIT,
+                        Optional.empty(),
+                        new SessionAudioDelivery.Multiplexed(),
                         null)));
   }
 
@@ -506,6 +534,35 @@ class TranscodeDecisionTest {
     assertThatThrownBy(copy::build)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("encode format");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = TranscodeMode.class,
+      names = {"REMUX", "AUDIO_TRANSCODE"})
+  @DisplayName("Should refuse a decision that copies the video when it burns in a subtitle")
+  void shouldRefuseADecisionThatCopiesTheVideoWhenItBurnsInASubtitle(TranscodeMode mode) {
+    var copy =
+        decisionBuilder(mode)
+            .videoSource(Optional.of(VideoPlaybackFactsFixture.sdrH264FactsBuilder().build()))
+            .burnedInSubtitle(Optional.of(new BurnedInSubtitle(2, ImageSubtitleFormat.PGS)));
+
+    assertThatThrownBy(copy::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("burn in a subtitle");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = TranscodeMode.class,
+      names = {"VIDEO_TRANSCODE", "FULL_TRANSCODE"})
+  @DisplayName("Should accept a decision that encodes the video when it burns in a subtitle")
+  void shouldAcceptADecisionThatEncodesTheVideoWhenItBurnsInASubtitle(TranscodeMode mode) {
+    var burnedIn = new BurnedInSubtitle(2, ImageSubtitleFormat.PGS);
+
+    var encode = decisionBuilder(mode).burnedInSubtitle(Optional.of(burnedIn)).build();
+
+    assertThat(encode.burnedInSubtitle()).contains(burnedIn);
   }
 
   @ParameterizedTest

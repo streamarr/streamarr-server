@@ -5,9 +5,11 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.ExecutionTargetId;
@@ -1119,6 +1121,8 @@ final class LiveWorkerConnectionRegistry {
     private final Set<Integer> measurementVersions;
     private final Set<Integer> bitstreamRewrites;
     private final Set<Integer> videoCopyFeatures;
+    // What the worker's burn-in of each image subtitle format adds to every one of its encoders.
+    private final Set<VideoEncodeFeature> burnInFeatures;
     // The worker-verified encoder that counts for each codec family, keyed by family name. A start
     // report that names another backend withdraws the family's entry for this worker session.
     private final Map<String, WorkerVerifiedEncoder> countedEncoders;
@@ -1159,6 +1163,12 @@ final class LiveWorkerConnectionRegistry {
           Set.copyOf(registration.getCapabilities().getBitstreamRewritesValueList());
       videoCopyFeatures =
           Set.copyOf(registration.getCapabilities().getVideoCopyFeaturesValueList());
+      burnInFeatures =
+          registration.getCapabilities().getBurnInSubtitleFormatsList().stream()
+              .map(RemoteImageSubtitleFormatMapper::fromProto)
+              .flatMap(Optional::stream)
+              .map(ImageSubtitleFormat::burnInFeature)
+              .collect(Collectors.toUnmodifiableSet());
       countedEncoders =
           new ConcurrentHashMap<>(
               byCodecFamily(
@@ -1177,12 +1187,13 @@ final class LiveWorkerConnectionRegistry {
       return workerSessionId;
     }
 
-    private static Map<String, WorkerVerifiedEncoder> byCodecFamily(
+    private Map<String, WorkerVerifiedEncoder> byCodecFamily(
         List<WorkerVerifiedVideoEncoder> encoders, Predicate<WorkerVerifiedEncoder> kept) {
       return encoders.stream()
           .map(RemoteEncoderBackendMapper::workerVerifiedEncoder)
           .flatMap(Optional::stream)
           .filter(kept)
+          .map(encoder -> encoder.withWorkerFeatures(burnInFeatures))
           .collect(
               Collectors.toUnmodifiableMap(
                   encoder -> encoder.backend().codecFamily(), Function.identity()));
@@ -1534,9 +1545,7 @@ final class LiveWorkerConnectionRegistry {
 
     private static boolean writesThePlannedOutput(
         WorkerVerifiedEncoder encoder, TranscodeDecision decision) {
-      return encoder
-          .encodeFeatures()
-          .containsAll(RemoteVideoEncodeRequirements.features(decision.getVideo()));
+      return encoder.encodeFeatures().containsAll(RemoteVideoEncodeRequirements.features(decision));
     }
 
     private Stream<WorkerVerifiedEncoder> countedEncoders() {
