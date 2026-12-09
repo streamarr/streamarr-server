@@ -982,8 +982,6 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
   }
 
-  // The default track ends early, so its rendition is encoded and padded (ADR 0037) and the session
-  // keeps the video's end of 7,197 s, whose last segment starts at 7,194 s.
   @ParameterizedTest(name = "{0}")
   @EnumSource(
       value = VideoFormatConstraint.class,
