@@ -237,6 +237,36 @@ class HlsAudioEncodesTest {
         .withMessageContaining("track");
   }
 
+  @Test
+  @DisplayName(
+      "Should refuse to choose a rendition encode when the declaration, the codec, the track or the"
+          + " stream is missing")
+  void
+      shouldRefuseToChooseARenditionEncodeWhenTheDeclarationTheCodecTheTrackOrTheStreamIsMissing() {
+    var declaration = flacIn71();
+    var track = trackOf(6);
+    var stream = pcm24Bit();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> HlsAudioEncodes.encodeIn(null, "ac3", track))
+        .withMessageContaining("declaration");
+    assertThatNullPointerException()
+        .isThrownBy(() -> HlsAudioEncodes.encodeIn(declaration, null, track))
+        .withMessageContaining("codec");
+    assertThatNullPointerException()
+        .isThrownBy(() -> HlsAudioEncodes.encodeIn(declaration, "ac3", null))
+        .withMessageContaining("track");
+    assertThatNullPointerException()
+        .isThrownBy(() -> HlsAudioEncodes.flacRenditionEncode(null, track, stream))
+        .withMessageContaining("declaration");
+    assertThatNullPointerException()
+        .isThrownBy(() -> HlsAudioEncodes.flacRenditionEncode(declaration, null, stream))
+        .withMessageContaining("track");
+    assertThatNullPointerException()
+        .isThrownBy(() -> HlsAudioEncodes.flacRenditionEncode(declaration, track, null))
+        .withMessageContaining("stream");
+  }
+
   // The rows (ADR 0043, ADR 0105) are FFmpeg 8.1's named layouts (`ffmpeg -layouts` in the pinned
   // worker image) and one that ffprobe lists as "N channels (A+B+...)"; each group's comment names
   // the stage that the worker's ChannelStage runs.

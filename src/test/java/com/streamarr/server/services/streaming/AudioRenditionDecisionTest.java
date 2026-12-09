@@ -584,6 +584,21 @@ class AudioRenditionDecisionTest {
 
   @Test
   @DisplayName(
+      "Should plan a rendition for a track whose end the probe states when it states no video end")
+  void shouldPlanARenditionForATrackWhoseEndTheProbeStatesWhenItStatesNoVideoEnd() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
+  @Test
+  @DisplayName(
       "Should plan a rendition for a track that ends a segment after the video when the default"
           + " track ends with it")
   void shouldPlanARenditionForATrackThatEndsASegmentAfterTheVideoWhenTheDefaultTrackEndsWithIt() {

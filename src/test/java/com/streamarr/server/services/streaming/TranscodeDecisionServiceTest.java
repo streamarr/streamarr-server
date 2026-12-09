@@ -14,6 +14,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -537,6 +538,43 @@ class TranscodeDecisionServiceTest {
     assertThatThrownBy(request::build)
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("capabilityDeclaration");
+  }
+
+  @Test
+  @DisplayName("Should refuse a decision request when its software encode codec family is missing")
+  void shouldRefuseADecisionRequestWhenItsSoftwareEncodeCodecFamilyIsMissing() {
+    var request =
+        TranscodeDecisionRequest.builder()
+            .source(probe("h264", "aac"))
+            .capabilityDeclaration(declaring(H264))
+            .encodableVideoCodecFamilies(Set.of("h264"));
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> request.softwareEncodeCodecFamily(null))
+        .withMessageContaining("softwareEncodeCodecFamily");
+  }
+
+  @Test
+  @DisplayName("Should refuse an audio step when its request, decision or audio is missing")
+  void shouldRefuseAnAudioStepWhenItsRequestDecisionOrAudioIsMissing() {
+    var request =
+        TranscodeDecisionRequest.builder()
+            .source(probe("h264", "aac"))
+            .capabilityDeclaration(declaring(H264))
+            .encodableVideoCodecFamilies(Set.of("h264"))
+            .build();
+    var decision = service.decide(request).orElseThrow();
+    var audio = AudioDecision.stereoAac();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.withAudioStep(null, decision, audio))
+        .withMessageContaining("request");
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.withAudioStep(request, null, audio))
+        .withMessageContaining("decision");
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.withAudioStep(request, decision, null))
+        .withMessageContaining("audio");
   }
 
   @ParameterizedTest(name = "{0}")
