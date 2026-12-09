@@ -1,6 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.completeProbe;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
@@ -18,7 +18,6 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
@@ -370,8 +369,7 @@ class AdversarialPlaybackTest {
               .runtimeRegistry(registry)
               .heldRequests(sessions.heldSegmentRequests())
               .build();
-      return HlsStreamingService.builder()
-          .languagePreferences(noLanguagePreferences())
+      return hlsStreamingServiceBuilder()
           .meterRegistry(new SimpleMeterRegistry())
           .mediaFileRepository(files)
           .transcodeExecutor(executor)
@@ -387,7 +385,6 @@ class AdversarialPlaybackTest {
           .producerLifecycle(rig.lifecycle())
           .deliveryCoordinator(rig.coordinator())
           .unservedSegments(rig.unservedSegments())
-          .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
           .build();
     }
   }

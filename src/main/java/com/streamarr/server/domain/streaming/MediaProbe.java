@@ -367,6 +367,14 @@ public record MediaProbe(
     return streams.stream().filter(s -> "subtitle".equals(s.codecType())).toList();
   }
 
+  /** The language of the first subtitle stream that the file flags default, in stream order. */
+  public Optional<Language> defaultSubtitleLanguage() {
+    return subtitleStreams().stream()
+        .filter(StreamInfo::isDefault)
+        .min(Comparator.comparingInt(StreamInfo::index))
+        .flatMap(MediaProbe::languageOf);
+  }
+
   /** The chosen video stream's probed end time, or empty when the probe states none. */
   public Optional<Duration> videoEndTime() {
     return chosenVideoStream().flatMap(StreamInfo::endTime);

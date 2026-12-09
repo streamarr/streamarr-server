@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -18,7 +18,6 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -169,15 +168,13 @@ class SegmentDeliveryCoordinatorTest {
   // Destroys the session as the service does. Its removal waits for the session mutex, so a
   // replacement in flight cannot save the destroyed session back into the registry.
   private void destroy(UUID sessionId) {
-    HlsStreamingService.builder()
-        .languagePreferences(noLanguagePreferences())
+    hlsStreamingServiceBuilder()
         .meterRegistry(new SimpleMeterRegistry())
         .segmentStore(segmentStore)
         .runtimeRegistry(runtimeRegistry)
         .producerLifecycle(lifecycle)
         .deliveryCoordinator(coordinator)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
-        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
         .build()
         .destroySession(sessionId);
   }
@@ -1260,8 +1257,7 @@ class SegmentDeliveryCoordinatorTest {
     rig.lifecycle().startFirstListedVariant(session);
     gatingExecutor.markDead(sessionId);
     var streamingService =
-        HlsStreamingService.builder()
-            .languagePreferences(noLanguagePreferences())
+        hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .transcodeExecutor(gatingExecutor)
             .segmentStore(segmentStore)
@@ -1270,7 +1266,6 @@ class SegmentDeliveryCoordinatorTest {
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
 
     gatingExecutor.holdTargetedStarts();

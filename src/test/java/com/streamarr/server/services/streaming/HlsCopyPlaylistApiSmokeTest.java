@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming;
 
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -17,7 +17,6 @@ import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -203,8 +202,7 @@ class HlsCopyPlaylistApiSmokeTest {
     producerLifecycle = rig.lifecycle();
     workerFixture.creditUploadsTo(producerLifecycle);
     streamingService =
-        HlsStreamingService.builder()
-            .languagePreferences(noLanguagePreferences())
+        hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -219,7 +217,6 @@ class HlsCopyPlaylistApiSmokeTest {
             .producerLifecycle(producerLifecycle)
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
     playbackSessions = PlaybackSessionFixture.playbackServiceBuilder(streamingService).build();
     var directPlayMetrics = new DirectPlayMetrics(new SimpleMeterRegistry());

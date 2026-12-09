@@ -1,13 +1,13 @@
 package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -69,7 +69,7 @@ class SessionReaperDiskPressureTest {
             .build();
     producerLifecycle = rig.lifecycle();
     streamingService =
-        HlsStreamingService.builder()
+        hlsStreamingServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
             .transcodeExecutor(executor)
             .segmentStore(segmentStore)
@@ -84,7 +84,6 @@ class SessionReaperDiskPressureTest {
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
   }
 

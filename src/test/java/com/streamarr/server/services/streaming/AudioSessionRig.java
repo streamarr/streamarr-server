@@ -3,6 +3,8 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -39,6 +41,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -56,8 +59,8 @@ import lombok.NonNull;
 
 /**
  * An HLS streaming service over fakes that starts sessions of one file: video at index 0, then each
- * requested audio track in order. Declarations hold a stereo AAC entry, segments last 6 s, and the
- * header states each stream's end unless the request says a keyframe packet scan read the ends.
+ * requested track in order. Declarations hold a stereo AAC entry, segments last 6 s, and the header
+ * states each stream's end unless the request says a keyframe packet scan read the ends.
  */
 final class AudioSessionRig {
 
@@ -77,6 +80,11 @@ final class AudioSessionRig {
   private final MediaFile file;
 
   AudioSessionRig() {
+    this(noLanguagePreferences(), (_, _) -> StreamSessionSubtitles.none());
+  }
+
+  AudioSessionRig(
+      PlaybackLanguagePreferences languagePreferences, SubtitleRenditionSource subtitleRenditions) {
     var properties =
         StreamingProperties.builder()
             .maxConcurrentTranscodes(3)
@@ -95,7 +103,7 @@ final class AudioSessionRig {
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .build();
     service =
-        HlsStreamingService.builder()
+        hlsStreamingServiceBuilder()
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)
@@ -112,8 +120,7 @@ final class AudioSessionRig {
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
-            .languagePreferences((_, _) -> List.of())
-            .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
+            .sessionMedia(new SessionMediaChooser(languagePreferences, subtitleRenditions))
             .build();
     file =
         mediaFiles.save(
@@ -236,6 +243,19 @@ final class AudioSessionRig {
     return defaultDeclarationBuilder()
         .audio(Stream.concat(Stream.of(aacEntryBuilder().build()), Stream.of(entries)).toList())
         .build();
+  }
+
+  /** A Matroska file whose H.264 High video a declaration can cover for direct play. */
+  static MediaProbe.MediaProbeBuilder directPlayableProbeBuilder() {
+    var facts =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .streamIndex(0)
+            .videoProperties(
+                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
+            .build();
+    return defaultProbeBuilder()
+        .containerFormat(Optional.of("matroska,webm"))
+        .videoPlaybackFacts(Optional.of(facts));
   }
 
   static AudioCapabilityEntry upTo(AudioCodec codec, int maxChannels) {

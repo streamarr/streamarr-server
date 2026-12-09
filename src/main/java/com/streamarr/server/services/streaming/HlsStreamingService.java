@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming;
 
-import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.AudioSteps;
 import com.streamarr.server.domain.streaming.AudioTrackChannels;
@@ -24,7 +23,6 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -57,9 +55,8 @@ public class HlsStreamingService implements StreamingService {
   private final ProducerLifecycleService producerLifecycle;
   private final SegmentDeliveryCoordinator deliveryCoordinator;
   private final MeterRegistry meterRegistry;
-  private final PlaybackLanguagePreferences languagePreferences;
   @NonNull private final UnservedSegments unservedSegments;
-  @NonNull private final SubtitleRenditionSource subtitleRenditions;
+  @NonNull private final SessionMediaChooser sessionMedia;
 
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
@@ -86,28 +83,10 @@ public class HlsStreamingService implements StreamingService {
         .fold(
             probe ->
                 startSession(
-                    command, mediaFile.get(), withSessionAudio(probe, command, mediaFile.get())),
+                    command,
+                    mediaFile.get(),
+                    sessionMedia.chooseFor(command, mediaFile.get(), probe)),
             Outcome::rejected);
-  }
-
-  // A track the viewer switched to, else the session's own language, then the Profile's
-  // preferences for the file (ADR 0043).
-  private MediaProbe withSessionAudio(
-      MediaProbe probe, CreateStreamSessionCommand command, MediaFile mediaFile) {
-    var position = command.audioTrackPosition();
-    if (position.isPresent()) {
-      return probe.withSessionAudioTrackAt(position.getAsInt());
-    }
-
-    return probe.withSessionAudio(audioLanguages(command, mediaFile));
-  }
-
-  private List<Language> audioLanguages(CreateStreamSessionCommand command, MediaFile mediaFile) {
-    var languages = new ArrayList<Language>();
-    Optional.ofNullable(command.options().audioLanguage()).ifPresent(languages::add);
-    languages.addAll(
-        languagePreferences.audioLanguagesFor(command.identity().profileId(), mediaFile));
-    return languages;
   }
 
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
@@ -123,7 +102,8 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private Outcome<StreamSession, CreateStreamSessionRejection> startSession(
-      CreateStreamSessionCommand command, MediaFile mediaFile, MediaProbe probe) {
+      CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
+    var probe = media.probe();
     if (MediaSegmentTimelines.of(probe, properties).mediaSegmentCount() == 0) {
       return Outcome.rejected(new CreateStreamSessionRejection.NoMediaSegments());
     }
@@ -135,7 +115,10 @@ public class HlsStreamingService implements StreamingService {
 
     // Direct play uses no worker time, so it needs no connected worker (ADR 0045).
     var directPlay =
-        transcodeDecisionService.decideDirectPlay(DirectPlayRequest.of(command, probe));
+        transcodeDecisionService.decideDirectPlay(
+            DirectPlayRequest.of(command, probe).toBuilder()
+                .startsSubtitleRendition(media.startingSubtitleRendition().isPresent())
+                .build());
     if (directPlay instanceof DirectPlayChoice.Accepted(var container, var audioTrackPosition)) {
       return startDirectPlay(
           command,
@@ -228,7 +211,8 @@ public class HlsStreamingService implements StreamingService {
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
-            .subtitles(subtitleRenditions.subtitlesOf(mediaFileId, rankedProbe))
+            .subtitles(media.subtitles())
+            .startingSubtitleRendition(media.startingSubtitleRendition())
             .startPosition(command.startPosition().orElse(null))
             .createdAt(now)
             .build();

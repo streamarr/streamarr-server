@@ -10,6 +10,8 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
@@ -201,7 +203,7 @@ class HlsStreamingServiceTest {
   private HlsStreamingService service;
   private SegmentDeliveryCoordinator coordinator;
   private SimpleMeterRegistry meters;
-  private PlaybackLanguagePreferences languagePreferences = (profileId, titleId) -> List.of();
+  private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
 
   @Test
@@ -3643,7 +3645,7 @@ class HlsStreamingServiceTest {
             .sessionMutex(sessionMutex)
             .build();
     coordinator = rig.coordinator();
-    return HlsStreamingService.builder()
+    return hlsStreamingServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
         .segmentStore(segmentStore)
@@ -3661,9 +3663,10 @@ class HlsStreamingServiceTest {
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
-        .languagePreferences(
-            (profileId, file) -> languagePreferences.audioLanguagesFor(profileId, file))
-        .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
+        .sessionMedia(
+            new SessionMediaChooser(
+                (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file),
+                (_, _) -> StreamSessionSubtitles.none()))
         .build();
   }
 

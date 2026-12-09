@@ -78,6 +78,20 @@ type HlsStreamSession implements StreamSession {
     media.
     """
     startPositionSeconds: Float
+    """
+    The subtitle rendition that the player turns on when playback starts (ADR 0096). The multivariant playlist
+    marks no rendition DEFAULT=YES, so the player finds this one by its name and language. Null when no full
+    subtitle starts.
+    """
+    startingSubtitleRendition: SubtitleRendition
+}
+
+"A subtitle rendition of an HLS stream session, as its EXT-X-MEDIA line in the multivariant playlist names it."
+type SubtitleRendition {
+    "The line's NAME."
+    name: String!
+    "The line's LANGUAGE, a BCP 47 tag such as en or pt-BR. Null when the line has none."
+    language: String
 }
 
 "The dynamic range of a stream session's video, as an HLS playlist's VIDEO-RANGE attribute names it."
@@ -104,7 +118,10 @@ input StreamingOptionsInput {
     maxBitrate: Int
     "The audio language of this session. It wins over the Profile's language preferences and overrides."
     audioLanguage: Language
-    "The subtitle language of this session. Stored now; subtitles apply when they ship."
+    """
+    The subtitle language of this session. A full subtitle track in it starts, whatever the subtitle mode. When the
+    file holds no full track in it, the Profile's language preferences and overrides apply.
+    """
     subtitleLanguage: Language
     """
     The viewer's HDR choice (ADR 0013). Only a fixed quality takes it: SDR plays an HDR source as an SDR encode,

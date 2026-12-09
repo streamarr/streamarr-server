@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
@@ -20,7 +20,6 @@ import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.task.ProbePublication;
@@ -553,8 +552,7 @@ class WorkerPlaybackRecoveryIT {
               .build();
       delivery = lifecycle.coordinator();
       streams =
-          HlsStreamingService.builder()
-              .languagePreferences(noLanguagePreferences())
+          hlsStreamingServiceBuilder()
               .meterRegistry(new SimpleMeterRegistry())
               .mediaFileRepository(files)
               .transcodeExecutor(executor)
@@ -569,7 +567,6 @@ class WorkerPlaybackRecoveryIT {
               .producerLifecycle(lifecycle.lifecycle())
               .deliveryCoordinator(delivery)
               .unservedSegments(lifecycle.unservedSegments())
-              .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
               .build();
       sessions =
           PlaybackSessionService.builder()

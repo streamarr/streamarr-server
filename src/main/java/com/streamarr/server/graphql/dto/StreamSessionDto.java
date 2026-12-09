@@ -8,7 +8,8 @@ public sealed interface StreamSessionDto {
 
   /**
    * {@code mediaEndSeconds} is null while nothing shows that the media ends before its playlist.
-   * {@code startPositionSeconds} is null when playback starts at the beginning of the media.
+   * {@code startPositionSeconds} is null when playback starts at the beginning of the media, and
+   * {@code startingSubtitleRendition} when no full subtitle starts.
    */
   @Builder
   record HlsStreamSession(
@@ -17,7 +18,8 @@ public sealed interface StreamSessionDto {
       String transcodeMode,
       String videoRange,
       Double mediaEndSeconds,
-      Double startPositionSeconds)
+      Double startPositionSeconds,
+      SubtitleRendition startingSubtitleRendition)
       implements StreamSessionDto {}
 
   /** {@code audioTrackPosition} is null for a file without audio. */
@@ -35,4 +37,8 @@ public sealed interface StreamSessionDto {
   /** {@code language} and {@code title} are null when the file gives none. */
   @Builder
   record AudioTrack(int position, String language, String title) {}
+
+  /** A rendition's {@code NAME}, and its {@code LANGUAGE} tag, null when it has none. */
+  @Builder
+  record SubtitleRendition(String name, String language) {}
 }

@@ -11,19 +11,22 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * {@code audioLanguages} is the order the stream decision tries (ADR 0096): the title's override,
- * the season's, the series', then the Profile's list, each language once.
+ * {@code audioLanguages} and {@code subtitleLanguages} are the orders the stream decision tries
+ * (ADR 0096): the title's override, the season's, the series', then the Profile's, each language
+ * once.
  */
 @Builder
 public record LanguagePreference(
     @NonNull List<Language> audioLanguages,
     @NonNull Optional<Language> subtitleLanguage,
+    @NonNull List<Language> subtitleLanguages,
     @NonNull SubtitlePreferenceMode subtitleMode,
     @NonNull PreferenceSource audioSource,
     @NonNull PreferenceSource subtitleSource) {
 
   public LanguagePreference {
     audioLanguages = List.copyOf(audioLanguages);
+    subtitleLanguages = List.copyOf(subtitleLanguages);
   }
 
   /**
@@ -40,15 +43,16 @@ public record LanguagePreference(
             .map(scope -> new ScopedOverride(scope.kind().source(), overrides.get(scope.titleId())))
             .toList();
 
-    var audioLanguages = new LinkedHashSet<Language>();
-    scoped.forEach(entry -> entry.override().audioLanguage().ifPresent(audioLanguages::add));
-    audioLanguages.addAll(profile.audioLanguages());
-
     return LanguagePreference.builder()
-        .audioLanguages(List.copyOf(audioLanguages))
+        .audioLanguages(inOrder(scoped, LanguageOverride::audioLanguage, profile.audioLanguages()))
         .audioSource(firstSourceWhere(scoped, override -> override.audioLanguage().isPresent()))
         .subtitleLanguage(
             firstSet(scoped, LanguageOverride::subtitleLanguage).or(profile::subtitleLanguage))
+        .subtitleLanguages(
+            inOrder(
+                scoped,
+                LanguageOverride::subtitleLanguage,
+                profile.subtitleLanguage().stream().toList()))
         .subtitleMode(
             firstSet(scoped, LanguageOverride::subtitleMode).orElse(profile.subtitleMode()))
         .subtitleSource(firstSourceWhere(scoped, LanguageOverride::setsSubtitles))
@@ -56,6 +60,16 @@ public record LanguagePreference(
   }
 
   private record ScopedOverride(PreferenceSource source, LanguageOverride override) {}
+
+  private static List<Language> inOrder(
+      List<ScopedOverride> scoped,
+      Function<LanguageOverride, Optional<Language>> field,
+      List<Language> profileLanguages) {
+    var languages = new LinkedHashSet<Language>();
+    scoped.forEach(entry -> field.apply(entry.override()).ifPresent(languages::add));
+    languages.addAll(profileLanguages);
+    return List.copyOf(languages);
+  }
 
   private static <T> Optional<T> firstSet(
       List<ScopedOverride> scoped, Function<LanguageOverride, Optional<T>> field) {

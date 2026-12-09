@@ -204,6 +204,8 @@ public class HlsPlaylistService {
     }
   }
 
+  // No rendition carries DEFAULT=YES, which RFC 8216 allows only with AUTOSELECT=YES; a client
+  // finds the starting rendition by the stream session's name and language.
   private static void appendSubtitleRendition(
       StringBuilder sb, SubtitleRendition rendition, String token) {
     sb.append("#EXT-X-MEDIA:TYPE=SUBTITLES");
