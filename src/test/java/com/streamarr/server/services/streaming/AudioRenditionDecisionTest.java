@@ -982,6 +982,38 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
   }
 
+  // The default track ends early, so its rendition is encoded and padded (ADR 0037) and the session
+  // keeps the video's end of 7,197 s, whose last segment starts at 7,194 s.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = VideoFormatConstraint.class,
+      names = {"COPY_OR_ENCODE", "ENCODE_ONLY"})
+  @DisplayName(
+      "Should encode a copyable track that ends before the last segment when the encoded default"
+          + " track keeps the video's end")
+  void
+      shouldEncodeACopyableTrackThatEndsBeforeTheLastSegmentWhenTheEncodedDefaultTrackKeepsTheVideosEnd(
+          VideoFormatConstraint constraint) {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(Duration.ofSeconds(7_193))))
+                .videoEnd(Optional.of(END_OF_A_SHORT_LAST_SEGMENT))
+                .probe(endingAt(END_OF_A_SHORT_LAST_SEGMENT))
+                .scannedEnds(true)
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .videoFormatConstraint(constraint));
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo())
+        .isEqualTo(constraint == VideoFormatConstraint.COPY_OR_ENCODE);
+    assertThat(session.getMediaEnd()).isEqualTo(END_OF_A_SHORT_LAST_SEGMENT);
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.encoded(1, "ac3", 6), Delivered.encoded(2, "ac3", 6));
+  }
+
   // A copy of the video fixed the media end at 26 s, and the encode that replaces it keeps that
   // end, whose last segment starts at 24 s: after the end of each track here.
   @Test
