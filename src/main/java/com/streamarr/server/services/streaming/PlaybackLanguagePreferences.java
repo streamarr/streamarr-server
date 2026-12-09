@@ -1,17 +1,16 @@
 package com.streamarr.server.services.streaming;
 
-import com.streamarr.server.domain.language.Language;
+import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.media.MediaFile;
-import java.util.List;
 import java.util.UUID;
 
 /**
- * The audio languages that a Profile's language preferences try for one media file, in order: the
- * overrides of its movie or episode, its season and its series, then the Profile's own list (ADR
- * 0043). A file of no title gets the Profile's own list.
+ * The language preference that applies to one media file for a Profile: the overrides of its movie
+ * or episode, its season and its series, then the Profile's own preferences (ADR 0096). A file of
+ * no title gets the Profile's own preferences.
  */
 @FunctionalInterface
 public interface PlaybackLanguagePreferences {
 
-  List<Language> audioLanguagesFor(UUID profileId, MediaFile file);
+  LanguagePreference languagePreferenceFor(UUID profileId, MediaFile file);
 }

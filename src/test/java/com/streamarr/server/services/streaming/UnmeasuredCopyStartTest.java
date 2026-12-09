@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -82,7 +83,7 @@ class UnmeasuredCopyStartTest {
             .deliveryCoordinator(rig.coordinator())
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
-            .languagePreferences((_, _) -> List.of())
+            .languagePreferences(noLanguagePreferences())
             .subtitleRenditions((_, _) -> StreamSessionSubtitles.none())
             .build();
     probeResults.setDefaultProbe(defaultProbeBuilder().build());

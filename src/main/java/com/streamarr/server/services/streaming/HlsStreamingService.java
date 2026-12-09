@@ -106,7 +106,9 @@ public class HlsStreamingService implements StreamingService {
     var languages = new ArrayList<Language>();
     Optional.ofNullable(command.options().audioLanguage()).ifPresent(languages::add);
     languages.addAll(
-        languagePreferences.audioLanguagesFor(command.identity().profileId(), mediaFile));
+        languagePreferences
+            .languagePreferenceFor(command.identity().profileId(), mediaFile)
+            .audioLanguages());
     return languages;
   }
 

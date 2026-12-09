@@ -140,13 +140,14 @@ public class LanguagePreferenceService implements PlaybackLanguagePreferences {
 
   @Override
   @Transactional(readOnly = true)
-  public List<Language> audioLanguagesFor(@NonNull UUID profileId, @NonNull MediaFile file) {
+  public LanguagePreference languagePreferenceFor(
+      @NonNull UUID profileId, @NonNull MediaFile file) {
     var titleId = file.getMediaId();
     if (titleId == null) {
-      return storedPreferencesOf(profileId).audioLanguages();
+      return LanguagePreference.of(NO_TITLE, Map.of(), storedPreferencesOf(profileId));
     }
 
-    return preferencesOf(profileId, List.of(titleId)).get(titleId).audioLanguages();
+    return preferencesOf(profileId, List.of(titleId)).get(titleId);
   }
 
   private Map<UUID, LanguagePreference> preferencesOf(UUID profileId, Collection<UUID> titleIds) {
