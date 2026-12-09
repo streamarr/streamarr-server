@@ -423,9 +423,9 @@ class PassedOverAudioSegmentTest {
   // ADR 0052: no job attempt makes a segment past a short copy's normal end.
   @Test
   @DisplayName(
-      "Should hold a request for an audio rendition's segment past a short copy's normal end,"
-          + " counting nothing, until the stream session ends")
-  void shouldHoldAnAudioSegmentPastAShortCopysNormalEndUncountedUntilTheStreamSessionEnds()
+      "Should hold a request for an audio rendition's segment, counting nothing, until the stream"
+          + " session ends when the segment lies past a short copy's normal end")
+  void shouldHoldAnAudioSegmentUncountedUntilTheSessionEndsWhenItIsPastAShortCopysNormalEnd()
       throws Exception {
     var sessionId = startedCopiedRenditionsSession().getSessionId();
     storeCopiedVideo(sessionId, 4);

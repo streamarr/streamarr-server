@@ -109,8 +109,6 @@ public class PassedOverAudioSegments {
     }
   }
 
-  // One job attempt's evidence: the media segment index it started at, the last segment its
-  // completion covers, and the highest media segment it stored per rendition.
   private static final class AttemptEvidence {
 
     private final int start;
