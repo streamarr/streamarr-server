@@ -339,7 +339,7 @@ public final class HlsAudioEncodes {
 
   /**
    * The encode with at most the channels: the encode itself within them, or else its codec's encode
-   * of the channels that ADR 0050 gives a track over that maximum.
+   * of the channels that ADR 0105 gives a track over that maximum.
    */
   public static AudioDecision withAtMostChannels(@NonNull AudioDecision encode, int maximum) {
     if (encode.channels() <= maximum) {

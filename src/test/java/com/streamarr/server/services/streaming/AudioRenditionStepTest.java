@@ -34,10 +34,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/**
- * The audio step under a maximum bitrate when a worker delivers audio renditions (#503): the
- * largest rendition's track is the step track, and its step caps every rendition.
- */
 @Tag("UnitTest")
 @DisplayName("Audio Rendition Step Tests")
 class AudioRenditionStepTest {
@@ -310,8 +306,9 @@ class AudioRenditionStepTest {
   @ParameterizedTest(name = "audio track position {0}")
   @MethodSource("audioTrackPositions")
   @DisplayName(
-      "Should keep the step when the viewer switches to the track that the step leaves as a copy")
-  void shouldKeepTheStepWhenTheViewerSwitchesToTheTrackThatTheStepLeavesAsACopy(
+      "Should take the same step from the largest rendition when the session starts on either"
+          + " track")
+  void shouldTakeTheSameStepFromTheLargestRenditionWhenTheSessionStartsOnEitherTrack(
       OptionalInt audioTrackPosition) {
     var session =
         createSession(
@@ -363,28 +360,40 @@ class AudioRenditionStepTest {
   }
 
   private static Delivered copied(int streamIndex, String codec, int channels) {
-    return new Delivered(streamIndex, AudioMode.COPY, codec, channels, 0);
+    return Delivered.builder()
+        .streamIndex(streamIndex)
+        .mode(AudioMode.COPY)
+        .codec(codec)
+        .channels(channels)
+        .build();
   }
 
   private static Delivered encoded(int streamIndex, String codec, int channels) {
-    return new Delivered(streamIndex, AudioMode.TRANSCODE, codec, channels, 0);
+    return Delivered.builder()
+        .streamIndex(streamIndex)
+        .mode(AudioMode.TRANSCODE)
+        .codec(codec)
+        .channels(channels)
+        .build();
   }
 
+  @Builder(toBuilder = true)
   record Delivered(
       int streamIndex, @NonNull AudioMode mode, @NonNull String codec, int channels, long bitrate) {
 
     static Delivered of(AudioRendition rendition) {
       var decision = rendition.decision();
-      return new Delivered(
-          rendition.streamIndex(),
-          decision.mode(),
-          decision.codec(),
-          decision.channels(),
-          decision.bitrate());
+      return Delivered.builder()
+          .streamIndex(rendition.streamIndex())
+          .mode(decision.mode())
+          .codec(decision.codec())
+          .channels(decision.channels())
+          .bitrate(decision.bitrate())
+          .build();
     }
 
     Delivered at(long deliveredBitrate) {
-      return new Delivered(streamIndex, mode, codec, channels, deliveredBitrate);
+      return toBuilder().bitrate(deliveredBitrate).build();
     }
   }
 

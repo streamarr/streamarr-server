@@ -136,7 +136,6 @@ class AudioRenditionBandwidthTest {
         .contains("BANDWIDTH=4368000,AVERAGE-BANDWIDTH=3640000,");
   }
 
-  // 448,000 + 2 % = 456,960 b/s.
   @Test
   @DisplayName("Should count an Opus encode at its rate plus 2 percent when it is a rendition")
   void shouldCountAnOpusEncodeAtItsRatePlus2PercentWhenItIsARendition() {
@@ -194,8 +193,9 @@ class AudioRenditionBandwidthTest {
   @DisplayName(
       "Should advertise the larger of the copy's and the FLAC encode's average and peak when a"
           + " copied FLAC default sits beside a FLAC encode")
-  void shouldAdvertiseTheLargerOfTheCopysAndTheFlacEncodesAverageAndPeakBesideAFlacEncode(
-      FlacBesideCopy copy) {
+  void
+      shouldAdvertiseTheLargerOfTheCopysAndTheFlacEncodesAverageAndPeakWhenACopiedFlacDefaultSitsBesideAFlacEncode(
+          FlacBesideCopy copy) {
     var measured =
         copySource()
             .audioCodec("flac")

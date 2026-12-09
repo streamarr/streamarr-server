@@ -24,10 +24,10 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
   private static final int FLAC_SUBFRAME_HEADER_BITS_BEYOND_DEPTH = 14;
   private static final int FLAC_FRAME_FOOTER_BYTES = 2;
   private static final int STEREO = 2;
-  // An ALAC frame's header is 3 bytes plus 23 per element descriptor, whose count runs
-  // 1, 1, 2, 3, 3, 4, 5, 5 by channel count (#503).
-  private static final int ALAC_FRAME_HEADER_BYTES = 3;
-  private static final int ALAC_ELEMENT_HEADER_BYTES = 23;
+  // An ALAC frame holds a 23-bit header for each element, whose count runs 1, 1, 2, 3, 3, 4, 5, 5
+  // by channel count, and 3 bits that close the frame (#503).
+  private static final int ALAC_FRAME_END_BITS = 3;
+  private static final int ALAC_ELEMENT_HEADER_BITS = 23;
   private static final List<Integer> ALAC_FRAME_ELEMENTS = List.of(1, 1, 2, 3, 3, 4, 5, 5);
 
   public WrittenSamples {
@@ -87,8 +87,8 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
    */
   public long largestAlacFrameBytes(int channels) {
     var elements = ALAC_FRAME_ELEMENTS.get(Math.min(channels, ALAC_FRAME_ELEMENTS.size()) - 1);
-    var headerBytes = elements * ALAC_ELEMENT_HEADER_BYTES + ALAC_FRAME_HEADER_BYTES;
-    var sampleBytes = (long) ALAC_FRAME_SAMPLES * bitDepth * channels;
-    return Math.ceilDiv(headerBytes + sampleBytes, Byte.SIZE);
+    var headerBits = elements * ALAC_ELEMENT_HEADER_BITS + ALAC_FRAME_END_BITS;
+    var sampleBits = (long) ALAC_FRAME_SAMPLES * bitDepth * channels;
+    return Math.ceilDiv(headerBits + sampleBits, Byte.SIZE);
   }
 }
