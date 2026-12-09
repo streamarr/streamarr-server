@@ -35,6 +35,12 @@ type PlaybackSession {
     larger than the source is left out, because its encode would not enlarge the picture.
     """
     offeredChoices: [VideoQuality!]!
+    """
+    The file's image subtitle tracks in stream order: its PGS, VobSub and DVB tracks. An image track never
+    becomes a subtitle rendition of the HLS playlist (ADR 0097), so a client lists these beside the playlist's
+    subtitle renditions. Empty when the file holds none.
+    """
+    imageSubtitleTracks: [ImageSubtitleTrack!]!
     currentFormatAttempt: PlaybackFormatAttempt!
     """
     How each format attempt that started delivers the media title, the initial format first. A format attempt
@@ -88,6 +94,40 @@ extend type Subscription {
     preferred.
     """
     playbackSubtitleExtractionFinished(playbackSessionId: ID!): PlaybackSession
+}
+
+"One image subtitle track of the source file, as the probe found it."
+type ImageSubtitleTrack {
+    """
+    Its position, counting from 0, among the file's subtitle tracks of every format in stream order. Text tracks
+    count too, so the positions of a file's image tracks can skip numbers.
+    """
+    position: Int!
+    """
+    The name that a subtitle menu shows. It follows the naming rule of the subtitle renditions (ADR 0114) among
+    the file's image tracks: the track's title when no other image track has it, else the English name of the
+    language with the track's flags, such as English Forced. A text subtitle rendition can have the same name,
+    and format tells the two apart. The name of a track for viewers who are deaf or hard of hearing leaves out
+    SDH, which hearingImpaired states, unless SDH alone tells the track from an image track that is not SDH.
+    """
+    name: String!
+    format: ImageSubtitleFormat!
+    "The language that the file tags the track with, as the file spells it, such as eng. Null when the file tags none."
+    language: String
+    "Whether the file marks the track as forced."
+    forced: Boolean!
+    "Whether the track serves viewers who are deaf or hard of hearing (SDH): the file marks it so, or its title or handler name says SDH."
+    hearingImpaired: Boolean!
+}
+
+"A subtitle format that holds pictures. The server draws a chosen track of one into the video (ADR 0097)."
+enum ImageSubtitleFormat {
+    "Presentation Graphic Stream, the subtitle format of Blu-ray discs."
+    PGS
+    "The subtitle format of DVDs."
+    VOBSUB
+    "The bitmap subtitle format of DVB broadcasts."
+    DVB
 }
 
 "How one format attempt delivers the media title, and why its output differs from the source."
