@@ -472,8 +472,8 @@ public class StreamingResolver {
           StreamSessionDto.HlsStreamSession.builder()
               .id(session.getSessionId().toString())
               .streamUrl(urls.of("multivariant.m3u8"))
-              .subtitleTracks(List.of())
-              .fonts(List.of())
+              .subtitleTracks(subtitleTracks(session, urls))
+              .fonts(fonts(session, urls))
               .transcodeMode(session.getTranscodeDecision().transcodeMode().name())
               .videoRange(session.getVideoRange().name())
               .mediaEndSeconds(
@@ -494,8 +494,8 @@ public class StreamingResolver {
     return StreamSessionDto.DirectPlayStreamSession.builder()
         .id(session.getSessionId().toString())
         .streamUrl(urls.of("source." + container.getExtension()))
-        .subtitleTracks(List.of())
-        .fonts(List.of())
+        .subtitleTracks(subtitleTracks(session, urls))
+        .fonts(fonts(session, urls))
         .sourceContainer(container.name())
         .videoRange(session.getVideoRange().name())
         .startPositionSeconds(startPositionSeconds(session))
@@ -509,6 +509,42 @@ public class StreamingResolver {
         .name(rendition.name().name())
         .language(rendition.languageTag().orElse(null))
         .build();
+  }
+
+  private static List<StreamSessionDto.SubtitleTrack> subtitleTracks(
+      StreamSession session, StreamUrls urls) {
+    return session.getSubtitles().renditions().stream()
+        .map(track -> subtitleTrack(track, urls))
+        .toList();
+  }
+
+  // GraphQL's null names a track without an original document.
+  private static StreamSessionDto.SubtitleTrack subtitleTrack(
+      SubtitleRendition track, StreamUrls urls) {
+    var originalUrl = urls.of("subtitles/" + track.trackNumber() + "/original");
+    return StreamSessionDto.SubtitleTrack.builder()
+        .number(track.trackNumber())
+        .name(track.name().name())
+        .language(track.languageTag().orElse(null))
+        .forced(track.forced())
+        .originalDocument(
+            track
+                .originalDocument()
+                .map(format -> new StreamSessionDto.OriginalDocument(format.name(), originalUrl))
+                .orElse(null))
+        .build();
+  }
+
+  private static List<StreamSessionDto.Font> fonts(StreamSession session, StreamUrls urls) {
+    return session.getSubtitles().fonts().stream()
+        .map(
+            font ->
+                StreamSessionDto.Font.builder()
+                    .fileName(font.fileName().orElse(null))
+                    .mediaType(font.mediaType().orElse(null))
+                    .url(urls.of("fonts/" + font.streamIndex()))
+                    .build())
+        .toList();
   }
 
   private static Double startPositionSeconds(StreamSession session) {
