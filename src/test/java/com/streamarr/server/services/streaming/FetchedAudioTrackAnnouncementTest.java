@@ -21,6 +21,7 @@ import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -136,6 +137,11 @@ class FetchedAudioTrackAnnouncementTest {
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
     assertThat(announcements()).isEmpty();
+
+    storeRendition(sessionId, OTHER_TRACK, "segment3.m4s");
+    fetched(sessionId, OTHER_TRACK, 3);
+    assertThat(announcements())
+        .containsExactly(new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
   }
 
   @Test
@@ -196,8 +202,6 @@ class FetchedAudioTrackAnnouncementTest {
             new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
   }
 
-  // The first fetch's announcement is held while the second fetch, of the other track, completes
-  // or waits. The announcements must then end on the track the client fetched last.
   @Test
   @DisplayName(
       "Should announce last the audio track fetched last when the client fetches another track"
@@ -210,8 +214,11 @@ class FetchedAudioTrackAnnouncementTest {
     var first =
         inFlight(() -> coordinator.deliverAudioRendition(sessionId, DEFAULT_TRACK, "segment3.m4s"));
     events.awaitHeldAnnouncement();
+    segmentStore.holdReads(Set.of(storedName(OTHER_TRACK, "segment3.m4s")));
     var second =
         inFlight(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment3.m4s"));
+    segmentStore.awaitHeldReaders(1);
+    segmentStore.releaseReads(1);
     await()
         .pollInterval(Duration.ofMillis(1))
         .atMost(BOUND)
@@ -222,10 +229,36 @@ class FetchedAudioTrackAnnouncementTest {
         .isEqualTo(renditionBytes(DEFAULT_TRACK, "segment3.m4s"));
     assertThat(StoredSegments.bytes(second.await(BOUND)))
         .isEqualTo(renditionBytes(OTHER_TRACK, "segment3.m4s"));
-    fetched(sessionId, OTHER_TRACK, 4);
+    var expected =
+        List.of(
+            new FetchedAudioTrackChangedEvent(sessionId, DEFAULT_TRACK),
+            new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
+    assertThat(announcements()).isEqualTo(expected);
 
-    assertThat(announcements().getLast())
-        .isEqualTo(new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
+    fetched(sessionId, OTHER_TRACK, 4);
+    assertThat(announcements()).isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce no fetched audio track when the stream session is destroyed while an audio"
+          + " rendition request reads its segment")
+  void shouldAnnounceNoFetchedAudioTrackWhenTheStreamSessionIsDestroyedWhileARequestReads()
+      throws Exception {
+    var sessionId = startedRenditionsSession();
+    storeRendition(sessionId, OTHER_TRACK, "segment3.m4s");
+    segmentStore.holdReads(Set.of(storedName(OTHER_TRACK, "segment3.m4s")));
+    var request =
+        inFlight(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment3.m4s"));
+    segmentStore.awaitHeldReaders(1);
+
+    runtimeRegistry.removeById(sessionId);
+    coordinator.forgetSession(sessionId);
+    segmentStore.releaseReads(1);
+
+    assertThat(StoredSegments.bytes(request.await(BOUND)))
+        .isEqualTo(renditionBytes(OTHER_TRACK, "segment3.m4s"));
+    assertThat(announcements()).isEmpty();
   }
 
   // A ladder session whose audio tracks 1 and 2 are audio renditions, and whose first-listed
@@ -277,9 +310,11 @@ class FetchedAudioTrackAnnouncementTest {
 
   private void storeRendition(UUID sessionId, int streamIndex, String segmentName) {
     segmentStore.addSegment(
-        sessionId,
-        SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName),
-        renditionBytes(streamIndex, segmentName));
+        sessionId, storedName(streamIndex, segmentName), renditionBytes(streamIndex, segmentName));
+  }
+
+  private static String storedName(int streamIndex, String segmentName) {
+    return SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName);
   }
 
   private static byte[] renditionBytes(int streamIndex, String segmentName) {

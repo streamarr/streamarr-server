@@ -25,6 +25,7 @@ public class SegmentDeliveryCoordinator {
   private final HeldSegmentRequests heldRequests;
   @NonNull private final ApplicationEventPublisher eventPublisher;
   @NonNull private final UnservedSegments unservedSegments;
+  @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
 
   private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
@@ -300,15 +301,28 @@ public class SegmentDeliveryCoordinator {
         return;
       }
 
-      fetchedAudioTracks
-          .computeIfAbsent(sessionId, key -> new FetchedAudioTrack())
-          .record(sessionId, streamIndex);
+      var fetched =
+          fetchedAudioTracks.compute(
+              sessionId, (_, tracked) -> trackedWhileLive(sessionId, tracked));
+      if (fetched != null) {
+        fetched.record(sessionId, streamIndex);
+      }
     }
 
     @Override
     public void close() {
       heldRequests.releaseRenditionDemand(sessionId, demanded);
     }
+  }
+
+  // Destruction removes the session from the registry before forgetSession drops its entry, so
+  // looking inside the entry's compute never recreates a destroyed session's entry.
+  private FetchedAudioTrack trackedWhileLive(UUID sessionId, FetchedAudioTrack tracked) {
+    if (tracked != null || runtimeRegistry.findById(sessionId).isEmpty()) {
+      return tracked;
+    }
+
+    return new FetchedAudioTrack();
   }
 
   // The update and the announcement share one monitor per stream session, so the announcements

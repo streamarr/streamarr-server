@@ -72,6 +72,7 @@ public final class StreamingRigFixture {
             .heldRequests(held)
             .eventPublisher(eventPublisher == null ? new CapturingEventPublisher() : eventPublisher)
             .unservedSegments(unservedSegments)
+            .runtimeRegistry(runtimeRegistry)
             .build();
     return StreamingRig.builder()
         .lifecycle(lifecycle)
