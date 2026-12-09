@@ -20,6 +20,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.AudioSessionRig.TrackLayout;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
@@ -40,6 +42,7 @@ class AudioRenditionStepTest {
 
   private static final TrackLayout FIVE_POINT_ZERO = new TrackLayout("5.0(side)", 5);
   private static final long VIDEO_BITRATE = 800_000L;
+  private static final Duration MEDIA_END = Duration.ofSeconds(7_200);
 
   private final AudioSessionRig rig = new AudioSessionRig();
 
@@ -128,6 +131,59 @@ class AudioRenditionStepTest {
 
     assertThat(delivered(session))
         .containsExactly(copied(1, "aac", 2).at(128_000L), encoded(2, "aac", 2).at(128_000L));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = VideoFormatConstraint.class,
+      names = {"COPY_OR_ENCODE", "ENCODE_ONLY"})
+  @DisplayName(
+      "Should keep a capped rendition at its own bitrate when the step's codec would encode it at"
+          + " a higher one")
+  void shouldKeepACappedRenditionAtItsOwnBitrateWhenTheStepsCodecWouldEncodeItAtAHigherOne(
+      VideoFormatConstraint videoFormatConstraint) {
+    var session =
+        createSession(
+            StepRequest.builder()
+                .tracks(
+                    List.of(
+                        english("eac3", SURROUND).isDefault(true).bitrate(OptionalLong.of(640_000)),
+                        french("eac3", STEREO).bitrate(OptionalLong.of(96_000))))
+                .declaration(declaring(upTo(AudioCodec.EAC3, 6), upTo(AudioCodec.AAC, 2)))
+                .maxBitrate(1_000_000)
+                .videoFormatConstraint(videoFormatConstraint)
+                .build());
+
+    assertThat(delivered(session))
+        .containsExactly(encoded(1, "aac", 2).at(128_000L), encoded(2, "aac", 2).at(96_000L));
+  }
+
+  @Test
+  @DisplayName(
+      "Should step from the default track's encoded rendition when its copy ends early and the"
+          + " encode is the largest rendition")
+  void
+      shouldStepFromTheDefaultTracksEncodedRenditionWhenItsCopyEndsEarlyAndTheEncodeIsTheLargestRendition() {
+    var session =
+        createSession(
+            StepRequest.builder()
+                .tracks(
+                    List.of(
+                        english("aac", STEREO)
+                            .isDefault(true)
+                            .bitrate(OptionalLong.of(96_000))
+                            .endTime(Optional.of(MEDIA_END.dividedBy(2))),
+                        french("aac", STEREO)
+                            .bitrate(OptionalLong.of(64_000))
+                            .endTime(Optional.of(MEDIA_END))))
+                .declaration(declaring())
+                .maxBitrate(900_000)
+                .videoEnd(Optional.of(MEDIA_END))
+                .build());
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(delivered(session))
+        .containsExactly(encoded(1, "aac", 2).at(96_000L), copied(2, "aac", 2).at(64_000L));
   }
 
   @Test
@@ -335,6 +391,7 @@ class AudioRenditionStepTest {
         sessionWith(request.tracks())
             .probe(defaultProbeBuilder().bitrate(0))
             .videoBitrate(OptionalLong.of(VIDEO_BITRATE))
+            .videoEnd(request.videoEnd())
             .declaration(request.declaration())
             .audioTrackPosition(request.audioTrackPosition())
             .videoFormatConstraint(request.videoFormatConstraint())
@@ -403,13 +460,15 @@ class AudioRenditionStepTest {
       @NonNull ClientCapabilityDeclaration declaration,
       int maxBitrate,
       @NonNull OptionalInt audioTrackPosition,
-      @NonNull VideoFormatConstraint videoFormatConstraint) {
+      @NonNull VideoFormatConstraint videoFormatConstraint,
+      @NonNull Optional<Duration> videoEnd) {
 
     // Lombok builder defaults — its generated setters assign them
     @SuppressWarnings("java:S1068")
     static class StepRequestBuilder {
       private OptionalInt audioTrackPosition = OptionalInt.empty();
       private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
+      private Optional<Duration> videoEnd = Optional.empty();
     }
   }
 

@@ -44,7 +44,7 @@ final class AudioStepTrack {
       return new AudioStepTrack(
           plan,
           streamIndex,
-          AudioSteps.below(plan.sessionAudio(), AudioTrackChannels.of(source), declaration));
+          AudioSteps.below(defaultTrackAudio(plan), AudioTrackChannels.of(source), declaration));
     }
 
     var track = trackAt(source, streamIndex.getAsInt());
@@ -109,7 +109,9 @@ final class AudioStepTrack {
   // for those channels.
   private AudioDecision cappedBy(AudioDecision step, AudioRendition rendition) {
     var decision = rendition.decision();
-    if (fits(decision, step)) {
+    var unstepped = renditionAt(plan.delivery(), rendition.streamIndex()).orElse(decision);
+    var bitrate = Math.min(step.bitrate(), unstepped.bitrate());
+    if (fits(decision, step, bitrate)) {
       return decision;
     }
 
@@ -120,17 +122,23 @@ final class AudioStepTrack {
             plan.capabilityDeclaration(),
             step.codec(),
             AudioTrackChannels.of(source.withSessionAudioStream(track)));
-    var unstepped =
-        renditionAt(plan.delivery(), rendition.streamIndex()).orElse(decision).bitrate();
     return AudioSteps.cappedAt(
-        HlsAudioEncodes.withAtMostChannels(encode, step.channels()),
-        Math.min(step.bitrate(), unstepped));
+        HlsAudioEncodes.withAtMostChannels(encode, step.channels()), bitrate);
   }
 
-  private static boolean fits(AudioDecision decision, AudioDecision step) {
+  private static boolean fits(AudioDecision decision, AudioDecision step, long bitrate) {
     return step.codec().equals(decision.codec())
         && decision.channels() <= step.channels()
-        && decision.countedBitrate() <= step.countedBitrate();
+        && decision.bitrate() <= bitrate;
+  }
+
+  // A copied default track that ends early is delivered as an encode, which its steps start from.
+  private static AudioDecision defaultTrackAudio(AudioStepPlan plan) {
+    if (!(plan.delivery() instanceof SessionAudioDelivery.Renditions renditions)) {
+      return plan.sessionAudio();
+    }
+
+    return renditionAt(renditions, renditions.defaultTrackStreamIndex()).orElseThrow();
   }
 
   // The largest rendition by count; a tie that holds the default track, or a copy whose bitrate
