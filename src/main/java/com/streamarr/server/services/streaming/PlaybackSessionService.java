@@ -398,12 +398,11 @@ public class PlaybackSessionService implements AutoCloseable {
         track.position());
   }
 
-  // A format attempt that spends none (ADR 0043) and starts at the viewer's position, whatever
-  // the earlier format attempts reported. It keeps what the current one may do to the video.
+  // A format attempt that spends none (ADR 0043) and starts at the viewer's position. It keeps
+  // what the current one may do to the video.
   private FormatAttemptReservation reserveFormatAttemptAt(
       PlaybackSession playback, UUID endedId, Duration position) {
-    playback.startPosition = Optional.of(position);
-    playback.readyAttempts.clear();
+    startLaterFormatAttemptsAt(playback, position);
     playback.pendingAttemptCause = Optional.empty();
     return reserveNextFormatAttempt(
         playback,
@@ -660,8 +659,17 @@ public class PlaybackSessionService implements AutoCloseable {
     switch (track) {
       case ChosenTrack.Audio(var position) ->
           playback.audioTrackPosition = OptionalInt.of(position);
-      case ChosenTrack.Subtitle(var number, var _) -> playback.subtitleTrackNumber = number;
+      case ChosenTrack.Subtitle(var number, var position) -> {
+        playback.subtitleTrackNumber = number;
+        startLaterFormatAttemptsAt(playback, position);
+      }
     }
+  }
+
+  // The viewer is at this position, whatever the earlier format attempts reported.
+  private static void startLaterFormatAttemptsAt(PlaybackSession playback, Duration position) {
+    playback.startPosition = Optional.of(position);
+    playback.readyAttempts.clear();
   }
 
   // Why the replaced stream session could not play the track itself. An HLS stream session that
