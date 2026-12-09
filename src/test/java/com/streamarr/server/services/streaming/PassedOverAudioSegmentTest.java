@@ -12,15 +12,15 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fakes.AdvanceableSystemClock;
-import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.JobAttemptCompletionFixture;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
-import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -51,13 +51,14 @@ class PassedOverAudioSegmentTest {
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+  private StreamingRig rig;
   private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
   private MediaSegmentPublicationListener publications;
 
   @BeforeEach
   void setUp() {
-    var rig =
+    rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)
@@ -398,16 +399,14 @@ class PassedOverAudioSegmentTest {
         "track %d %s".formatted(streamIndex, segmentName).getBytes());
   }
 
-  // As a worker's report does: the completion is announced before the job attempt ends.
   private void completeTheRunningAttempt(UUID sessionId) {
-    new ShortCopyListener(lifecycle, new CapturingEventPublisher())
-        .onJobAttemptCompleted(
-            JobAttemptCompletedEvent.builder()
-                .streamSessionId(sessionId)
-                .jobAttemptId(runningAttempt(sessionId))
-                .variantLabel(VARIANT)
-                .build());
-    transcodeExecutor.markDead(sessionId, VARIANT);
+    JobAttemptCompletionFixture.runningAttemptCompletion()
+        .rig(rig)
+        .runtimeRegistry(runtimeRegistry)
+        .transcodeExecutor(transcodeExecutor)
+        .sessionId(sessionId)
+        .variantLabel(VARIANT)
+        .complete();
   }
 
   private UUID runningAttempt(UUID sessionId) {

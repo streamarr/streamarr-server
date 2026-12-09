@@ -25,7 +25,6 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
-import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
@@ -33,13 +32,13 @@ import com.streamarr.server.domain.subtitle.SubtitleFont;
 import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
-import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.JobAttemptCompletionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
@@ -51,13 +50,10 @@ import com.streamarr.server.services.streaming.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.ExecutionTargetId;
 import com.streamarr.server.services.streaming.FileBackedStoredSegment;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
-import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.SubtitleLayerFiles;
 import com.streamarr.server.services.streaming.SubtitleSegments;
-import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
@@ -143,7 +139,7 @@ class StreamControllerTest {
   private StreamController controller;
   private SimpleMeterRegistry meterRegistry;
   private DirectPlayMetrics directPlayMetrics;
-  private ProducerLifecycleService lifecycle;
+  private StreamingRig rig;
 
   @TempDir private Path mediaRoot;
   @TempDir private Path subtitleRoot;
@@ -170,8 +166,7 @@ class StreamControllerTest {
     layerFileStore =
         new RememberingDocumentStore(
             new SubtitleProperties(subtitleRoot.toString(), Duration.ofHours(1)), serverSettings);
-    var rig = rigOver(segmentStore);
-    lifecycle = rig.lifecycle();
+    rig = rigOver(segmentStore);
     controller =
         new StreamController(
             streamingService,
@@ -632,15 +627,20 @@ class StreamControllerTest {
 
   @Test
   @DisplayName(
-      "Should answer not found, and count the answer, for an audio rendition's segment that the"
-          + " completed job attempt passed over")
+      "Should answer not found and count the answer for an audio rendition's segment when the"
+          + " completed job attempt passed it over")
   void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheCompletedAttemptPassedItOver()
       throws Exception {
     var session = buildRenditionsSession();
     streamingService.setSession(session);
     runtimeRegistry.save(session);
-    lifecycle.startFirstListedVariant(session);
-    completeTheRunningAttempt();
+    rig.lifecycle().startFirstListedVariant(session);
+    JobAttemptCompletionFixture.runningAttemptCompletion()
+        .rig(rig)
+        .runtimeRegistry(runtimeRegistry)
+        .transcodeExecutor(transcodeExecutor)
+        .sessionId(SESSION_ID)
+        .complete();
 
     mockMvc
         .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/segment3.m4s", SESSION_ID, 2))
@@ -653,25 +653,6 @@ class StreamControllerTest {
                 .counter()
                 .count())
         .isEqualTo(1.0);
-  }
-
-  // As a worker's report does: the completion is announced before the job attempt ends.
-  private void completeTheRunningAttempt() {
-    var variantLabel = StreamSession.defaultVariant();
-    var attempt =
-        runtimeRegistry
-            .findById(SESSION_ID)
-            .flatMap(session -> session.getVariantHandle(variantLabel))
-            .map(TranscodeHandle::attemptId)
-            .orElseThrow();
-    new ShortCopyListener(lifecycle, new CapturingEventPublisher())
-        .onJobAttemptCompleted(
-            JobAttemptCompletedEvent.builder()
-                .streamSessionId(SESSION_ID)
-                .jobAttemptId(attempt)
-                .variantLabel(variantLabel)
-                .build());
-    transcodeExecutor.markDead(SESSION_ID, variantLabel);
   }
 
   // --- Variant routing tests ---
