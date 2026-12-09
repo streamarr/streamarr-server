@@ -351,7 +351,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * The stream session {@code streamId} that the viewer's choice of {@code track} starts to replace
-   * {@code replacedId}, which plays until the replacement is ready. {@code heldBackRecovery}
+   * {@code replacedId}. {@code failure} keeps it from completing, and {@code heldBackRecovery}
    * reserves the recovery from a failure of the replaced stream session during the replacement.
    */
   @Builder(toBuilder = true)
@@ -361,11 +361,11 @@ public class PlaybackSessionService implements AutoCloseable {
       ChosenTrack track,
       VideoFormatConstraint videoFormatConstraint,
       Optional<String> softwareEncodeCodecFamily,
-      boolean startFailed,
+      Optional<ReplacementFailure> failure,
       Optional<Function<PlaybackSession, Optional<FormatAttemptReservation>>> heldBackRecovery) {
 
-    PendingReplacement withStartFailed() {
-      return toBuilder().startFailed(true).build();
+    PendingReplacement failedWith(ReplacementFailure reason) {
+      return toBuilder().failure(Optional.of(reason)).build();
     }
 
     PendingReplacement holdingBack(
@@ -437,6 +437,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .track(track)
             .videoFormatConstraint(playback.videoFormatConstraint.withoutDirectPlay())
             .softwareEncodeCodecFamily(playback.softwareEncodeCodecFamily)
+            .failure(Optional.empty())
             .heldBackRecovery(Optional.empty())
             .build();
     playback.replacement = Optional.of(pending);
@@ -499,9 +500,10 @@ public class PlaybackSessionService implements AutoCloseable {
       return currentSnapshot(playback);
     }
 
-    if (ended.get().startFailed()) {
+    var failure = ended.get().failure();
+    if (failure.isPresent()) {
       streamingService.destroySession(session.getSessionId());
-      return afterFailedReplacement(playback, ended, new ReplacementFailure.StreamSessionFailed());
+      return afterFailedReplacement(playback, ended, failure.get());
     }
 
     streamingService.destroySession(ended.get().replacedId());
@@ -518,7 +520,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return ended;
     }
 
-    if (ended.get().startFailed()) {
+    if (ended.get().failure().isPresent()) {
       forgetStream(playback, session.getSessionId());
       return ended;
     }
@@ -636,7 +638,8 @@ public class PlaybackSessionService implements AutoCloseable {
       return false;
     }
 
-    playback.replacement = Optional.of(pending.get().withStartFailed());
+    var failure = new ReplacementFailure.StreamSessionFailed();
+    playback.replacement = Optional.of(pending.get().failedWith(failure));
     return true;
   }
 
