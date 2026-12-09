@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -335,6 +336,55 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
     assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
+  }
+
+  // The player reported its timeline in the replaced stream session, which lets an ordinary
+  // format attempt start at the beginning. This one completes the switch where the viewer is.
+  @Test
+  @DisplayName(
+      "Should start at the viewer's position when a format attempt takes the replacement's place"
+          + " after the player reported its timeline")
+  void shouldStartAtTheViewersPositionWhenAFormatAttemptTakesTheReplacementsPlace() {
+    var started = acceptedPlayback(playback.start(command));
+    streamSessionOf(started).updatePlaybackState(90, PlaybackState.PLAYING);
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts = () -> failTheCopyOf(started);
+
+    accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+  }
+
+  // The failed replacement's stream session is destroyed outside the playback session's lock, and
+  // a second switch arrives then. The copy's failure must not be lost to it.
+  @Test
+  @DisplayName(
+      "Should recover from the replaced copy's failure when a second switch arrives while the"
+          + " failed replacement ends")
+  void shouldRecoverFromTheReplacedCopysFailureWhenASecondSwitchArrivesWhileTheReplacementEnds() {
+    command =
+        startPlaybackBuilder()
+            .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+            .build();
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          failTheCopyOf(started);
+          streams.beforeNextDestroy(() -> switchTo(started, OptionalInt.of(1)));
+        };
+
+    var recovered = accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
@@ -396,6 +446,64 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(switched.formatAttemptCount()).isEqualTo(encoding.formatAttemptCount());
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
+  }
+
+  // The streaming service refuses a negative position, but only once the encode has ended.
+  @Test
+  @DisplayName(
+      "Should keep an encoding stream session playing when the viewer's position is negative")
+  void shouldKeepAnEncodingStreamSessionPlayingWhenTheViewersPositionIsNegative() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+
+    var outcome =
+        switcher.switchSubtitleTrack(
+            switchCommand(encoding).position(Duration.ofSeconds(-1)).build());
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(
+            new SubtitleTrackSwitchRejection.StreamSessionRefused(
+                new CreateStreamSessionRejection.StartPositionOutOfRange()));
+    assertThat(streamIdOf(current(encoding))).isEqualTo(streamIdOf(encoding));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(encoding));
+  }
+
+  // The stored extraction lost the track after the switcher read it. The encode has ended, so
+  // the new stream session plays on.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and keep the new stream session when the replacement of an"
+          + " encoding stream session does not serve the chosen subtitle track")
+  void shouldRefuseTheSwitchAndKeepTheNewStreamSessionWhenTheReplacementOfAnEncodeLacksTheTrack() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    var playing = current(encoding);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(streamIdOf(playing)).isNotEqualTo(streamIdOf(encoding));
+    assertThat(streamSessionOf(playing).getSubtitles().renditions()).containsExactly(ENGLISH);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(playing));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the earlier subtitle choice in later format attempts when the replacement of"
+          + " an encoding stream session does not serve the chosen subtitle track")
+  void shouldKeepTheEarlierSubtitleChoiceWhenTheReplacementOfAnEncodeLacksTheTrack() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    switchTo(encoding, OptionalInt.of(1));
+
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(current(encoding)), "default"));
+
+    assertThat(creations).hasSize(4);
+    assertThat(creations.getLast().subtitleTrackNumber()).isEmpty();
   }
 
   // The encode ended to make room, so nothing plays once its replacement is refused. A stream
