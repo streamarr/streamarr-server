@@ -19,6 +19,7 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
@@ -44,6 +45,8 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.HlsStreamingService;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.QualityLadderService;
+import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
@@ -300,6 +303,12 @@ class AdversarialPlaybackTest {
     KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
         playbackSubtitleExtractionFinishedBroadcaster() {
       return broadcasterDeliveringAtOnce();
+    }
+
+    @Bean
+    SubtitleTrackSwitcher subtitleTrackSwitcher(PlaybackSessionService playbackSessions) {
+      return new SubtitleTrackSwitcher(
+          playbackSessions, new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none()));
     }
 
     @Bean
