@@ -23,7 +23,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
-import com.google.common.util.concurrent.Uninterruptibles;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
@@ -68,7 +67,6 @@ import com.streamarr.server.services.streaming.events.RequestedVariantChangedEve
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
-import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -107,7 +105,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Playback Session Service Tests")
 class PlaybackSessionServiceTest {
   private static final Duration RETENTION = Duration.ofHours(24);
-  private static final Duration RACE_BOUND = Duration.ofSeconds(5);
   private final ChildStreams streams = new ChildStreams();
   private final FakePlaybackAuthorityGate authority = new FakePlaybackAuthorityGate();
   private final MutableClock clock = new MutableClock();
@@ -2007,55 +2004,31 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands.getLast().audioTrackPosition()).hasValue(1);
   }
 
-  // The failed switch has ended, and its stream session is being destroyed, when a second switch
-  // starts its own. The held-back failure waits for that switch as it waited for the first.
+  // The failed switch's stream session is destroyed outside the playback session's lock, and a
+  // second switch arrives then. The recovery from the held-back failure is reserved already.
   @Test
   @DisplayName(
-      "Should keep one stream session when a second audio switch starts while a failed one that"
+      "Should keep one stream session when a second audio switch arrives while a failed one that"
           + " held back a direct-play failure ends")
-  void shouldKeepOneStreamSessionWhenASecondAudioSwitchStartsWhileAFailedOneEnds()
-      throws Exception {
+  void shouldKeepOneStreamSessionWhenASecondAudioSwitchArrivesWhileAFailedOneEnds() {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
-    var firstSwitchEnds = new CountDownLatch(1);
-    var secondSwitchStarts = new CountDownLatch(1);
-    var secondSwitchMayComplete = new CountDownLatch(1);
     streams.duringNextCreation =
         first -> {
           service.reportFormatFailure(report(directPlay, command).build());
           service.onTerminalTranscodeFailure(
               terminalFailure(first.streamSessionId(), TranscodeFailure.INVALID_SPECIFICATION));
-          streams.duringNextCreation =
-              _ -> {
-                secondSwitchStarts.countDown();
-                awaitWithinTheRaceBound(secondSwitchMayComplete);
-              };
           streams.afterNextDestroy =
-              () -> {
-                firstSwitchEnds.countDown();
-                awaitWithinTheRaceBound(secondSwitchStarts);
-              };
+              () -> service.switchAudioTrack(audioSwitch(directPlay, command, 1));
         };
 
-    try (var secondSwitch =
-        BoundedTask.start(
-            () -> {
-              awaitWithinTheRaceBound(firstSwitchEnds);
-              return service.switchAudioTrack(audioSwitch(directPlay, command, 1));
-            })) {
-      service.switchAudioTrack(audioSwitch(directPlay, command, 1));
-      secondSwitchMayComplete.countDown();
-      var switched = accepted(secondSwitch.await(RACE_BOUND));
+    var recovered = accepted(service.switchAudioTrack(audioSwitch(directPlay, command, 1)));
 
-      assertThat(streams.sessions.keySet())
-          .containsExactly(switched.currentFormatAttempt().streamSessionId());
-      assertThat(switched.formatAttemptCount()).isEqualTo(1);
-      assertThat(streams.createdCommands).hasSize(3);
-    }
-  }
-
-  private static void awaitWithinTheRaceBound(CountDownLatch latch) {
-    assertThat(Uninterruptibles.awaitUninterruptibly(latch, RACE_BOUND)).isTrue();
+    assertThat(streams.sessions.keySet())
+        .containsExactly(recovered.currentFormatAttempt().streamSessionId());
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(streams.createdCommands).hasSize(3);
+    assertThat(streams.createdCommands.getLast().audioTrackPosition()).hasValue(1);
   }
 
   // The reaper ends a playback session whose direct play went quiet, even during a switch.

@@ -580,8 +580,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return start.get();
     } catch (RuntimeException failure) {
       try {
-        abandonReplacement(playback, pending.streamId())
-            .ifPresent(ended -> recoverFromHeldBackFailure(playback, ended));
+        abandonReplacement(playback, pending.streamId());
       } catch (RuntimeException cleanupFailure) {
         suppress(failure, cleanupFailure);
       }
@@ -598,42 +597,57 @@ public class PlaybackSessionService implements AutoCloseable {
       return currentSnapshot(playback);
     }
 
-    var failure = ended.get().failure();
+    var failure = ended.get().replacement().failure();
     if (failure.isPresent()) {
-      streamingService.destroySession(session.getSessionId());
+      destroyThenStartTheRecovery(session.getSessionId(), ended);
       return afterFailedReplacement(playback, ended, failure.get());
     }
 
-    streamingService.destroySession(ended.get().replacedId());
+    streamingService.destroySession(ended.get().replacement().replacedId());
     changed(playback);
     return currentSnapshot(playback);
   }
 
-  // Ending the replacement and adopting its stream session share one critical section, so no
-  // worker failure or second switch can fall between them.
-  private Optional<PendingReplacement> endReplacement(
+  // Ending the replacement shares one critical section with adopting its stream session, or with
+  // reserving the recovery that it held back, so no worker failure or second switch can fall
+  // between them.
+  private Optional<EndedReplacement> endReplacement(
       PlaybackSession playback, StreamSession session) {
-    var ended =
+    var taken =
         takeReplacement(playback, session.getSessionId())
-            .map(taken -> failedUnlessItServesItsTrack(taken, session));
-    if (ended.isEmpty()) {
-      return ended;
+            .map(replacement -> failedUnlessItServesItsTrack(replacement, session));
+    if (taken.isEmpty()) {
+      return Optional.empty();
     }
 
-    if (ended.get().failure().isPresent()) {
+    var replacement = taken.get();
+    if (replacement.failure().isPresent()) {
       forgetStream(playback, session.getSessionId());
-      return ended;
+      return Optional.of(withTheRecoveryItHeldBack(playback, replacement));
     }
 
-    var track = ended.get().track();
+    var track = replacement.track();
     keepChosenTrack(playback, track);
     playback.pendingAttemptCause = causeOf(playback, track);
-    playback.videoFormatConstraint = ended.get().videoFormatConstraint();
+    playback.videoFormatConstraint = replacement.videoFormatConstraint();
     playback.startedFormatAttempts++;
     playback.lastAccessedAt = clock.instant();
-    streamOwners.remove(ended.get().replacedId(), playback);
+    streamOwners.remove(replacement.replacedId(), playback);
     adopt(playback, session, choiceWhenEncodingFor(playback, track));
-    return ended;
+    return Optional.of(new EndedReplacement(replacement, Optional.empty()));
+  }
+
+  /**
+   * A replacement that ended. {@code recovery} is the format attempt that recovers from a failure
+   * of the replaced stream session, which a replacement that did not complete held back.
+   */
+  private record EndedReplacement(
+      PendingReplacement replacement, Optional<FormatAttemptReservation> recovery) {}
+
+  private static EndedReplacement withTheRecoveryItHeldBack(
+      PlaybackSession playback, PendingReplacement replacement) {
+    var recovery = replacement.heldBackRecovery().flatMap(heldBack -> heldBack.apply(playback));
+    return new EndedReplacement(replacement, recovery);
   }
 
   // The stored extraction can change after its tracks were listed, so a replacement may lack the
@@ -721,40 +735,42 @@ public class PlaybackSessionService implements AutoCloseable {
     return pending;
   }
 
-  private Optional<PendingReplacement> abandonReplacement(PlaybackSession playback, UUID streamId) {
+  // The recovery that the replacement held back is reserved as the replacement is taken. Another
+  // switch that arrives while its stream session is destroyed then finds a format attempt that
+  // starts, and changes nothing.
+  private Optional<EndedReplacement> abandonReplacement(PlaybackSession playback, UUID streamId) {
     var ended =
         locked(
             playback,
             () -> {
               forgetStream(playback, streamId);
-              return takeReplacement(playback, streamId);
+              return takeReplacement(playback, streamId)
+                  .map(replacement -> withTheRecoveryItHeldBack(playback, replacement));
             });
-    streamingService.destroySession(streamId);
+    destroyThenStartTheRecovery(streamId, ended);
     return ended;
   }
 
+  // The replacement's stream session can hold the transcode slot that the recovery needs, so it
+  // goes first. The recovery is reserved already, so it starts even when that cleanup throws.
+  private void destroyThenStartTheRecovery(UUID streamId, Optional<EndedReplacement> ended) {
+    try {
+      streamingService.destroySession(streamId);
+    } finally {
+      ended.flatMap(EndedReplacement::recovery).ifPresent(this::scheduleAfterChange);
+    }
+  }
+
   // A replacement that does not complete leaves the replaced stream session current. A failure of
-  // that stream session that the replacement held back now recovers as it would have, with the
-  // chosen track.
+  // that stream session that the replacement held back recovers as it would have, with the chosen
+  // track, and the caller reads that recovery in place of the replacement's failure.
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> afterFailedReplacement(
-      PlaybackSession playback, Optional<PendingReplacement> ended, ReplacementFailure failure) {
-    if (ended.flatMap(PendingReplacement::heldBackRecovery).isEmpty()) {
+      PlaybackSession playback, Optional<EndedReplacement> ended, ReplacementFailure failure) {
+    if (ended.flatMap(taken -> taken.replacement().heldBackRecovery()).isEmpty()) {
       return Outcome.rejected(failure);
     }
 
-    recoverFromHeldBackFailure(playback, ended.get());
     return currentSnapshot(playback);
-  }
-
-  // Another switch can start its replacement while the ended one's stream session is destroyed,
-  // and the recovery then waits for that replacement too.
-  private void recoverFromHeldBackFailure(PlaybackSession playback, PendingReplacement ended) {
-    ended
-        .heldBackRecovery()
-        .flatMap(
-            recovery ->
-                locked(playback, () -> reserveOrHoldBack(playback, ended.replacedId(), recovery)))
-        .ifPresent(this::scheduleAfterChange);
   }
 
   private Optional<FormatAttemptReservation> reserveOrHoldBack(

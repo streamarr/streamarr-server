@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.PlaybackState;
@@ -388,6 +389,32 @@ class SubtitleTrackSwitchTest {
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
+  }
+
+  // The recovery is reserved before the failed replacement's stream session is destroyed, so a
+  // cleanup that throws cannot leave it reserved and never started.
+  @Test
+  @DisplayName(
+      "Should recover from the replaced copy's failure when the cleanup of the failed replacement"
+          + " throws")
+  void shouldRecoverFromTheReplacedCopysFailureWhenTheCleanupOfTheFailedReplacementThrows() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          failTheCopyOf(started);
+          streams.failNextDestroy(creations.getLast().streamSessionId());
+        };
+
+    assertThatThrownBy(() -> switchTo(started, OptionalInt.of(0)))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(streamIdOf(current(started))).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(current(started).currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Ready.class);
   }
 
   // A direct-play stream session lists the tracks of the extraction that it started with (ADR
