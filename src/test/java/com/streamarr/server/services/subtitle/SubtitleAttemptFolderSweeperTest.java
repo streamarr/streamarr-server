@@ -17,6 +17,7 @@ import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.streaming.StreamSessionSubtitleAttempts;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -55,6 +56,7 @@ class SubtitleAttemptFolderSweeperTest {
   private final FakeSubtitleExtractionRepository extractions =
       new FakeSubtitleExtractionRepository();
   private final FakeRuntimeStreamSessionRegistry sessions = new FakeRuntimeStreamSessionRegistry();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private SubtitleDocumentStore store;
 
   @BeforeEach
@@ -260,8 +262,11 @@ class SubtitleAttemptFolderSweeperTest {
   }
 
   @Test
-  @DisplayName("Should keep a media file folder when it still holds an attempt's folder")
-  void shouldKeepAMediaFileFolderWhenItStillHoldsAnAttemptsFolder() throws IOException {
+  @DisplayName(
+      "Should keep a media file folder without counting a failure when it still holds an attempt's"
+          + " folder")
+  void shouldKeepAMediaFileFolderWithoutCountingAFailureWhenItStillHoldsAnAttemptsFolder()
+      throws IOException {
     var accepted = writtenAttempt(UUID.randomUUID(), LONG_AGO);
     accept(accepted);
     var mediaFileFolder = written(pathOf(accepted).getParent(), LONG_AGO);
@@ -269,11 +274,15 @@ class SubtitleAttemptFolderSweeperTest {
     newSweeper().sweep();
 
     assertThat(mediaFileFolder).isDirectory();
+    assertThat(sweepFailures()).isZero();
   }
 
   @Test
-  @DisplayName("Should delete the other attempt folders when it cannot delete one")
-  void shouldDeleteTheOtherAttemptFoldersWhenItCannotDeleteOne() throws IOException {
+  @DisplayName(
+      "Should delete the other folders and count the failure when it cannot delete one attempt"
+          + " folder")
+  void shouldDeleteTheOtherFoldersAndCountTheFailureWhenItCannotDeleteOneAttemptFolder()
+      throws IOException {
     var undeletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
     var deletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
     var sweeper = newSweeper();
@@ -287,14 +296,16 @@ class SubtitleAttemptFolderSweeperTest {
 
       assertThat(pathOf(undeletable)).isDirectory();
       assertThat(pathOf(deletable)).doesNotExist();
+      assertThat(sweepFailures()).isEqualTo(1.0);
     } finally {
       withPermissions(lockedMediaFileFolder, OPEN);
     }
   }
 
   @Test
-  @DisplayName("Should keep an empty media file folder when it cannot delete it")
-  void shouldKeepAnEmptyMediaFileFolderWhenItCannotDeleteIt() throws IOException {
+  @DisplayName(
+      "Should keep an empty media file folder and count the failure when it cannot delete it")
+  void shouldKeepAnEmptyMediaFileFolderAndCountTheFailureWhenItCannotDeleteIt() throws IOException {
     var emptied = mediaFileFolderWritten(LONG_AGO);
     var lockedRoot = withPermissions(root, UNWRITABLE);
     try {
@@ -303,25 +314,31 @@ class SubtitleAttemptFolderSweeperTest {
       assertThatNoException().isThrownBy(newSweeper()::sweep);
 
       assertThat(emptied).isDirectory();
+      assertThat(sweepFailures()).isEqualTo(1.0);
     } finally {
       withPermissions(lockedRoot, OPEN);
     }
   }
 
   @Test
-  @DisplayName("Should neither fail nor create the storage path when it does not exist yet")
-  void shouldNeitherFailNorCreateTheStoragePathWhenItDoesNotExistYet() {
+  @DisplayName(
+      "Should neither fail, count a failure nor create the storage path when it does not exist yet")
+  void shouldNeitherFailNorCountAFailureNorCreateTheStoragePathWhenItDoesNotExistYet() {
     var missing = root.resolve("missing");
     store = new SubtitleDocumentStore(new SubtitleProperties(missing.toString()));
 
     assertThatNoException().isThrownBy(newSweeper()::sweep);
 
     assertThat(missing).doesNotExist();
+    assertThat(sweepFailures()).isZero();
   }
 
   @Test
-  @DisplayName("Should delete the other attempt folders when it cannot list a media file folder")
-  void shouldDeleteTheOtherAttemptFoldersWhenItCannotListAMediaFileFolder() throws IOException {
+  @DisplayName(
+      "Should delete the other folders and count each sweep's failure when it cannot list a media"
+          + " file folder")
+  void shouldDeleteTheOtherFoldersAndCountEachSweepsFailureWhenItCannotListAMediaFileFolder()
+      throws IOException {
     var unlisted = writtenAttempt(UUID.randomUUID(), LONG_AGO);
     var deletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
     var lockedMediaFileFolder = withPermissions(pathOf(unlisted).getParent(), UNLISTABLE);
@@ -334,6 +351,7 @@ class SubtitleAttemptFolderSweeperTest {
       sweeper.sweep();
 
       assertThat(pathOf(deletable)).doesNotExist();
+      assertThat(sweepFailures()).isEqualTo(2.0);
     } finally {
       withPermissions(lockedMediaFileFolder, OPEN);
     }
@@ -343,8 +361,9 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
-      "Should delete the other attempt folders when it cannot read a media file folder's entries")
-  void shouldDeleteTheOtherAttemptFoldersWhenItCannotReadAMediaFileFoldersEntries()
+      "Should delete the other folders and count each sweep's failure when it cannot read a media"
+          + " file folder's entries")
+  void shouldDeleteTheOtherFoldersAndCountEachSweepsFailureWhenItCannotReadAFoldersEntries()
       throws IOException {
     var unread = writtenAttempt(UUID.randomUUID(), LONG_AGO);
     var deletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
@@ -358,6 +377,7 @@ class SubtitleAttemptFolderSweeperTest {
       sweeper.sweep();
 
       assertThat(pathOf(deletable)).doesNotExist();
+      assertThat(sweepFailures()).isEqualTo(2.0);
     } finally {
       withPermissions(lockedMediaFileFolder, OPEN);
     }
@@ -409,7 +429,8 @@ class SubtitleAttemptFolderSweeperTest {
         .repository(extractions)
         .foldersInUse(new StreamSessionSubtitleAttempts(sessions))
         .extraction(SubtitleExtractionProperties.builder().timeout(ATTEMPT_TIMEOUT).build())
-        .clock(clock);
+        .clock(clock)
+        .failureMetrics(new SubtitleSweepFailureMetrics(meters));
   }
 
   private SubtitleAttemptFolder writtenAttempt(UUID mediaFileId, Duration age) throws IOException {
@@ -464,6 +485,14 @@ class SubtitleAttemptFolderSweeperTest {
     Files.writeString(file, "");
     Files.setLastModifiedTime(file, FileTime.from(clock.instant().minus(LONG_AGO)));
     return file;
+  }
+
+  private double sweepFailures() {
+    return meters
+        .get("streamarr.streaming.contained_failures")
+        .tag("operation", "subtitle_attempt_folder_sweep")
+        .counter()
+        .count();
   }
 
   private static Path withPermissions(Path folder, String permissions) throws IOException {

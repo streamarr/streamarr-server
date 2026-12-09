@@ -34,6 +34,7 @@ public class SubtitleAttemptFolderSweeper {
   @NonNull private final SubtitleAttemptFoldersInUse foldersInUse;
   @NonNull private final SubtitleExtractionProperties extraction;
   @NonNull private final Clock clock;
+  @NonNull private final SubtitleSweepFailureMetrics failureMetrics;
 
   private final AtomicReference<Set<SubtitleAttemptFolder>> deletableAtLastSweep =
       new AtomicReference<>(Set.of());
@@ -62,6 +63,7 @@ public class SubtitleAttemptFolderSweeper {
 
   // The folder stays, and the sweep goes on with the others.
   private void leaveFolder(Exception failure) {
+    failureMetrics.countLeftFolder();
     log.warn("The subtitle attempt folder sweep left a folder that it could not handle", failure);
   }
 
