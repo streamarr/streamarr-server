@@ -20,5 +20,10 @@ public enum PlaybackFormatChange {
    * The viewer switched audio tracks during direct play, and the server rules out the HLS copy, so
    * an encode plays.
    */
-  AUDIO_TRACK_SWITCHED
+  AUDIO_TRACK_SWITCHED,
+  /**
+   * The viewer switched subtitle tracks, and the server rules out direct play and the HLS copy, so
+   * an encode plays.
+   */
+  SUBTITLE_TRACK_SWITCHED
 }

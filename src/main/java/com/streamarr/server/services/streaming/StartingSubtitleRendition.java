@@ -8,25 +8,43 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * The full subtitle rendition that a stream session starts on (ADR 0096): the client's subtitle
- * language whatever the subtitle mode, then under ALWAYS the preference's subtitle languages and
- * the language of the file's default subtitle track. A language applies only with a full track.
+ * The subtitle rendition that a stream session starts on: the track that the viewer switched to,
+ * else a full track by language (ADR 0096). The client's subtitle language applies in every
+ * subtitle mode. Under ALWAYS the preference's languages and the file's default track's follow.
  */
 final class StartingSubtitleRendition {
 
+  private final List<SubtitleRendition> renditions;
   private final List<SubtitleRendition> fullRenditions;
   private final Optional<Language> fileDefaultLanguage;
 
   StartingSubtitleRendition(List<SubtitleRendition> renditions, MediaProbe probe) {
+    this.renditions = renditions;
     fullRenditions = renditions.stream().filter(rendition -> !rendition.forced()).toList();
     fileDefaultLanguage = probe.defaultSubtitleLanguage();
   }
 
-  Optional<SubtitleRendition> chosenFor(StreamingOptions options, LanguagePreference preference) {
+  // The viewer may switch to any track, a forced one too. A track that the stream session does not
+  // serve leaves the choice to the languages.
+  Optional<SubtitleRendition> chosenFor(
+      CreateStreamSessionCommand command, LanguagePreference preference) {
+    return trackNumbered(command.subtitleTrackNumber())
+        .or(() -> chosenByLanguage(command.options(), preference));
+  }
+
+  private Optional<SubtitleRendition> trackNumbered(OptionalInt trackNumber) {
+    return renditions.stream()
+        .filter(rendition -> OptionalInt.of(rendition.trackNumber()).equals(trackNumber))
+        .findFirst();
+  }
+
+  private Optional<SubtitleRendition> chosenByLanguage(
+      StreamingOptions options, LanguagePreference preference) {
     var fromClient = Optional.ofNullable(options.subtitleLanguage()).flatMap(this::fullTrackIn);
     if (fromClient.isPresent() || preference.subtitleMode() != SubtitlePreferenceMode.ALWAYS) {
       return fromClient;
