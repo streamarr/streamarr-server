@@ -1,11 +1,13 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -31,7 +33,7 @@ import lombok.NonNull;
  * from its source (#751). {@code formatAttempt} counts from 1, and direct play has no {@code
  * videoCapabilityEntryRefusals}, as it checks no HLS entry (#396).
  */
-@Builder
+@Builder(toBuilder = true)
 public record PlaybackDecision(
     int formatAttempt,
     @NonNull UUID streamSessionId,
@@ -71,6 +73,59 @@ public record PlaybackDecision(
         .reasons(Stream.concat(cause.stream(), decision.reasons().stream()).toList())
         .videoCapabilityEntryRefusals(decision.videoCapabilityEntryRefusals())
         .build();
+  }
+
+  // This decision with the audio rendition the client last fetched as its audio track (ADR 0043).
+  // A direct-play session holds no transcode decision, so its delivery is checked first.
+  Optional<PlaybackDecision> withFetchedAudioTrack(
+      @NonNull StreamSession session, int streamIndex) {
+    if (session.getDelivery() != StreamDelivery.HLS) {
+      return Optional.empty();
+    }
+
+    return switch (session.getTranscodeDecision().audioDelivery()) {
+      case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
+      case SessionAudioDelivery.Renditions renditions ->
+          fetchedAudio(renditions, session.getMediaProbe(), streamIndex)
+              .map(delivery -> toBuilder().audio(Optional.of(delivery)).build());
+    };
+  }
+
+  private static Optional<TrackDelivery<AudioFormat>> fetchedAudio(
+      SessionAudioDelivery.Renditions renditions, MediaProbe source, int streamIndex) {
+    var rendition = renditionAt(renditions, streamIndex);
+    var track = audioTrackAt(source, streamIndex).flatMap(PlaybackDecision::trackSource);
+    if (rendition.isEmpty() || track.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return audioDelivery(track.get(), rendition.get().decision());
+  }
+
+  // A replacement audio track and an unknown index hold no audio rendition.
+  private static Optional<AudioRendition> renditionAt(
+      SessionAudioDelivery.Renditions renditions, int streamIndex) {
+    return renditions.renditions().stream()
+        .filter(rendition -> rendition.streamIndex() == streamIndex)
+        .findFirst();
+  }
+
+  private static Optional<StreamInfo> audioTrackAt(MediaProbe source, int streamIndex) {
+    return source.audioStreams().stream()
+        .filter(stream -> stream.index() == streamIndex)
+        .findFirst();
+  }
+
+  private static Optional<AudioFormat> trackSource(StreamInfo stream) {
+    return stream
+        .codec()
+        .map(
+            codec ->
+                AudioFormat.builder()
+                    .codec(codec)
+                    .channels(knownChannels(stream.channels()))
+                    .bitrate(stream.bitrate())
+                    .build());
   }
 
   // A direct-play stream session sends the source file as it is, so each output is its source.
