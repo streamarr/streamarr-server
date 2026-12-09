@@ -32,10 +32,12 @@ public record CreateStreamSessionCommand(
     @NonNull OptionalInt audioTrackPosition,
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<String> softwareEncodeCodecFamily,
-    @NonNull OptionalInt subtitleTrackPosition) {
+    @NonNull OptionalInt subtitleTrackPosition,
+    @NonNull Set<Integer> streamsEndingEarly) {
   public CreateStreamSessionCommand {
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
+    streamsEndingEarly = Set.copyOf(streamsEndingEarly);
   }
 
   // Lombok builder defaults — its generated setters assign them
@@ -50,6 +52,7 @@ public record CreateStreamSessionCommand(
     private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     private OptionalInt subtitleTrackPosition = OptionalInt.empty();
+    private Set<Integer> streamsEndingEarly = Set.of();
 
     public CreateStreamSessionCommand build() {
       return new CreateStreamSessionCommand(
@@ -66,7 +69,8 @@ public record CreateStreamSessionCommand(
           audioTrackPosition,
           subtitleTrackChoice,
           softwareEncodeCodecFamily,
-          subtitleTrackPosition);
+          subtitleTrackPosition,
+          streamsEndingEarly);
     }
   }
 }

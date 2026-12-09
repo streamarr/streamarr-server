@@ -1,8 +1,10 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -14,6 +16,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
@@ -133,6 +136,10 @@ public class PlaybackSessionService implements AutoCloseable {
     @Builder.Default private int startedFormatAttempts = 1;
     private final Set<String> excludedEncodeCodecFamilies = new HashSet<>();
     private final Set<EncodeFormat> excludedEncodeFormats = new HashSet<>();
+    // The streams that copied-streams-without-samples failures named, which every later format
+    // attempt's decision treats as ending early (ADR 0094).
+    private final Set<Integer> streamsEndingEarly = new HashSet<>();
+
     private final Set<UUID> streamIds = new HashSet<>();
     // A retired format attempt can still take a timeline report until its stream session ends.
     private final List<StreamSession> readyAttempts = new ArrayList<>();
@@ -1180,6 +1187,72 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
+   * A copied stream without samples fails every replacement attempt the same way, so the named
+   * streams end early in the next format attempt's decision (ADR 0094).
+   */
+  @EventListener
+  public void onCopiedStreamsWithoutSamples(@NonNull CopiedStreamsWithoutSamplesEvent event) {
+    handleJobFailure(
+        event.streamSessionId(),
+        playback -> reserveAfterCopiedStreamsWithoutSamples(playback, event));
+  }
+
+  // When every named stream is a copied audio rendition, the next format attempt keeps the video
+  // output and the playback choice; a copied video or multiplexed copied track takes the ladder
+  // (ADR 0094).
+  private Optional<FormatAttemptReservation> reserveAfterCopiedStreamsWithoutSamples(
+      PlaybackSession playback, CopiedStreamsWithoutSamplesEvent event) {
+    if (!isCurrentAttempt(playback, event.streamSessionId()) || endedNormally(playback)) {
+      return Optional.empty();
+    }
+
+    playback.streamsEndingEarly.addAll(event.streamIndexes());
+
+    if (!onlyCopiedAudioRenditions(playback, event.streamIndexes())) {
+      return reserveFormatAttempt(
+          playback, event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch());
+    }
+
+    var exhausted = recoveryPolicy.exhaustedBy(playback.formatAttemptCount);
+    if (exhausted.isPresent()) {
+      return Optional.of(failPlayback(playback, event.streamSessionId(), exhausted.get()));
+    }
+
+    playback.pendingAttemptCause = Optional.of(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES);
+    return Optional.of(
+        reserveNextFormatAttempt(
+            playback,
+            event.streamSessionId(),
+            ReservedFormatAttempt.builder()
+                .videoFormatConstraint(playback.videoFormatConstraint.withoutDirectPlay())
+                .choice(playback.choice)
+                .choiceWhenEncoding(playback.choice)));
+  }
+
+  private static boolean onlyCopiedAudioRenditions(
+      PlaybackSession playback, Set<Integer> streamIndexes) {
+    if (!(playback.current instanceof PlaybackFormatAttempt.Ready(var session))) {
+      return false;
+    }
+
+    if (!(session.getTranscodeDecision().audioDelivery()
+        instanceof SessionAudioDelivery.Renditions renditions)) {
+      return false;
+    }
+
+    return streamIndexes.stream().allMatch(index -> isCopiedAudioRendition(renditions, index));
+  }
+
+  private static boolean isCopiedAudioRendition(
+      SessionAudioDelivery.Renditions renditions, int streamIndex) {
+    return renditions.renditions().stream()
+        .anyMatch(
+            rendition ->
+                rendition.streamIndex() == streamIndex
+                    && rendition.decision().mode() == AudioMode.COPY);
+  }
+
+  /**
    * A Dolby Vision copy whose conversion the worker cannot finish falls back to the copy with Dolby
    * Vision stripped, as one that the client rejects does (streamarr/streamarr-server#651, ADR
    * 0052).
@@ -1216,7 +1289,7 @@ public class PlaybackSessionService implements AutoCloseable {
       case DOLBY_VISION_CONVERSION_FAILED ->
           failWithoutFormatAttempt(
               failedId, new PlaybackSessionFailure.DolbyVisionConversionFailed());
-      case SEGMENT_CAP_EXCEEDED ->
+      case SEGMENT_CAP_EXCEEDED, COPIED_STREAMS_WITHOUT_SAMPLES ->
           recoverFromFailedCopy(failedId, new PlaybackSessionFailure.OutputMismatch());
       case FIRST_SEGMENT_OPENED_LATE ->
           failWithoutFormatAttempt(failedId, new PlaybackSessionFailure.FirstSegmentOpenedLate());
@@ -1634,6 +1707,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .capabilityDeclaration(playback.command.capabilityDeclaration())
               .excludedEncodeCodecFamilies(Set.copyOf(playback.excludedEncodeCodecFamilies))
               .excludedEncodeFormats(Set.copyOf(playback.excludedEncodeFormats))
+              .streamsEndingEarly(Set.copyOf(playback.streamsEndingEarly))
               .startPosition(playback.startPosition)
               .fixedMediaEnd(playback.fixedMediaEnd)
               .audioTrackPosition(playback.audioTrackPosition)

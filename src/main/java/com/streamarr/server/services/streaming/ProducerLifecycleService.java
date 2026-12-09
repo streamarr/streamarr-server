@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -2106,14 +2107,16 @@ public class ProducerLifecycleService {
         .advertisedEnd(advertisedEnd(timeline));
   }
 
-  // The packet-scan end of the audio stream that the job names, against which a worker checks
-  // whether that stream still has a sample after the attempt's read start (ADR 0094).
+  // The packet-scan end of every audio stream the job delivers — the session's audio and each
+  // audio rendition's stream — against which a worker checks whether the stream still has a sample
+  // after the attempt's read start (ADR 0094).
   private static List<SourceStreamEnd> audioStreamEnds(StreamSession session) {
     var probe = session.getMediaProbe();
-    return session.getTranscodeDecision().audioStreamIndex().stream()
-        .mapToObj(probe::scannedStreamEnd)
-        .flatMap(Optional::stream)
-        .toList();
+    var decision = session.getTranscodeDecision();
+    var delivered = new TreeSet<Integer>();
+    decision.audioStreamIndex().ifPresent(delivered::add);
+    delivered.addAll(decision.audioRenditionStreamIndexes());
+    return delivered.stream().map(probe::scannedStreamEnd).flatMap(Optional::stream).toList();
   }
 
   // Every encoded stream may hold its last frame or pad with silence up to the last advertised

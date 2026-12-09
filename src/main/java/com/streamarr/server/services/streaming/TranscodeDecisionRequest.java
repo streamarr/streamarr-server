@@ -37,6 +37,7 @@ public record TranscodeDecisionRequest(
     @NonNull List<DecisionReason> directPlayRefusals,
     @NonNull Optional<String> softwareEncodeCodecFamily,
     @NonNull Optional<Duration> fixedMediaEnd,
+    @NonNull Set<Integer> streamsEndingEarly,
     boolean audioRenditionsDeliverable,
     @NonNull Optional<StreamInfo> selectedSubtitle) {
 
@@ -48,6 +49,7 @@ public record TranscodeDecisionRequest(
     hardwareEncodableVideoCodecFamilies = Set.copyOf(hardwareEncodableVideoCodecFamilies);
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
+    streamsEndingEarly = Set.copyOf(streamsEndingEarly);
     videoCopySupport = List.copyOf(videoCopySupport);
     videoEncoders = List.copyOf(videoEncoders);
     // An encoder of a worker with a free slot is a verified encoder.
@@ -72,6 +74,7 @@ public record TranscodeDecisionRequest(
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     private Optional<StreamInfo> selectedSubtitle = Optional.empty();
     private Optional<Duration> fixedMediaEnd = Optional.empty();
+    private Set<Integer> streamsEndingEarly = Set.of();
 
     public TranscodeDecisionRequest build() {
       return new TranscodeDecisionRequest(
@@ -90,6 +93,7 @@ public record TranscodeDecisionRequest(
           directPlayRefusals,
           softwareEncodeCodecFamily,
           fixedMediaEnd,
+          streamsEndingEarly,
           audioRenditionsDeliverable,
           selectedSubtitle);
     }

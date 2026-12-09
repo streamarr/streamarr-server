@@ -181,7 +181,7 @@ public class TranscodeDecisionService {
   public Optional<TranscodeDecision> decide(@NonNull TranscodeDecisionRequest request) {
     var source = request.source();
     var declaration = request.capabilityDeclaration();
-    var sessionAudio = decideAudio(source, declaration);
+    var sessionAudio = decideAudio(source, declaration, request.streamsEndingEarly());
     var videoCopy = videoCopy(request, sessionAudio.decision());
     var copy =
         switch (videoCopy) {
@@ -327,7 +327,12 @@ public class TranscodeDecisionService {
                         TranscodeMode.of(mode.copiesVideo(), defaultTrackAudio.mode()),
                         properties))
             .trackAudioDecision(
-                track -> decideAudio(source.withSessionAudioStream(track), declaration).decision())
+                track ->
+                    decideAudio(
+                            source.withSessionAudioStream(track),
+                            declaration,
+                            request.streamsEndingEarly())
+                        .decision())
             .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
             .build());
   }
@@ -362,7 +367,9 @@ public class TranscodeDecisionService {
   // An encoded video meets the maximum bitrate by lowering its picture before its audio, so only a
   // copy steps the audio here. The check counts no copy refusal: the session's own decision does.
   private AudioDecision deliveredAudio(TranscodeDecisionRequest request) {
-    var audio = decideAudio(request.source(), request.capabilityDeclaration()).decision();
+    var audio =
+        decideAudio(request.source(), request.capabilityDeclaration(), request.streamsEndingEarly())
+            .decision();
     if (request.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY) {
       return audio;
     }
@@ -996,7 +1003,8 @@ public class TranscodeDecisionService {
     return TranscodeMode.of(videoCopyable && !subtitleForcesTranscode, audio.mode());
   }
 
-  private SessionAudio decideAudio(MediaProbe source, ClientCapabilityDeclaration declaration) {
+  private SessionAudio decideAudio(
+      MediaProbe source, ClientCapabilityDeclaration declaration, Set<Integer> streamsEndingEarly) {
     if (source.audioCodec() == null) {
       return new SessionAudio(AudioDecision.none(), Optional.empty());
     }
@@ -1015,7 +1023,7 @@ public class TranscodeDecisionService {
                 () ->
                     sourceStream.flatMap(
                         stream -> audioBlockSizeRefusal(declaration, stream, sourceChannels)))
-            .or(() -> audioEndRefusal(source));
+            .or(() -> audioEndRefusal(source, streamsEndingEarly));
     if (encodeReason.isPresent()) {
       return new SessionAudio(encode(declaration, track, sourceStream), encodeReason);
     }
@@ -1063,8 +1071,14 @@ public class TranscodeDecisionService {
   }
 
   // A job's learned end can reflect a read error, so it keeps the existing padded recovery instead
-  // of shortening the title as a header or scanned end does.
-  private Optional<DecisionReason> audioEndRefusal(MediaProbe source) {
+  // of shortening the title as a header or scanned end does. A stream an earlier format attempt
+  // copied without samples ends early whatever end the probe stored for it (ADR 0094).
+  private Optional<DecisionReason> audioEndRefusal(
+      MediaProbe source, Set<Integer> streamsEndingEarly) {
+    if (source.sessionAudioStreamEndsEarly(streamsEndingEarly)) {
+      return Optional.of(DecisionReason.AUDIO_ENDS_EARLY);
+    }
+
     if (source.probedSessionAudioEnd().isPresent()
         || !source.sessionAudioEndsEarly(properties.targetSegmentDuration())) {
       return Optional.empty();

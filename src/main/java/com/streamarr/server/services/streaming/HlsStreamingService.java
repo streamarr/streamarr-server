@@ -157,6 +157,7 @@ public class HlsStreamingService implements StreamingService {
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .fixedMediaEnd(command.fixedMediaEnd())
+            .streamsEndingEarly(command.streamsEndingEarly())
             .build();
     var request = withRankedDefaultTrack(command, unranked);
     var rankedProbe = request.source();

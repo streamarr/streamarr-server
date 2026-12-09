@@ -398,6 +398,8 @@ enum DecisionReason {
     the software encoder. That format attempt does not count against maximumFormatAttempts (ADR 0044).
     """
     HARDWARE_ENCODER_FAILED
+    "A copied audio rendition of the format attempt before this one delivered no sample, so this one encodes that track or leaves it out, and keeps the video output."
+    COPIED_AUDIO_WITHOUT_SAMPLES
 }
 
 "Why the output differs from the output that the requested playback choice asked for (ADR 0052)."

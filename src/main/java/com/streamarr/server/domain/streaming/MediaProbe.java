@@ -494,6 +494,16 @@ public record MediaProbe(
     return sessionAudioStream().map(track -> audioTrackEndsEarly(track, margin)).orElse(false);
   }
 
+  /**
+   * Whether the session's audio stream is one that a copied-streams-without-samples failure named,
+   * which ends the audio early whatever end the probe stored for it (ADR 0094).
+   */
+  public boolean sessionAudioStreamEndsEarly(@NonNull Set<Integer> streamsEndingEarly) {
+    return sessionAudioStream()
+        .filter(stream -> streamsEndingEarly.contains(stream.index()))
+        .isPresent();
+  }
+
   /** The audio track the stream session plays: the first audio stream that the probe lists. */
   public Optional<StreamInfo> sessionAudioStream() {
     return audioStreams().stream().findFirst();

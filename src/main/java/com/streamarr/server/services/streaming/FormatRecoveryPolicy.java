@@ -99,10 +99,21 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
   }
 
   private NextFormatAttempt withinBudget(NextFormatAttempt next, int formatAttemptCount) {
-    if (formatAttemptCount >= maximumFormatAttempts) {
-      return new NextFormatAttempt.Fail(new PlaybackSessionFailure.AttemptsExhausted());
+    var exhausted = exhaustedBy(formatAttemptCount);
+    if (exhausted.isPresent()) {
+      return new NextFormatAttempt.Fail(exhausted.get());
     }
 
     return next;
+  }
+
+  // The failure that ends playback when a recovery that spends one format attempt would run over
+  // the budget.
+  Optional<PlaybackSessionFailure> exhaustedBy(int formatAttemptCount) {
+    if (formatAttemptCount >= maximumFormatAttempts) {
+      return Optional.of(new PlaybackSessionFailure.AttemptsExhausted());
+    }
+
+    return Optional.empty();
   }
 }

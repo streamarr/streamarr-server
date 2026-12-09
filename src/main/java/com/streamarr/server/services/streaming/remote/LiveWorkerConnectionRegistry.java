@@ -21,6 +21,7 @@ import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
+import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -31,6 +32,7 @@ import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEv
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.transcode.v1.AudioFeature;
+import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -52,6 +54,7 @@ import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
 import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
+import com.streamarr.transcode.v1.SourceStreamWithoutSamples;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
@@ -63,6 +66,7 @@ import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
+import com.streamarr.transcode.v1.VideoMode;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
@@ -874,6 +878,17 @@ final class LiveWorkerConnectionRegistry {
     if (WorkerConnection.isCopyDolbyVisionConversionFailure(job, failed)) {
       eventPublisher.publishEvent(
           new DolbyVisionConversionFailedEvent(streamSessionId, jobAttemptId, variantLabel));
+      return;
+    }
+
+    if (failed.getFailure() == JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES) {
+      eventPublisher.publishEvent(
+          CopiedStreamsWithoutSamplesEvent.builder()
+              .streamSessionId(streamSessionId)
+              .jobAttemptId(jobAttemptId)
+              .variantLabel(variantLabel)
+              .streamIndexes(WorkerConnection.copiedStreamsWithoutSamples(job, failed))
+              .build());
       return;
     }
 
@@ -1828,16 +1843,71 @@ final class LiveWorkerConnectionRegistry {
         case JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED -> segmentCapFailure(job);
         case JOB_ATTEMPT_FAILURE_FIRST_SEGMENT_OPENED_LATE ->
             Optional.of(TranscodeFailure.FIRST_SEGMENT_OPENED_LATE);
+        case JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES ->
+            streamsWithoutSamplesFailure(job, failed);
         case JOB_ATTEMPT_FAILURE_UNSPECIFIED,
             JOB_ATTEMPT_FAILURE_SOURCE_UNAVAILABLE,
             JOB_ATTEMPT_FAILURE_STARTUP_FAILED,
             JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED,
-            JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES,
             JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED,
             JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED,
             UNRECOGNIZED ->
             Optional.empty();
       };
+    }
+
+    // A replacement attempt copies the same packets, so a copied stream without samples fails it
+    // the same way; a stream the job encodes is padded, which a replacement attempt can do (ADR
+    // 0094).
+    private static Optional<TranscodeFailure> streamsWithoutSamplesFailure(
+        VariantJob job, JobAttemptFailed failed) {
+      if (copiedStreamsWithoutSamples(job, failed).isEmpty()) {
+        return Optional.empty();
+      }
+
+      return Optional.of(TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
+    }
+
+    // The named streams that the job copies: its copied video, its copied multiplexed audio, and
+    // the copied audio renditions. An entry without a stream index names nothing.
+    static Set<Integer> copiedStreamsWithoutSamples(VariantJob job, JobAttemptFailed failed) {
+      var decision = job.getDecision();
+      return failed.getStreamsWithoutSamplesList().stream()
+          .filter(SourceStreamWithoutSamples::hasStreamIndex)
+          .map(SourceStreamWithoutSamples::getStreamIndex)
+          .filter(index -> isCopiedStream(decision, index))
+          .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static boolean isCopiedStream(TranscodeDecision decision, int streamIndex) {
+      return copiesVideoStream(decision, streamIndex)
+          || copiesMultiplexedAudio(decision, streamIndex)
+          || copiesAudioRendition(decision, streamIndex);
+    }
+
+    private static boolean copiesVideoStream(TranscodeDecision decision, int streamIndex) {
+      return decision.hasVideo()
+          && decision.getVideo().getMode() == VideoMode.VIDEO_MODE_COPY
+          && decision.getVideo().hasStreamIndex()
+          && decision.getVideo().getStreamIndex() == streamIndex;
+    }
+
+    private static boolean copiesMultiplexedAudio(TranscodeDecision decision, int streamIndex) {
+      return decision.hasAudio()
+          && decision.getAudio().getMode() == AudioMode.AUDIO_MODE_COPY
+          && decision.getAudio().hasStreamIndex()
+          && decision.getAudio().getStreamIndex() == streamIndex;
+    }
+
+    private static boolean copiesAudioRendition(TranscodeDecision decision, int streamIndex) {
+      if (!decision.hasAudioRenditions()) {
+        return false;
+      }
+
+      return Optional.ofNullable(
+              decision.getAudioRenditions().getRenditionsByStreamIndexMap().get(streamIndex))
+          .map(rendition -> rendition.getDecision().getMode() == AudioMode.AUDIO_MODE_COPY)
+          .orElse(false);
     }
 
     // Only a stream session that copies the video cuts keyframe-merged segments. An encode runs on
