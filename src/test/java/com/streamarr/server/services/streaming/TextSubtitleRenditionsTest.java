@@ -354,9 +354,10 @@ class TextSubtitleRenditionsTest {
     var file = probedFileWith(subtitle("eng"));
     storeExtraction(file, extracted(0));
     var source = new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents));
+    var mediaFileId = file.getId();
     var probeWithoutTheStream = defaultProbeBuilder().sourceSnapshot(Optional.of(SNAPSHOT)).build();
 
-    assertThatThrownBy(() -> source.subtitlesOf(file.getId(), probeWithoutTheStream))
+    assertThatThrownBy(() -> source.subtitlesOf(mediaFileId, probeWithoutTheStream))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("stream 2");
   }

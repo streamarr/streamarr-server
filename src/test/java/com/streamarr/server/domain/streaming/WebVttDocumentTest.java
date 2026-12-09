@@ -723,8 +723,9 @@ class WebVttDocumentTest {
   @DisplayName("Should reject a text when it does not open with the WebVTT signature")
   void shouldRejectATextWhenItDoesNotOpenWithTheWebVttSignature(String text) {
     var document = documentOf(text);
+    var firstSegment = interval(0, 3_000);
 
-    assertThatThrownBy(() -> document.segment(interval(0, 3_000)))
+    assertThatThrownBy(() -> document.segment(firstSegment))
         .isInstanceOf(NotAWebVttDocumentException.class);
   }
 
