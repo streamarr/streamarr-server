@@ -833,7 +833,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     row.setBitrate(stream.bitrate().isPresent() ? stream.bitrate().getAsLong() : null);
     row.setLanguage(stream.language().orElse(null));
     row.setIsDefault(stream.isDefault());
-    row.setIsForced(stream.isForced());
+    row.setIsForced(stream.forcedDisposition());
     StreamPlaybackFactsRow.set(row, stream);
     return row;
   }

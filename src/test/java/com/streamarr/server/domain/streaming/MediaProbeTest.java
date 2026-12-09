@@ -39,7 +39,8 @@ class MediaProbeTest {
   @DisplayName(
       "Should find a forced image subtitle when its language matches the first audio track")
   void shouldFindAForcedImageSubtitleWhenItsLanguageMatchesTheFirstAudioTrack(String codec) {
-    var probe = probe(audio("eng"), audio("fra"), subtitle(codec, "eng").isForced(true).build());
+    var probe =
+        probe(audio("eng"), audio("fra"), subtitle(codec, "eng").forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
@@ -51,7 +52,7 @@ class MediaProbeTest {
         probe(
             audio("eng"),
             audio("fra"),
-            subtitle("hdmv_pgs_subtitle", "fra").isForced(true).build());
+            subtitle("hdmv_pgs_subtitle", "fra").forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
@@ -59,7 +60,8 @@ class MediaProbeTest {
   @Test
   @DisplayName("Should match the languages without regard to case")
   void shouldMatchTheLanguagesWithoutRegardToCase() {
-    var probe = probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "ENG").isForced(true).build());
+    var probe =
+        probe(audio("eng"), subtitle("hdmv_pgs_subtitle", "ENG").forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
@@ -86,7 +88,7 @@ class MediaProbeTest {
         probe(
             audio("eng"),
             audio(audioLanguage),
-            subtitle("hdmv_pgs_subtitle", subtitleLanguage).isForced(true).build());
+            subtitle("hdmv_pgs_subtitle", subtitleLanguage).forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isNotEmpty();
   }
@@ -99,7 +101,8 @@ class MediaProbeTest {
           + " no language")
   void shouldFindNoForcedSubtitleWhenTheAudioAndTheForcedTrackShareATagThatNamesNoLanguage(
       String tag) {
-    var probe = probe(audio(tag), subtitle("hdmv_pgs_subtitle", tag).isForced(true).build());
+    var probe =
+        probe(audio(tag), subtitle("hdmv_pgs_subtitle", tag).forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
     assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).isEmpty();
@@ -108,7 +111,8 @@ class MediaProbeTest {
   @Test
   @DisplayName("Should find no forced subtitle when two unknown two-letter codes differ")
   void shouldFindNoForcedSubtitleWhenTwoUnknownTwoLetterCodesDiffer() {
-    var probe = probe(audio("qq"), subtitle("hdmv_pgs_subtitle", "qz").isForced(true).build());
+    var probe =
+        probe(audio("qq"), subtitle("hdmv_pgs_subtitle", "qz").forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
@@ -120,7 +124,7 @@ class MediaProbeTest {
         probe(
             audio("eng"),
             audio("fra"),
-            subtitle("hdmv_pgs_subtitle", "deu").isForced(true).build());
+            subtitle("hdmv_pgs_subtitle", "deu").forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
@@ -136,7 +140,7 @@ class MediaProbeTest {
   @Test
   @DisplayName("Should find no forced subtitle when the forced track in the language is text")
   void shouldFindNoForcedSubtitleWhenTheForcedTrackInTheLanguageIsText() {
-    var probe = probe(audio("eng"), subtitle("subrip", "eng").isForced(true).build());
+    var probe = probe(audio("eng"), subtitle("subrip", "eng").forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
@@ -147,7 +151,7 @@ class MediaProbeTest {
     var probe =
         probe(
             audioStreamBuilder("aac").build(),
-            subtitle("hdmv_pgs_subtitle", "eng").isForced(true).build());
+            subtitle("hdmv_pgs_subtitle", "eng").forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitlesInAnAudioLanguage()).isEmpty();
   }
@@ -157,8 +161,8 @@ class MediaProbeTest {
       "Should find the forced image track in the session audio's language when the session plays"
           + " a later audio track")
   void shouldFindTheForcedImageTrackInTheSessionAudiosLanguageWhenTheSessionPlaysALaterTrack() {
-    var english = subtitle("hdmv_pgs_subtitle", "eng").index(3).isForced(true).build();
-    var french = subtitle("hdmv_pgs_subtitle", "fra").index(4).isForced(true).build();
+    var english = subtitle("hdmv_pgs_subtitle", "eng").index(3).forcedDisposition(true).build();
+    var french = subtitle("hdmv_pgs_subtitle", "fra").index(4).forcedDisposition(true).build();
     var probe =
         probe(audioIn("eng").index(1).build(), audioIn("fra").index(2).build(), english, french);
 
@@ -172,8 +176,8 @@ class MediaProbeTest {
       "Should find the first forced image track in stream order when two are in the session"
           + " audio's language")
   void shouldFindTheFirstForcedImageTrackInStreamOrderWhenTwoAreInTheSessionAudiosLanguage() {
-    var vobSub = subtitle("dvd_subtitle", "fre").index(4).isForced(true).build();
-    var pgs = subtitle("hdmv_pgs_subtitle", "fr").index(2).isForced(true).build();
+    var vobSub = subtitle("dvd_subtitle", "fre").index(4).forcedDisposition(true).build();
+    var pgs = subtitle("hdmv_pgs_subtitle", "fr").index(2).forcedDisposition(true).build();
     var probe = probe(audioIn("fra").index(1).build(), vobSub, pgs);
 
     assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).contains(pgs);
@@ -187,9 +191,9 @@ class MediaProbeTest {
     var probe =
         probe(
             audioIn("eng").index(1).build(),
-            subtitle("subrip", "eng").index(2).isForced(true).build(),
+            subtitle("subrip", "eng").index(2).forcedDisposition(true).build(),
             subtitle("hdmv_pgs_subtitle", "eng").index(3).build(),
-            subtitle("hdmv_pgs_subtitle", "fra").index(4).isForced(true).build());
+            subtitle("hdmv_pgs_subtitle", "fra").index(4).forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).isEmpty();
   }
@@ -200,7 +204,7 @@ class MediaProbeTest {
     var probe =
         probe(
             audioStreamBuilder("aac").index(1).build(),
-            subtitle("hdmv_pgs_subtitle", "eng").index(2).isForced(true).build());
+            subtitle("hdmv_pgs_subtitle", "eng").index(2).forcedDisposition(true).build());
 
     assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).isEmpty();
   }
@@ -215,9 +219,9 @@ class MediaProbeTest {
     var probe =
         probe(
             audioIn("eng").index(1).build(),
-            subtitle("subrip", language).index(2).isForced(true).build(),
+            subtitle("subrip", language).index(2).forcedDisposition(true).build(),
             subtitle("subrip", "eng").index(3).build(),
-            subtitle("hdmv_pgs_subtitle", "eng").index(4).isForced(true).build());
+            subtitle("hdmv_pgs_subtitle", "eng").index(4).forcedDisposition(true).build());
 
     assertThat(probe.hasForcedTextSubtitleInTheSessionAudioLanguage()).isEqualTo(found);
   }
@@ -230,7 +234,8 @@ class MediaProbeTest {
   void shouldNameTheSubtitleTrackAtEachPositionInStreamOrderWhenADefaultForcedTrackIsFirst() {
     var text = subtitle("subrip", "eng").index(2).build();
     var pgs = subtitle("hdmv_pgs_subtitle", "eng").index(4).build();
-    var vobSub = subtitle("dvd_subtitle", "fra").index(5).isDefault(true).isForced(true).build();
+    var vobSub =
+        subtitle("dvd_subtitle", "fra").index(5).isDefault(true).forcedDisposition(true).build();
     var probe = probe(vobSub, audioStreamBuilder("aac").index(3).build(), pgs, text);
 
     assertThat(Stream.of(0, 1, 2).map(probe::subtitleTrackAt).flatMap(Optional::stream).toList())

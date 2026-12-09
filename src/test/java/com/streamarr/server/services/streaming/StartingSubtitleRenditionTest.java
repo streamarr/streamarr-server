@@ -186,7 +186,8 @@ class StartingSubtitleRenditionTest {
             always(Language.IT),
             Stream.of(englishRendition().forced(true).isDefault(true).build(), full),
             directPlayableFileWith(
-                subtitleStream("eng").isForced(true).isDefault(true), subtitleStream("eng")));
+                subtitleStream("eng").forcedDisposition(true).isDefault(true),
+                subtitleStream("eng")));
 
     assertThat(session.getStartingSubtitleRendition()).contains(full);
   }

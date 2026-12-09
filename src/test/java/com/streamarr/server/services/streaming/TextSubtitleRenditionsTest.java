@@ -174,7 +174,7 @@ class TextSubtitleRenditionsTest {
     return Stream.of(
         attributeCase(
             "a forced track",
-            subtitle("eng").isForced(true),
+            subtitle("eng").forcedDisposition(true),
             attributes(
                 entry("NAME", "\"English Forced\""),
                 entry("LANGUAGE", "\"en\""),

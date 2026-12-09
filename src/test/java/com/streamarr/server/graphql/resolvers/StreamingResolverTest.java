@@ -1665,7 +1665,7 @@ class StreamingResolverTest {
                     audioStreamBuilder("aac").index(2).language(Optional.of("fra")).build(),
                     subtitleStream("hdmv_pgs_subtitle")
                         .language(Optional.of("fra"))
-                        .isForced(true)
+                        .forcedDisposition(true)
                         .index(3)
                         .build()))
             .build();
@@ -3599,7 +3599,7 @@ class StreamingResolverTest {
                     subtitleStream("subrip").index(2).build(),
                     subtitleStream("hdmv_pgs_subtitle")
                         .language(Optional.of("eng"))
-                        .isForced(true)
+                        .forcedDisposition(true)
                         .index(3)
                         .build(),
                     subtitleStream("dvd_subtitle")

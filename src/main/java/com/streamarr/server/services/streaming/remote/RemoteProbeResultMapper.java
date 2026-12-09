@@ -233,7 +233,7 @@ final class RemoteProbeResultMapper {
                     ? OptionalDouble.of(stream.getFramerate())
                     : OptionalDouble.empty())
             .isDefault(stream.getIsDefault())
-            .isForced(stream.getIsForced());
+            .forcedDisposition(stream.getIsForced());
     var reportsFrameFacts = reportsFrameFacts(probeVersion);
     if (reportsPlaybackFacts(probeVersion)) {
       playbackFactsMapper.addStreamFacts(builder, stream, probeVersion);
