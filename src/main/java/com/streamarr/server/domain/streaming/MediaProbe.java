@@ -54,10 +54,6 @@ public record MediaProbe(
    */
   static final Duration LEAST_HEADER_OVERSTATEMENT = Duration.ofSeconds(1);
 
-  // ffprobe's names for PGS, VobSub and DVB subtitles.
-  private static final Set<String> IMAGE_SUBTITLE_CODECS =
-      Set.of("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle");
-
   // The smallest high-definition picture is 1280 wide, and the largest standard-definition
   // picture is 576 high.
   private static final int HIGH_DEFINITION_WIDTH = 1280;
@@ -251,7 +247,7 @@ public record MediaProbe(
             .collect(Collectors.toSet());
     return subtitleStreams().stream()
         .filter(StreamInfo::isForced)
-        .filter(stream -> stream.codec().filter(IMAGE_SUBTITLE_CODECS::contains).isPresent())
+        .filter(stream -> stream.codec().flatMap(ImageSubtitleFormat::ofProbedCodec).isPresent())
         .flatMap(stream -> stream.language().stream())
         .anyMatch(language -> languages.contains(LanguageCodes.canonical(language)));
   }
