@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
@@ -571,17 +572,33 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, PendingReplacement pending) {
     var outcome =
         abandoningTheReplacementIfItThrows(
-            playback,
-            pending,
-            () -> streamingService.createSession(replacementCommand(playback, pending).build()));
+            playback, pending, () -> createReplacement(playback, pending));
     return switch (outcome) {
       case Outcome.Accepted(var session) -> completeReplacement(playback, session);
-      case Outcome.Rejected(var rejections) ->
+      case Outcome.Rejected(var failures) ->
           afterFailedReplacement(
-              playback,
-              abandonReplacement(playback, pending.streamId()),
-              new ReplacementFailure.StreamSessionRefused(rejections.getFirst()));
+              playback, abandonReplacement(playback, pending.streamId()), failures.getFirst());
     };
+  }
+
+  // A transcode that cannot start fails the replacement alone, so the switch's outcome names it.
+  private Outcome<StreamSession, ReplacementFailure> createReplacement(
+      PlaybackSession playback, PendingReplacement pending) {
+    try {
+      return streamingService
+          .createSession(replacementCommand(playback, pending).build())
+          .fold(
+              Outcome::accepted,
+              rejections ->
+                  Outcome.rejected(
+                      new ReplacementFailure.StreamSessionRefused(rejections.getFirst())));
+    } catch (TranscodeException failure) {
+      log.warn(
+          "The stream session of a track switch failed to start for playback session {}",
+          playback.id,
+          failure);
+      return Outcome.rejected(new ReplacementFailure.StreamSessionFailed());
+    }
   }
 
   private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder replacementCommand(
