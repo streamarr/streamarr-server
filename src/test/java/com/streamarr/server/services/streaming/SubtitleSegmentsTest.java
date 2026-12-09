@@ -5,12 +5,10 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSe
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
-import com.streamarr.server.domain.streaming.WebVttDocument;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -102,17 +100,15 @@ class SubtitleSegmentsTest {
             .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
             .build();
     writeDocument(session, attemptId, DOCUMENT);
-    var intervals = segmentCase.intervals();
+    var cueTexts = segmentCase.cueTexts();
 
     assertThat(extinfSeconds(session))
         .usingElementComparator(BigDecimal::compareTo)
-        .containsExactlyElementsOf(lengthsOf(intervals));
+        .containsExactlyElementsOf(segmentCase.lengths());
     assertThat(
-            IntStream.range(0, intervals.size()).mapToObj(i -> segments.segment(session, TRACK, i)))
-        .containsExactlyElementsOf(
-            intervals.stream()
-                .map(interval -> Optional.of(WebVttDocument.parse(DOCUMENT).segment(interval)))
-                .toList());
+            IntStream.range(0, cueTexts.size())
+                .mapToObj(i -> cueTextsOf(segments.segment(session, TRACK, i).orElseThrow())))
+        .containsExactlyElementsOf(cueTexts);
   }
 
   // A copy's segments open at its keyframes at 0, 7 and 13 s; an encode cuts the 6 s grid, and
@@ -123,14 +119,46 @@ class SubtitleSegmentsTest {
             "a copy whose keyframes stray from the grid",
             SegmentCase.builder()
                 .session(copyOfUnevenKeyframes())
-                .intervals(intervals(0, 7, 13, 20))),
+                .lengths(seconds(7, 6, 7))
+                .cueTexts(
+                    List.of(
+                        List.of("Inside the first segment", "Across 7 s"),
+                        List.of("Across 7 s", "Across 13 s"),
+                        List.of("Across 13 s", "Across 18 s")))),
         segmentCase(
             "an encoded ladder",
             SegmentCase.builder()
                 .session(
                     defaultLadderSessionBuilder()
                         .mediaProbe(defaultProbeBuilder().duration(MEDIA_DURATION).build()))
-                .intervals(intervals(0, 6, 12, 18, 20))));
+                .lengths(seconds(6, 6, 6, 2))
+                .cueTexts(
+                    List.of(
+                        List.of("Inside the first segment"),
+                        List.of("Across 7 s"),
+                        List.of("Across 13 s", "Across 18 s"),
+                        List.of("Across 18 s")))));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep each cue's media time when a WebVTT segment maps its timestamps to the video")
+  void shouldKeepEachCuesMediaTimeWhenAWebVttSegmentMapsItsTimestampsToTheVideo() {
+    var attemptId = UUID.randomUUID();
+    var session =
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
+            .build();
+    writeDocument(session, attemptId, DOCUMENT);
+
+    var segment = segments.segment(session, TRACK, 1);
+
+    assertThat(segment)
+        .hasValueSatisfying(
+            text ->
+                assertThat(text)
+                    .startsWith("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n")
+                    .contains("00:00:06.500 --> 00:00:07.500\nAcross 7 s\n"));
   }
 
   @Test
@@ -238,19 +266,16 @@ class SubtitleSegmentsTest {
         .toList();
   }
 
-  // Consecutive intervals between these times, in seconds.
-  private static List<MediaTimeRange> intervals(int... boundaries) {
-    return IntStream.range(1, boundaries.length)
-        .mapToObj(
-            i ->
-                new MediaTimeRange(
-                    Duration.ofSeconds(boundaries[i - 1]), Duration.ofSeconds(boundaries[i])))
-        .toList();
+  private static List<BigDecimal> seconds(int... values) {
+    return IntStream.of(values).mapToObj(BigDecimal::valueOf).toList();
   }
 
-  private static List<BigDecimal> lengthsOf(List<MediaTimeRange> intervals) {
-    return intervals.stream()
-        .map(interval -> BigDecimal.valueOf(interval.end().minus(interval.start()).toSeconds()))
+  // The text of each cue in a WebVTT segment, whose cues here hold one line each.
+  private static List<String> cueTextsOf(String segment) {
+    var lines = segment.lines().toList();
+    return IntStream.range(1, lines.size())
+        .filter(i -> lines.get(i - 1).contains("-->"))
+        .mapToObj(lines::get)
         .toList();
   }
 
@@ -258,8 +283,10 @@ class SubtitleSegmentsTest {
     return Arguments.of(Named.of(name, segmentCase.build()));
   }
 
-  /** A session and the intervals of its media segments, in order. */
+  /** A session, the lengths of its media segments, and the cue texts of each WebVTT segment. */
   @Builder
   private record SegmentCase(
-      StreamSession.StreamSessionBuilder session, List<MediaTimeRange> intervals) {}
+      StreamSession.StreamSessionBuilder session,
+      List<BigDecimal> lengths,
+      List<List<String>> cueTexts) {}
 }
