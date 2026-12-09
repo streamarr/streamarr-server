@@ -113,6 +113,13 @@ public class ProducerLifecycleService {
     HARDWARE_ENCODER_FAILED
   }
 
+  /**
+   * A recovery answer with the request recovery examined under the session lock, which an audio
+   * rendition's request may resolve to the variant the player requests now, not the one it arrived
+   * with (ADR 0043).
+   */
+  public record Recovery(@NonNull RecoveryResult result, @NonNull SegmentRequest examined) {}
+
   private record VariantKey(UUID sessionId, String variantLabel) {}
 
   @Builder
@@ -230,11 +237,20 @@ public class ProducerLifecycleService {
    * variant (ADR 0019), yet still replaces a dead or stalled job attempt.
    */
   public RecoveryResult recover(SegmentRequest request) {
+    return recoverResolved(request).result();
+  }
+
+  /**
+   * {@link #recover}, which also answers the request recovery examined under the session lock: an
+   * audio rendition's request may resolve to the variant the player requests now, not the one it
+   * arrived with (ADR 0043).
+   */
+  public Recovery recoverResolved(@NonNull SegmentRequest request) {
     var reclaim = LeftVariantReclaim.allowed();
-    var result = withSessionLock(request.sessionId(), () -> doRecover(request, reclaim));
+    var recovery = withSessionLock(request.sessionId(), () -> doRecover(request, reclaim));
     var shortage = reclaim.requested();
     if (shortage.isEmpty()) {
-      return result;
+      return recovery;
     }
 
     try {
@@ -335,18 +351,21 @@ public class ProducerLifecycleService {
     seekPriority.forgetSession(sessionId);
   }
 
-  private RecoveryResult doRecover(SegmentRequest prepared, LeftVariantReclaim reclaim) {
-    var sessionId = prepared.sessionId();
-    var segmentName = prepared.segmentName();
+  // A gone session resolves to the default variant, so the lookup below still answers
+  // SESSION_GONE.
+  private Recovery doRecover(SegmentRequest prepared, LeftVariantReclaim reclaim) {
+    var request = resolvedToRequestedVariant(prepared);
+    return new Recovery(doRecoverOnResolved(request, reclaim), request);
+  }
+
+  private RecoveryResult doRecoverOnResolved(SegmentRequest request, LeftVariantReclaim reclaim) {
+    var sessionId = request.sessionId();
+    var segmentName = request.segmentName();
     var session = runtimeRegistry.findById(sessionId).orElse(null);
     if (session == null) {
       return RecoveryResult.SESSION_GONE;
     }
 
-    // An audio rendition's request resolves the variant the player requests now under this lock:
-    // the player may have switched since the request's last resolution, and recovery must look at
-    // the requested variant's job attempt, not at a variant the switch stopped (ADR 0043).
-    var request = resolvedToRequestedVariant(prepared);
     var variantLabel = request.variantLabel();
 
     // A held request is the viewer's access: a long merged segment must not let the reaper
@@ -956,15 +975,6 @@ public class ProducerLifecycleService {
                 .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
                 .arrival(requestArrivals.incrementAndGet())
                 .build());
-  }
-
-  /**
-   * Answers an audio rendition's held request for the variant the player requests now: the player
-   * may have switched variants while it waited, and the requested variant's job attempt writes
-   * every rendition (ADR 0043).
-   */
-  public SegmentRequest resolveAudioRenditionRequest(@NonNull SegmentRequest request) {
-    return withSessionLock(request.sessionId(), () -> resolvedToRequestedVariant(request));
   }
 
   // An audio rendition's request belongs to the variant the player requests now, keeping its

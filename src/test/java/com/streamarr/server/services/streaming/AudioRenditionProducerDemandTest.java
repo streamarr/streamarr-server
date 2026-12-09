@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.AfterEach;
@@ -167,6 +168,47 @@ class AudioRenditionProducerDemandTest {
     assertThat(lastHoldBack()).doesNotContainKey(attemptId);
   }
 
+  // Segments 2 to 12 lead the viewer, at 1080p's segment 1, by 66 s. The switch cannot stop 480p,
+  // so nothing wakes the audio request while it looks: its own look must move its demand.
+  @Test
+  @DisplayName(
+      "Should release the hold-back of the variant that the player switched to when an audio"
+          + " rendition's request looks while the player switches and the switch leaves the earlier"
+          + " variant running")
+  void shouldReleaseTheSwitchedToVariantsHoldBackWhenAnAudioRequestLooksWhileThePlayerSwitches() {
+    var sessionId = startedRenditionsLadderSession();
+    deliveredVideo(sessionId, FIRST_LISTED_VARIANT, 0);
+    startedByItsInitializationSegment(sessionId, SWITCHED_VARIANT);
+    uploadVideoThrough(sessionId, SWITCHED_VARIANT, 12);
+    assertThat(starts(sessionId)).containsExactly("480p@0", "1080p@1");
+    segmentStore.holdReads(Set.of("audio/2/segment13.m4s"));
+    var audio = inFlight(audio(sessionId, "segment13.m4s"));
+    segmentStore.awaitHeldReaders(1);
+    transcodeExecutor.failOnStopVariant(sessionId);
+    var switchedAttempt = attemptOf(sessionId, SWITCHED_VARIANT);
+    deliveredStoredVideo(sessionId, SWITCHED_VARIANT, 1);
+    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(lastHoldBack()).containsKey(switchedAttempt);
+
+    segmentStore.releaseReads(1);
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(audio::isAwaitingALatchWithDeadline);
+
+    assertThat(lastHoldBack()).doesNotContainKey(switchedAttempt);
+  }
+
+  // An initialization segment's request starts its variant on demand; the player still requests
+  // the variant whose media segments it fetched last.
+  private void startedByItsInitializationSegment(UUID sessionId, String variantLabel) {
+    var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
+    segmentStore.addSegment(sessionId, initialization, new byte[] {1});
+
+    assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
   @Test
   @DisplayName(
       "Should name no job attempt that an audio rendition's request waits on when another stream"
@@ -275,13 +317,21 @@ class AudioRenditionProducerDemandTest {
 
   private void deliveredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     uploadVideo(sessionId, variantLabel, segmentIndex);
+    deliveredStoredVideo(sessionId, variantLabel, segmentIndex);
+  }
+
+  private void deliveredStoredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     assertThat(coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex)))
         .isInstanceOf(SegmentDelivery.Ready.class);
   }
 
   private void uploadVideoThrough(UUID sessionId, int lastSegmentIndex) {
+    uploadVideoThrough(sessionId, FIRST_LISTED_VARIANT, lastSegmentIndex);
+  }
+
+  private void uploadVideoThrough(UUID sessionId, String variantLabel, int lastSegmentIndex) {
     for (var index = 1; index <= lastSegmentIndex; index++) {
-      uploadVideo(sessionId, FIRST_LISTED_VARIANT, index);
+      uploadVideo(sessionId, variantLabel, index);
     }
   }
 

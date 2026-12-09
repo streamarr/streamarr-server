@@ -12,12 +12,14 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fakes.AdvanceableSystemClock;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,6 +54,7 @@ class AudioRenditionDeliveryTest {
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
 
@@ -71,6 +74,7 @@ class AudioRenditionDeliveryTest {
             .runtimeRegistry(runtimeRegistry)
             .clock(new AdvanceableSystemClock())
             .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .eventPublisher(events)
             .build();
     lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
@@ -539,6 +543,98 @@ class AudioRenditionDeliveryTest {
       assertThat(answer(audio)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(starts(sessionId)).containsExactly("480p@0", "480p@101", "480p@100", "480p@101");
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should replace a dead job attempt once, from an older held audio rendition's missing"
+          + " segment, when a held video request recovers it before that audio request looks")
+  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhenVideoRecoversItFirst()
+      throws Exception {
+    var sessionId = startedRenditionsSession();
+    var audio = audioBehindStoredVideo(sessionId);
+    var next = heldVideo(sessionId, FIRST_LISTED_VARIANT, 102);
+    segmentStore.holdReads(Set.of("audio/2/segment101.m4s"));
+    var started = transcodeExecutor.getStartedRequests().size();
+
+    transcodeExecutor.markDead(sessionId, FIRST_LISTED_VARIANT);
+    transcodeExecutor.awaitStartedRequestCount(started + 1);
+    lookedAfterTheReplacement(sessionId);
+    uploadVideo(sessionId, FIRST_LISTED_VARIANT, 102);
+    uploadRendition(sessionId, OTHER_TRACK, "segment101.m4s");
+
+    assertThat(answer(next)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(answer(audio)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).containsExactly("480p@0", "480p@101", "480p@100", "480p@101");
+  }
+
+  @Test
+  @DisplayName(
+      "Should replace a dead job attempt once, from an older held audio rendition's missing"
+          + " segment, when that audio request recovers it before a held video request looks")
+  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhenAudioRecoversItFirst()
+      throws Exception {
+    var sessionId = startedRenditionsSession();
+    var audio = audioBehindStoredVideo(sessionId);
+    var next = heldVideo(sessionId, FIRST_LISTED_VARIANT, 102);
+    segmentStore.holdReads(Set.of("480p/segment102.m4s"));
+    var started = transcodeExecutor.getStartedRequests().size();
+
+    transcodeExecutor.markDead(sessionId, FIRST_LISTED_VARIANT);
+    transcodeExecutor.awaitStartedRequestCount(started + 1);
+    lookedAfterTheReplacement(sessionId);
+    uploadVideo(sessionId, FIRST_LISTED_VARIANT, 102);
+    uploadRendition(sessionId, OTHER_TRACK, "segment101.m4s");
+
+    assertThat(answer(next)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(answer(audio)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).containsExactly("480p@0", "480p@101", "480p@100", "480p@101");
+  }
+
+  private void lookedAfterTheReplacement(UUID sessionId) {
+    segmentStore.awaitHeldReaders(1);
+    var looks = transcodeExecutor.livenessChecks(sessionId, FIRST_LISTED_VARIANT);
+    segmentStore.releaseReads(1);
+    transcodeExecutor.awaitLivenessCheckCount(sessionId, FIRST_LISTED_VARIANT, looks + 1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should continue the variant that the player switched to on the software encoder when an"
+          + " audio rendition's request finds that variant's hardware encoder failed while the"
+          + " request looked")
+  void shouldContinueTheSwitchedToVariantInSoftwareWhenAnAudioRequestFindsItsHardwareEncoderFailed()
+      throws Exception {
+    var sessionId = startedRenditionsSession();
+    startedByItsInitializationSegment(sessionId, OTHER_VARIANT);
+    uploadVideo(sessionId, OTHER_VARIANT, 0);
+    transcodeExecutor.failHardwareEncoder(sessionId, OTHER_VARIANT);
+    segmentStore.holdReads(Set.of("audio/2/segment1.m4s"));
+    var audio = audioAsync(sessionId, OTHER_TRACK, "segment1.m4s");
+    segmentStore.awaitHeldReaders(1);
+
+    assertThat(coordinator.deliver(sessionId, OTHER_VARIANT, videoName(OTHER_VARIANT, 0)))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    segmentStore.releaseReads(1);
+
+    assertThat(answer(audio)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
+        .containsExactly(
+            RequestedVariantHardwareEncoderFailedEvent.builder()
+                .streamSessionId(sessionId)
+                .variantLabel(OTHER_VARIANT)
+                .build());
+  }
+
+  // An initialization segment's request starts its variant on demand; the player still requests
+  // the variant whose media segments it fetched last.
+  private void startedByItsInitializationSegment(UUID sessionId, String variantLabel) {
+    var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
+    segmentStore.addSegment(sessionId, initialization, new byte[] {1});
+
+    assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).contains(variantLabel + "@0");
   }
 
   private CompletableFuture<SegmentDelivery> audioBehindStoredVideo(UUID sessionId)
