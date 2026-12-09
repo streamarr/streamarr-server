@@ -322,6 +322,14 @@ public class PlaybackSessionService implements AutoCloseable {
       return Outcome.rejected(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
     }
 
+    // The streaming service refuses this position too, but only once an encode has ended to make
+    // room for its replacement.
+    if (command.position().isNegative()) {
+      return Outcome.rejected(
+          new SubtitleTrackSwitchRejection.StreamSessionRefused(
+              new CreateStreamSessionRejection.StartPositionOutOfRange()));
+    }
+
     var playback = accessible.get();
     return switch (locked(playback, () -> reserveSubtitleTrackSwitch(playback, command))) {
       case SubtitleTrackSwitch.Unchanged() -> subtitleTrackSwitchOutcome(currentSnapshot(playback));
