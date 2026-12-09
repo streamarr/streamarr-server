@@ -28,7 +28,8 @@ public record TranscodeDecision(
     @NonNull Optional<DynamicRangeChoice> dynamicRangeChoice,
     boolean softwareEncoder,
     @NonNull EncodeFormat videoEncodeFormat,
-    @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix) {
+    @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix,
+    @NonNull SessionAudioDelivery audioDelivery) {
 
   public TranscodeDecision {
     var copiesVideo = transcodeMode != null && transcodeMode.copiesVideo();
@@ -166,5 +167,6 @@ public record TranscodeDecision(
     private Optional<DynamicRangeChoice> dynamicRangeChoice = Optional.empty();
     private EncodeFormat videoEncodeFormat = EncodeFormat.SDR_8_BIT;
     private Optional<AssumedSourceMatrix> assumedSourceMatrix = Optional.empty();
+    private SessionAudioDelivery audioDelivery = new SessionAudioDelivery.Multiplexed();
   }
 }

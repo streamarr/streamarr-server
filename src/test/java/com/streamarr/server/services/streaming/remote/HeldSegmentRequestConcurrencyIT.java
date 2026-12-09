@@ -552,6 +552,11 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
+    public boolean deliversAudioRenditions() {
+      return delegate.deliversAudioRenditions();
+    }
+
+    @Override
     public List<WorkerVerifiedEncoder> encodableVideoEncoders() {
       return delegate.encodableVideoEncoders();
     }

@@ -2,6 +2,7 @@ package com.streamarr.server.domain.streaming;
 
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.domain.media.LearnedStreamEnd;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -818,6 +819,22 @@ class MediaProbeTest {
       shouldFindThatTheSessionsAudioEndsEarlyOnlyWhenTheMediaAndAnotherStreamEndAtLeastOneMarginAfterIt(
           MediaProbe probe, boolean endsEarly) {
     assertThat(probe.sessionAudioEndsEarly(ONE_SEGMENT)).isEqualTo(endsEarly);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to find whether an audio track ends early when the track or the margin is"
+          + " missing")
+  void shouldRefuseToFindWhetherAnAudioTrackEndsEarlyWhenTheTrackOrTheMarginIsMissing() {
+    var track = audio(1);
+    var probe = probeLasting(Duration.ofSeconds(16), video(), track);
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> probe.audioTrackEndsEarly(null, ONE_SEGMENT))
+        .withMessageContaining("track");
+    assertThatNullPointerException()
+        .isThrownBy(() -> probe.audioTrackEndsEarly(track, null))
+        .withMessageContaining("margin");
   }
 
   static Stream<Arguments> sessionAudioEnds() {

@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StartTimeCorrections;
 import com.streamarr.server.domain.streaming.StreamCopySegments;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -183,6 +184,7 @@ public class TranscodeDecisionService {
 
     var mode = resolveTranscodeMode(videoCopyable, audioDecision, subtitleDecision);
     var copyPlan = copy.filter(_ -> mode.copiesVideo()).map(VideoCopyChoice.Copied::plan);
+    var audioDelivery = planAudioDelivery(request, audioDecision, mode);
 
     return Optional.of(
         TranscodeDecision.builder()
@@ -211,6 +213,42 @@ public class TranscodeDecisionService {
                 encodeCodecProfile.isPresent() && request.softwareEncodeCodecFamily().isPresent())
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
+            .audioDelivery(audioDelivery)
+            .build());
+  }
+
+  /**
+   * The decision after the audio step of ADR 0050, with its audio renditions planned again from the
+   * stepped audio per ADR 0043. The decision is unchanged when the step leaves its audio as it is.
+   */
+  public TranscodeDecision withAudioStep(
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull TranscodeDecision decision,
+      @NonNull AudioDecision audio) {
+    if (audio.equals(decision.audioDecision())) {
+      return decision;
+    }
+
+    var stepped = decision.withAudioDecision(audio);
+    return stepped.toBuilder()
+        .audioDelivery(planAudioDelivery(request, stepped.audioDecision(), stepped.transcodeMode()))
+        .build();
+  }
+
+  private SessionAudioDelivery planAudioDelivery(
+      TranscodeDecisionRequest request, AudioDecision audio, TranscodeMode mode) {
+    var source = request.source();
+    var declaration = request.capabilityDeclaration();
+    return AudioRenditionPlanner.plan(
+        AudioRenditionPlanner.AudioRenditionPlan.builder()
+            .source(source)
+            .capabilityDeclaration(declaration)
+            .audioDecision(audio)
+            .transcodeMode(mode)
+            .segment(properties.targetSegmentDuration())
+            .trackAudioDecision(
+                track -> decideAudio(source.withSessionAudioStream(track), declaration).decision())
+            .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
             .build());
   }
 

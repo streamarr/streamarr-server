@@ -10,15 +10,25 @@ import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.KeyframeKnowledge;
+import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
+import com.streamarr.server.domain.streaming.KeyframePosition;
+import com.streamarr.server.domain.streaming.KeyframePositionSource;
+import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.task.KeyframePacketScanPublication;
+import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -31,20 +41,22 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * An HLS streaming service over fakes that starts stream sessions of one file whose audio tracks
- * each request lists. The file's video stream has index 0 and its audio tracks follow in the
- * request's order. Every declaration holds a stereo AAC entry, and segments last 6 seconds.
+ * An HLS streaming service over fakes that starts sessions of one file: video at index 0, then each
+ * requested audio track in order. Declarations hold a stereo AAC entry, segments last 6 s, and the
+ * header states each stream's end unless the request says a keyframe packet scan read the ends.
  */
 final class AudioSessionRig {
 
@@ -53,6 +65,8 @@ final class AudioSessionRig {
   static final TrackLayout STEREO = new TrackLayout("stereo", 2);
   static final TrackLayout SURROUND = new TrackLayout("5.1(side)", 6);
   static final TrackLayout SEVEN_ONE = new TrackLayout("7.1", 8);
+  private static final SourceFileSnapshot SNAPSHOT =
+      new SourceFileSnapshot(1_000_000, Instant.EPOCH);
 
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
@@ -105,7 +119,7 @@ final class AudioSessionRig {
                 .filepathUri("file:///media/movies/test.mkv")
                 .filename("test.mkv")
                 .status(MediaFileStatus.MATCHED)
-                .size(1_000_000L)
+                .size(SNAPSHOT.size())
                 .build());
   }
 
@@ -126,7 +140,7 @@ final class AudioSessionRig {
       streams.add(track.index(video.index() + streams.size()).build());
     }
 
-    probeResults.setDefaultOutcome(ProbeFixture.completeProbe(probe.streams(streams).build()));
+    storeProbe(probe.streams(streams).build(), request.scannedEnds());
     return accepted(
         service.createSession(
             createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
@@ -135,6 +149,65 @@ final class AudioSessionRig {
                 .videoFormatConstraint(request.videoFormatConstraint())
                 .audioTrackPosition(request.audioTrackPosition())
                 .build()));
+  }
+
+  private void storeProbe(MediaProbe probe, boolean scannedEnds) {
+    if (scannedEnds) {
+      publishWithScannedEnds(probe);
+      return;
+    }
+
+    probeResults.setDefaultOutcome(ProbeFixture.completeProbe(probe));
+  }
+
+  // The probe stored the streams with no end in their headers and asked for a keyframe packet
+  // scan, which read the keyframes, every 2 seconds, and each stream's end.
+  private void publishWithScannedEnds(MediaProbe probe) {
+    var headerless =
+        probe.streams().stream()
+            .map(stream -> stream.toBuilder().endTime(Optional.empty()).build())
+            .toList();
+    probeResults.publish(
+        ProbePublication.builder()
+            .mediaFileId(file.getId())
+            .snapshot(SNAPSHOT)
+            .probeVersion(ProbeVersion.CURRENT)
+            .outcome(
+                ProbeFixture.completeProbeBuilder(probe.toBuilder().streams(headerless).build())
+                    .keyframes(
+                        new KeyframeKnowledge.PacketScanRequired(
+                            KeyframePacketScanReason.NO_CONTAINER_INDEX))
+                    .build())
+            .build());
+    probeResults.publishKeyframePacketScan(
+        KeyframePacketScanPublication.builder()
+            .mediaFileId(file.getId())
+            .snapshot(SNAPSHOT)
+            .probeVersion(ProbeVersion.CURRENT)
+            .keyframes(scannedKeyframesUpTo(probe.videoEndTime().orElse(probe.duration())))
+            .streamEnds(
+                probe.streams().stream()
+                    .flatMap(
+                        stream ->
+                            stream.endTime().stream()
+                                .map(end -> new SourceStreamEnd(stream.index(), end)))
+                    .toList())
+            .build());
+  }
+
+  private static KeyframeKnowledge scannedKeyframesUpTo(Duration videoEnd) {
+    var positions =
+        LongStream.iterate(0, time -> time < videoEnd.toMillis(), time -> time + 2_000)
+            .mapToObj(time -> new KeyframePosition(time, time))
+            .toList();
+    return new KeyframeKnowledge.Known(
+        KeyframePositions.builder()
+            .streamIndex(0)
+            .timeBaseNumerator(1)
+            .timeBaseDenominator(1_000)
+            .source(KeyframePositionSource.PACKET_SCAN)
+            .keyframes(positions)
+            .build());
   }
 
   static SessionRequest.SessionRequestBuilder sessionWith(StreamInfo.StreamInfoBuilder... tracks) {
@@ -178,7 +251,8 @@ final class AudioSessionRig {
       @NonNull ClientCapabilityDeclaration declaration,
       @NonNull StreamingOptions.StreamingOptionsBuilder options,
       @NonNull VideoFormatConstraint videoFormatConstraint,
-      @NonNull OptionalInt audioTrackPosition) {
+      @NonNull OptionalInt audioTrackPosition,
+      boolean scannedEnds) {
 
     // Lombok builder defaults — its generated setters assign them
     @SuppressWarnings("java:S1068")
