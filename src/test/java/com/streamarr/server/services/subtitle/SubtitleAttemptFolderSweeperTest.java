@@ -114,9 +114,9 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
-      "Should delete a superseded attempt's folder at the second sweep after the stream session"
-          + " that reads it ends")
-  void shouldDeleteASupersededAttemptsFolderAtTheSecondSweepAfterTheStreamSessionThatReadsItEnds()
+      "Should delete a superseded attempt's folder at the second sweep without a reader when its"
+          + " session has ended")
+  void shouldDeleteASupersededAttemptsFolderAtTheSecondSweepWithoutAReaderWhenItsSessionHasEnded()
       throws IOException {
     var mediaFileId = UUID.randomUUID();
     var superseded = writtenAttempt(mediaFileId, LONG_AGO);
