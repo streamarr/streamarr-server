@@ -351,9 +351,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Replaces the stream session with one for the chosen track, starting at the viewer's position
-   * and spending no format attempt (ADR 0043). With subtitles off, a stream session plays on when
-   * it already draws the forced track that the mode then shows, or none when none applies.
+   * Replaces a stream session that does not play the chosen track with one at the viewer's
+   * position, spending no format attempt (ADR 0043). One that plays it already plays on, and the
+   * choice holds for later format attempts.
    */
   Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
@@ -449,8 +449,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var track = new ChosenTrack.Subtitle(choiceOf(command), command.position());
-    if (track.choice() instanceof SubtitleTrackChoice.Off
-        && session.getBurnedInSubtitle().equals(burnedInOnceOff(session))) {
+    if (plays(session, track.choice())) {
       playback.subtitleTrackChoice = track.choice();
       return new TrackSwitch.Unchanged();
     }
@@ -490,6 +489,17 @@ public class PlaybackSessionService implements AutoCloseable {
     return SelectedSubtitle.forcedImageTrack(
             session.getMediaProbe(), session.getSubtitleModeAfterOff())
         .flatMap(BurnedInSubtitle::of);
+  }
+
+  // The player shows and hides a text rendition itself, so a choice that the stream session
+  // already plays changes only the track that later format attempts start on.
+  private static boolean plays(StreamSession session, SubtitleTrackChoice choice) {
+    return switch (choice) {
+      case SubtitleTrackChoice.Off _ ->
+          session.getBurnedInSubtitle().equals(burnedInOnceOff(session));
+      case SubtitleTrackChoice.AtPosition(var position) -> playsTrackAt(session, position);
+      case SubtitleTrackChoice.LanguagePreferences _ -> false;
+    };
   }
 
   // A format attempt that spends none (ADR 0043) and starts at the viewer's position. It keeps
@@ -969,15 +979,18 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  // An image track plays drawn into the video, and a text track as a rendition.
-  private static boolean playsTrackAt(StreamSession replacement, int trackPosition) {
-    var imageTrack = replacement.getMediaProbe().burnedInSubtitleAt(trackPosition);
+  // An image track plays drawn into the video. A text track plays as a rendition of an HLS
+  // stream session that draws no other track over it.
+  private static boolean playsTrackAt(StreamSession session, int trackPosition) {
+    var imageTrack = session.getMediaProbe().burnedInSubtitleAt(trackPosition);
     if (imageTrack.isPresent()) {
-      return imageTrack.equals(replacement.getBurnedInSubtitle());
+      return imageTrack.equals(session.getBurnedInSubtitle());
     }
 
-    return replacement.getSubtitles().renditions().stream()
-        .anyMatch(rendition -> rendition.position() == trackPosition);
+    return session.getDelivery() != StreamDelivery.DIRECT_PLAY
+        && session.getBurnedInSubtitle().isEmpty()
+        && session.getSubtitles().renditions().stream()
+            .anyMatch(rendition -> rendition.position() == trackPosition);
   }
 
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {
