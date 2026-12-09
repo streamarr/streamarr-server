@@ -187,7 +187,8 @@ final class SubtitleReportObserver
       case SUBTITLE_DOCUMENT_FORMAT_ASS ->
           Optional.of(
               new SubtitleAttemptFile.OriginalDocument(trackNumber, OriginalDocumentFormat.ASS));
-      case SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED, UNRECOGNIZED -> Optional.empty();
+      case SUBTITLE_DOCUMENT_FORMAT_PGS, SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED, UNRECOGNIZED ->
+          Optional.empty();
     };
   }
 

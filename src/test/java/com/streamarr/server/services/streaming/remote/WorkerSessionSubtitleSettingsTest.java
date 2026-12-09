@@ -19,8 +19,9 @@ class WorkerSessionSubtitleSettingsTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("limitsWithALengthLimitOfZero")
-  @DisplayName("Should refuse the limits when a document or font length limit is zero")
-  void shouldRefuseTheLimitsWhenADocumentOrFontLengthLimitIsZero(
+  @DisplayName(
+      "Should refuse the limits when a document, PGS document or font length limit is zero")
+  void shouldRefuseTheLimitsWhenADocumentPgsDocumentOrFontLengthLimitIsZero(
       SubtitleReportLimits.SubtitleReportLimitsBuilder limits) {
     assertThatIllegalArgumentException()
         .isThrownBy(limits::build)
@@ -50,12 +51,21 @@ class WorkerSessionSubtitleSettingsTest {
                 "a document limit of zero",
                 SubtitleReportLimits.builder()
                     .documentLengthLimitBytes(0)
+                    .pgsDocumentLengthLimitBytes(1)
+                    .fontLengthLimitBytes(1))),
+        arguments(
+            named(
+                "a PGS document limit of zero",
+                SubtitleReportLimits.builder()
+                    .documentLengthLimitBytes(1)
+                    .pgsDocumentLengthLimitBytes(0)
                     .fontLengthLimitBytes(1))),
         arguments(
             named(
                 "a font limit of zero",
                 SubtitleReportLimits.builder()
                     .documentLengthLimitBytes(1)
+                    .pgsDocumentLengthLimitBytes(1)
                     .fontLengthLimitBytes(0))));
   }
 }

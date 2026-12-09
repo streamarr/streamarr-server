@@ -509,6 +509,7 @@ message WorkerSessionAccepted {
   uint32 subtitle_report_data_length_limit_bytes = 11;
   uint32 subtitle_font_file_name_length_limit_bytes = 12;
   uint32 subtitle_font_media_type_length_limit_bytes = 13;
+  optional uint64 subtitle_pgs_document_length_limit_bytes = 14;
 }
 
 message StartVariantCommand {
@@ -1062,6 +1063,7 @@ enum SubtitleDocumentFormat {
   SUBTITLE_DOCUMENT_FORMAT_WEBVTT = 1;
   SUBTITLE_DOCUMENT_FORMAT_SUBRIP = 2;
   SUBTITLE_DOCUMENT_FORMAT_ASS = 3;
+  SUBTITLE_DOCUMENT_FORMAT_PGS = 4;
 }
 
 message SubtitleDocumentMetadata {

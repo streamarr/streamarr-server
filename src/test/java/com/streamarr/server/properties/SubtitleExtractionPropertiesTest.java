@@ -51,6 +51,14 @@ class SubtitleExtractionPropertiesTest {
   }
 
   @Test
+  @DisplayName("Should limit a PGS document to 256 MiB when no limit is set")
+  void shouldLimitAPgsDocumentTo256MibWhenNoLimitIsSet() {
+    var settings = SubtitleExtractionProperties.builder().build();
+
+    assertThat(settings.pgsDocumentLengthLimitBytes()).isEqualTo(256L * 1024 * 1024);
+  }
+
+  @Test
   @DisplayName("Should backfill missing extractions at startup when no setting is given")
   void shouldBackfillMissingExtractionsAtStartupWhenNoSettingIsGiven() {
     assertThat(SubtitleExtractionProperties.builder().build().backfillAtStartup()).isTrue();
@@ -81,6 +89,10 @@ class SubtitleExtractionPropertiesTest {
         arguments(
             named(
                 "a font limit of zero",
-                SubtitleExtractionProperties.builder().fontLengthLimitBytes(0L))));
+                SubtitleExtractionProperties.builder().fontLengthLimitBytes(0L))),
+        arguments(
+            named(
+                "a PGS document limit of zero",
+                SubtitleExtractionProperties.builder().pgsDocumentLengthLimitBytes(0L))));
   }
 }

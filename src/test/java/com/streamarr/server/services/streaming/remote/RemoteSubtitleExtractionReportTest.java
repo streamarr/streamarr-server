@@ -12,6 +12,7 @@ import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.fontHeader;
 import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.trackResults;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_ASS;
+import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_PGS;
 import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_SUBRIP;
 import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED;
 import static com.streamarr.transcode.v1.SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT;
@@ -95,6 +96,7 @@ class RemoteSubtitleExtractionReportTest {
   private static final Duration BOUND = Duration.ofSeconds(5);
   private static final int DOCUMENT_LENGTH_LIMIT_BYTES = 150_000;
   private static final int FONT_LENGTH_LIMIT_BYTES = 70_000;
+  private static final int PGS_DOCUMENT_LENGTH_LIMIT_BYTES = 300_000;
   // The server's limit of encoded bytes for one request of any call (ADR 0062).
   private static final int MESSAGE_LENGTH_LIMIT_BYTES = 131_072;
   // 257 characters, but 514 bytes of UTF-8: over the limit of 512 bytes.
@@ -412,6 +414,9 @@ class RemoteSubtitleExtractionReportTest {
             "a document without a format",
             call ->
                 extractEveryTrack(call.document(0, SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED, cue()))),
+        broken(
+            "a PGS document, which extraction version 1 never writes",
+            call -> extractEveryTrack(call.document(0, SUBTITLE_DOCUMENT_FORMAT_PGS, cue()))),
         broken(
             "a document over the document length limit",
             call ->
@@ -992,6 +997,7 @@ class RemoteSubtitleExtractionReportTest {
             SubtitleReportLimits.builder()
                 .documentLengthLimitBytes(DOCUMENT_LENGTH_LIMIT_BYTES)
                 .fontLengthLimitBytes(FONT_LENGTH_LIMIT_BYTES)
+                .pgsDocumentLengthLimitBytes(PGS_DOCUMENT_LENGTH_LIMIT_BYTES)
                 .build());
   }
 
