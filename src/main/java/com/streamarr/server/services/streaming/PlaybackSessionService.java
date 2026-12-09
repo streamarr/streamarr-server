@@ -366,11 +366,13 @@ public class PlaybackSessionService implements AutoCloseable {
     record StartsBeside(PendingReplacement pending) implements SubtitleTrackSwitch {}
 
     /**
-     * The replaced stream session ends, and the replacement starts as the next format attempt.
-     * After a refusal the choice of {@code earlierTrackNumber} starts again at {@code position}.
+     * The replaced stream session ends, and the replacement starts as the next format attempt. The
+     * choice of {@code earlierTrackNumber} returns when the replacement does not play the track.
      */
     record StartsAfter(
-        FormatAttemptReservation replacement, OptionalInt earlierTrackNumber, Duration position)
+        FormatAttemptReservation replacement,
+        ChosenTrack.Subtitle track,
+        OptionalInt earlierTrackNumber)
         implements SubtitleTrackSwitch {}
   }
 
@@ -394,8 +396,8 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.subtitleTrackNumber = track.number();
     return new SubtitleTrackSwitch.StartsAfter(
         reserveFormatAttemptAt(playback, session.getSessionId(), track.position()),
-        earlierTrackNumber,
-        track.position());
+        track,
+        earlierTrackNumber);
   }
 
   // A format attempt that spends none (ADR 0043) and starts at the viewer's position. It keeps
@@ -432,6 +434,10 @@ public class PlaybackSessionService implements AutoCloseable {
       return Outcome.rejected(new SubtitleTrackSwitchRejection.StreamSessionRefused(refusal.get()));
     }
 
+    if (locked(playback, () -> returnsToTheEarlierChoiceWithoutTheTrack(playback, switched))) {
+      return Outcome.rejected(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    }
+
     return subtitleTrackSwitchOutcome(currentSnapshot(playback));
   }
 
@@ -442,7 +448,24 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     playback.subtitleTrackNumber = switched.earlierTrackNumber();
-    return Optional.of(reserveFormatAttemptAt(playback, refusedId, switched.position()));
+    return Optional.of(reserveFormatAttemptAt(playback, refusedId, switched.track().position()));
+  }
+
+  // The stored extraction can change after its tracks were listed, so the new stream session may
+  // lack the track that the viewer named. The encode has ended, so that stream session plays on,
+  // and later format attempts keep the earlier subtitle choice.
+  private boolean returnsToTheEarlierChoiceWithoutTheTrack(
+      PlaybackSession playback, SubtitleTrackSwitch.StartsAfter switched) {
+    var replacementId = switched.replacement().next().map(ReservedFormatAttempt::streamId);
+    if (!owns(playback)
+        || !(playback.current instanceof PlaybackFormatAttempt.Ready(var session))
+        || !replacementId.equals(Optional.of(session.getSessionId()))
+        || serves(session, switched.track())) {
+      return false;
+    }
+
+    playback.subtitleTrackNumber = switched.earlierTrackNumber();
+    return true;
   }
 
   /**
