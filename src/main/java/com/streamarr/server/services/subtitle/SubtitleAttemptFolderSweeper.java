@@ -18,9 +18,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * The periodic sweep of subtitle attempt folders (ADR 0112). It deletes a folder only when the
- * sweep before it found the folder deletable too, so a stream session that registers between the
- * two sweeps keeps its folder.
+ * The periodic sweep of subtitle attempt folders (ADR 0112). It deletes an attempt folder only when
+ * the sweep before it found that folder deletable too, so a stream session that registers between
+ * the two sweeps keeps it. An old empty media file folder goes at the first sweep that finds it.
  */
 @Slf4j
 @Component
