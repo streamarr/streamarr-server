@@ -340,24 +340,27 @@ public class StreamingResolver {
 
   private SwitchPlaybackSubtitleTrackPayload switchSubtitleTrack(
       SwitchPlaybackSubtitleTrackInput input, UUID playbackId, UUID streamId) {
-    var position = OptionalInt.empty();
-    if (input.subtitleTrackPosition() != null) {
-      position = OptionalInt.of(input.subtitleTrackPosition());
-    }
-
     var outcome =
         subtitleTrackSwitcher.switchSubtitleTrack(
             SwitchPlaybackSubtitleTrackCommand.builder()
                 .playbackSessionId(playbackId)
                 .streamSessionId(streamId)
                 .identity(authorizationService.currentIdentity())
-                .subtitleTrackPosition(position)
+                .subtitleTrackPosition(subtitleTrackPositionOf(input.subtitleTrackPosition()))
                 .position(toPosition(input.positionSeconds()))
                 .build());
     return MutationPayloads.payload(
         outcome.map(this::toPlaybackDto),
         this::subtitleTrackSwitchError,
         SwitchPlaybackSubtitleTrackPayload::new);
+  }
+
+  private static OptionalInt subtitleTrackPositionOf(Integer position) {
+    if (position == null) {
+      return OptionalInt.empty();
+    }
+
+    return OptionalInt.of(position);
   }
 
   private MutationError subtitleTrackSwitchError(SubtitleTrackSwitchRejection rejection) {
