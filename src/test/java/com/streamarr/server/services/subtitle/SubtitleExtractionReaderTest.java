@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.SubtitleExtractionFixture.DELIVERED_
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.EMPTY_WEBVTT_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.RIGHT_TO_LEFT_SUBRIP_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.SUBTITLE_FILE_TRACK;
+import static com.streamarr.server.services.subtitle.SubtitleExtractionReader.FILE_CHECKS_METRIC;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -15,8 +16,10 @@ import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -57,6 +60,8 @@ class SubtitleExtractionReaderTest {
   private final UUID mediaFileId = UUID.randomUUID();
   private final FakeSubtitleExtractionRepository repository =
       new FakeSubtitleExtractionRepository();
+  private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private SubtitleDocumentStore store;
   private SubtitleExtractionReader reader;
 
@@ -64,9 +69,8 @@ class SubtitleExtractionReaderTest {
   void setUp() {
     store =
         new SubtitleDocumentStore(
-            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
-            new FakeServerSettingsRepository());
-    reader = new SubtitleExtractionReader(repository, store);
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)), serverSettings);
+    reader = new SubtitleExtractionReader(repository, store, meters);
     repository.storeProbeOutcome(mediaFileId, SNAPSHOT);
   }
 
@@ -151,6 +155,69 @@ class SubtitleExtractionReaderTest {
   }
 
   @Test
+  @DisplayName("Should read the stored extraction when the store cannot check a file")
+  void shouldReadTheStoredExtractionWhenTheStoreCannotCheckAFile() throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    makeTheMediaFilesFolderALinkToItself();
+
+    var current = reader.findCurrent(mediaFileId, SNAPSHOT);
+
+    assertThat(current).contains(extraction);
+  }
+
+  @Test
+  @DisplayName("Should count a failed file check when the store cannot check a file")
+  void shouldCountAFailedFileCheckWhenTheStoreCannotCheckAFile() throws IOException {
+    repository.publish(SubtitleExtractionFixture.extractedBuilder(mediaFileId).build());
+    makeTheMediaFilesFolderALinkToItself();
+
+    reader.findCurrent(mediaFileId, SNAPSHOT);
+
+    assertThat(fileChecks("failed")).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the stored extraction when the extraction queue cannot check a file of it")
+  void shouldKeepTheStoredExtractionWhenTheExtractionQueueCannotCheckAFileOfIt()
+      throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    makeTheMediaFilesFolderALinkToItself();
+
+    reader.holdsExtractionOf(mediaFileId, inputsOfTheSnapshot());
+
+    assertThat(repository.findCurrent(mediaFileId, SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName("Should count a missing file when the extraction queue finds a file of it missing")
+  void shouldCountAMissingFileWhenTheExtractionQueueFindsAFileOfItMissing() throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    writeFilesExcept(extraction, new SubtitleAttemptFile.WebVttDocument(EMPTY_WEBVTT_TRACK));
+
+    reader.holdsExtractionOf(mediaFileId, inputsOfTheSnapshot());
+
+    assertThat(fileChecks("missing")).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no file check outcome when the extraction queue finds every file it lists")
+  void shouldCountNoFileCheckOutcomeWhenTheExtractionQueueFindsEveryFileItLists()
+      throws IOException {
+    var extraction = SubtitleExtractionFixture.extractedBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    writeFiles(folderOf(extraction), FILES_OF_THE_EXTRACTION);
+
+    reader.holdsExtractionOf(mediaFileId, inputsOfTheSnapshot());
+
+    assertThat(meters.find(FILE_CHECKS_METRIC).counters()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should keep the stored failure when the extraction queue reads it")
   void shouldKeepTheStoredFailureWhenTheExtractionQueueReadsIt() {
     var extraction = SubtitleExtractionFixture.failedBuilder(mediaFileId).build();
@@ -194,6 +261,17 @@ class SubtitleExtractionReaderTest {
     var current = reader.findCurrent(mediaFileId, changed);
 
     assertThat(current).isEmpty();
+  }
+
+  private double fileChecks(String outcome) {
+    return meters.counter(FILE_CHECKS_METRIC, "outcome", outcome).count();
+  }
+
+  // A path through the folder then fails with an I/O error that is not a missing file.
+  private void makeTheMediaFilesFolderALinkToItself() throws IOException {
+    var databaseFolder = storagePath.resolve(serverSettings.databaseId().toString());
+    var folder = Files.createDirectories(databaseFolder).resolve(mediaFileId.toString());
+    Files.createSymbolicLink(folder, folder.getFileName());
   }
 
   private static Stream<SubtitleAttemptFile> filesOfTheExtraction() {

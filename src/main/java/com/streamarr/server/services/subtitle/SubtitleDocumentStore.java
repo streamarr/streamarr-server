@@ -91,19 +91,29 @@ public class SubtitleDocumentStore {
   }
 
   /**
-   * Whether the folder of the extraction's attempt holds the WebVTT document of every extracted
-   * track, the original document of every extracted track that names one, and every delivered font.
-   * A failed track, a failed font and a failed extraction need no file.
+   * Whether the attempt's folder holds each document of every extracted track and every delivered
+   * font as a regular file; a failed extraction needs none. Throws {@link UncheckedIOException}
+   * when it cannot read whether a file is there, rather than count the file missing.
    */
   public boolean holdsEveryFile(SubtitleExtraction extraction) {
     return switch (extraction.outcome()) {
       case SubtitleExtractionOutcome.Failed _ -> true;
       case SubtitleExtractionOutcome.Extracted(var tracks, var fonts) -> {
         var folder = new SubtitleAttemptFolder(extraction.mediaFileId(), extraction.attemptId());
-        yield requiredFiles(tracks, fonts)
-            .allMatch(file -> Files.isRegularFile(pathOf(folder, file)));
+        yield requiredFiles(tracks, fonts).allMatch(file -> holdsRegularFile(folder, file));
       }
     };
+  }
+
+  // Follows a link, as Files.isRegularFile does: a link to nothing is a missing file.
+  private boolean holdsRegularFile(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
+    try {
+      return Files.readAttributes(pathOf(folder, file), BasicFileAttributes.class).isRegularFile();
+    } catch (NoSuchFileException _) {
+      return false;
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to check " + file + " of " + folder, e);
+    }
   }
 
   /**

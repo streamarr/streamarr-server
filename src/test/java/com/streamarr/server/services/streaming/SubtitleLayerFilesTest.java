@@ -632,7 +632,8 @@ class SubtitleLayerFilesTest {
         .sessionMedia(
             new SessionMediaChooser(
                 noLanguagePreferences(),
-                new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents))))
+                new StoredSubtitleRenditions(
+                    new SubtitleExtractionReader(extractions, documents, meters))))
         .build();
   }
 

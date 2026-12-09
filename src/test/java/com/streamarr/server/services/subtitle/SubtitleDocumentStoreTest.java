@@ -4,7 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
+import com.streamarr.server.domain.subtitle.SubtitleExtraction;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
+import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -282,12 +287,67 @@ class SubtitleDocumentStoreTest {
     assertThat(failures).hasSize(1);
   }
 
+  @Test
+  @DisplayName(
+      "Should hold every file when the attempt wrote the document that the extraction lists")
+  void shouldHoldEveryFileWhenTheAttemptWroteTheDocumentThatTheExtractionLists()
+      throws IOException {
+    write(attempt, new SubtitleAttemptFile.WebVttDocument(0), WEBVTT_DOCUMENT);
+
+    assertThat(store.holdsEveryFile(extractionOfOneTrack())).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should count the document missing when a folder stands in its place")
+  void shouldCountTheDocumentMissingWhenAFolderStandsInItsPlace() throws IOException {
+    write(attempt, new SubtitleAttemptFile.WebVttDocument(0), WEBVTT_DOCUMENT);
+    var written = onlyFileOf(attemptFolderPath(attempt));
+    Files.delete(written);
+    Files.createDirectory(written);
+
+    assertThat(store.holdsEveryFile(extractionOfOneTrack())).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should fail rather than count a file missing when the media file's folder is a link to"
+          + " itself")
+  void shouldFailRatherThanCountAFileMissingWhenTheMediaFilesFolderIsALinkToItself()
+      throws IOException {
+    var mediaFileFolder = Files.createDirectories(databaseFolder()).resolve(mediaFileId.toString());
+    Files.createSymbolicLink(mediaFileFolder, mediaFileFolder.getFileName());
+    var extraction = extractionOfOneTrack();
+
+    assertThatThrownBy(() -> store.holdsEveryFile(extraction))
+        .isInstanceOf(UncheckedIOException.class);
+  }
+
   private static Stream<SubtitleAttemptFile> everyKindOfFile() {
     return Stream.of(
         new SubtitleAttemptFile.WebVttDocument(0),
         new SubtitleAttemptFile.OriginalDocument(0, OriginalDocumentFormat.SUBRIP),
         new SubtitleAttemptFile.OriginalDocument(1, OriginalDocumentFormat.ASS),
         new SubtitleAttemptFile.Font(7));
+  }
+
+  // An extraction of this test's attempt whose one track extracted to a WebVTT document alone.
+  private SubtitleExtraction extractionOfOneTrack() {
+    var track = SubtitleExtractionFixture.inFileTrack(0, 2).build();
+    var extracted = SubtitleTrackOutcome.Extracted.builder().cueCount(1).build();
+    return SubtitleExtractionFixture.withoutTracksBuilder(mediaFileId)
+        .attemptId(attempt.attemptId())
+        .outcome(
+            new SubtitleExtractionOutcome.Extracted(
+                List.of(new SubtitleTrackResult(track, extracted)), List.of()))
+        .build();
+  }
+
+  private static Path onlyFileOf(Path folder) throws IOException {
+    try (var entries = Files.list(folder)) {
+      var files = entries.toList();
+      assertThat(files).hasSize(1);
+      return files.getFirst();
+    }
   }
 
   // One folder per attempt, inside one folder per media file, inside this database's folder.
