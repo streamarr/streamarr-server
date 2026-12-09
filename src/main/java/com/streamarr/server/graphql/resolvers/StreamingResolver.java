@@ -39,6 +39,8 @@ import com.streamarr.server.graphql.mutation.streaming.ReportPlaybackFormatFailu
 import com.streamarr.server.graphql.mutation.streaming.ReportPlaybackFormatFailurePayload;
 import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackAudioTrackInput;
 import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackAudioTrackPayload;
+import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTrackInput;
+import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTrackPayload;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedError;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedInput;
 import com.streamarr.server.graphql.mutation.watchprogress.MarkUnwatchedPayload;
@@ -63,7 +65,10 @@ import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.SubtitleTrackSwitchRejection;
+import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
+import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -74,6 +79,7 @@ import graphql.schema.DataFetchingEnvironment;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
@@ -87,6 +93,8 @@ public class StreamingResolver {
   private static final String ITEM_ID = "itemId";
   private static final String PLAYBACK_SESSION_ID = "playbackSessionId";
   private static final String STREAM_SESSION_ID = "streamSessionId";
+  private static final String MEDIA_FILE_GONE =
+      "This video's file is no longer on the server. Go back to your library. If the video is still there, open it again.";
   private static final String INVALID_ITEM_ID = "Enter a valid item ID.";
   private static final String ITEM_NOT_FOUND = "This item no longer exists.";
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
@@ -102,6 +110,7 @@ public class StreamingResolver {
       finishedSubtitleExtractions;
 
   private final SubscriptionPayloads payloads;
+  private final SubtitleTrackSwitcher subtitleTrackSwitcher;
 
   private PlaybackSessionDto toCreatedSessionDto(PlaybackSessionSnapshot session) {
     try {
@@ -163,8 +172,7 @@ public class StreamingResolver {
               "The server can't start this video right now. Try again in a few minutes.");
       case CreateStreamSessionRejection.MediaFileNotFound _ ->
           new CreateStreamSessionError.MediaFileNotFoundError(
-              "This video's file is no longer on the server. Go back to your library. If the video is still there, open it again.",
-              InputPath.of("mediaFileId"));
+              MEDIA_FILE_GONE, InputPath.of("mediaFileId"));
       case CreateStreamSessionRejection.ProbeNotReady() ->
           new CreateStreamSessionError.MediaFileProbeNotReadyError(
               "The server is still preparing this video. Try again in a few minutes.");
@@ -296,6 +304,71 @@ public class StreamingResolver {
       case AudioTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           createSessionError(refusal);
     };
+  }
+
+  @DgsMutation
+  public SwitchPlaybackSubtitleTrackPayload switchPlaybackSubtitleTrack(
+      @InputArgument SwitchPlaybackSubtitleTrackInput input) {
+    authorizationService.requireProfile();
+    return MutationPayloads.withUuid(
+        input.playbackSessionId(),
+        playbackId ->
+            MutationPayloads.withUuid(
+                input.streamSessionId(),
+                streamId -> switchSubtitleTrack(input, playbackId, streamId),
+                () -> invalidSubtitleSwitchId(STREAM_SESSION_ID)),
+        () -> invalidSubtitleSwitchId(PLAYBACK_SESSION_ID));
+  }
+
+  private SwitchPlaybackSubtitleTrackPayload switchSubtitleTrack(
+      SwitchPlaybackSubtitleTrackInput input, UUID playbackId, UUID streamId) {
+    var position = OptionalInt.empty();
+    if (input.subtitleTrackPosition() != null) {
+      position = OptionalInt.of(input.subtitleTrackPosition());
+    }
+
+    var outcome =
+        subtitleTrackSwitcher.switchSubtitleTrack(
+            SwitchPlaybackSubtitleTrackCommand.builder()
+                .playbackSessionId(playbackId)
+                .streamSessionId(streamId)
+                .identity(authorizationService.currentIdentity())
+                .subtitleTrackPosition(position)
+                .position(toPosition(input.positionSeconds()))
+                .build());
+    return MutationPayloads.payload(
+        outcome.map(this::toPlaybackDto),
+        this::subtitleTrackSwitchError,
+        SwitchPlaybackSubtitleTrackPayload::new);
+  }
+
+  private MutationError subtitleTrackSwitchError(SubtitleTrackSwitchRejection rejection) {
+    return switch (rejection) {
+      case SubtitleTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
+      case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() ->
+          new PlaybackSessionError.SubtitleTrackNotExtractedError(
+              "This subtitle track isn't available. Choose another subtitle track.",
+              InputPath.of("subtitleTrackPosition"));
+      case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
+          new PlaybackSessionError.PlaybackStartupFailedError(
+              "The subtitle track can't change now. Keep watching, or try again later.");
+      case SubtitleTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.StartPositionOutOfRange()) ->
+          new CreateStreamSessionError.StartPositionOutOfRangeError(
+              "The subtitle track can't start at that point. Choose the subtitle track again.",
+              InputPath.of("positionSeconds"));
+      case SubtitleTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.MediaFileNotFound(_)) ->
+          new CreateStreamSessionError.MediaFileNotFoundError(
+              MEDIA_FILE_GONE, InputPath.of(PLAYBACK_SESSION_ID));
+      case SubtitleTrackSwitchRejection.StreamSessionRefused(var refusal) ->
+          createSessionError(refusal);
+    };
+  }
+
+  private SwitchPlaybackSubtitleTrackPayload invalidSubtitleSwitchId(String field) {
+    return MutationPayloads.inputError(
+        invalidPlaybackId(field), SwitchPlaybackSubtitleTrackPayload::new);
   }
 
   private SwitchPlaybackAudioTrackPayload invalidSwitchId(String field) {

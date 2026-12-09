@@ -12,21 +12,64 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * The full subtitle rendition that a stream session starts on (ADR 0096): the client's subtitle
- * language whatever the subtitle mode, then under ALWAYS the preference's subtitle languages and
- * the language of the file's default subtitle track. A language applies only with a full track.
+ * The subtitle rendition that a stream session starts on: none once the viewer turned subtitles
+ * off, the track that the viewer switched to, else a full track in the client's subtitle language,
+ * or under ALWAYS in the preference's languages and then the file's default track's (ADR 0096).
  */
 final class StartingSubtitleRendition {
 
+  private final List<SubtitleRendition> renditions;
   private final List<SubtitleRendition> fullRenditions;
+  private final List<SubtitleRendition> forcedRenditions;
   private final Optional<Language> fileDefaultLanguage;
+  private final Optional<Language> sessionAudioLanguage;
 
   StartingSubtitleRendition(List<SubtitleRendition> renditions, MediaProbe probe) {
+    this.renditions = renditions;
     fullRenditions = renditions.stream().filter(rendition -> !rendition.forced()).toList();
+    forcedRenditions = renditions.stream().filter(SubtitleRendition::forced).toList();
     fileDefaultLanguage = probe.defaultSubtitleLanguage();
+    // The session plays the first audio stream that the probe lists.
+    sessionAudioLanguage =
+        probe.audioStreams().stream()
+            .findFirst()
+            .flatMap(stream -> stream.language().flatMap(Language::ofFileCode));
   }
 
-  Optional<SubtitleRendition> chosenFor(StreamingOptions options, LanguagePreference preference) {
+  // The viewer may switch to any track, a forced one too. A track that the stream session does not
+  // serve leaves the choice to the languages.
+  Optional<SubtitleRendition> chosenFor(
+      CreateStreamSessionCommand command, LanguagePreference preference) {
+    return switch (command.subtitleTrackChoice()) {
+      case SubtitleTrackChoice.Off _ -> Optional.empty();
+      case SubtitleTrackChoice.AtPosition(var position) ->
+          atPosition(position).or(() -> chosenByLanguage(command.options(), preference));
+      case SubtitleTrackChoice.LanguagePreferences _ ->
+          chosenByLanguage(command.options(), preference);
+    };
+  }
+
+  // The track that a client switches to once the extraction finishes: the languages' full track,
+  // else a forced track in the language of the session's audio unless the mode is OFF (ADR 0096).
+  Optional<SubtitleRendition> preferredFor(
+      StreamingOptions options, LanguagePreference preference) {
+    return chosenByLanguage(options, preference).or(() -> forcedInSessionAudio(preference));
+  }
+
+  private Optional<SubtitleRendition> forcedInSessionAudio(LanguagePreference preference) {
+    if (preference.subtitleMode() == SubtitlePreferenceMode.OFF) {
+      return Optional.empty();
+    }
+
+    return sessionAudioLanguage.flatMap(this::forcedTrackIn);
+  }
+
+  private Optional<SubtitleRendition> atPosition(int position) {
+    return renditions.stream().filter(rendition -> rendition.position() == position).findFirst();
+  }
+
+  private Optional<SubtitleRendition> chosenByLanguage(
+      StreamingOptions options, LanguagePreference preference) {
     var fromClient = Optional.ofNullable(options.subtitleLanguage()).flatMap(this::fullTrackIn);
     if (fromClient.isPresent() || preference.subtitleMode() != SubtitlePreferenceMode.ALWAYS) {
       return fromClient;
@@ -39,13 +82,23 @@ final class StartingSubtitleRendition {
 
   // A track in the language itself wins over one in its base language, as the audio match does.
   private Optional<SubtitleRendition> fullTrackIn(Language language) {
-    return defaultFirst(tagged -> tagged == language)
-        .or(() -> defaultFirst(tagged -> tagged.base() == language.base()));
+    return trackIn(fullRenditions, language);
   }
 
-  private Optional<SubtitleRendition> defaultFirst(Predicate<Language> matches) {
+  private Optional<SubtitleRendition> forcedTrackIn(Language language) {
+    return trackIn(forcedRenditions, language);
+  }
+
+  private Optional<SubtitleRendition> trackIn(
+      List<SubtitleRendition> candidates, Language language) {
+    return defaultFirst(candidates, tagged -> tagged == language)
+        .or(() -> defaultFirst(candidates, tagged -> tagged.base() == language.base()));
+  }
+
+  private Optional<SubtitleRendition> defaultFirst(
+      List<SubtitleRendition> candidates, Predicate<Language> matches) {
     var inLanguage =
-        fullRenditions.stream()
+        candidates.stream()
             .filter(rendition -> languageOf(rendition).filter(matches).isPresent())
             .toList();
     return inLanguage.stream()

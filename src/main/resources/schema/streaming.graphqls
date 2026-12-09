@@ -30,7 +30,7 @@ interface StreamSession {
     stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
     time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
     until then. A stream session that started with a stored extraction keeps it (ADR 0112), and each type
-    says what it lists then.
+    says what it lists then. The mutation switchPlaybackSubtitleTrack starts the replacement.
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
 }
@@ -129,14 +129,25 @@ One text subtitle track of the media file's stored subtitle extraction that the 
 not play as a WebVTT rendition, and that a stream session replacing it would (ADR 0097).
 """
 type ReplacementSubtitleTrack {
-    "The track's number in the media file's subtitle extraction, as SubtitleTrack.number counts."
-    number: Int!
+    """
+    The track's position among the media file's subtitle tracks of every format, counting from 0 in stream
+    order. Subtitle files beside the media file come after every track inside it (ADR 0097).
+    """
+    position: Int!
     "The name for a subtitle menu, which is the NAME of the track's WebVTT rendition."
     name: String!
     "The track's language as a BCP 47 tag such as en or pt-BR. Null when the track has none."
     language: String
     "Whether the file marks the track forced."
     forced: Boolean!
+    """
+    Whether the Profile's language preferences would start a stream session on this track (ADR 0096): a full
+    track in the client's subtitle language, or under the subtitle mode ALWAYS in the Profile's subtitle
+    languages, else a forced track in the language of the stream session's audio unless the subtitle mode is
+    OFF. At most one track is preferred. A client switches to it after playbackSubtitleExtractionFinished
+    delivers.
+    """
+    preferred: Boolean!
 }
 
 """

@@ -89,7 +89,8 @@ public sealed interface StreamSessionDto {
 
   /** {@code language} is null when the track has none. */
   @Builder
-  record ReplacementSubtitleTrack(int number, String name, String language, boolean forced) {}
+  record ReplacementSubtitleTrack(
+      int position, String name, String language, boolean forced, boolean preferred) {}
 
   record OriginalDocument(String format, String url) {
 

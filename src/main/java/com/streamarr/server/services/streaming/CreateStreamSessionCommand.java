@@ -30,6 +30,7 @@ public record CreateStreamSessionCommand(
     @NonNull Optional<Duration> startPosition,
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull OptionalInt audioTrackPosition,
+    @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<String> softwareEncodeCodecFamily,
     @NonNull OptionalInt subtitleTrackPosition) {
   public CreateStreamSessionCommand {
@@ -46,6 +47,7 @@ public record CreateStreamSessionCommand(
     private Optional<Duration> startPosition = Optional.empty();
     private Optional<Duration> fixedMediaEnd = Optional.empty();
     private OptionalInt audioTrackPosition = OptionalInt.empty();
+    private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     private OptionalInt subtitleTrackPosition = OptionalInt.empty();
 
@@ -62,6 +64,7 @@ public record CreateStreamSessionCommand(
           startPosition,
           fixedMediaEnd,
           audioTrackPosition,
+          subtitleTrackChoice,
           softwareEncodeCodecFamily,
           subtitleTrackPosition);
     }

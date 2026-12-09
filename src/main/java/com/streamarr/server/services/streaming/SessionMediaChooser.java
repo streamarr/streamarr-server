@@ -31,7 +31,7 @@ public class SessionMediaChooser {
         sessionProbe,
         subtitles,
         new StartingSubtitleRendition(subtitles.renditions(), sessionProbe)
-            .chosenFor(command.options(), preference));
+            .chosenFor(command, preference));
   }
 
   // A track the viewer switched to, else the session's own language, then the Profile's

@@ -11,6 +11,7 @@ import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
@@ -21,6 +22,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.subtitle.LostLineReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
@@ -320,6 +322,23 @@ class TextSubtitleRenditionsTest {
             "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/2/stream.m3u8?t=" + TOKEN);
   }
 
+  // The extraction numbers the Spanish track 1, after the English one; the PGS track between them
+  // holds position 1 among the file's subtitle tracks.
+  @Test
+  @DisplayName(
+      "Should give each text track its position among the file's subtitle tracks of every format"
+          + " when an image track lies between them")
+  void shouldGiveEachTextTrackItsPositionAmongTheFilesSubtitleTracksWhenAnImageTrackLiesBetween() {
+    var file = probedFileWith(subtitle("eng"), imageSubtitle("fre"), subtitle("spa"));
+    storeExtraction(file, extracted(0), extracted(1));
+
+    var renditions = startSession(file).getSubtitles().renditions();
+
+    assertThat(renditions)
+        .extracting(SubtitleRendition::trackNumber, SubtitleRendition::position)
+        .containsExactly(tuple(0, 0), tuple(1, 2));
+  }
+
   @Test
   @DisplayName("Should name the track by its language alone when the other track in it failed")
   void shouldNameTheTrackByItsLanguageAloneWhenTheOtherTrackInItFailed() {
@@ -446,6 +465,10 @@ class TextSubtitleRenditionsTest {
         .language(Optional.of(language));
   }
 
+  private static StreamInfo.StreamInfoBuilder imageSubtitle(String language) {
+    return subtitle(language).codec(Optional.of("hdmv_pgs_subtitle"));
+  }
+
   private static ExtractedTrack.ExtractedTrackBuilder extracted(int trackNumber) {
     return ExtractedTrack.builder()
         .trackNumber(trackNumber)
@@ -500,8 +523,8 @@ class TextSubtitleRenditionsTest {
     return mediaFile;
   }
 
-  // Track n reads subtitle stream n of the file. Each extracted track's WebVTT document holds one
-  // cue from 1 s to 2 s that names the track.
+  // Track n reads text subtitle stream n of the file. Each extracted track's WebVTT document holds
+  // one cue from 1 s to 2 s that names the track.
   private SubtitleExtraction storeExtraction(
       MediaFile file, ExtractedTrack.ExtractedTrackBuilder... tracks) {
     var results =
@@ -540,7 +563,11 @@ class TextSubtitleRenditionsTest {
           .build();
     }
 
-    var stream = subtitleStreams.get(file.getId()).get(track.trackNumber());
+    var stream =
+        subtitleStreams.get(file.getId()).stream()
+            .filter(candidate -> !candidate.codec().equals(Optional.of("hdmv_pgs_subtitle")))
+            .toList()
+            .get(track.trackNumber());
     return SubtitleExtractionTrack.builder()
         .trackNumber(track.trackNumber())
         .source(new SubtitleTrackSource.InFileStream(stream.index()))
@@ -628,8 +655,8 @@ class TextSubtitleRenditionsTest {
       StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {}
 
   /**
-   * Track {@code trackNumber} of an extraction, which read subtitle stream {@code trackNumber} or
-   * the subtitle file beside the media file.
+   * Track {@code trackNumber} of an extraction, which read text subtitle stream {@code trackNumber}
+   * or the subtitle file beside the media file.
    */
   @Builder
   private record ExtractedTrack(

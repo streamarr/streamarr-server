@@ -363,6 +363,14 @@ public record MediaProbe(
     return streams.stream().filter(s -> "subtitle".equals(s.codecType())).toList();
   }
 
+  /**
+   * The file's subtitle tracks of every format in stream order, in which a track's position counts
+   * from 0. Subtitle files beside the media file follow every track inside it (ADR 0097).
+   */
+  public List<StreamInfo> subtitleTracksInStreamOrder() {
+    return subtitleStreams().stream().sorted(Comparator.comparingInt(StreamInfo::index)).toList();
+  }
+
   /** The language of the first subtitle stream that the file flags default, in stream order. */
   public Optional<Language> defaultSubtitleLanguage() {
     return subtitleStreams().stream()
@@ -376,10 +384,7 @@ public record MediaProbe(
    * every format in stream order. The position must be one of the file's.
    */
   public StreamInfo subtitleTrackAt(int position) {
-    return subtitleStreams().stream()
-        .sorted(Comparator.comparingInt(StreamInfo::index))
-        .toList()
-        .get(position);
+    return subtitleTracksInStreamOrder().get(position);
   }
 
   /** The chosen video stream's probed end time, or empty when the probe states none. */

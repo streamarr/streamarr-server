@@ -317,6 +317,93 @@ class StartingSubtitleRenditionTest {
     assertThat(session.getStartingSubtitleRendition()).contains(french);
   }
 
+  // Issue #508: the viewer's subtitle choice names its track by its position among the file's
+  // subtitle tracks.
+  @Test
+  @DisplayName("Should start on the track that the viewer chose when the stream session serves it")
+  void shouldStartOnTheTrackThatTheViewerChoseWhenTheStreamSessionServesIt() {
+    var english = englishRendition().build();
+
+    var session =
+        startedOn(
+            always(Language.FR),
+            Stream.of(english, frenchRendition().build()),
+            fileWithTheViewersChoiceOf(0));
+
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(session.getStartingSubtitleRendition()).contains(english);
+  }
+
+  @Test
+  @DisplayName("Should start on a forced track when the viewer chose it")
+  void shouldStartOnAForcedTrackWhenTheViewerChoseIt() {
+    var forced = rendition(2, "English Forced").languageTag(Optional.of("en")).forced(true).build();
+    var preference = always(Language.FR).subtitleMode(SubtitlePreferenceMode.OFF);
+
+    var session =
+        startedOn(
+            preference,
+            Stream.of(englishRendition().build(), forced),
+            fileWithTheViewersChoiceOf(2));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(forced);
+  }
+
+  // An image track holds position 1, so the French track's position differs from its number in
+  // the subtitle extraction.
+  @Test
+  @DisplayName(
+      "Should start on the track at the chosen position when its extraction number differs from"
+          + " its position")
+  void shouldStartOnTheTrackAtTheChosenPositionWhenItsExtractionNumberDiffersFromItsPosition() {
+    var french = rendition(1, "French").position(2).languageTag(Optional.of("fr")).build();
+
+    var session =
+        startedOn(
+            always(Language.EN),
+            Stream.of(englishRendition().build(), french),
+            fileWithTheViewersChoiceOf(2));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(french);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start no subtitle rendition when the viewer turned subtitles off, whatever the"
+          + " subtitle mode")
+  void shouldStartNoSubtitleRenditionWhenTheViewerTurnedSubtitlesOffWhateverTheSubtitleMode() {
+    var session =
+        startedOn(
+            always(Language.FR),
+            Stream.of(englishRendition().build(), frenchRendition().build()),
+            directPlayableFileWith(subtitleStream("eng"), subtitleStream("fre"))
+                .subtitleTrackChoice(new SubtitleTrackChoice.Off()));
+
+    assertThat(session.getStartingSubtitleRendition()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should follow the Profile's preferences when the stream session does not serve the track"
+          + " that the viewer chose")
+  void shouldFollowTheProfilesPreferencesWhenTheStreamSessionDoesNotServeTheChosenTrack() {
+    var french = frenchRendition().build();
+
+    var session =
+        startedOn(
+            always(Language.FR),
+            Stream.of(englishRendition().build(), french),
+            fileWithTheViewersChoiceOf(9));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(french);
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder fileWithTheViewersChoiceOf(
+      int subtitleTrackPosition) {
+    return directPlayableFileWith(subtitleStream("eng"), subtitleStream("fre"))
+        .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(subtitleTrackPosition));
+  }
+
   private static StreamSession sessionOf(
       LanguagePreference.LanguagePreferenceBuilder preference,
       Stream<SubtitleRendition> renditions,
@@ -392,10 +479,12 @@ class StartingSubtitleRenditionTest {
     return rendition(1, "French").languageTag(Optional.of("fr"));
   }
 
+  // A file without image tracks, where each track's position is its extraction number.
   private static SubtitleRendition.SubtitleRenditionBuilder rendition(
       int trackNumber, String name) {
     return SubtitleRendition.builder()
         .trackNumber(trackNumber)
+        .position(trackNumber)
         .name(new RenditionName(name, Set.of()))
         .languageTag(Optional.empty());
   }

@@ -149,10 +149,11 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
         .singleElement()
         .satisfies(
             track -> {
-              assertThat(track.path("number").asInt()).isEqualTo(2);
+              assertThat(track.path("position").asInt()).isEqualTo(3);
               assertThat(track.path("name").asString()).isEqualTo("English");
               assertThat(track.path("language").asString()).isEqualTo("en");
               assertThat(track.path("forced").asBoolean()).isFalse();
+              assertThat(track.path("preferred").asBoolean()).isTrue();
             });
   }
 
@@ -223,6 +224,7 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
         mediaFileId,
         SubtitleRendition.builder()
             .trackNumber(2)
+            .position(3)
             .name(new RenditionName("English", Set.of()))
             .languageTag(Optional.of("en"))
             .build());
@@ -243,7 +245,7 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
             id
             currentFormatAttempt {
               ... on ReadyPlaybackFormatAttempt {
-                streamSession { id replacementSubtitleTracks { number name language forced } }
+                streamSession { id replacementSubtitleTracks { position name language forced preferred } }
               }
             }
           }
@@ -284,7 +286,9 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
   private static String createMutation(UUID mediaFileId) {
     return """
         mutation {
-          createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {subtitleLanguage: EN}, capabilities: %s}
+          ) {
             playbackSession { id }
           }
         }

@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildEpisode;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -29,6 +30,8 @@ import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.media.LearnedStreamEnd;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -76,11 +79,14 @@ import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
+import com.streamarr.server.graphql.mutation.streaming.SwitchPlaybackSubtitleTrackInput;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
@@ -96,9 +102,12 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.PreferredSubtitleTrack;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleTrackChoice;
+import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -191,6 +200,8 @@ class StreamingResolverTest {
   private static final String REPORTED_PLAYBACK =
       "data.reportPlaybackFormatFailure.playbackSession";
   private static final String SWITCHED_PLAYBACK = "data.switchPlaybackAudioTrack.playbackSession";
+  private static final String SUBTITLE_SWITCH = "data.switchPlaybackSubtitleTrack";
+  private static final String SUBTITLE_SWITCH_ERROR = SUBTITLE_SWITCH + ".userErrors[0]";
 
   @Test
   @DisplayName("Should conceal playback status when another Profile owns the session")
@@ -741,6 +752,7 @@ class StreamingResolverTest {
           + " started without an extraction")
   void shouldListTheStoredExtractionsTextTracksForAReplacementWhenTheSessionStartedWithoutOne(
       StreamDelivery delivery) {
+    var file = MEDIA_FILES.save(MediaFile.builder().status(MediaFileStatus.MATCHED).build());
     STUB_SERVICE.setNextResult(sessionDelivering(delivery, StreamSessionSubtitles.none()));
     storedExtraction =
         StreamSessionSubtitles.of(
@@ -748,21 +760,25 @@ class StreamingResolverTest {
             List.of(
                 subtitleTrack(0, "English").languageTag(Optional.of("en")).build(),
                 subtitleTrack(2, "English Forced")
+                    .position(3)
                     .languageTag(Optional.of("en"))
                     .forced(true)
                     .build(),
-                subtitleTrack(3, "Signs").build()));
+                subtitleTrack(3, "Signs").position(4).build()));
 
-    var created = startPlaybackReadingTheReplacementSubtitleTracks();
+    var created = startPlaybackReadingTheReplacementSubtitleTracks(file.getId());
 
     assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".replacementSubtitleTracks"))
         .isEqualTo(
             json(
                 """
                 [
-                  {"number": 0, "name": "English", "language": "en", "forced": false},
-                  {"number": 2, "name": "English Forced", "language": "en", "forced": true},
-                  {"number": 3, "name": "Signs", "language": null, "forced": false}
+                  {"position": 0, "name": "English", "language": "en", "forced": false,
+                   "preferred": true},
+                  {"position": 3, "name": "English Forced", "language": "en", "forced": true,
+                   "preferred": false},
+                  {"position": 4, "name": "Signs", "language": null, "forced": false,
+                   "preferred": false}
                 ]
                 """));
   }
@@ -781,24 +797,33 @@ class StreamingResolverTest {
   }
 
   private DocumentContext startPlaybackReadingTheReplacementSubtitleTracks() {
+    return startPlaybackReadingTheReplacementSubtitleTracks(UUID.randomUUID());
+  }
+
+  // The client asks for English subtitles, which makes an English full track the preferred one.
+  private DocumentContext startPlaybackReadingTheReplacementSubtitleTracks(UUID mediaFileId) {
     return dgsQueryExecutor.executeAndGetDocumentContext(
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+            input: {
+              mediaFileId: "%s"
+              options: {quality: ORIGINAL, subtitleLanguage: EN}
+              capabilities: %s
+            }
           ) {
             playbackSession {
               id
               currentFormatAttempt {
                 ... on ReadyPlaybackFormatAttempt {
-                  streamSession { id replacementSubtitleTracks { number name language forced } }
+                  streamSession { id replacementSubtitleTracks { position name language forced preferred } }
                 }
               }
             }
           }
         }
         """
-            .formatted(UUID.randomUUID(), CAPABILITIES));
+            .formatted(mediaFileId, CAPABILITIES));
   }
 
   @Test
@@ -856,7 +881,7 @@ class StreamingResolverTest {
                   .isEqualTo(
                       json(
                           """
-                          [{"number": 0, "name": "English", "language": "en", "forced": false}]
+                          [{"position": 0, "name": "English", "language": "en", "forced": false}]
                           """));
             });
     assertThat(operation.isOpen()).isTrue();
@@ -1092,7 +1117,7 @@ class StreamingResolverTest {
                 id
                 currentFormatAttempt {
                   ... on ReadyPlaybackFormatAttempt {
-                    streamSession { replacementSubtitleTracks { number name language forced } }
+                    streamSession { replacementSubtitleTracks { position name language forced } }
                   }
                 }
               }
@@ -1128,10 +1153,12 @@ class StreamingResolverTest {
     }
   }
 
+  // A file without image tracks, where each track's position is its extraction number.
   private static SubtitleRendition.SubtitleRenditionBuilder subtitleTrack(
       int trackNumber, String name) {
     return SubtitleRendition.builder()
         .trackNumber(trackNumber)
+        .position(trackNumber)
         .name(new RenditionName(name, Set.of()))
         .languageTag(Optional.empty());
   }
@@ -1342,6 +1369,279 @@ class StreamingResolverTest {
     assertThat(
             switched.read("data.switchPlaybackAudioTrack.userErrors[0].__typename", String.class))
         .isEqualTo("PlaybackSessionClosedError");
+  }
+
+  @Test
+  @DisplayName(
+      "Should replace the stream session at the viewer's position when the viewer switches"
+          + " subtitle tracks")
+  void shouldReplaceTheStreamSessionAtTheViewersPositionWhenTheViewerSwitchesSubtitleTracks() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"), subtitleTrack(1, "French"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 1, positionSeconds: 95.5");
+
+    assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
+    assertThat(
+            switched.read(
+                SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
+                String.class))
+        .isNotEqualTo(created.streamSessionId());
+    assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+    assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(95_500));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the stream session when a subtitle track switch names no track, which turns"
+          + " subtitles off")
+  void shouldKeepTheStreamSessionWhenASubtitleTrackSwitchNamesNoTrack() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+
+    var switched = switchSubtitleTrack(created, "positionSeconds: 12");
+
+    assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
+    assertThat(
+            switched.read(
+                SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
+                String.class))
+        .isEqualTo(created.streamSessionId());
+  }
+
+  // ADR 0052: Original that reaches an encode after a subtitle switch plays it in Auto, with a
+  // notice that names the switch.
+  @Test
+  @DisplayName(
+      "Should expose the change to Auto when the viewer switches subtitle tracks and no copy is"
+          + " eligible")
+  void shouldExposeTheChangeToAutoWhenTheViewerSwitchesSubtitleTracksAndNoCopyIsEligible() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setNextResult(
+        servingTheStoredExtraction(
+            buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264"))));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession.playbackChoice", String.class))
+        .isEqualTo("AUTO");
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession.formatChange", String.class))
+        .isEqualTo("SUBTITLE_TRACK_SWITCHED");
+  }
+
+  @Test
+  @DisplayName(
+      "Should return a typed input error when no stored extraction holds the subtitle track")
+  void shouldReturnATypedInputErrorWhenNoStoredExtractionHoldsTheSubtitleTrack() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 4, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("SubtitleTrackNotExtractedError");
+    assertThat(switched.<List<String>>read(SUBTITLE_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("subtitleTrackPosition");
+  }
+
+  // The worker fails the new stream session before it plays, and the replaced one plays on.
+  @Test
+  @DisplayName(
+      "Should tell the viewer to keep watching when the stream session for a subtitle switch"
+          + " fails")
+  void shouldTellTheViewerToKeepWatchingWhenTheStreamSessionForASubtitleSwitchFails() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
+    STUB_SERVICE.duringNextCreate(
+        command ->
+            playbackSessions.onTerminalTranscodeFailure(
+                TerminalTranscodeFailureEvent.builder()
+                    .streamSessionId(command.streamSessionId())
+                    .jobAttemptId(UUID.randomUUID())
+                    .variantLabel("default")
+                    .failure(TranscodeFailure.INVALID_SPECIFICATION)
+                    .build()));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("PlaybackStartupFailedError");
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".message", String.class))
+        .isEqualTo("The subtitle track can't change now. Keep watching, or try again later.");
+  }
+
+  // The transcode worker went away after admission chose it and before the job reached it.
+  @Test
+  @DisplayName(
+      "Should tell the viewer to keep watching when the transcode of a subtitle switch cannot"
+          + " start")
+  void shouldTellTheViewerToKeepWatchingWhenTheTranscodeOfASubtitleSwitchCannotStart() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
+    STUB_SERVICE.duringNextCreate(
+        _ -> {
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        });
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("PlaybackStartupFailedError");
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".message", String.class))
+        .isEqualTo("The subtitle track can't change now. Keep watching, or try again later.");
+  }
+
+  @Test
+  @DisplayName(
+      "Should return the capacity error when the stream session for a subtitle switch is refused")
+  void shouldReturnTheCapacityErrorWhenTheStreamSessionForASubtitleSwitchIsRefused() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setRejection(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(8));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("TranscodeCapacityUnavailableError");
+  }
+
+  // The switch's input names the position, so the error points at that field.
+  @Test
+  @DisplayName(
+      "Should point at the position when the stream session for a subtitle switch cannot start"
+          + " there")
+  void shouldPointAtThePositionWhenTheStreamSessionForASubtitleSwitchCannotStartThere() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setRejection(new CreateStreamSessionRejection.StartPositionOutOfRange());
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 86400");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("StartPositionOutOfRangeError");
+    assertThat(switched.<List<String>>read(SUBTITLE_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("positionSeconds");
+  }
+
+  // The switch's input names no media file, so the error points at the playback session.
+  @Test
+  @DisplayName(
+      "Should point at the playback session when the media file of a subtitle switch is gone")
+  void shouldPointAtThePlaybackSessionWhenTheMediaFileOfASubtitleSwitchIsGone() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setRejection(
+        new CreateStreamSessionRejection.MediaFileNotFound(UUID.randomUUID()));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("MediaFileNotFoundError");
+    assertThat(switched.<List<String>>read(SUBTITLE_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("playbackSessionId");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"playbackSessionId", "streamSessionId"})
+  @DisplayName("Should identify the malformed field when a subtitle track switch has an invalid ID")
+  void shouldIdentifyTheMalformedFieldWhenASubtitleTrackSwitchHasAnInvalidId(String field) {
+    var playbackId = "playbackSessionId".equals(field) ? "invalid" : UUID.randomUUID().toString();
+    var streamId = "streamSessionId".equals(field) ? "invalid" : UUID.randomUUID().toString();
+
+    var switched =
+        switchSubtitleTrack(new CreatedPlayback(playbackId, streamId), "positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("InvalidIdError");
+    assertThat(switched.<List<String>>read(SUBTITLE_SWITCH_ERROR + ".inputPath"))
+        .containsExactly(field);
+  }
+
+  @Test
+  @DisplayName(
+      "Should return a closed error when the viewer switches subtitle tracks after playback")
+  void shouldReturnAClosedErrorWhenTheViewerSwitchesSubtitleTracksAfterPlayback() {
+    var ended = new CreatedPlayback(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+
+    var switched = switchSubtitleTrack(ended, "positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("PlaybackSessionClosedError");
+  }
+
+  @Test
+  @WithAccountContext
+  @DisplayName("Should refuse a subtitle track switch when the caller has no selected Profile")
+  void shouldRefuseASubtitleTrackSwitchWhenTheCallerHasNoSelectedProfile() {
+    var input =
+        SwitchPlaybackSubtitleTrackInput.builder()
+            .playbackSessionId(UUID.randomUUID().toString())
+            .streamSessionId(UUID.randomUUID().toString())
+            .positionSeconds(12)
+            .build();
+
+    assertThatThrownBy(() -> resolver.switchPlaybackSubtitleTrack(input))
+        .isInstanceOf(ProfileRequiredException.class);
+  }
+
+  /** The ids of a playback session and of its current stream session, as a client holds them. */
+  private record CreatedPlayback(String playbackSessionId, String streamSessionId) {}
+
+  private CreatedPlayback startPlaybackBeforeItsExtractionIsStored() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var created = startPlaybackReadingTheReplacementSubtitleTracks();
+    return new CreatedPlayback(
+        created.read(CREATED_PLAYBACK + ".id", String.class),
+        created.read(CREATED_STREAM_SESSION + ".id", String.class));
+  }
+
+  // The stream session that a switch starts serves the extraction that is stored when it starts.
+  private static StreamSession servingTheStoredExtraction(StreamSession session) {
+    return sessionBuilderLike(session).subtitles(storedExtraction).build();
+  }
+
+  private static void storeExtractionOf(SubtitleRendition.SubtitleRenditionBuilder... textTracks) {
+    storedExtraction =
+        StreamSessionSubtitles.of(
+            UUID.randomUUID(),
+            Stream.of(textTracks).map(SubtitleRendition.SubtitleRenditionBuilder::build).toList());
+  }
+
+  private DocumentContext switchSubtitleTrack(CreatedPlayback playback, String trackAndPosition) {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          switchPlaybackSubtitleTrack(
+            input: {playbackSessionId: "%s", streamSessionId: "%s", %s}
+          ) {
+            playbackSession {
+              id playbackChoice formatChange
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+              }
+            }
+            userErrors {
+              __typename
+              ... on MutationError { message }
+              ... on InputMutationError { inputPath }
+            }
+          }
+        }
+        """
+            .formatted(playback.playbackSessionId(), playback.streamSessionId(), trackAndPosition));
   }
 
   private StreamSession buildDirectPlaySessionOfTwoAudioTracks() {
@@ -2622,6 +2922,7 @@ class StreamingResolverTest {
   private static final ArrayDeque<Runnable> HELD_DELIVERIES = new ArrayDeque<>();
   private static boolean deliveriesHeld;
   private static final FakePlaybackAuthorityGate AUTHORITY_GATE = new FakePlaybackAuthorityGate();
+  private static final FakeMediaFileRepository MEDIA_FILES = new FakeMediaFileRepository();
   // The media file's stored subtitle extraction, which a replacement stream session would serve.
   private static volatile StreamSessionSubtitles storedExtraction = StreamSessionSubtitles.none();
   private static volatile boolean storedExtractionUnreadable;
@@ -2655,6 +2956,17 @@ class StreamingResolverTest {
     @Bean
     ReplacementSubtitleTracks replacementSubtitleTracks() {
       return new ReplacementSubtitleTracks((_, _) -> readStoredExtraction());
+    }
+
+    @Bean
+    PreferredSubtitleTrack preferredSubtitleTrack() {
+      return new PreferredSubtitleTrack(MEDIA_FILES, noLanguagePreferences());
+    }
+
+    @Bean
+    SubtitleTrackSwitcher subtitleTrackSwitcher(
+        PlaybackSessionService playbackSessions, ReplacementSubtitleTracks replacementTracks) {
+      return new SubtitleTrackSwitcher(playbackSessions, replacementTracks);
     }
 
     private static StreamSessionSubtitles readStoredExtraction() {
@@ -2730,6 +3042,7 @@ class StreamingResolverTest {
     AUTHORITY_GATE.allow();
     storedExtraction = StreamSessionSubtitles.none();
     storedExtractionUnreadable = false;
+    MEDIA_FILES.deleteAll();
     beforeTokenEncoding = _ -> {};
     STUB_SERVICE.reset();
     STUB_WATCH_STATUS.reset();
@@ -3357,6 +3670,8 @@ class StreamingResolverTest {
     private ClientCapabilityDeclaration lastReceivedDeclaration;
     private UUID lastCreateProfileId;
     private Optional<Duration> lastReceivedStartPosition = Optional.empty();
+    private SubtitleTrackChoice lastReceivedSubtitleTrackChoice =
+        new SubtitleTrackChoice.LanguagePreferences();
     private final Map<UUID, StreamSession> sessions = new HashMap<>();
     private Consumer<CreateStreamSessionCommand> duringCreate = _ -> {};
 
@@ -3367,6 +3682,7 @@ class StreamingResolverTest {
       lastReceivedDeclaration = null;
       lastCreateProfileId = null;
       lastReceivedStartPosition = Optional.empty();
+      lastReceivedSubtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
       sessions.clear();
       duringCreate = _ -> {};
     }
@@ -3395,6 +3711,10 @@ class StreamingResolverTest {
       return lastReceivedStartPosition;
     }
 
+    SubtitleTrackChoice getLastReceivedSubtitleTrackChoice() {
+      return lastReceivedSubtitleTrackChoice;
+    }
+
     void duringNextCreate(Consumer<CreateStreamSessionCommand> action) {
       duringCreate = action;
     }
@@ -3406,6 +3726,7 @@ class StreamingResolverTest {
       this.lastReceivedDeclaration = command.capabilityDeclaration();
       this.lastCreateProfileId = command.identity().profileId();
       this.lastReceivedStartPosition = command.startPosition();
+      this.lastReceivedSubtitleTrackChoice = command.subtitleTrackChoice();
       if (rejection.isPresent()) {
         return Outcome.rejected(rejection.get());
       }

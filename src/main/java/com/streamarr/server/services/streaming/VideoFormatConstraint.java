@@ -12,5 +12,14 @@ public enum VideoFormatConstraint {
    * follows a failed Dolby Vision copy (ADR 0052).
    */
   COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE,
-  ENCODE_ONLY
+  ENCODE_ONLY;
+
+  /** The operations that a stream session that replaces one with this constraint may use. */
+  VideoFormatConstraint withoutDirectPlay() {
+    if (this == DIRECT_PLAY_OR_COPY_OR_ENCODE) {
+      return COPY_OR_ENCODE;
+    }
+
+    return this;
+  }
 }

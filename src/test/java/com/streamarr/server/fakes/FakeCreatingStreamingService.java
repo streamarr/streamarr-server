@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
@@ -31,6 +32,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
           StreamSession.StreamSessionBuilder>
       sessionShape = (_, session) -> session;
   private final Set<UUID> failingDestructions = ConcurrentHashMap.newKeySet();
+  private Optional<CreateStreamSessionRejection> nextRejection = Optional.empty();
+  private int transcodeSlots = Integer.MAX_VALUE;
 
   public FakeCreatingStreamingService() {
     this(new FakeRuntimeStreamSessionRegistry());
@@ -67,6 +70,19 @@ public final class FakeCreatingStreamingService implements StreamingService {
     sessionShape = shape;
   }
 
+  /** Refuses the next stream session, after its shape ran, and creates the ones after it. */
+  public void rejectNextCreation(CreateStreamSessionRejection rejection) {
+    nextRejection = Optional.of(rejection);
+  }
+
+  /**
+   * Refuses a stream session that encodes while this many encode already, as a worker with that
+   * many transcode slots does. A copy and a direct play hold no slot.
+   */
+  public void limitEncodingStreamSessionsTo(int slots) {
+    transcodeSlots = slots;
+  }
+
   public void addSession(StreamSession session) {
     streams.addSession(session);
   }
@@ -74,6 +90,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
       CreateStreamSessionCommand command) {
+    var rejection = nextRejection;
+    nextRejection = Optional.empty();
     var session =
         sessionShape
             .apply(
@@ -88,8 +106,26 @@ public final class FakeCreatingStreamingService implements StreamingService {
                             ? fullTranscodeDecision("h264")
                             : remuxDecision()))
             .build();
+    if (rejection.isPresent()) {
+      return Outcome.rejected(rejection.get());
+    }
+
+    if (encodes(session) && encodingStreamSessions() >= transcodeSlots) {
+      return Outcome.rejected(
+          new CreateStreamSessionRejection.TranscodeCapacityUnavailable(transcodeSlots));
+    }
+
     streams.addSession(session);
     return Outcome.accepted(session);
+  }
+
+  private long encodingStreamSessions() {
+    return streams.getAllSessions().stream().filter(FakeCreatingStreamingService::encodes).count();
+  }
+
+  private static boolean encodes(StreamSession session) {
+    return session.getDelivery() == StreamDelivery.HLS
+        && !session.getTranscodeDecision().transcodeMode().copiesVideo();
   }
 
   @Override
