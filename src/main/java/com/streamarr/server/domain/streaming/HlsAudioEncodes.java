@@ -145,11 +145,9 @@ public final class HlsAudioEncodes {
   }
 
   /**
-   * The FLAC encode that delivers the track as an audio rendition of a FLAC stream session (ADR
-   * 0043): the {@link #flacEncode} of the track, or else, when the declaration's FLAC entries cap
-   * the track's layout, ADR 0105's downmix layout for the smaller of the track's encode channels
-   * and the entry's maximum (#503). Empty when the probe knows no sample rate at which a FLAC frame
-   * holds a sample, or when no audio capability entry for HLS names FLAC.
+   * A FLAC session's rendition encode of the track (ADR 0043): its {@link #flacEncode}, or else ADR
+   * 0105's downmix for the smaller of its encode channels and the FLAC entry's maximum (#503).
+   * Empty without a sample rate that holds a FLAC frame, or without an HLS entry for FLAC.
    */
   public static Optional<AudioDecision> flacRenditionEncode(
       @NonNull ClientCapabilityDeclaration declaration,

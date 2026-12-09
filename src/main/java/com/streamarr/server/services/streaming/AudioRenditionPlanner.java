@@ -19,12 +19,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Plans a stream session's audio renditions when a connected worker delivers them (ADR 0043): one
- * for each audio track that is not dependent, in stream order, copied in the session's codec or
- * encoded to it. A track that ends too late for the session, or that no copy or encode in the
- * session's codec delivers, becomes a replacement audio track instead. A session with audio stays
- * multiplexed when its default track is dependent, or when the copied default track ends early and
- * the session's codec has no encode for it.
+ * Plans the audio renditions of a session whose worker delivers them (ADR 0043): one per track that
+ * is not dependent, copied in or encoded to the session's codec, or else a replacement audio track.
+ * The session stays multiplexed when its default track has no rendition.
  */
 final class AudioRenditionPlanner {
 

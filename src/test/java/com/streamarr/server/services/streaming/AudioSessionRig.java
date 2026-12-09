@@ -54,11 +54,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * An HLS streaming service over fakes that starts stream sessions of one file whose audio tracks
- * each request lists. The file's video stream has index 0 and its audio tracks follow in the
- * request's order. Every declaration holds a stereo AAC entry, and segments last 6 seconds. The
- * probe states each stream's end in the file's header, unless the request says that a keyframe
- * packet scan read the ends.
+ * An HLS streaming service over fakes that starts sessions of one file: video at index 0, then each
+ * requested audio track in order. Declarations hold a stereo AAC entry, segments last 6 s, and the
+ * header states each stream's end unless the request says a keyframe packet scan read the ends.
  */
 final class AudioSessionRig {
 
