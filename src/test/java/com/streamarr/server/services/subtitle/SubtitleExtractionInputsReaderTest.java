@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.SubtitleExtractionFixture.subtitleFi
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -19,6 +20,7 @@ import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -294,6 +296,20 @@ class SubtitleExtractionInputsReaderTest {
     var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
 
     assertThat(inputs).map(SubtitleExtractionInputs::tracks).contains(List.of());
+  }
+
+  @Test
+  @DisplayName(
+      "Should fail with an I/O error instead of listing no subtitle file when the media file's"
+          + " folder cannot be read")
+  void shouldFailWithAnIoErrorWhenTheMediaFilesFolderCannotBeRead() throws IOException {
+    var loop = folder.resolve("loop");
+    Files.createSymbolicLink(loop, Files.createSymbolicLink(folder.resolve("loop-other"), loop));
+    outcomes.publish(probedWith(mediaFileId, SNAPSHOT));
+    var mediaFileUri = FilepathCodec.encode(loop.resolve("Movie.mkv"));
+
+    assertThatThrownBy(() -> reader.inputsOf(mediaFileId, mediaFileUri))
+        .isInstanceOf(UncheckedIOException.class);
   }
 
   @Test

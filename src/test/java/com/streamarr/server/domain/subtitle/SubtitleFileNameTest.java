@@ -84,6 +84,14 @@ class SubtitleFileNameTest {
             "Movie.ja-Jpan.srt",
             SubtitleFileName.builder().language(Optional.of("ja-Jpan"))),
         nameCase(
+            "a language tag with a Unicode script that Java's locale data writes no language in",
+            "Movie.mn-Mong.srt",
+            SubtitleFileName.builder().language(Optional.of("mn-Mong"))),
+        nameCase(
+            "a language tag with a three-digit area",
+            "Movie.es-419.srt",
+            SubtitleFileName.builder().language(Optional.of("es-419"))),
+        nameCase(
             "a hyphenated title word whose second part has the length of a script",
             "Movie.in-full.Commentary.en.srt",
             SubtitleFileName.builder().language(ENGLISH).title(Optional.of("in-full Commentary"))),
