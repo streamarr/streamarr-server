@@ -30,11 +30,6 @@ public class SubtitleAttemptFolderSweeper {
   // An attempt ends by its timeout at the latest; the margin covers its stop and its publication.
   private static final Duration MARGIN = Duration.ofHours(1);
 
-  // The bound and validated SubtitleProperties, by the bean name that property scanning gives it.
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  private static final String SWEEP_INTERVAL =
-      "#{@'subtitle-com.streamarr.server.properties.SubtitleProperties'.sweepInterval()}";
-
   @NonNull private final SubtitleDocumentStore store;
   @NonNull private final SubtitleExtractionRepository repository;
   @NonNull private final SubtitleAttemptFoldersInUse foldersInUse;
@@ -48,7 +43,7 @@ public class SubtitleAttemptFolderSweeper {
 
   // A fixed rate runs each firing on its own thread, so a stalled sweep never holds the scheduler's
   // thread. A short initial delay: an instance restarted more often would never sweep.
-  @Scheduled(initialDelayString = "PT5M", fixedRateString = SWEEP_INTERVAL)
+  @Scheduled(initialDelayString = "PT5M", fixedRateString = "${subtitle.sweep-interval}")
   public void sweep() {
     // A firing that comes while a sweep still runs is skipped and does not count as a sweep.
     if (!sweeping.compareAndSet(false, true)) {
