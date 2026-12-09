@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,10 +60,14 @@ public class SubtitleAttemptFolderSweeper {
 
   private void deleteUnusedFolders() {
     var cutoff = clock.instant().minus(extraction.timeout()).minus(MARGIN);
-    var deletable = deletableFolders(cutoff);
+    var stored = store.storedFolders(this::leaveFolder);
+    var deletable = deletableFolders(stored.attemptFolders(), cutoff);
     var deletableBefore = deletableAtLastSweep.getAndSet(deletable);
     deletable.stream().filter(deletableBefore::contains).forEach(this::deleteAttempt);
-    store.deleteEmptyMediaFileFoldersWrittenBefore(cutoff, this::leaveFolder);
+    stored.emptyMediaFileFolders().stream()
+        .filter(folder -> folder.lastModified().isBefore(cutoff))
+        .forEach(
+            folder -> store.deleteEmptyMediaFileFolder(folder.mediaFileId(), this::leaveFolder));
   }
 
   private void deleteAttempt(SubtitleAttemptFolder folder) {
@@ -79,10 +84,11 @@ public class SubtitleAttemptFolderSweeper {
     log.warn("The subtitle attempt folder sweep left a folder that it could not handle", failure);
   }
 
-  private Set<SubtitleAttemptFolder> deletableFolders(Instant cutoff) {
+  private Set<SubtitleAttemptFolder> deletableFolders(
+      List<StoredAttemptFolder> attemptFolders, Instant cutoff) {
     var accepted = repository.acceptedAttemptIds();
     var inUse = foldersInUse.attemptFoldersInUse();
-    return store.attemptFolders(this::leaveFolder).stream()
+    return attemptFolders.stream()
         .filter(stored -> stored.lastModified().isBefore(cutoff))
         .map(StoredAttemptFolder::folder)
         .filter(folder -> !folder.attemptId().equals(accepted.get(folder.mediaFileId())))

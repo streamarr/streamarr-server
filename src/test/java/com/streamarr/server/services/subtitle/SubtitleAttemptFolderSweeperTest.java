@@ -335,6 +335,22 @@ class SubtitleAttemptFolderSweeperTest {
   }
 
   @Test
+  @DisplayName("Should count one failure per sweep when it cannot list this database's folder")
+  void shouldCountOneFailurePerSweepWhenItCannotListThisDatabasesFolder() throws IOException {
+    writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var lockedRoot = withPermissions(root, UNLISTABLE);
+    try {
+      assumeFalse(Files.isReadable(lockedRoot), "folder permissions apply to the test user");
+
+      assertThatNoException().isThrownBy(newSweeper()::sweep);
+
+      assertThat(sweepFailures()).isEqualTo(1.0);
+    } finally {
+      withPermissions(lockedRoot, OPEN);
+    }
+  }
+
+  @Test
   @DisplayName(
       "Should neither fail, count a failure nor create the storage path when it does not exist yet")
   void shouldNeitherFailNorCountAFailureNorCreateTheStoragePathWhenItDoesNotExistYet() {

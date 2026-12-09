@@ -105,43 +105,74 @@ public class SubtitleDocumentStore {
   }
 
   /**
-   * Lists every attempt folder with its last write, without following a symbolic link. Skips an
-   * entry whose name is not an id, a folder that a delete removes, and an entry it cannot read,
-   * whose failure goes to {@code failures}.
+   * Lists each folder once, without following a symbolic link: every attempt folder, and each media
+   * file folder that holds nothing. Skips a name that is not an id and a folder that a delete
+   * removes; an entry that it cannot read is skipped too, and its failure goes to {@code failures}.
    */
-  public List<StoredAttemptFolder> attemptFolders(Consumer<Exception> failures) {
-    return idFolders(root, failures).stream()
-        .flatMap(
-            mediaFileFolder ->
-                idFolders(mediaFileFolder.path(), failures).stream()
-                    .map(
-                        attemptFolder ->
-                            new StoredAttemptFolder(
-                                new SubtitleAttemptFolder(mediaFileFolder.id(), attemptFolder.id()),
-                                attemptFolder.lastModified())))
-        .toList();
+  public StoredFolders storedFolders(Consumer<Exception> failures) {
+    var mediaFileFolders =
+        entriesOf(root, failures).map(entries -> idFolders(entries, failures)).orElse(List.of());
+    var listed =
+        mediaFileFolders.stream()
+            .flatMap(
+                folder ->
+                    entriesOf(folder.path(), failures)
+                        .map(entries -> new ListedFolder(folder, entries))
+                        .stream())
+            .toList();
+    var attemptFolders =
+        listed.stream()
+            .flatMap(
+                mediaFileFolder ->
+                    idFolders(mediaFileFolder.entries(), failures).stream()
+                        .map(attemptFolder -> storedAttemptFolder(mediaFileFolder, attemptFolder)))
+            .toList();
+    var emptyMediaFileFolders =
+        listed.stream()
+            .filter(mediaFileFolder -> mediaFileFolder.entries().isEmpty())
+            .map(
+                mediaFileFolder ->
+                    new StoredMediaFileFolder(
+                        mediaFileFolder.folder().id(), mediaFileFolder.folder().lastModified()))
+            .toList();
+    return new StoredFolders(attemptFolders, emptyMediaFileFolders);
   }
 
   /**
-   * Deletes each media file folder that holds nothing and whose last write is before the cutoff. A
-   * folder that it cannot read or delete stays, and the failure goes to {@code failures}.
+   * Deletes the media file folder unless it holds an entry by now. A folder that it cannot delete
+   * stays, and the failure goes to {@code failures}.
    */
-  public void deleteEmptyMediaFileFoldersWrittenBefore(
-      Instant cutoff, Consumer<Exception> failures) {
-    idFolders(root, failures).stream()
-        .filter(folder -> folder.lastModified().isBefore(cutoff))
-        .forEach(folder -> deleteIfEmpty(folder.path(), failures));
+  public void deleteEmptyMediaFileFolder(UUID mediaFileId, Consumer<Exception> failures) {
+    try {
+      Files.deleteIfExists(root.resolve(mediaFileId.toString()));
+    } catch (DirectoryNotEmptyException _) {
+      // An attempt wrote into the folder after the listing.
+    } catch (IOException e) {
+      failures.accept(e);
+    }
   }
 
-  private static List<IdFolder> idFolders(Path parent, Consumer<Exception> failures) {
-    try (var entries = Files.list(parent)) {
-      return entries.flatMap(entry -> idFolder(entry, failures).stream()).toList();
+  // Empty when the folder does not exist or cannot be listed; the latter goes to failures.
+  private static Optional<List<Path>> entriesOf(Path folder, Consumer<Exception> failures) {
+    try (var entries = Files.list(folder)) {
+      return Optional.of(entries.toList());
     } catch (NoSuchFileException _) {
-      return List.of();
+      return Optional.empty();
     } catch (IOException | UncheckedIOException e) {
       failures.accept(e);
-      return List.of();
+      return Optional.empty();
     }
+  }
+
+  private static List<IdFolder> idFolders(List<Path> entries, Consumer<Exception> failures) {
+    return entries.stream().flatMap(entry -> idFolder(entry, failures).stream()).toList();
+  }
+
+  private static StoredAttemptFolder storedAttemptFolder(
+      ListedFolder mediaFileFolder, IdFolder attemptFolder) {
+    return new StoredAttemptFolder(
+        new SubtitleAttemptFolder(mediaFileFolder.folder().id(), attemptFolder.id()),
+        attemptFolder.lastModified());
   }
 
   private static Optional<IdFolder> idFolder(Path entry, Consumer<Exception> failures) {
@@ -176,16 +207,6 @@ public class SubtitleDocumentStore {
     } catch (IOException e) {
       failures.accept(e);
       return Optional.empty();
-    }
-  }
-
-  private static void deleteIfEmpty(Path mediaFileFolder, Consumer<Exception> failures) {
-    try {
-      Files.deleteIfExists(mediaFileFolder);
-    } catch (DirectoryNotEmptyException _) {
-      // The media file folder still holds an attempt folder or another entry.
-    } catch (IOException e) {
-      failures.accept(e);
     }
   }
 
@@ -234,4 +255,6 @@ public class SubtitleDocumentStore {
   }
 
   private record IdFolder(Path path, UUID id, Instant lastModified) {}
+
+  private record ListedFolder(IdFolder folder, List<Path> entries) {}
 }
