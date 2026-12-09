@@ -8,11 +8,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Component;
 
 /** Waits for advertised segment bytes while the lifecycle owner coordinates producer recovery. */
 @Slf4j
+@Component
+@RequiredArgsConstructor
 @Builder
 public class SegmentDeliveryCoordinator {
 
