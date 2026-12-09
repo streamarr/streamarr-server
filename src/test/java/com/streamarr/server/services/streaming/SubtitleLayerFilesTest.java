@@ -149,7 +149,7 @@ class SubtitleLayerFilesTest {
   void shouldOpenEachTextTracksOriginalDocumentAsWrittenWhenASessionStartedOnTheExtraction(
       StreamDelivery delivery) {
     var file = probedFile();
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
 
     var session = startSession(delivery, file);
 
@@ -165,7 +165,7 @@ class SubtitleLayerFilesTest {
   void shouldOpenNoOriginalDocumentWhenTheStreamSessionServesNoneOfTheTrack(
       StreamDelivery delivery, int trackNumber) {
     var file = probedFile();
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
 
     var session = startSession(delivery, file);
 
@@ -187,7 +187,7 @@ class SubtitleLayerFilesTest {
   void shouldOpenEachDeliveredFontByteForByteWithItsStatedMediaTypeWhenASessionStartedOnIt(
       StreamDelivery delivery) {
     var file = probedFile();
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
 
     var session = startSession(delivery, file);
 
@@ -203,7 +203,7 @@ class SubtitleLayerFilesTest {
   void shouldOpenNoFontWhenTheStreamSessionServesNoneAtTheAttachmentIndex(
       StreamDelivery delivery, int attachmentIndex) {
     var file = probedFile();
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
 
     var session = startSession(delivery, file);
 
@@ -226,7 +226,7 @@ class SubtitleLayerFilesTest {
     var file = probedFile();
     var earlier = startSession(delivery, file);
 
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
     var next = startSession(delivery, file);
 
     assertThat(readOriginalDocument(earlier, ASS_TRACK)).isEmpty();
@@ -243,10 +243,10 @@ class SubtitleLayerFilesTest {
   void shouldKeepOpeningTheDocumentsOfTheStartedAttemptWhenANewerExtractionReplacesIt(
       StreamDelivery delivery) {
     var file = probedFile();
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
     var session = startSession(delivery, file);
 
-    storeExtraction(file, new StoredFiles("[Script Info]\nTitle: Replaced\n", SUBRIP_DOCUMENT));
+    storeExtraction(file, "[Script Info]\nTitle: Replaced\n");
 
     assertThat(readOriginalDocument(session, ASS_TRACK))
         .contains(new ReadDocument(OriginalDocumentFormat.ASS, ASS_DOCUMENT));
@@ -260,7 +260,7 @@ class SubtitleLayerFilesTest {
   void shouldOpenNeitherAnOriginalDocumentNorAFontWhenTheIdentityLacksTheSessionsPlaybackAuthority(
       StreamDelivery delivery) {
     var file = probedFile();
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
     var session = startSession(delivery, file);
     var anotherProfile = identityFor(playbackAuthorityFor(UUID.randomUUID()));
 
@@ -280,7 +280,7 @@ class SubtitleLayerFilesTest {
   void shouldOpenNeitherAnOriginalDocumentNorAFontWhenTheAttemptsFolderNoLongerHoldsTheFile(
       StreamDelivery delivery) {
     var file = probedFile();
-    var extraction = storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    var extraction = storeExtraction(file);
     var session = startSession(delivery, file);
 
     documents.deleteAttempt(folderOf(extraction));
@@ -297,9 +297,9 @@ class SubtitleLayerFilesTest {
   void shouldKeepALiveSessionsAttemptFolderThroughTwoSweepsWhenANewerExtractionReplacedTheAttempt(
       StreamDelivery delivery) throws IOException {
     var file = probedFile();
-    var started = storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    var started = storeExtraction(file);
     var session = startSession(delivery, file);
-    storeExtraction(file, new StoredFiles(ASS_DOCUMENT, SUBRIP_DOCUMENT));
+    storeExtraction(file);
     var startedFolder = writtenLongAgo(folderOf(started));
     var sweeper = sweeper();
 
@@ -379,7 +379,11 @@ class SubtitleLayerFilesTest {
 
   // Track n reads subtitle stream n + 2. The ASS and SubRip tracks have an original document, the
   // WebVTT track has none and the last track failed. Streams 6 and 7 are fonts; font 8 failed.
-  private SubtitleExtraction storeExtraction(MediaFile file, StoredFiles files) {
+  private SubtitleExtraction storeExtraction(MediaFile file) {
+    return storeExtraction(file, ASS_DOCUMENT);
+  }
+
+  private SubtitleExtraction storeExtraction(MediaFile file, String assDocument) {
     var tracks =
         List.of(
             extractedTrack(ASS_TRACK, Optional.of(OriginalDocumentFormat.ASS)),
@@ -420,7 +424,7 @@ class SubtitleLayerFilesTest {
             .inputsDigest(inputs.digest())
             .outcome(new SubtitleExtractionOutcome.Extracted(tracks, fonts))
             .build();
-    writeFiles(folderOf(extraction), files);
+    writeFiles(folderOf(extraction), assDocument);
     assertThat(extractions.publish(extraction)).isTrue();
     return extraction;
   }
@@ -439,7 +443,7 @@ class SubtitleLayerFilesTest {
     return SubtitleExtractionFixture.inFileTrack(trackNumber, trackNumber + 2).build();
   }
 
-  private void writeFiles(SubtitleAttemptFolder folder, StoredFiles files) {
+  private void writeFiles(SubtitleAttemptFolder folder, String assDocument) {
     var webVtt =
         "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA cue\n".getBytes(StandardCharsets.UTF_8);
     Stream.of(ASS_TRACK, SUBRIP_TRACK, WEBVTT_TRACK)
@@ -447,11 +451,11 @@ class SubtitleLayerFilesTest {
     write(
         folder,
         new SubtitleAttemptFile.OriginalDocument(ASS_TRACK, OriginalDocumentFormat.ASS),
-        files.assDocument().getBytes(StandardCharsets.UTF_8));
+        assDocument.getBytes(StandardCharsets.UTF_8));
     write(
         folder,
         new SubtitleAttemptFile.OriginalDocument(SUBRIP_TRACK, OriginalDocumentFormat.SUBRIP),
-        files.subRipDocument().getBytes(StandardCharsets.UTF_8));
+        SUBRIP_DOCUMENT.getBytes(StandardCharsets.UTF_8));
     write(folder, new SubtitleAttemptFile.Font(NAMED_FONT_STREAM), NAMED_FONT);
     write(folder, new SubtitleAttemptFile.Font(UNNAMED_FONT_STREAM), UNNAMED_FONT);
   }
@@ -572,9 +576,6 @@ class SubtitleLayerFilesTest {
                 new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents))))
         .build();
   }
-
-  /** The original documents that an attempt wrote, as text. */
-  private record StoredFiles(String assDocument, String subRipDocument) {}
 
   /** An opened original document, read to its end. */
   private record ReadDocument(OriginalDocumentFormat format, String text) {}
