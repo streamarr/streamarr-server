@@ -14,7 +14,8 @@ interface StreamSession {
     """
     The media file's text subtitle tracks that this stream session serves, in track number order (ADR 0112).
     Empty when no subtitle extraction of the media file was stored when the stream session started; a track
-    that finishes extracting later appears on the next playback. A track whose extraction failed is not listed.
+    that finishes extracting later is listed in replacementSubtitleTracks. A track whose extraction failed is
+    not listed.
     """
     subtitleTracks: [SubtitleTrack!]!
     """
@@ -23,6 +24,15 @@ interface StreamSession {
     font, or none was stored when the stream session started.
     """
     fonts: [Font!]!
+    """
+    The text subtitle tracks that a stream session replacing this one would add as WebVTT renditions, in track
+    number order (ADR 0097). A stream session that started when no subtitle extraction of its media file was
+    stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
+    time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
+    until then. A stream session that started with a stored extraction keeps it (ADR 0112), and each type
+    says what it lists then.
+    """
+    replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
 }
 
 """
@@ -59,7 +69,8 @@ type DirectPlayStreamSession implements StreamSession {
     """
     The media file's text subtitle tracks that this stream session serves, in track number order (ADR 0112).
     Empty when no subtitle extraction of the media file was stored when the stream session started; a track
-    that finishes extracting later appears on the next playback. A track whose extraction failed is not listed.
+    that finishes extracting later is listed in replacementSubtitleTracks. A track whose extraction failed is
+    not listed.
     """
     subtitleTracks: [SubtitleTrack!]!
     """
@@ -68,6 +79,16 @@ type DirectPlayStreamSession implements StreamSession {
     font, or none was stored when the stream session started.
     """
     fonts: [Font!]!
+    """
+    The text subtitle tracks that a stream session replacing this one would add as WebVTT renditions, in track
+    number order (ADR 0097). A stream session that started when no subtitle extraction of its media file was
+    stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
+    time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
+    until then. A direct-play stream session that started with a stored extraction lists every text track
+    of that extraction, because it plays no rendition. It keeps that extraction (ADR 0112), so a later
+    extraction does not change the list.
+    """
+    replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
 }
 
 "One audio track of a source file, as the probe found it."
@@ -101,6 +122,21 @@ type SubtitleTrack {
     has only its WebVTT rendition.
     """
     originalDocument: OriginalDocument
+}
+
+"""
+One text subtitle track of the media file's stored subtitle extraction that the current stream session does
+not play as a WebVTT rendition, and that a stream session replacing it would (ADR 0097).
+"""
+type ReplacementSubtitleTrack {
+    "The track's number in the media file's subtitle extraction, as SubtitleTrack.number counts."
+    number: Int!
+    "The name for a subtitle menu, which is the NAME of the track's WebVTT rendition."
+    name: String!
+    "The track's language as a BCP 47 tag such as en or pt-BR. Null when the track has none."
+    language: String
+    "Whether the file marks the track forced."
+    forced: Boolean!
 }
 
 """
@@ -153,7 +189,8 @@ type HlsStreamSession implements StreamSession {
     """
     The media file's text subtitle tracks that this stream session serves, in track number order (ADR 0112).
     Empty when no subtitle extraction of the media file was stored when the stream session started; a track
-    that finishes extracting later appears on the next playback. A track whose extraction failed is not listed.
+    that finishes extracting later is listed in replacementSubtitleTracks. A track whose extraction failed is
+    not listed.
     """
     subtitleTracks: [SubtitleTrack!]!
     """
@@ -162,6 +199,15 @@ type HlsStreamSession implements StreamSession {
     font, or none was stored when the stream session started.
     """
     fonts: [Font!]!
+    """
+    The text subtitle tracks that a stream session replacing this one would add as WebVTT renditions, in track
+    number order (ADR 0097). A stream session that started when no subtitle extraction of its media file was
+    stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
+    time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
+    until then. An HLS stream session that started with a stored extraction lists no track: subtitleTracks
+    lists that extraction's tracks, and the stream session plays each one as a rendition.
+    """
+    replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
     """
     Where playback starts, in seconds from the start of the media. The multivariant playlist marks the
     same position with EXT-X-START and PRECISE=YES. Null when playback starts at the beginning of the

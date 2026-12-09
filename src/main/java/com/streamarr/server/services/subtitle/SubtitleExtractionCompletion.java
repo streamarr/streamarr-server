@@ -10,10 +10,12 @@ import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.concurrency.CappedExponentialBackoff;
+import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import java.time.Clock;
 import java.time.Duration;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -34,15 +36,22 @@ public class SubtitleExtractionCompletion {
   private final Clock clock;
   private final ProbeSchedulingProperties properties;
   private final TaskRepository extractionTasks;
+  private final ApplicationEventPublisher eventPublisher;
 
   public CompletionHandler<SubtitleExtractionTaskRequest> handlerFor(
       SubtitleExtractionTaskRequest request, SubtitleExtractionResult result) {
-    return (complete, operations) ->
-        new TransactionTemplate(transactionManager)
-            .executeWithoutResult(_ -> finish(request, result, complete, operations));
+    return (complete, operations) -> {
+      var finished =
+          new TransactionTemplate(transactionManager)
+              .execute(_ -> finish(request, result, complete, operations));
+      if (Boolean.TRUE.equals(finished)) {
+        eventPublisher.publishEvent(new SubtitleExtractionFinishedEvent(request.mediaFileId()));
+      }
+    };
   }
 
-  private void finish(
+  // Whether the execution ended with a stored outcome of the request's snapshot.
+  private boolean finish(
       SubtitleExtractionTaskRequest request,
       SubtitleExtractionResult result,
       ExecutionComplete complete,
@@ -50,7 +59,7 @@ public class SubtitleExtractionCompletion {
     var stored = repository.lockStoredSnapshot(request.mediaFileId());
     if (stored.isEmpty()) {
       operations.remove();
-      return;
+      return false;
     }
 
     if (!stored.get().equals(request.snapshot())) {
@@ -58,11 +67,14 @@ public class SubtitleExtractionCompletion {
           complete,
           clock.instant(),
           request.toBuilder().snapshot(stored.get()).failedAttempts(0).build());
-      return;
+      return false;
     }
 
-    switch (result) {
-      case SubtitleExtractionResult.Completed _ -> operations.remove();
+    return switch (result) {
+      case SubtitleExtractionResult.Completed _ -> {
+        operations.remove();
+        yield true;
+      }
       case SubtitleExtractionResult.AlreadyStored _ ->
           removeWhileStored(request, complete, operations);
       case SubtitleExtractionResult.Deferred _ ->
@@ -72,10 +84,11 @@ public class SubtitleExtractionCompletion {
           when failedAttempts(request, failure) >= MAX_FAILED_ATTEMPTS -> {
         repository.publish(failure);
         operations.remove();
+        yield true;
       }
       case SubtitleExtractionResult.Failed(var failure) -> {
         var attempts = failedAttempts(request, failure);
-        retryAfter(
+        yield retryAfter(
             complete,
             request.toBuilder()
                 .failedAttempts(attempts)
@@ -83,21 +96,21 @@ public class SubtitleExtractionCompletion {
                 .build(),
             CappedExponentialBackoff.delayAfter(attempts - 1));
       }
-    }
+    };
   }
 
   // A request that drops a stored extraction whose files are missing finds this execution still
   // scheduled and schedules none, so the execution runs again when its extraction is gone.
-  private void removeWhileStored(
+  private boolean removeWhileStored(
       SubtitleExtractionTaskRequest request,
       ExecutionComplete complete,
       ExecutionOperations<SubtitleExtractionTaskRequest> operations) {
     if (repository.findCurrent(request.mediaFileId(), request.snapshot()).isPresent()) {
       operations.remove();
-      return;
+      return true;
     }
 
-    retryAfter(complete, request, Duration.ZERO);
+    return retryAfter(complete, request, Duration.ZERO);
   }
 
   // Counts a failure with the earlier ones only when they read the same inputs.
@@ -110,10 +123,12 @@ public class SubtitleExtractionCompletion {
     return 1;
   }
 
-  private void retryAfter(
+  // The extraction runs again, so it has not finished.
+  private boolean retryAfter(
       ExecutionComplete complete, SubtitleExtractionTaskRequest next, Duration delay) {
     extractionTasks.reschedule(
         complete.getExecution(),
         RescheduleUpdate.toExecutionTime(clock.instant().plus(delay)).data(next).build());
+    return false;
   }
 }

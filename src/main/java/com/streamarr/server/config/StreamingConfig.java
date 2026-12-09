@@ -18,6 +18,7 @@ import com.streamarr.server.services.streaming.PlaybackProbeService;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.QualityLadderService;
+import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SeekPriority;
 import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
@@ -26,6 +27,7 @@ import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.SessionMediaChooser;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
@@ -160,6 +162,20 @@ public class StreamingConfig {
   public HardwareEncoderFailureListener hardwareEncoderFailureListener(
       ProducerLifecycleService producerLifecycleService, ApplicationEventPublisher eventPublisher) {
     return new HardwareEncoderFailureListener(producerLifecycleService, eventPublisher);
+  }
+
+  @Bean
+  public SubtitleExtractionAnnouncer subtitleExtractionAnnouncer(
+      PlaybackSessionService playbackSessions,
+      ReplacementSubtitleTracks replacementTracks,
+      ApplicationEventPublisher eventPublisher,
+      ContainedFailureMetrics containedFailures) {
+    return SubtitleExtractionAnnouncer.builder()
+        .playbackSessions(playbackSessions)
+        .replacementTracks(replacementTracks)
+        .eventPublisher(eventPublisher)
+        .containedFailures(containedFailures)
+        .build();
   }
 
   @Bean

@@ -29,6 +29,7 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.Builder;
 import lombok.NonNull;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
@@ -71,6 +72,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
       @NonNull ProbeSchedulingProperties probeProperties,
       @NonNull SubtitleExtractionProperties properties,
       @NonNull Clock clock,
+      @NonNull ApplicationEventPublisher eventPublisher,
       List<SchedulerListener> listeners,
       boolean autoStartup) {
     var transactionalDataSource = new SchedulerTransactionDataSource(dataSource);
@@ -93,6 +95,7 @@ public final class SubtitleExtractionScheduler extends OnDemandScheduler
             .clock(clock)
             .properties(probeProperties)
             .extractionTasks(extractionTasks)
+            .eventPublisher(eventPublisher)
             .build();
     var task = SubtitleExtractionTask.create(execution, completion, clock);
     var client =

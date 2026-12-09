@@ -10,6 +10,7 @@ import java.time.Clock;
 import javax.sql.DataSource;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -30,6 +31,7 @@ public class SubtitleExtractionConfiguration {
       ProbeSchedulingProperties probeProperties,
       SubtitleExtractionProperties properties,
       Clock clock,
+      ApplicationEventPublisher eventPublisher,
       Environment environment) {
     var schedulerProperties =
         Binder.get(environment)
@@ -45,6 +47,7 @@ public class SubtitleExtractionConfiguration {
         .probeProperties(probeProperties)
         .properties(properties)
         .clock(clock)
+        .eventPublisher(eventPublisher)
         .autoStartup(schedulerProperties.isEnabled())
         .build();
   }

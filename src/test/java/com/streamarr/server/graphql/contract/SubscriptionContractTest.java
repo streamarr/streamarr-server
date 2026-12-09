@@ -29,6 +29,7 @@ class SubscriptionContractTest {
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
+  private static final List<String> PLAYBACK_FIELDS = List.of("playbackSubtitleExtractionFinished");
 
   @Test
   @DisplayName("Should name the transport and recovery when the Subscription type is documented")
@@ -37,6 +38,7 @@ class SubscriptionContractTest {
         .contains("graphql-transport-ws")
         .contains("libraries")
         .contains("PROFILE_REQUIRED")
+        .contains("AUTHENTICATION_REQUIRED")
         .contains("SUBSCRIPTION_OVERFLOW");
   }
 
@@ -62,6 +64,23 @@ class SubscriptionContractTest {
     return SERVER_ADMIN_FIELDS.stream();
   }
 
+  @ParameterizedTest
+  @MethodSource("playbackFields")
+  @DisplayName(
+      "Should require a selected Profile that may play when a playback subscription field is"
+          + " documented")
+  void shouldRequireASelectedProfileThatMayPlayWhenAPlaybackSubscriptionFieldIsDocumented(
+      String field) {
+    assertThat(descriptionOf(subscriptionField(field)))
+        .contains("selected Profile that may play")
+        .contains("AUTHENTICATION_REQUIRED")
+        .doesNotContain("ServerAdmin", "ViewProfileActivity");
+  }
+
+  static Stream<String> playbackFields() {
+    return PLAYBACK_FIELDS.stream();
+  }
+
   @Test
   @DisplayName(
       "Should require a selected Profile and ViewProfileActivity when each other subscription field is documented")
@@ -69,6 +88,7 @@ class SubscriptionContractTest {
       shouldRequireSelectedProfileAndViewProfileActivityWhenEachOtherSubscriptionFieldIsDocumented() {
     assertThat(subscriptionFields())
         .filteredOn(field -> !SERVER_ADMIN_FIELDS.contains(field.getName()))
+        .filteredOn(field -> !PLAYBACK_FIELDS.contains(field.getName()))
         .isNotEmpty()
         .allSatisfy(
             field ->

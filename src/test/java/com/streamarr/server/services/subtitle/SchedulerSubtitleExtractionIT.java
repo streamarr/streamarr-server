@@ -542,6 +542,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .probeProperties(probeScheduling)
         .properties(SubtitleExtractionProperties.builder().schedulerThreads(1).build())
         .clock(clock)
+        .eventPublisher(events)
         .listeners(List.of(recordingCompletions()))
         .build();
   }

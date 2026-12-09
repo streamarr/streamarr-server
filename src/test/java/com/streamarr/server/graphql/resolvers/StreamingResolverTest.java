@@ -8,6 +8,8 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildEpisode;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
+import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
+import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -18,6 +20,7 @@ import static com.streamarr.server.support.TokenTestSupport.decode;
 import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
@@ -70,10 +73,17 @@ import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleFont;
 import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
+import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.InvalidIdException;
+import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
+import com.streamarr.server.graphql.dto.PlaybackSessionDto;
+import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
+import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
@@ -86,8 +96,10 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
@@ -95,7 +107,12 @@ import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.streamarr.server.services.watchprogress.WatchStatusService;
 import com.streamarr.server.support.security.TestIdentityConstants;
+import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
+import graphql.ExecutionResult;
+import graphql.execution.DataFetcherResult;
+import graphql.schema.DataFetchingEnvironment;
+import graphql.schema.DataFetchingEnvironmentImpl;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -110,7 +127,11 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -122,6 +143,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.reactivestreams.Publisher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -130,6 +152,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtEncodingException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import reactor.core.publisher.Flux;
 
 @Tag("UnitTest")
 @EnableDgsTest
@@ -137,6 +160,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(
     classes = {
       StreamingResolver.class,
+      StreamSessionFieldResolver.class,
+      SubscriptionPayloads.class,
       StreamingResolverTest.TestConfig.class,
       SecurityContextAuthorizationService.class,
       FakeAuthorizationDecider.class
@@ -149,6 +174,12 @@ class StreamingResolverTest {
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
   private static final String CREATED_STREAM_SESSION =
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession";
+  private static final String DELIVERED_PLAYBACK = "data.playbackSubtitleExtractionFinished";
+  private static final String DELIVERED_REPLACEMENT_TRACKS =
+      DELIVERED_PLAYBACK + ".currentFormatAttempt.streamSession.replacementSubtitleTracks";
+  // The field of a subscription that a test opens on the resolver, outside any GraphQL execution.
+  private static final DataFetchingEnvironment UNEXECUTED =
+      DataFetchingEnvironmentImpl.newDataFetchingEnvironment().build();
 
   // One H.264 entry and one stereo AAC entry, both for HLS, as a client declares them.
   private static final String CAPABILITIES =
@@ -700,6 +731,401 @@ class StreamingResolverTest {
 
     assertThat(created.<List<Object>>read(CREATED_STREAM_SESSION + ".subtitleTracks")).isEmpty();
     assertThat(created.<List<Object>>read(CREATED_STREAM_SESSION + ".fonts")).isEmpty();
+  }
+
+  // Issue #508: the stored extraction's text tracks, which a replacement stream session serves.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should list the stored extraction's text tracks for a replacement when the stream session"
+          + " started without an extraction")
+  void shouldListTheStoredExtractionsTextTracksForAReplacementWhenTheSessionStartedWithoutOne(
+      StreamDelivery delivery) {
+    STUB_SERVICE.setNextResult(sessionDelivering(delivery, StreamSessionSubtitles.none()));
+    storedExtraction =
+        StreamSessionSubtitles.of(
+            UUID.randomUUID(),
+            List.of(
+                subtitleTrack(0, "English").languageTag(Optional.of("en")).build(),
+                subtitleTrack(2, "English Forced")
+                    .languageTag(Optional.of("en"))
+                    .forced(true)
+                    .build(),
+                subtitleTrack(3, "Signs").build()));
+
+    var created = startPlaybackReadingTheReplacementSubtitleTracks();
+
+    assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".replacementSubtitleTracks"))
+        .isEqualTo(
+            json(
+                """
+                [
+                  {"number": 0, "name": "English", "language": "en", "forced": false},
+                  {"number": 2, "name": "English Forced", "language": "en", "forced": true},
+                  {"number": 3, "name": "Signs", "language": null, "forced": false}
+                ]
+                """));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StreamDelivery.class)
+  @DisplayName("Should list no replacement subtitle track when no subtitle extraction is stored")
+  void shouldListNoReplacementSubtitleTrackWhenNoSubtitleExtractionIsStored(
+      StreamDelivery delivery) {
+    STUB_SERVICE.setNextResult(sessionDelivering(delivery, StreamSessionSubtitles.none()));
+
+    var created = startPlaybackReadingTheReplacementSubtitleTracks();
+
+    assertThat(created.<List<Object>>read(CREATED_STREAM_SESSION + ".replacementSubtitleTracks"))
+        .isEmpty();
+  }
+
+  private DocumentContext startPlaybackReadingTheReplacementSubtitleTracks() {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+          ) {
+            playbackSession {
+              id
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt {
+                  streamSession { id replacementSubtitleTracks { number name language forced } }
+                }
+              }
+            }
+          }
+        }
+        """
+            .formatted(UUID.randomUUID(), CAPABILITIES));
+  }
+
+  @Test
+  @DisplayName(
+      "Should not read the stored extraction when the caller selects no replacement subtitle"
+          + " track")
+  void shouldNotReadTheStoredExtractionWhenTheCallerSelectsNoReplacementSubtitleTrack() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    storedExtractionUnreadable = true;
+
+    var created =
+        dgsQueryExecutor.execute(
+            """
+            mutation {
+              createPlaybackSession(
+                input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+              ) {
+                playbackSession {
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+                  }
+                }
+              }
+            }
+            """
+                .formatted(UUID.randomUUID(), CAPABILITIES));
+
+    assertThat(created.getErrors()).isEmpty();
+    assertThat(created.isDataPresent()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the playback session with its replacement subtitle tracks when its"
+          + " extraction finishes")
+  void shouldDeliverThePlaybackSessionWithItsReplacementSubtitleTracksWhenItsExtractionFinishes() {
+    var notice = noticeForANewPlaybackSession();
+    var operation = executeTheSubscriptionTo(notice.playbackSessionId());
+    storedExtraction =
+        StreamSessionSubtitles.of(
+            UUID.randomUUID(),
+            List.of(subtitleTrack(0, "English").languageTag(Optional.of("en")).build()));
+
+    broadcast(notice);
+
+    assertThat(operation.awaitDelivered(1))
+        .singleElement()
+        .satisfies(
+            delivery -> {
+              var playback = JsonPath.parse(delivery.toSpecification());
+              assertThat(delivery.getErrors()).isEmpty();
+              assertThat(playback.read(DELIVERED_PLAYBACK + ".id", String.class))
+                  .isEqualTo(notice.playbackSessionId().toString());
+              assertThat(playback.<Object>read(DELIVERED_REPLACEMENT_TRACKS))
+                  .isEqualTo(
+                      json(
+                          """
+                          [{"number": 0, "name": "English", "language": "en", "forced": false}]
+                          """));
+            });
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  // The root Subscription type's contract: a field error does not end the operation.
+  @Test
+  @DisplayName(
+      "Should deliver a field error and keep the operation open when the stored extraction cannot"
+          + " be read")
+  void shouldDeliverAFieldErrorAndKeepTheOperationOpenWhenTheStoredExtractionCannotBeRead() {
+    var notice = noticeForANewPlaybackSession();
+    var operation = executeTheSubscriptionTo(notice.playbackSessionId());
+    storedExtraction =
+        StreamSessionSubtitles.of(UUID.randomUUID(), List.of(subtitleTrack(0, "English").build()));
+
+    storedExtractionUnreadable = true;
+    broadcast(notice);
+    operation.awaitDelivered(1);
+    storedExtractionUnreadable = false;
+    broadcast(notice);
+
+    assertThat(operation.awaitDelivered(2)).hasSize(2);
+    var failed = JsonPath.parse(operation.delivered.getFirst().toSpecification());
+    assertThat(failed.<Object>read(DELIVERED_PLAYBACK)).isNull();
+    assertThat(failed.<List<List<String>>>read("errors[*].path"))
+        .containsOnly(
+            List.of(
+                "playbackSubtitleExtractionFinished",
+                "currentFormatAttempt",
+                "streamSession",
+                "replacementSubtitleTracks"));
+    var readAgain = JsonPath.parse(operation.delivered.getLast().toSpecification());
+    assertThat(operation.delivered.getLast().getErrors()).isEmpty();
+    assertThat(readAgain.<List<Object>>read(DELIVERED_REPLACEMENT_TRACKS)).hasSize(1);
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  // Only a refusal of the caller ends the operation. Signing the playback session's URLs is no
+  // field of its own, so its failure is the error of the delivered playback session.
+  @Test
+  @DisplayName(
+      "Should deliver an error and keep the operation open when the playback session's URLs cannot"
+          + " be signed")
+  void shouldDeliverAnErrorAndKeepTheOperationOpenWhenThePlaybackSessionsUrlsCannotBeSigned() {
+    var notice = noticeForANewPlaybackSession();
+    var operation = executeTheSubscriptionTo(notice.playbackSessionId());
+
+    beforeTokenEncoding =
+        _ -> {
+          throw new JwtEncodingException("Token signing unavailable");
+        };
+    broadcast(notice);
+    operation.awaitDelivered(1);
+    broadcast(notice);
+
+    assertThat(operation.awaitDelivered(2)).hasSize(2);
+    var failed = JsonPath.parse(operation.delivered.getFirst().toSpecification());
+    assertThat(failed.<Object>read(DELIVERED_PLAYBACK)).isNull();
+    assertThat(failed.<List<List<String>>>read("errors[*].path"))
+        .containsExactly(List.of("playbackSubtitleExtractionFinished"));
+    var signedAgain = JsonPath.parse(operation.delivered.getLast().toSpecification());
+    assertThat(operation.delivered.getLast().getErrors()).isEmpty();
+    assertThat(signedAgain.read(DELIVERED_PLAYBACK + ".id", String.class))
+        .isEqualTo(notice.playbackSessionId().toString());
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  // The stream session that was told stopped being the current one before its notice was
+  // delivered. The one that replaced it gets its own notice when it becomes the current one.
+  @Test
+  @DisplayName(
+      "Should deliver nothing when the stream session that was told is no longer the current one")
+  void shouldDeliverNothingWhenTheStreamSessionThatWasToldIsNoLongerTheCurrentOne() {
+    var current = noticeForANewPlaybackSession();
+    var operation = subscribeToTheFinishedExtractionOf(current.playbackSessionId());
+    var replacedStreamSessionId = UUID.randomUUID();
+
+    broadcast(
+        new PlaybackSubtitleExtractionFinishedEvent(
+            current.playbackSessionId(), replacedStreamSessionId));
+    broadcast(current);
+
+    assertThat(operation.delivered)
+        .extracting(delivery -> delivery.getData().id())
+        .containsExactly(current.playbackSessionId().toString());
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  // The open and every delivery look the same for a playback session of another caller as for one
+  // that does not exist, so the subscription tells nobody whether a playback session exists.
+  @Test
+  @DisplayName(
+      "Should deliver nothing and stay open when another Profile owns the playback session, as"
+          + " when none exists")
+  void shouldDeliverNothingAndStayOpenWhenAnotherProfileOwnsThePlaybackSessionAsWhenNoneExists() {
+    var notice = noticeForAPlaybackSessionOfAnotherProfile();
+    var absentId = UUID.randomUUID();
+    var foreign = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
+    var absent = subscribeToTheFinishedExtractionOf(absentId);
+
+    broadcast(notice);
+    broadcast(new PlaybackSubtitleExtractionFinishedEvent(absentId, UUID.randomUUID()));
+
+    assertThat(foreign.delivered).isEmpty();
+    assertThat(foreign.isOpen()).isTrue();
+    assertThat(absent.delivered).isEmpty();
+    assertThat(absent.isOpen()).isTrue();
+  }
+
+  // SUBSCRIPTION_OVERFLOW ends an operation that holds more notices than its buffer. Another
+  // caller's operation must hold none, or the error would tell it that the playback session exists.
+  @Test
+  @DisplayName(
+      "Should keep another Profile's operation open when more notices than an operation holds"
+          + " await delivery, as when no playback session exists")
+  void shouldKeepAnotherProfilesOperationOpenWhenMoreNoticesThanAnOperationHoldsAwaitDelivery() {
+    var notice = noticeForAPlaybackSessionOfAnotherProfile();
+    var foreign = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
+    var absent = subscribeToTheFinishedExtractionOf(UUID.randomUUID());
+    var owners = Operation.receiving(finishedExtractions.register(notice.playbackSessionId()));
+
+    deliveriesHeld = true;
+    IntStream.rangeClosed(0, OPERATION_BUFFER).forEach(_ -> broadcast(notice));
+    deliverHeld();
+
+    assertThat(owners.errors).singleElement().isInstanceOf(SubscriptionOverflowException.class);
+    assertThat(foreign.delivered).isEmpty();
+    assertThat(foreign.isOpen()).isTrue();
+    assertThat(absent.isOpen()).isTrue();
+  }
+
+  // ADR 0042: the server authorizes the caller again before each delivery.
+  @Test
+  @DisplayName(
+      "Should end the operation with the refusal when the caller may no longer play as its"
+          + " extraction finishes")
+  void shouldEndTheOperationWithTheRefusalWhenTheCallerMayNoLongerPlayAsItsExtractionFinishes() {
+    var notice = noticeForANewPlaybackSession();
+    var operation = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
+    AUTHORITY_GATE.deny();
+
+    broadcast(notice);
+
+    assertThat(operation.delivered).isEmpty();
+    assertThat(operation.errors)
+        .singleElement()
+        .isInstanceOf(AuthenticationRequiredException.class);
+  }
+
+  @Test
+  @DisplayName("Should refuse the subscription when the caller may not play")
+  void shouldRefuseTheSubscriptionWhenTheCallerMayNotPlay() {
+    AUTHORITY_GATE.deny();
+    var playbackId = UUID.randomUUID().toString();
+
+    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished(playbackId, UNEXECUTED))
+        .isInstanceOf(AuthenticationRequiredException.class);
+  }
+
+  @Test
+  @WithAccountContext
+  @DisplayName("Should refuse the subscription when the caller has no selected Profile")
+  void shouldRefuseTheSubscriptionWhenTheCallerHasNoSelectedProfile() {
+    var playbackId = UUID.randomUUID().toString();
+
+    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished(playbackId, UNEXECUTED))
+        .isInstanceOf(ProfileRequiredException.class);
+  }
+
+  @Test
+  @DisplayName("Should refuse the subscription when the playback session id is malformed")
+  void shouldRefuseTheSubscriptionWhenThePlaybackSessionIdIsMalformed() {
+    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished("invalid", UNEXECUTED))
+        .isInstanceOf(InvalidIdException.class);
+  }
+
+  private PlaybackSubtitleExtractionFinishedEvent noticeForAPlaybackSessionOfAnotherProfile() {
+    var otherIdentity = identityFor(playbackAuthorityFor(UUID.randomUUID()));
+    STUB_SERVICE.setNextResult(buildSessionOwnedBy(UUID.randomUUID(), otherIdentity.profileId()));
+    var foreignPlayback =
+        playbackSessions
+            .start(
+                StartPlaybackSessionCommand.builder()
+                    .mediaFileId(UUID.randomUUID())
+                    .identity(otherIdentity)
+                    .options(StreamingOptions.builder().build())
+                    .capabilityDeclaration(defaultDeclarationBuilder().build())
+                    .build())
+            .fold(
+                Function.identity(),
+                rejections -> {
+                  throw new AssertionError(rejections);
+                });
+    return new PlaybackSubtitleExtractionFinishedEvent(
+        foreignPlayback.playbackSessionId(),
+        foreignPlayback.currentFormatAttempt().streamSessionId());
+  }
+
+  // The notice that the announcer publishes for the current stream session of a playback session.
+  private PlaybackSubtitleExtractionFinishedEvent noticeForANewPlaybackSession() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var created = startPlaybackReadingTheReplacementSubtitleTracks();
+    return new PlaybackSubtitleExtractionFinishedEvent(
+        UUID.fromString(created.read(CREATED_PLAYBACK + ".id", String.class)),
+        UUID.fromString(created.read(CREATED_STREAM_SESSION + ".id", String.class)));
+  }
+
+  private void broadcast(PlaybackSubtitleExtractionFinishedEvent notice) {
+    finishedExtractions.broadcast(notice.playbackSessionId(), notice);
+  }
+
+  private static void deliverHeld() {
+    deliveriesHeld = false;
+    while (!HELD_DELIVERIES.isEmpty()) {
+      HELD_DELIVERIES.remove().run();
+    }
+  }
+
+  private Operation<DataFetcherResult<PlaybackSessionDto>> subscribeToTheFinishedExtractionOf(
+      UUID playbackSessionId) {
+    return Operation.receiving(
+        resolver.playbackSubtitleExtractionFinished(playbackSessionId.toString(), UNEXECUTED));
+  }
+
+  // Each delivery is resolved as its own execution, as the server resolves it for a socket.
+  private Operation<ExecutionResult> executeTheSubscriptionTo(UUID playbackSessionId) {
+    var opened =
+        dgsQueryExecutor.execute(
+            """
+            subscription {
+              playbackSubtitleExtractionFinished(playbackSessionId: "%s") {
+                id
+                currentFormatAttempt {
+                  ... on ReadyPlaybackFormatAttempt {
+                    streamSession { replacementSubtitleTracks { number name language forced } }
+                  }
+                }
+              }
+            }
+            """
+                .formatted(playbackSessionId));
+    assertThat(opened.getErrors()).isEmpty();
+    return Operation.receiving(opened.<Publisher<ExecutionResult>>getData());
+  }
+
+  /** What one subscription operation received. The broadcasting thread starts each delivery. */
+  private static final class Operation<T> {
+    private final List<T> delivered = new CopyOnWriteArrayList<>();
+    private final List<Throwable> errors = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean completed = new AtomicBoolean();
+
+    private static <T> Operation<T> receiving(Publisher<T> deliveries) {
+      var operation = new Operation<T>();
+      Flux.from(deliveries)
+          .subscribe(
+              operation.delivered::add, operation.errors::add, () -> operation.completed.set(true));
+      return operation;
+    }
+
+    // GraphQL resolves a delivery's selected fields on its own threads.
+    private List<T> awaitDelivered(int count) {
+      await().until(() -> delivered.size() >= count);
+      return delivered;
+    }
+
+    private boolean isOpen() {
+      return errors.isEmpty() && !completed.get();
+    }
   }
 
   private static SubtitleRendition.SubtitleRenditionBuilder subtitleTrack(
@@ -2193,6 +2619,12 @@ class StreamingResolverTest {
   private static final StubStreamingService STUB_SERVICE = new StubStreamingService();
   private static final StubWatchStatusService STUB_WATCH_STATUS = new StubWatchStatusService();
   private static final ArrayDeque<Runnable> REPLACEMENT_TASKS = new ArrayDeque<>();
+  private static final ArrayDeque<Runnable> HELD_DELIVERIES = new ArrayDeque<>();
+  private static boolean deliveriesHeld;
+  private static final FakePlaybackAuthorityGate AUTHORITY_GATE = new FakePlaybackAuthorityGate();
+  // The media file's stored subtitle extraction, which a replacement stream session would serve.
+  private static volatile StreamSessionSubtitles storedExtraction = StreamSessionSubtitles.none();
+  private static volatile boolean storedExtractionUnreadable;
   private static Consumer<JwtEncoderParameters> beforeTokenEncoding = _ -> {};
 
   @MockitoBean private UserAccountRepository userAccountRepository;
@@ -2209,7 +2641,7 @@ class StreamingResolverTest {
       return PlaybackSessionService.builder()
           .eventPublisher(_ -> {})
           .streamingService(STUB_SERVICE)
-          .authorityGate(new FakePlaybackAuthorityGate())
+          .authorityGate(AUTHORITY_GATE)
           .executor(REPLACEMENT_TASKS::add)
           .maximumFormatAttempts(2)
           .build();
@@ -2218,6 +2650,35 @@ class StreamingResolverTest {
     @Bean
     ServerSettingsService serverSettingsService() {
       return defaultServerSettings();
+    }
+
+    @Bean
+    ReplacementSubtitleTracks replacementSubtitleTracks() {
+      return new ReplacementSubtitleTracks((_, _) -> readStoredExtraction());
+    }
+
+    private static StreamSessionSubtitles readStoredExtraction() {
+      if (storedExtractionUnreadable) {
+        throw new IllegalStateException("The stored subtitle extraction cannot be read");
+      }
+
+      return storedExtraction;
+    }
+
+    @Bean
+    KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+        playbackSubtitleExtractionFinishedBroadcaster() {
+      return broadcasterDeliveringThrough(TestConfig::deliverUnlessHeld);
+    }
+
+    // Runs on the broadcasting thread, so a test reads each delivery when broadcast returns.
+    private static void deliverUnlessHeld(Runnable delivery) {
+      if (deliveriesHeld) {
+        HELD_DELIVERIES.add(delivery);
+        return;
+      }
+
+      delivery.run();
     }
 
     /** The real issuer, so the resolver tests exercise its ownership refusal end to end. */
@@ -2254,11 +2715,21 @@ class StreamingResolverTest {
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
   @Autowired private PlaybackSessionService playbackSessions;
+  @Autowired private StreamingResolver resolver;
+
+  @Autowired
+  private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
+      finishedExtractions;
 
   @BeforeEach
   void resetStubService() {
     playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
     REPLACEMENT_TASKS.clear();
+    HELD_DELIVERIES.clear();
+    deliveriesHeld = false;
+    AUTHORITY_GATE.allow();
+    storedExtraction = StreamSessionSubtitles.none();
+    storedExtractionUnreadable = false;
     beforeTokenEncoding = _ -> {};
     STUB_SERVICE.reset();
     STUB_WATCH_STATUS.reset();

@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import java.time.Duration;
 import java.util.stream.Stream;
@@ -49,7 +50,11 @@ class SubscriptionAuthorizationExceptionResolverTest {
         Arguments.of(
             Named.of("an engine that could not decide", new AuthorizationUnavailableException()),
             "UNAVAILABLE",
-            "AUTHORIZATION_UNAVAILABLE"));
+            "AUTHORIZATION_UNAVAILABLE"),
+        Arguments.of(
+            Named.of("a caller who may no longer play", new AuthenticationRequiredException()),
+            "UNAUTHENTICATED",
+            "AUTHENTICATION_REQUIRED"));
   }
 
   @Test

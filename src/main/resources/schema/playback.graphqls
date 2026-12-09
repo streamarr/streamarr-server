@@ -44,6 +44,29 @@ type PlaybackSession {
     decisions: [PlaybackDecision!]!
 }
 
+extend type Subscription {
+    """
+    The playback session's current stream session started when no subtitle extraction of its media file was
+    stored, and one is stored now. Delivers the playback session as the server reads it then: its current
+    stream session lists the tracks in replacementSubtitleTracks. A delivery is null with errors when the
+    server cannot read the playback session or a selected field fails to resolve, and the operation stays
+    open. The server delivers once for each stream session: when the extraction finishes, or when a stream
+    session that started before then becomes the current one. It delivers nothing when the stored extraction
+    has no text track, or when another stream session became the current one first.
+
+    Requires a selected Profile that may play, as createPlaybackSession does. A caller that may not play, or
+    whose right to play the server cannot decide, gets AUTHENTICATION_REQUIRED when it subscribes, or in place
+    of its next delivery, and the error ends the operation. Only the caller that created the playback session
+    receives its deliveries. For any other id, including another caller's playback session and an id that no
+    playback session has, the operation stays open and delivers nothing. The operation does not complete when
+    the playback session ends.
+
+    A client that opens its socket after the extraction finished missed the delivery. To build current state,
+    subscribe first, then query playbackSession and read replacementSubtitleTracks.
+    """
+    playbackSubtitleExtractionFinished(playbackSessionId: ID!): PlaybackSession
+}
+
 "How one format attempt delivers the media title, and why its output differs from the source."
 type PlaybackDecision {
     "The format attempt's number within its playback session: 1 for the initial format."

@@ -36,6 +36,7 @@ class ContainedFailureMetricsTest {
             tuple("learned_stream_end_store", 0.0),
             tuple("segment_upload_discard", 0.0),
             tuple("retention_read", 0.0),
-            tuple("disk_space_read", 0.0));
+            tuple("disk_space_read", 0.0),
+            tuple("subtitle_extraction_notice", 0.0));
   }
 }

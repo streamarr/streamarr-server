@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.dto;
 
+import com.streamarr.server.domain.streaming.StreamSession;
 import java.util.List;
 import lombok.Builder;
 
@@ -8,6 +9,9 @@ import lombok.Builder;
  * playback token, so every record that holds one, and its builder, omits the URL from its text.
  */
 public sealed interface StreamSessionDto {
+
+  /** The stream session itself, for a field that the server reads only when a client selects it. */
+  StreamSession session();
 
   /**
    * {@code mediaEndSeconds} is null while nothing shows that the media ends before its playlist.
@@ -21,6 +25,7 @@ public sealed interface StreamSessionDto {
       String transcodeMode,
       String videoRange,
       List<SubtitleTrack> subtitleTracks,
+      StreamSession session,
       List<Font> fonts,
       Double mediaEndSeconds,
       Double startPositionSeconds,
@@ -52,6 +57,7 @@ public sealed interface StreamSessionDto {
       Integer audioTrackPosition,
       List<AudioTrack> audioTracks,
       List<SubtitleTrack> subtitleTracks,
+      StreamSession session,
       List<Font> fonts)
       implements StreamSessionDto {
 
@@ -80,6 +86,10 @@ public sealed interface StreamSessionDto {
       String language,
       boolean forced,
       OriginalDocument originalDocument) {}
+
+  /** {@code language} is null when the track has none. */
+  @Builder
+  record ReplacementSubtitleTrack(int number, String name, String language, boolean forced) {}
 
   record OriginalDocument(String format, String url) {
 

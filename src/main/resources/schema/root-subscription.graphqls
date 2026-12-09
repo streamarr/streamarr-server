@@ -21,7 +21,9 @@ unaffected independent items still apply.
 Each field states who may subscribe. These errors end the operation:
 PROFILE_REQUIRED when the field needs a selected Profile and the access token has none,
 FORBIDDEN when the caller may not subscribe to the field,
-AUTHORIZATION_UNAVAILABLE when authorization cannot be decided,
+AUTHENTICATION_REQUIRED when the field needs a caller who may play, and the caller may not or the
+server cannot decide whether the caller may,
+AUTHORIZATION_UNAVAILABLE when the server cannot decide any other authorization,
 SUBSCRIPTION_OVERFLOW when changes arrived faster than the server could resolve them,
 TOO_MANY_OPERATIONS when the connection already runs its maximum number of operations.
 After SUBSCRIPTION_OVERFLOW, subscribe again and run the field's queries again.
