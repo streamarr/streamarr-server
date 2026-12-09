@@ -76,6 +76,14 @@ class SubtitleFileNameTest {
             "Movie.zh-Hant.srt",
             SubtitleFileName.builder().language(Optional.of("zh-Hant"))),
         nameCase(
+            "a language tag with a script and a region",
+            "Movie.zh-Hant-TW.srt",
+            SubtitleFileName.builder().language(Optional.of("zh-Hant-TW"))),
+        nameCase(
+            "a language tag with a script that is no Unicode script",
+            "Movie.ja-Jpan.srt",
+            SubtitleFileName.builder().language(Optional.of("ja-Jpan"))),
+        nameCase(
             "a hyphenated title word whose second part has the length of a script",
             "Movie.in-full.Commentary.en.srt",
             SubtitleFileName.builder().language(ENGLISH).title(Optional.of("in-full Commentary"))),

@@ -50,6 +50,12 @@ public record SubtitleFileName(
           .filter(Predicate.not(String::isEmpty))
           .collect(Collectors.toUnmodifiableSet());
 
+  private static final Set<String> LOCALE_DATA_SCRIPTS =
+      Arrays.stream(Locale.getAvailableLocales())
+          .map(locale -> lowerCase(locale.getScript()))
+          .filter(Predicate.not(String::isEmpty))
+          .collect(Collectors.toUnmodifiableSet());
+
   private static final Map<String, String> TAGS_BY_ENGLISH_NAME =
       Stream.concat(
               Arrays.stream(Language.values())
@@ -122,10 +128,9 @@ public record SubtitleFileName(
       return false;
     }
 
-    return isTableVariant(word)
-        || (namesLanguage(tag.group("language"))
-            && namesScript(tag.group("script"))
-            && namesRegion(tag.group("region")));
+    return namesLanguage(tag.group("language"))
+        && namesScript(tag.group("script"))
+        && namesRegion(tag.group("region"));
   }
 
   private static boolean namesLanguage(String subtag) {
@@ -133,12 +138,10 @@ public record SubtitleFileName(
         || LOCALE_DATA_LANGUAGES.contains(lowerCase(subtag));
   }
 
-  private static boolean isTableVariant(String word) {
-    return Language.ofFileCode(word).filter(language -> language.base() != language).isPresent();
-  }
-
+  // Java's locale data writes Chinese, Japanese and Korean in scripts that are no Unicode script,
+  // such as Hant and Jpan.
   private static boolean namesScript(String subtag) {
-    if (subtag == null) {
+    if (subtag == null || LOCALE_DATA_SCRIPTS.contains(lowerCase(subtag))) {
       return true;
     }
 
