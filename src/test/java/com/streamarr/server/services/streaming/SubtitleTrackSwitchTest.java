@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
@@ -35,10 +36,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Issue #508's replacement: the viewer's subtitle choice replaces the stream session inside the
@@ -495,6 +501,44 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(encoding));
   }
 
+  @ParameterizedTest
+  @MethodSource("switchesThatStartNoStreamSession")
+  @DisplayName("Should refuse a negative position when the switch would start no stream session")
+  void shouldRefuseANegativePositionWhenTheSwitchWouldStartNoStreamSession(
+      UnaryOperator<SwitchPlaybackSubtitleTrackCommand.SwitchPlaybackSubtitleTrackCommandBuilder>
+          namingNothingToStart) {
+    storeExtraction(ENGLISH);
+    var started = acceptedPlayback(playback.start(command));
+    var negative = switchCommand(started).position(Duration.ofSeconds(-1));
+
+    var outcome = switcher.switchSubtitleTrack(namingNothingToStart.apply(negative).build());
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(
+            new SubtitleTrackSwitchRejection.StreamSessionRefused(
+                new CreateStreamSessionRejection.StartPositionOutOfRange()));
+    assertThat(creations).hasSize(1);
+  }
+
+  private static Stream<Arguments> switchesThatStartNoStreamSession() {
+    return Stream.of(
+        switchNaming("the track that the stream session serves", switched -> switched),
+        switchNaming("no track", switched -> switched.subtitleTrackNumber(OptionalInt.empty())),
+        switchNaming(
+            "a track that no extraction holds",
+            switched -> switched.subtitleTrackNumber(OptionalInt.of(7))),
+        switchNaming(
+            "a stream session that is not current",
+            switched -> switched.streamSessionId(UUID.randomUUID())));
+  }
+
+  private static Arguments switchNaming(
+      String named,
+      UnaryOperator<SwitchPlaybackSubtitleTrackCommand.SwitchPlaybackSubtitleTrackCommandBuilder>
+          change) {
+    return Arguments.of(Named.of(named, change));
+  }
+
   // The stored extraction lost the track after the switcher read it. The encode has ended, so
   // the new stream session plays on.
   @Test
@@ -636,6 +680,27 @@ class SubtitleTrackSwitchTest {
         () ->
             playback.onTerminalTranscodeFailure(
                 invalidSpecificationOf(creations.getLast().streamSessionId()));
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
+  }
+
+  // The transcode worker went away after admission chose it and before the job reached it.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and keep the stream session when the replacement's transcode"
+          + " cannot start")
+  void shouldRefuseTheSwitchAndKeepTheStreamSessionWhenTheReplacementsTranscodeCannotStart() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        };
 
     var outcome = switchTo(started, OptionalInt.of(0));
 

@@ -76,6 +76,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeProfileRepository;
@@ -1442,6 +1443,29 @@ class StreamingResolverTest {
                     .variantLabel("default")
                     .failure(TranscodeFailure.INVALID_SPECIFICATION)
                     .build()));
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("PlaybackStartupFailedError");
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".message", String.class))
+        .isEqualTo("The subtitle track can't change now. Keep watching, or try again later.");
+  }
+
+  // The transcode worker went away after admission chose it and before the job reached it.
+  @Test
+  @DisplayName(
+      "Should tell the viewer to keep watching when the transcode of a subtitle switch cannot"
+          + " start")
+  void shouldTellTheViewerToKeepWatchingWhenTheTranscodeOfASubtitleSwitchCannotStart() {
+    var created = startPlaybackBeforeItsExtractionIsStored();
+    storeExtractionOf(subtitleTrack(0, "English"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
+    STUB_SERVICE.duringNextCreate(
+        _ -> {
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        });
 
     var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
 

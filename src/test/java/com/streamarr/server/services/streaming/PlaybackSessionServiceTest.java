@@ -51,6 +51,7 @@ import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
@@ -1892,6 +1893,28 @@ class PlaybackSessionServiceTest {
 
     assertThat(service.access(request(directPlay, command))).contains(directPlay);
     assertThat(streams.sessions).containsKey(directPlay.currentFormatAttempt().streamSessionId());
+  }
+
+  // The transcode worker went away after admission chose it and before the job reached it.
+  @Test
+  @DisplayName(
+      "Should keep direct play and name the failed start when the transcode of an audio switch"
+          + " cannot start")
+  void shouldKeepDirectPlayAndNameTheFailedStartWhenTheTranscodeOfAnAudioSwitchCannotStart() {
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
+    streams.beforeNextCreation =
+        _ -> {
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        };
+
+    var outcome = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(service.access(request(directPlay, command))).contains(directPlay);
+    assertThat(streams.sessions.keySet())
+        .containsExactly(directPlay.currentFormatAttempt().streamSessionId());
   }
 
   // Direct play still plays while the switch's stream session starts, so a worker failure of that
