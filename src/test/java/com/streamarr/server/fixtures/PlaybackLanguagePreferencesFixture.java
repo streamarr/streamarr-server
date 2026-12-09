@@ -22,6 +22,7 @@ public final class PlaybackLanguagePreferencesFixture {
     return LanguagePreference.builder()
         .audioLanguages(List.of())
         .subtitleLanguage(Optional.empty())
+        .subtitleLanguages(List.of())
         .subtitleMode(SubtitlePreferenceMode.FORCED)
         .audioSource(PreferenceSource.PROFILE)
         .subtitleSource(PreferenceSource.PROFILE);

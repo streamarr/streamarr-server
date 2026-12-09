@@ -78,6 +78,20 @@ type HlsStreamSession implements StreamSession {
     media.
     """
     startPositionSeconds: Float
+    """
+    The subtitle rendition that the player turns on when playback starts (ADR 0096). The multivariant playlist
+    marks no rendition DEFAULT=YES, so the player finds this one by its name and language. Null when no full
+    subtitle starts.
+    """
+    startingSubtitleRendition: SubtitleRendition
+}
+
+"A subtitle rendition of an HLS stream session, as its EXT-X-MEDIA line in the multivariant playlist names it."
+type SubtitleRendition {
+    "The line's NAME."
+    name: String!
+    "The line's LANGUAGE, a BCP 47 tag such as en or pt-BR. Null when the line has none."
+    language: String
 }
 
 "The dynamic range of a stream session's video, as an HLS playlist's VIDEO-RANGE attribute names it."

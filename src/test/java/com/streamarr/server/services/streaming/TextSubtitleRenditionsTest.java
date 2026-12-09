@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
@@ -11,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.language.Language;
+import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
@@ -108,6 +110,7 @@ class TextSubtitleRenditionsTest {
       new FakeSubtitleExtractionRepository();
   private final HlsPlaylistService playlists = new HlsPlaylistService(PROPERTIES);
   private final Map<UUID, List<StreamInfo>> subtitleStreams = new HashMap<>();
+  private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private SubtitleDocumentStore documents;
   private HlsStreamingService streaming;
   private SubtitleSegments segments;
@@ -233,6 +236,23 @@ class TextSubtitleRenditionsTest {
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
     assertThat(multivariant).doesNotContain("TYPE=SUBTITLES", "SUBTITLES=");
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the track that the file flags default when the subtitle mode is ALWAYS and no"
+          + " subtitle language applies")
+  void shouldStartTheTrackThatTheFileFlagsDefaultWhenTheModeIsAlwaysAndNoLanguageApplies() {
+    var always = noLanguagePreferenceBuilder().subtitleMode(SubtitlePreferenceMode.ALWAYS).build();
+    languagePreferences = (_, _) -> always;
+    var file = probedFileWith(subtitle("eng"), subtitle("fre").isDefault(true));
+    storeExtraction(file, extracted(0), extracted(1));
+
+    var session = startSession(file);
+
+    assertThat(session.getStartingSubtitleRendition())
+        .map(rendition -> rendition.name().name())
+        .contains("French");
   }
 
   @Test
@@ -576,7 +596,8 @@ class TextSubtitleRenditionsTest {
             .heldRequests(workers.heldSegmentRequests())
             .build();
     return HlsStreamingService.builder()
-        .languagePreferences(noLanguagePreferences())
+        .languagePreferences(
+            (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file))
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segmentStore)

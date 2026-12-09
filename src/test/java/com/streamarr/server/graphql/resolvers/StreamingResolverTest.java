@@ -46,6 +46,7 @@ import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -53,6 +54,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -101,6 +103,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -899,6 +902,49 @@ class StreamingResolverTest {
     startPlaybackReadingChoices(VideoQuality.HIGH_720P);
 
     assertThat(STUB_SERVICE.getLastReceivedOptions().dynamicRange()).isNull();
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the starting subtitle rendition's name and language when an HLS stream session"
+          + " starts on one")
+  void shouldGiveTheStartingSubtitleRenditionsNameAndLanguageWhenAnHlsSessionStartsOnOne() {
+    var french =
+        SubtitleRendition.builder()
+            .trackNumber(1)
+            .name(new RenditionName("French SDH", Set.of()))
+            .languageTag(Optional.of("fr"))
+            .build();
+    STUB_SERVICE.setNextResult(
+        sessionBuilderLike(buildSession(UUID.randomUUID()))
+            .startingSubtitleRendition(Optional.of(french))
+            .build());
+
+    var created =
+        dgsQueryExecutor.executeAndGetDocumentContext(
+            """
+            mutation {
+              createPlaybackSession(
+                input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+              ) {
+                playbackSession {
+                  currentFormatAttempt {
+                    ... on ReadyPlaybackFormatAttempt {
+                      streamSession {
+                        ... on HlsStreamSession { startingSubtitleRendition { name language } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """
+                .formatted(UUID.randomUUID(), CAPABILITIES));
+
+    var starting =
+        CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
+    assertThat(created.read(starting + ".name", String.class)).isEqualTo("French SDH");
+    assertThat(created.read(starting + ".language", String.class)).isEqualTo("fr");
   }
 
   private DocumentContext startPlaybackReadingChoices(VideoQuality quality) {

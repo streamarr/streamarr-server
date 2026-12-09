@@ -166,6 +166,11 @@ public enum DecisionReason {
    * (streamarr/streamarr-server#506).
    */
   FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE,
+  /**
+   * The subtitle mode starts a text subtitle track (ADR 0096), which a player shows only as an HLS
+   * subtitle rendition until it declares a subtitle layer (streamarr/streamarr-server#506).
+   */
+  DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN,
   /** An earlier format attempt's direct play failed, so this format attempt plays over HLS. */
   DIRECT_PLAY_FAILED,
   /** An earlier format attempt's copy failed, so this format attempt encodes the video. */

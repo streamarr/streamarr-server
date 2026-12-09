@@ -5,13 +5,17 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import lombok.Builder;
 import lombok.NonNull;
 
-/** What the direct-play decision reads: the source, the declaration and the format attempt. */
+/**
+ * What the direct-play decision reads: the source, the declaration and the format attempt. {@code
+ * startsSubtitleRendition}: the stream session starts a subtitle rendition, which only HLS serves.
+ */
 @Builder
 public record DirectPlayRequest(
     @NonNull MediaProbe source,
     @NonNull ClientCapabilityDeclaration capabilityDeclaration,
     @NonNull VideoFormatConstraint videoFormatConstraint,
-    @NonNull ViewerLimits viewerLimits) {
+    @NonNull ViewerLimits viewerLimits,
+    boolean startsSubtitleRendition) {
 
   /** The direct-play request of a stream session that starts on {@code probe}. */
   public static DirectPlayRequest of(

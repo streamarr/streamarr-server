@@ -206,6 +206,48 @@ class LanguagePreferenceServiceTest {
     }
 
     @Test
+    @DisplayName(
+        "Should try the subtitle languages from the episode's override to the Profile's when each"
+            + " level sets one")
+    void shouldTryTheSubtitleLanguagesFromTheEpisodesOverrideToTheProfilesWhenEachLevelSetsOne() {
+      setSubtitleLanguage(series, Language.JA);
+      setSubtitleLanguage(season, Language.DE);
+      setSubtitleLanguage(episode, Language.IT);
+
+      var preference = preferenceOf(episode);
+
+      assertThat(preference.subtitleLanguages())
+          .containsExactly(Language.IT, Language.DE, Language.JA, Language.EN);
+    }
+
+    @Test
+    @DisplayName(
+        "Should list a subtitle language once when an override and the Profile both set it")
+    void shouldListASubtitleLanguageOnceWhenAnOverrideAndTheProfileBothSetIt() {
+      setSubtitleLanguage(series, Language.EN);
+
+      var preference = preferenceOf(episode);
+
+      assertThat(preference.subtitleLanguages()).containsExactly(Language.EN);
+    }
+
+    @Test
+    @DisplayName("Should add no subtitle language when an override sets only the subtitle mode")
+    void shouldAddNoSubtitleLanguageWhenAnOverrideSetsOnlyTheSubtitleMode() {
+      change(
+          season,
+          LanguageOverrideChange.builder()
+              .subtitleMode(
+                  OverrideFieldChange.replaceWith(Optional.of(SubtitlePreferenceMode.ALWAYS)))
+              .build());
+
+      var preference = preferenceOf(episode);
+
+      assertThat(preference.subtitleLanguages()).containsExactly(Language.EN);
+      assertThat(preference.subtitleMode()).isEqualTo(SubtitlePreferenceMode.ALWAYS);
+    }
+
+    @Test
     @DisplayName("Should take the season's audio when the season and the series both set one")
     void shouldTakeTheSeasonsAudioWhenTheSeasonAndTheSeriesBothSetOne() {
       setAudio(series, Language.JA);
@@ -340,6 +382,7 @@ class LanguagePreferenceServiceTest {
               LanguagePreference.builder()
                   .audioLanguages(List.of(Language.EN, Language.FR))
                   .subtitleLanguage(Optional.of(Language.EN))
+                  .subtitleLanguages(List.of(Language.EN))
                   .subtitleMode(SubtitlePreferenceMode.FORCED)
                   .audioSource(PreferenceSource.PROFILE)
                   .subtitleSource(PreferenceSource.PROFILE)
@@ -437,6 +480,15 @@ class LanguagePreferenceServiceTest {
   private Outcome<BaseCollectable<?>, LanguageOverrideRejection> setAudio(
       BaseCollectable<?> title, Language language) {
     return change(title, audioChange(language));
+  }
+
+  private Outcome<BaseCollectable<?>, LanguageOverrideRejection> setSubtitleLanguage(
+      BaseCollectable<?> title, Language language) {
+    return change(
+        title,
+        LanguageOverrideChange.builder()
+            .subtitleLanguage(OverrideFieldChange.replaceWith(Optional.of(language)))
+            .build());
   }
 
   private static LanguageOverrideChange audioChange(Language language) {

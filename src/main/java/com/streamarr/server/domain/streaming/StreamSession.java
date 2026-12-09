@@ -70,6 +70,12 @@ public class StreamSession {
   @NonNull @Builder.Default
   private final StreamSessionSubtitles subtitles = StreamSessionSubtitles.none();
 
+  /**
+   * The subtitle rendition that playback starts on (ADR 0096); empty when no full subtitle does.
+   */
+  @NonNull @Builder.Default
+  private final Optional<SubtitleRendition> startingSubtitleRendition = Optional.empty();
+
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
   private final AtomicInteger currentSegment = new AtomicInteger();

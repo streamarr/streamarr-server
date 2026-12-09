@@ -326,6 +326,11 @@ enum DecisionReason {
     DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE
     "A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track."
     FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE
+    """
+    The subtitle mode starts a text subtitle track, which a player shows only as an HLS subtitle rendition until the
+    client declares a subtitle layer.
+    """
+    DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN
     "The direct play of the format attempt before this one failed, so this one plays over HLS."
     DIRECT_PLAY_FAILED
     "The copy of the format attempt before this one failed, so this one encodes the video."
