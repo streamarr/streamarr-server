@@ -44,6 +44,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 @DisplayName("Audio Rendition Decision Tests")
 class AudioRenditionDecisionTest {
 
+  private static final TrackLayout MONO = new TrackLayout("mono", 1);
   private static final TrackLayout FOUR_POINT_ZERO = new TrackLayout("4.0", 4);
   private static final TrackLayout QUAD = new TrackLayout("quad", 4);
   private static final TrackLayout FOUR_POINT_ONE = new TrackLayout("4.1", 5);
@@ -321,6 +322,22 @@ class AudioRenditionDecisionTest {
     assertThat(delivered(planned))
         .containsExactly(Delivered.copied(1, "opus", 2), Delivered.encoded(2, "opus", 6));
     assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, "5.1"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the quad track to Opus mono when the Opus entry of an Opus session accepts 1"
+          + " channel")
+  void shouldEncodeTheQuadTrackToOpusMonoWhenTheOpusEntryOfAnOpusSessionAccepts1Channel() {
+    var session =
+        rig.createSession(
+            sessionWith(english("opus", MONO).isDefault(true), track("fre", "ac3", QUAD))
+                .declaration(declaring(upTo(AudioCodec.OPUS, 1))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.copied(1, "opus", 1), Delivered.encoded(2, "opus", 1));
+    assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, "mono"));
   }
 
   @ParameterizedTest(name = "Opus entry of {0} channels: {1}")

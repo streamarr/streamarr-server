@@ -114,7 +114,15 @@ class HlsOpusEncodeTest {
         OpusCap.builder().track(track("quad", 4)).maximum(4).layout("quad").build(),
         OpusCap.builder().track(track("quad", 4)).maximum(3).layout("stereo").build(),
         OpusCap.builder().track(track("3.0", 3)).maximum(3).layout("3.0").build(),
-        OpusCap.builder().track(track("stereo", 2)).maximum(1).layout("mono").build());
+        OpusCap.builder().track(track("stereo", 2)).maximum(1).layout("mono").build(),
+        OpusCap.builder().track(track("3.0", 3)).maximum(1).layout("mono").build(),
+        OpusCap.builder().track(track("quad", 4)).maximum(1).layout("mono").build(),
+        OpusCap.builder().track(track("2.1", 3)).maximum(1).layout("mono").build(),
+        OpusCap.builder()
+            .track(new AudioTrackChannels(4, Optional.empty()))
+            .maximum(1)
+            .layout("mono")
+            .build());
   }
 
   @ParameterizedTest(name = "{0} channels as {1}")

@@ -307,7 +307,7 @@ public final class HlsAudioEncodes {
 
   // The Opus layout of a track of at most four channels: the encoder's layout for its count, never
   // above the entry's maximum, and a 3- or 4-channel layout kept only when the track's layout is
-  // the encoder's exact 3.0 or quad (ADR 0105).
+  // the encoder's exact 3.0 or quad, else stereo, or mono under a maximum of 1 (ADR 0105).
   private static ChannelLayout smallTrackOpusLayout(AudioTrackChannels track, int maximum) {
     if (track.count() <= STEREO) {
       return OPUS_LAYOUTS.get(Math.min(track.count(), maximum) - 1);
@@ -321,7 +321,7 @@ public final class HlsAudioEncodes {
                     .filter(layout -> layout.getFfmpegName().equals(name))
                     .findFirst())
         .filter(layout -> layout.getChannels() <= maximum)
-        .orElse(ChannelLayout.STEREO);
+        .orElseGet(() -> OPUS_LAYOUTS.get(Math.min(STEREO, maximum) - 1));
   }
 
   /**
