@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
@@ -351,8 +352,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * Replaces the stream session with one for the chosen track, starting at the viewer's position
-   * and spending no format attempt (ADR 0043). With subtitles off, a stream session that draws no
-   * image track plays on.
+   * and spending no format attempt (ADR 0043). With subtitles off, a stream session plays on when
+   * it already draws the forced track that the mode then shows, or none when none applies.
    */
   Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
@@ -449,7 +450,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var track = new ChosenTrack.Subtitle(choiceOf(command), command.position());
     if (track.choice() instanceof SubtitleTrackChoice.Off
-        && session.getBurnedInSubtitle().isEmpty()) {
+        && session.getBurnedInSubtitle().equals(burnedInOnceOff(session))) {
       playback.subtitleTrackChoice = track.choice();
       return new TrackSwitch.Unchanged();
     }
@@ -483,6 +484,12 @@ public class PlaybackSessionService implements AutoCloseable {
         new StartingTrackSwitch(
             replacement.next().map(ReservedFormatAttempt::streamId).orElseThrow(), track, earlier));
     return new TrackSwitch.StartsAfter(replacement, track, earlier);
+  }
+
+  private static Optional<BurnedInSubtitle> burnedInOnceOff(StreamSession session) {
+    return SelectedSubtitle.forcedImageTrack(
+            session.getMediaProbe(), session.getSubtitleModeAfterOff())
+        .flatMap(BurnedInSubtitle::of);
   }
 
   // A format attempt that spends none (ADR 0043) and starts at the viewer's position. It keeps

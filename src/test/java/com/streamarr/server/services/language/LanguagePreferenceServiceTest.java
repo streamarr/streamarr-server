@@ -384,9 +384,67 @@ class LanguagePreferenceServiceTest {
                   .subtitleLanguage(Optional.of(Language.EN))
                   .subtitleLanguages(List.of(Language.EN))
                   .subtitleMode(SubtitlePreferenceMode.FORCED)
+                  .subtitleModeAfterOff(SubtitlePreferenceMode.FORCED)
                   .audioSource(PreferenceSource.PROFILE)
                   .subtitleSource(PreferenceSource.PROFILE)
                   .build());
+    }
+
+    // ADR 0096: turning full subtitles off stores FORCED for the episode, or OFF when the wider
+    // levels give it OFF.
+    @Test
+    @DisplayName(
+        "Should give the mode OFF after subtitles are turned off when the series sets OFF beneath"
+            + " the episode's ALWAYS")
+    void shouldGiveTheModeOffAfterSubtitlesAreTurnedOffWhenTheSeriesSetsOffBeneathTheEpisode() {
+      setSubtitleMode(series, SubtitlePreferenceMode.OFF);
+      setSubtitleMode(episode, SubtitlePreferenceMode.ALWAYS);
+
+      var preference = preferenceOf(episode);
+
+      assertThat(preference.subtitleMode()).isEqualTo(SubtitlePreferenceMode.ALWAYS);
+      assertThat(preference.subtitleModeAfterOff()).isEqualTo(SubtitlePreferenceMode.OFF);
+    }
+
+    @Test
+    @DisplayName(
+        "Should give the mode FORCED after subtitles are turned off when only the episode sets OFF")
+    void shouldGiveTheModeForcedAfterSubtitlesAreTurnedOffWhenOnlyTheEpisodeSetsOff() {
+      setSubtitleMode(episode, SubtitlePreferenceMode.OFF);
+
+      var preference = preferenceOf(episode);
+
+      assertThat(preference.subtitleMode()).isEqualTo(SubtitlePreferenceMode.OFF);
+      assertThat(preference.subtitleModeAfterOff()).isEqualTo(SubtitlePreferenceMode.FORCED);
+    }
+
+    @Test
+    @DisplayName(
+        "Should give the mode FORCED after subtitles are turned off when the wider levels give"
+            + " ALWAYS")
+    void shouldGiveTheModeForcedAfterSubtitlesAreTurnedOffWhenTheWiderLevelsGiveAlways() {
+      setSubtitleMode(season, SubtitlePreferenceMode.ALWAYS);
+
+      var preference = preferenceOf(episode);
+
+      assertThat(preference.subtitleModeAfterOff()).isEqualTo(SubtitlePreferenceMode.FORCED);
+    }
+
+    @Test
+    @DisplayName(
+        "Should give the mode OFF after subtitles are turned off when the Profile sets OFF beneath"
+            + " a movie's ALWAYS")
+    void shouldGiveTheModeOffAfterSubtitlesAreTurnedOffWhenTheProfileSetsOffBeneathAMovie() {
+      service.setProfilePreferences(
+          viewer,
+          ProfileLanguagePreferences.builder().subtitleMode(SubtitlePreferenceMode.OFF).build());
+      var movie = movies.save(buildMovie("Movie"));
+      setSubtitleMode(movie, SubtitlePreferenceMode.ALWAYS);
+
+      var preference = preferenceOf(movie);
+
+      assertThat(preference.subtitleMode()).isEqualTo(SubtitlePreferenceMode.ALWAYS);
+      assertThat(preference.subtitleModeAfterOff()).isEqualTo(SubtitlePreferenceMode.OFF);
     }
 
     @Test
@@ -488,6 +546,15 @@ class LanguagePreferenceServiceTest {
         title,
         LanguageOverrideChange.builder()
             .subtitleLanguage(OverrideFieldChange.replaceWith(Optional.of(language)))
+            .build());
+  }
+
+  private Outcome<BaseCollectable<?>, LanguageOverrideRejection> setSubtitleMode(
+      BaseCollectable<?> title, SubtitlePreferenceMode mode) {
+    return change(
+        title,
+        LanguageOverrideChange.builder()
+            .subtitleMode(OverrideFieldChange.replaceWith(Optional.of(mode)))
             .build());
   }
 

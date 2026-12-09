@@ -75,7 +75,8 @@ class MediaProbeTest {
     "en, eng",
     "eng, en",
     "fr, fre",
-    "pt-BR, pt_br"
+    "pt-BR, pt_br",
+    "pt-PT, por"
   })
   @DisplayName(
       "Should find a forced image subtitle when its language code is an alias of the audio's")
@@ -88,6 +89,20 @@ class MediaProbeTest {
             subtitle("hdmv_pgs_subtitle", subtitleLanguage).isForced(true).build());
 
     assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isTrue();
+  }
+
+  // A tag that names no known language, such as und, says nothing about the track's language.
+  @ParameterizedTest(name = "\"{0}\"")
+  @ValueSource(strings = {"und", "", "qqq"})
+  @DisplayName(
+      "Should find no forced subtitle when the audio and the forced track share a tag that names"
+          + " no language")
+  void shouldFindNoForcedSubtitleWhenTheAudioAndTheForcedTrackShareATagThatNamesNoLanguage(
+      String tag) {
+    var probe = probe(audio(tag), subtitle("hdmv_pgs_subtitle", tag).isForced(true).build());
+
+    assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+    assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).isEmpty();
   }
 
   @Test
@@ -135,6 +150,76 @@ class MediaProbeTest {
             subtitle("hdmv_pgs_subtitle", "eng").isForced(true).build());
 
     assertThat(probe.hasForcedImageSubtitleInAnAudioLanguage()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should find the forced image track in the session audio's language when the session plays"
+          + " a later audio track")
+  void shouldFindTheForcedImageTrackInTheSessionAudiosLanguageWhenTheSessionPlaysALaterTrack() {
+    var english = subtitle("hdmv_pgs_subtitle", "eng").index(3).isForced(true).build();
+    var french = subtitle("hdmv_pgs_subtitle", "fra").index(4).isForced(true).build();
+    var probe =
+        probe(audioIn("eng").index(1).build(), audioIn("fra").index(2).build(), english, french);
+
+    assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).contains(english);
+    assertThat(probe.withSessionAudioTrackAt(1).forcedImageSubtitleInTheSessionAudioLanguage())
+        .contains(french);
+  }
+
+  @Test
+  @DisplayName(
+      "Should find the first forced image track in stream order when two are in the session"
+          + " audio's language")
+  void shouldFindTheFirstForcedImageTrackInStreamOrderWhenTwoAreInTheSessionAudiosLanguage() {
+    var vobSub = subtitle("dvd_subtitle", "fre").index(4).isForced(true).build();
+    var pgs = subtitle("hdmv_pgs_subtitle", "fr").index(2).isForced(true).build();
+    var probe = probe(audioIn("fra").index(1).build(), vobSub, pgs);
+
+    assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).contains(pgs);
+  }
+
+  @Test
+  @DisplayName(
+      "Should find no forced image track when the session audio's language has only a forced text"
+          + " track and an image track that is not forced")
+  void shouldFindNoForcedImageTrackWhenTheLanguageHasOnlyAForcedTextTrackAndAnUnforcedImageTrack() {
+    var probe =
+        probe(
+            audioIn("eng").index(1).build(),
+            subtitle("subrip", "eng").index(2).isForced(true).build(),
+            subtitle("hdmv_pgs_subtitle", "eng").index(3).build(),
+            subtitle("hdmv_pgs_subtitle", "fra").index(4).isForced(true).build());
+
+    assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should find no forced image track when the session's audio track names no language")
+  void shouldFindNoForcedImageTrackWhenTheSessionsAudioTrackNamesNoLanguage() {
+    var probe =
+        probe(
+            audioStreamBuilder("aac").index(1).build(),
+            subtitle("hdmv_pgs_subtitle", "eng").index(2).isForced(true).build());
+
+    assertThat(probe.forcedImageSubtitleInTheSessionAudioLanguage()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "forced text track in {0}")
+  @CsvSource({"eng, true", "en, true", "fra, false"})
+  @DisplayName(
+      "Should find a forced text track in the session audio's language only when the track's tag"
+          + " names that language")
+  void shouldFindAForcedTextTrackInTheSessionAudiosLanguageOnlyWhenTheTracksTagNamesIt(
+      String language, boolean found) {
+    var probe =
+        probe(
+            audioIn("eng").index(1).build(),
+            subtitle("subrip", language).index(2).isForced(true).build(),
+            subtitle("subrip", "eng").index(3).build(),
+            subtitle("hdmv_pgs_subtitle", "eng").index(4).isForced(true).build());
+
+    assertThat(probe.hasForcedTextSubtitleInTheSessionAudioLanguage()).isEqualTo(found);
   }
 
   // A position names one track for good, whatever order or flags the probe stores.

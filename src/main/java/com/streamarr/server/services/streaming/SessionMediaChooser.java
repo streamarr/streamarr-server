@@ -4,6 +4,7 @@ import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import java.util.ArrayList;
 import java.util.Optional;
 import lombok.NonNull;
@@ -27,11 +28,24 @@ public class SessionMediaChooser {
         languagePreferences.languagePreferenceFor(command.identity().profileId(), file);
     var sessionProbe = withSessionAudio(probe, command, preference);
     var subtitles = subtitleRenditions.subtitlesOf(file, sessionProbe);
-    return new SessionMedia(
-        sessionProbe,
-        subtitles,
+    var startingSubtitleRendition =
         new StartingSubtitleRendition(subtitles.renditions(), sessionProbe)
-            .chosenFor(command, preference));
+            .chosenFor(command, preference);
+    var mode = SelectedSubtitle.modeFor(command.subtitleTrackChoice(), preference);
+    // A text rendition that starts takes the place of the forced track.
+    var selectedSubtitle = Optional.<StreamInfo>empty();
+    if (startingSubtitleRendition.isEmpty()) {
+      selectedSubtitle = SelectedSubtitle.of(sessionProbe, command.subtitleTrackChoice(), mode);
+    }
+
+    return SessionMedia.builder()
+        .probe(sessionProbe)
+        .subtitles(subtitles)
+        .startingSubtitleRendition(startingSubtitleRendition)
+        .selectedSubtitle(selectedSubtitle)
+        .subtitleMode(mode)
+        .subtitleModeAfterOff(preference.subtitleModeAfterOff())
+        .build();
   }
 
   // A track the viewer switched to, else the session's own language, then the Profile's

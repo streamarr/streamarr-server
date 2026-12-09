@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
@@ -114,6 +115,10 @@ public class TranscodeDecisionService {
 
     var source = request.source();
     var refusals = new ArrayList<>(sourceDirectPlayRefusals(source));
+    if (showsForcedSubtitles(request) && source.hasForcedImageSubtitleInAnAudioLanguage()) {
+      refusals.add(DecisionReason.FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE);
+    }
+
     if (burnedInSubtitle(request.selectedSubtitle()).isPresent()) {
       refusals.add(DecisionReason.IMAGE_SUBTITLE_BURNED_IN);
     }
@@ -148,6 +153,12 @@ public class TranscodeDecisionService {
             && source.startsOnTheFirstAudioTrack());
   }
 
+  // A player that switches audio tracks inside the file would show no forced track of the new
+  // language, so a forced image track in any audio track's language rules out direct play.
+  private static boolean showsForcedSubtitles(DirectPlayRequest request) {
+    return request.subtitleMode() != SubtitlePreferenceMode.OFF;
+  }
+
   // No client declares a subtitle layer yet, so the server draws every selected image subtitle
   // track into the video (ADR 0097). A selected text track burns nothing in.
   private static Optional<BurnedInSubtitle> burnedInSubtitle(Optional<StreamInfo> selected) {
@@ -166,9 +177,6 @@ public class TranscodeDecisionService {
         .filter(MediaFileProbePropertyIssue::rulesOutCopy)
         .map(InterimVideoCopyRule::reasonFor)
         .forEach(refusals::add);
-    if (source.hasForcedImageSubtitleInAnAudioLanguage()) {
-      refusals.add(DecisionReason.FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE);
-    }
 
     return refusals;
   }

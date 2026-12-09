@@ -11,9 +11,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * {@code audioLanguages} and {@code subtitleLanguages} are the orders the stream decision tries
- * (ADR 0096): the title's override, the season's, the series', then the Profile's, each language
- * once.
+ * The language lists run from the title's override through the season's and the series' to the
+ * Profile's, each language once (ADR 0096). The mode once the viewer turns subtitles off is OFF
+ * when the levels wider than the title give OFF, else FORCED.
  */
 @Builder
 public record LanguagePreference(
@@ -21,6 +21,7 @@ public record LanguagePreference(
     @NonNull Optional<Language> subtitleLanguage,
     @NonNull List<Language> subtitleLanguages,
     @NonNull SubtitlePreferenceMode subtitleMode,
+    @NonNull SubtitlePreferenceMode subtitleModeAfterOff,
     @NonNull PreferenceSource audioSource,
     @NonNull PreferenceSource subtitleSource) {
 
@@ -55,8 +56,20 @@ public record LanguagePreference(
                 profile.subtitleLanguage().stream().toList()))
         .subtitleMode(
             firstSet(scoped, LanguageOverride::subtitleMode).orElse(profile.subtitleMode()))
+        .subtitleModeAfterOff(subtitleModeAfterOff(scoped, profile))
         .subtitleSource(firstSourceWhere(scoped, LanguageOverride::setsSubtitles))
         .build();
+  }
+
+  private static SubtitlePreferenceMode subtitleModeAfterOff(
+      List<ScopedOverride> scoped, ProfileLanguagePreferences profile) {
+    var wider = scoped.stream().filter(entry -> entry.source() != PreferenceSource.TITLE).toList();
+    var widerMode = firstSet(wider, LanguageOverride::subtitleMode).orElse(profile.subtitleMode());
+    if (widerMode == SubtitlePreferenceMode.OFF) {
+      return SubtitlePreferenceMode.OFF;
+    }
+
+    return SubtitlePreferenceMode.FORCED;
   }
 
   private record ScopedOverride(PreferenceSource source, LanguageOverride override) {}
