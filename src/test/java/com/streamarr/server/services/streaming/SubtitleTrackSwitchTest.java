@@ -219,6 +219,32 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
   }
 
+  // The encode ends before its replacement starts, so a client can name the pending replacement.
+  @Test
+  @DisplayName(
+      "Should keep the chosen subtitle track when the viewer turns subtitles off while the"
+          + " replacement of an encoding stream session starts")
+  void shouldKeepTheChosenSubtitleTrackWhenSubtitlesAreTurnedOffWhileAnEncodesReplacementStarts() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts =
+        () ->
+            accepted(
+                switcher.switchSubtitleTrack(
+                    switchCommand(encoding)
+                        .streamSessionId(creations.getLast().streamSessionId())
+                        .subtitleTrackPosition(OptionalInt.empty())
+                        .build()));
+    var switched = accepted(switchTo(encoding, OptionalInt.of(1)));
+
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+
+    assertThat(creations).hasSize(4);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+  }
+
   @Test
   @DisplayName(
       "Should refuse turning subtitles off as closed when another caller names the playback"

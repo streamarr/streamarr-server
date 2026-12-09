@@ -337,8 +337,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * Starts every later format attempt on no subtitle track and keeps the stream session, whose
-   * renditions the client hides. A stream session that is not current, or a replacement that still
-   * starts, leaves the choice as it is.
+   * renditions the client hides. A stream session that is not current and ready, or a replacement
+   * that still starts, leaves the choice as it is.
    */
   Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> turnSubtitlesOff(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
@@ -352,7 +352,8 @@ public class PlaybackSessionService implements AutoCloseable {
         playback,
         () -> {
           if (playback.replacement.isEmpty()
-              && isCurrentAttempt(playback, command.streamSessionId())) {
+              && isCurrentAttempt(playback, command.streamSessionId())
+              && playback.current instanceof PlaybackFormatAttempt.Ready) {
             playback.subtitleTrackChoice = new SubtitleTrackChoice.Off();
           }
 
