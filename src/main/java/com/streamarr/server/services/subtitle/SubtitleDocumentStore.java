@@ -81,7 +81,13 @@ public class SubtitleDocumentStore {
    * holds no such file. The caller closes the channel.
    */
   public Optional<FileChannel> openFile(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
-    return Optional.empty();
+    try {
+      return Optional.of(FileChannel.open(pathOf(folder, file), StandardOpenOption.READ));
+    } catch (NoSuchFileException _) {
+      return Optional.empty();
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to open " + file + " of " + folder, e);
+    }
   }
 
   /**
