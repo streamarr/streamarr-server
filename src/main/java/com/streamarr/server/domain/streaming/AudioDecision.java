@@ -9,7 +9,7 @@ import lombok.NonNull;
 
 /**
  * {@code channelLayout} names an encode's output layout (ADR 0105); a copy keeps the source's.
- * {@code writtenSamples} gives the rate and depth that a FLAC encode writes, and its {@code
+ * {@code writtenSamples} gives the rate and depth that a FLAC or ALAC encode writes, and its {@code
  * bitrate} counts those samples (ADR 0115).
  */
 @Builder(toBuilder = true)
@@ -24,6 +24,8 @@ public record AudioDecision(
 
   private static final int SEVEN_CHANNELS = 7;
   private static final String FLAC = "flac";
+  private static final String ALAC = "alac";
+  private static final String OPUS = "opus";
 
   // Every HLS variant is fragmented MP4, which carries exactly these codecs; copies carry the
   // source's probed codec string. MP3 is encoded, not copied: the muxer refuses it below 16 kHz and
@@ -54,9 +56,10 @@ public record AudioDecision(
           "An encode's output layout must hold the encode's channel count");
     }
 
-    if (writtenSamples.isPresent() != (encodes && FLAC.equals(codec))) {
+    if (writtenSamples.isPresent() != (encodes && (FLAC.equals(codec) || ALAC.equals(codec)))) {
       throw new IllegalArgumentException(
-          "A FLAC encode names the samples that it writes, and no other decision names them");
+          "A FLAC or ALAC encode names the samples that it writes, and no other decision names"
+              + " them");
     }
   }
 
@@ -92,6 +95,10 @@ public record AudioDecision(
    * any other decision.
    */
   public OptionalLong largestFlacFrameBytes() {
+    if (!FLAC.equals(codec)) {
+      return OptionalLong.empty();
+    }
+
     return writtenSamples.stream()
         .mapToLong(samples -> samples.largestFlacFrameBytes(channels))
         .findFirst();
@@ -112,6 +119,10 @@ public record AudioDecision(
   }
 
   public static long bitrateFor(@NonNull String codec, int channels) {
+    if (OPUS.equals(codec)) {
+      return opusBitrate(channels);
+    }
+
     if (channels >= SEVEN_CHANNELS) {
       return Math.max(512_000L, fivePointOneBitrate(codec));
     }
@@ -131,6 +142,18 @@ public record AudioDecision(
       case "ac3" -> 640_000L;
       case "eac3" -> 768_000L;
       default -> 384_000L;
+    };
+  }
+
+  // #503's rates for FFmpeg's Opus encoder: 96 kb/s mono, 160 kb/s stereo, 448 kb/s through 5.1,
+  // 576 kb/s for 6.1, and 640 kb/s for 7.1, the highest.
+  private static long opusBitrate(int channels) {
+    return switch (channels) {
+      case 1 -> 96_000L;
+      case 2 -> 160_000L;
+      case 3, 4, 5, 6 -> 448_000L;
+      case 7 -> 576_000L;
+      default -> 640_000L;
     };
   }
 }

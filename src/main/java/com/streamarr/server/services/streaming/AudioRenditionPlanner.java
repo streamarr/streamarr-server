@@ -114,8 +114,8 @@ final class AudioRenditionPlanner {
         .filter(decision -> decision.mode() == AudioMode.COPY);
   }
 
-  // Empty for a session codec that the server does not encode in, such as Opus or ALAC, and for a
-  // track whose codec the probe does not name.
+  // Empty for a track whose codec the probe does not name, and for a FLAC or ALAC encode that no
+  // capability entry accepts or whose sample rate the probe does not know.
   private static Optional<AudioDecision> encodeInSessionCodec(
       AudioRenditionPlan plan, MediaProbe source, StreamInfo track) {
     if (track.codec().isEmpty()) {
@@ -127,10 +127,12 @@ final class AudioRenditionPlanner {
     return switch (sessionCodec) {
       case "flac" ->
           HlsAudioEncodes.flacRenditionEncode(plan.capabilityDeclaration(), channels, track);
-      case "aac", "ac3", "eac3" ->
+      case "alac" -> HlsAudioEncodes.alacEncode(plan.capabilityDeclaration(), channels, track);
+      case "opus" ->
+          Optional.of(HlsAudioEncodes.opusEncode(plan.capabilityDeclaration(), channels));
+      default ->
           Optional.of(
               HlsAudioEncodes.encodeIn(plan.capabilityDeclaration(), sessionCodec, channels));
-      default -> Optional.empty();
     };
   }
 

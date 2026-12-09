@@ -3,9 +3,9 @@ package com.streamarr.server.domain.streaming;
 import java.util.Set;
 
 /**
- * The samples that a FLAC encode writes: the source's sample rate, which the encode keeps, at the
- * written bit depth of 16 or 24 bits. A FLAC encode has no target bitrate, so its count comes from
- * these samples (#503).
+ * The samples that a FLAC or ALAC encode writes: the source's sample rate, which the encode keeps,
+ * at the written bit depth of 16 or 24 bits. A FLAC or ALAC encode has no target bitrate, so its
+ * count comes from these samples (#503).
  */
 public record WrittenSamples(int sampleRateHz, int bitDepth) {
 
@@ -25,11 +25,11 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
   public WrittenSamples {
     if (!holdsAFlacFrame(sampleRateHz)) {
       throw new IllegalArgumentException(
-          "A FLAC encode writes at least one sample in each of its frames");
+          "A FLAC or ALAC encode writes at least one sample in each of its frames");
     }
 
     if (!BIT_DEPTHS.contains(bitDepth)) {
-      throw new IllegalArgumentException("A FLAC encode writes 16 or 24 bits");
+      throw new IllegalArgumentException("A FLAC or ALAC encode writes 16 or 24 bits");
     }
   }
 

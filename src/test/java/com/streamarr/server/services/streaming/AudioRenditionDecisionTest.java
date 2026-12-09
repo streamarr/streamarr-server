@@ -36,13 +36,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Audio Rendition Decision Tests")
 class AudioRenditionDecisionTest {
 
+  private static final TrackLayout MONO = new TrackLayout("mono", 1);
   private static final TrackLayout FOUR_POINT_ZERO = new TrackLayout("4.0", 4);
   private static final TrackLayout QUAD = new TrackLayout("quad", 4);
+  private static final TrackLayout FOUR_POINT_ONE = new TrackLayout("4.1", 5);
+  private static final TrackLayout SEVEN_POINT_ZERO = new TrackLayout("7.0", 7);
   private static final Duration MEDIA_END = Duration.ofSeconds(7_200);
   private static final Duration A_SEGMENT_BEFORE_THE_END = Duration.ofSeconds(7_194);
 
@@ -304,42 +310,143 @@ class AudioRenditionDecisionTest {
 
   @Test
   @DisplayName(
-      "Should list a track as a replacement audio track when the session's codec is Opus and the"
-          + " track is not")
-  void shouldListATrackAsAReplacementAudioTrackWhenTheSessionsCodecIsOpusAndTheTrackIsNot() {
+      "Should copy the Opus default track and encode the AC-3 track to Opus 5.1 when the Opus entry"
+          + " accepts 6 channels")
+  void shouldCopyTheOpusDefaultTrackAndEncodeTheAc3TrackToOpus51WhenTheOpusEntryAccepts6Channels() {
     var session =
         rig.createSession(
-            sessionWith(english("opus", STEREO).isDefault(true), track("fre", "aac", STEREO))
-                .declaration(declaring(upTo(AudioCodec.OPUS, 2))));
+            sessionWith(english("opus", STEREO).isDefault(true), track("fre", "ac3", SURROUND))
+                .declaration(declaring(upTo(AudioCodec.OPUS, 6))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.copied(1, "opus", 2), Delivered.encoded(2, "opus", 6));
+    assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, "5.1"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the quad track to Opus mono when the Opus entry of an Opus session accepts 1"
+          + " channel")
+  void shouldEncodeTheQuadTrackToOpusMonoWhenTheOpusEntryOfAnOpusSessionAccepts1Channel() {
+    var session =
+        rig.createSession(
+            sessionWith(english("opus", MONO).isDefault(true), track("fre", "ac3", QUAD))
+                .declaration(declaring(upTo(AudioCodec.OPUS, 1))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.copied(1, "opus", 1), Delivered.encoded(2, "opus", 1));
+    assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, "mono"));
+  }
+
+  @ParameterizedTest(name = "Opus entry of {0} channels: {1}")
+  @CsvSource({"8, 7.1, 8", "6, 5.0, 5"})
+  @DisplayName(
+      "Should encode a 7.0 track to Opus 7.1 or 5.0 when the Opus entry of an Opus session accepts"
+          + " 8 or 6 channels")
+  void shouldEncodeA70TrackToOpus71Or50WhenTheOpusEntryOfAnOpusSessionAccepts8Or6Channels(
+      int maxChannels, String layout, int channels) {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("opus", STEREO).isDefault(true),
+                    track("fre", "truehd", SEVEN_POINT_ZERO))
+                .declaration(declaring(upTo(AudioCodec.OPUS, maxChannels))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.copied(1, "opus", 2), Delivered.encoded(2, "opus", channels));
+    assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, layout));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode each track in the smallest ALAC layout that keeps its speakers, or a downmix,"
+          + " when the client declares ALAC")
+  void
+      shouldEncodeEachTrackInTheSmallestAlacLayoutThatKeepsItsSpeakersOrADownmixWhenTheClientDeclaresAlac() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("alac", STEREO).isDefault(true),
+                    track("fre", "ac3", QUAD),
+                    track("spa", "pcm_s24le", FOUR_POINT_ONE),
+                    track("ger", "truehd", SEVEN_ONE).bitDepth(OptionalInt.of(24)))
+                .declaration(declaring(upTo(AudioCodec.ALAC, 8))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(
+            Delivered.copied(1, "alac", 2),
+            Delivered.encoded(2, "alac", 5),
+            Delivered.encoded(3, "alac", 7),
+            Delivered.encoded(4, "alac", 6));
+    assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, "5.0", 3, "6.1(back)", 4, "5.1"));
+    assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(2, 16, 3, 24, 4, 24));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a quad track to ALAC stereo when the ALAC entry accepts fewer channels than"
+          + " its padded layout")
+  void shouldEncodeAQuadTrackToAlacStereoWhenTheAlacEntryAcceptsFewerChannelsThanItsPaddedLayout() {
+    var session =
+        rig.createSession(
+            sessionWith(english("alac", STEREO).isDefault(true), track("fre", "ac3", QUAD))
+                .declaration(declaring(upTo(AudioCodec.ALAC, 4))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned))
+        .containsExactly(Delivered.copied(1, "alac", 2), Delivered.encoded(2, "alac", 2));
+    assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, "stereo"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list a track without a sample rate as a replacement audio track when the session's"
+          + " codec is ALAC")
+  void shouldListATrackWithoutASampleRateAsAReplacementAudioTrackWhenTheSessionsCodecIsAlac() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("alac", STEREO).isDefault(true),
+                    track("fre", "ac3", SURROUND).sampleRate(OptionalInt.empty()))
+                .declaration(declaring(upTo(AudioCodec.ALAC, 8))));
 
     assertThat(plannedAudio(session))
         .isEqualTo(
             PlannedAudio.builder()
                 .defaultTrack(1)
-                .renditions(List.of(Delivered.copied(1, "opus", 2)))
+                .renditions(List.of(Delivered.copied(1, "alac", 2)))
                 .replacementAudioTracks(List.of(2))
                 .build());
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = AudioCodec.class,
+      names = {"OPUS", "ALAC"})
   @DisplayName(
-      "Should multiplex the session's audio when the copied default track ends early and the"
-          + " session's codec has no encode")
+      "Should encode the copied default track's rendition in its codec when the track is Opus or"
+          + " ALAC and ends a segment or more before the media end")
   void
-      shouldMultiplexTheSessionsAudioWhenTheCopiedDefaultTrackEndsEarlyAndTheSessionsCodecHasNoEncode() {
+      shouldEncodeTheCopiedDefaultTracksRenditionInItsCodecWhenTheTrackIsOpusOrAlacAndEndsASegmentOrMoreBeforeTheMediaEnd(
+          AudioCodec codec) {
     var session =
         rig.createSession(
             sessionWith(
-                    english("opus", STEREO)
+                    english(codec.probedName(), STEREO)
                         .isDefault(true)
                         .endTime(Optional.of(Duration.ofSeconds(3_600))),
-                    track("fre", "opus", STEREO).endTime(Optional.of(MEDIA_END)))
+                    track("fre", codec.probedName(), STEREO).endTime(Optional.of(MEDIA_END)))
                 .videoEnd(Optional.of(MEDIA_END))
-                .declaration(declaring(upTo(AudioCodec.OPUS, 2))));
+                .declaration(declaring(upTo(codec, 2))));
 
-    assertThat(session.getTranscodeDecision().audioDecision().mode()).isEqualTo(AudioMode.COPY);
-    assertThat(session.getTranscodeDecision().audioDelivery())
-        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(
+            Delivered.encoded(1, codec.probedName(), 2),
+            Delivered.copied(2, codec.probedName(), 2));
   }
 
   // The worker frames FLAC in a twentieth of a second, 2,400 samples at 48 kHz.
