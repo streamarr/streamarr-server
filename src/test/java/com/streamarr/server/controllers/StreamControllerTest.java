@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.fixtures.StreamSessionFixture.withActiveVariantHandles;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -82,6 +83,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -853,6 +855,76 @@ class StreamControllerTest {
     mockMvc.perform(request);
 
     assertThat(layerFileStore.openedFiles()).isNotEmpty().noneMatch(FileChannel::isOpen);
+  }
+
+  @ParameterizedTest(name = "HEAD {0}")
+  @MethodSource("layerFiles")
+  @DisplayName(
+      "Should answer HEAD with the file's headers alone and close the file when the stream session"
+          + " serves the file")
+  void shouldAnswerHeadWithTheFilesHeadersAloneAndCloseTheFileWhenTheStreamSessionServesTheFile(
+      LayerFile file) throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
+
+    var answer =
+        mockMvc.perform(headRequest(file)).andExpect(status().isOk()).andReturn().getResponse();
+
+    assertThat(MediaType.parseMediaType(answer.getContentType()))
+        .isEqualTo(MediaType.parseMediaType(file.mediaType()));
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_LENGTH))
+        .isEqualTo(String.valueOf(file.length()));
+    assertThat(answer.getHeader(HttpHeaders.ACCEPT_RANGES)).isEqualTo("bytes");
+    assertThat(answer.getContentAsByteArray()).isEmpty();
+    assertThat(layerFileStore.openedFiles()).isNotEmpty().noneMatch(FileChannel::isOpen);
+  }
+
+  @ParameterizedTest(name = "HEAD {0} with Range {1}")
+  @MethodSource("layerFilesWithRanges")
+  @DisplayName("Should ignore the range when a font or an original document is requested with HEAD")
+  void shouldIgnoreTheRangeWhenAFontOrAnOriginalDocumentIsRequestedWithHead(
+      LayerFile file, String range) throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
+
+    var answer =
+        mockMvc
+            .perform(headRequest(file).header(HttpHeaders.RANGE, range))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_LENGTH))
+        .isEqualTo(String.valueOf(file.length()));
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_RANGE)).isNull();
+    assertThat(answer.getContentAsByteArray()).isEmpty();
+  }
+
+  private static Stream<LayerFile> layerFiles() {
+    return Stream.of(
+        new LayerFile("fonts/" + FONT_STREAM, "font/otf", FONT_BYTES.length),
+        new LayerFile(
+            "subtitles/" + ASS_TRACK + "/original",
+            "text/x-ssa; charset=utf-8",
+            ASS_DOCUMENT.getBytes(StandardCharsets.UTF_8).length));
+  }
+
+  // One range inside each file and one that starts past the end of each.
+  private static Stream<Arguments> layerFilesWithRanges() {
+    return layerFiles()
+        .flatMap(file -> Stream.of("bytes=0-1", "bytes=99-").map(range -> arguments(file, range)));
+  }
+
+  // A file that the session of startSessionServingOriginalsAndAFont serves, with its headers.
+  private record LayerFile(String path, String mediaType, int length) {
+
+    @Override
+    public String toString() {
+      return path;
+    }
+  }
+
+  private static MockHttpServletRequestBuilder headRequest(LayerFile file) {
+    return request(HttpMethod.HEAD, "/api/stream/{sessionId}/" + file.path(), SESSION_ID)
+        .param("t", "unit-token");
   }
 
   @Test
