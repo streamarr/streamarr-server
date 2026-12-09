@@ -719,13 +719,21 @@ class StreamControllerTest {
         "font/ttf | font/ttf",
         "FONT/OTF | font/otf",
         "font/collection | font/collection",
+        "font/example | font/example",
         "application/x-truetype-font | application/x-truetype-font",
         "application/vnd.ms-opentype | application/vnd.ms-opentype",
-        "font/otf; charset=utf-8 | font/otf",
+        "application/font-woff | application/font-woff",
+        "application/vnd.ms-fontobject | application/vnd.ms-fontobject",
+        "font/sfnt; outlines=TTF | font/sfnt;outlines=TTF",
+        "font/collection; outlines=\"TTF, CFF\" | font/collection;outlines=\"TTF, CFF\"",
         " | application/octet-stream",
         "text/html | application/octet-stream",
+        "application/pdf | application/octet-stream",
         "font/example+xml | application/octet-stream",
+        "application/font+xml | application/octet-stream",
+        "application/xhtml+xml | application/octet-stream",
         "image/svg+xml | application/octet-stream",
+        "font/* | application/octet-stream",
         "not a media type | application/octet-stream"
       })
   @DisplayName(
@@ -739,6 +747,22 @@ class StreamControllerTest {
         mockMvc.perform(fontRequest()).andExpect(status().isOk()).andReturn().getResponse();
 
     assertThat(answer.getContentType()).isEqualTo(answered);
+    assertThat(answer.getContentAsByteArray()).isEqualTo(FONT_BYTES);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer a font as application/octet-stream when its stated media type holds a line"
+          + " break")
+  void shouldAnswerAFontAsApplicationOctetStreamWhenItsStatedMediaTypeHoldsALineBreak()
+      throws Exception {
+    var stated = "font/otf; name=\"example\r\nX-Example: injected\"";
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of(stated));
+
+    var answer =
+        mockMvc.perform(fontRequest()).andExpect(status().isOk()).andReturn().getResponse();
+
+    assertThat(answer.getContentType()).isEqualTo("application/octet-stream");
     assertThat(answer.getContentAsByteArray()).isEqualTo(FONT_BYTES);
   }
 
