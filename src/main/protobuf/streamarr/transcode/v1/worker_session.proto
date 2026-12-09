@@ -400,6 +400,7 @@ message TranscodeExecution {
   Fraction segment_start_time_base = 11;
   google.protobuf.Duration read_from_last_keyframe_presenting_at_or_before = 12;
   google.protobuf.Duration video_end = 13;
+  repeated SourceStreamEnd audio_stream_ends = 14;
 }
 
 message VariantJob {
