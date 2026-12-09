@@ -19,18 +19,21 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
  * Stores subtitle documents and fonts on disk under {@code subtitle.storage-path}, one folder per
  * subtitle extraction attempt inside one folder per media file. Files never live in PostgreSQL.
  */
+@Slf4j
 @Component
 public class SubtitleDocumentStore {
 
@@ -101,48 +104,55 @@ public class SubtitleDocumentStore {
 
   /**
    * Lists every attempt folder with its last write, without following a symbolic link. Skips an
-   * entry whose name is not an id, and a folder that another delete removes while it lists.
+   * entry whose name is not an id, an entry it cannot read, and a folder that a delete removes.
    */
   public List<StoredAttemptFolder> attemptFolders() {
-    return idFolders(root).stream().flatMap(SubtitleDocumentStore::attemptFoldersOf).toList();
+    return idFolders(root).stream()
+        .flatMap(
+            mediaFileFolder ->
+                idFolders(mediaFileFolder.path()).stream()
+                    .map(
+                        attemptFolder ->
+                            new StoredAttemptFolder(
+                                new SubtitleAttemptFolder(mediaFileFolder.id(), attemptFolder.id()),
+                                attemptFolder.lastModified())))
+        .toList();
   }
 
   /**
-   * Deletes each media file folder that holds nothing and whose last write is before the cutoff.
+   * Deletes each media file folder that holds nothing and whose last write is before the cutoff. A
+   * folder that it cannot read or delete stays.
    */
   public void deleteEmptyMediaFileFoldersWrittenBefore(Instant cutoff) {
     idFolders(root).stream()
-        .filter(folder -> lastModified(folder).filter(at -> at.isBefore(cutoff)).isPresent())
+        .filter(folder -> folder.lastModified().isBefore(cutoff))
+        .map(IdFolder::path)
         .forEach(SubtitleDocumentStore::deleteIfEmpty);
   }
 
-  private static Stream<StoredAttemptFolder> attemptFoldersOf(Path mediaFileFolder) {
-    var mediaFileId = UUID.fromString(mediaFileFolder.getFileName().toString());
-    return idFolders(mediaFileFolder).stream()
-        .flatMap(
-            folder ->
-                lastModified(folder).stream()
-                    .map(
-                        at ->
-                            new StoredAttemptFolder(
-                                new SubtitleAttemptFolder(
-                                    mediaFileId, UUID.fromString(folder.getFileName().toString())),
-                                at)));
-  }
-
-  private static List<Path> idFolders(Path parent) {
+  private static List<IdFolder> idFolders(Path parent) {
     try (var entries = Files.list(parent)) {
-      return entries.filter(SubtitleDocumentStore::isIdFolder).toList();
+      return entries.flatMap(entry -> idFolder(entry).stream()).toList();
     } catch (NoSuchFileException _) {
       return List.of();
-    } catch (IOException e) {
-      throw new UncheckedIOException("Failed to list " + parent, e);
+    } catch (IOException | UncheckedIOException e) {
+      log.warn("Failed to list the subtitle folder {}", parent, e);
+      return List.of();
     }
   }
 
-  private static boolean isIdFolder(Path path) {
-    var name = path.getFileName().toString();
-    return Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) && isId(name);
+  private static Optional<IdFolder> idFolder(Path entry) {
+    var name = entry.getFileName().toString();
+    if (!isId(name)) {
+      return Optional.empty();
+    }
+
+    return attributesOf(entry)
+        .filter(BasicFileAttributes::isDirectory)
+        .map(
+            attributes ->
+                new IdFolder(
+                    entry, UUID.fromString(name), attributes.lastModifiedTime().toInstant()));
   }
 
   private static boolean isId(String name) {
@@ -153,13 +163,15 @@ public class SubtitleDocumentStore {
     }
   }
 
-  private static Optional<Instant> lastModified(Path folder) {
+  private static Optional<BasicFileAttributes> attributesOf(Path entry) {
     try {
-      return Optional.of(Files.getLastModifiedTime(folder, LinkOption.NOFOLLOW_LINKS).toInstant());
+      return Optional.of(
+          Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
     } catch (NoSuchFileException _) {
       return Optional.empty();
     } catch (IOException e) {
-      throw new UncheckedIOException("Failed to read the last write of " + folder, e);
+      log.warn("Failed to read the subtitle folder {}", entry, e);
+      return Optional.empty();
     }
   }
 
@@ -169,8 +181,7 @@ public class SubtitleDocumentStore {
     } catch (DirectoryNotEmptyException _) {
       // The media file folder still holds an attempt folder or another entry.
     } catch (IOException e) {
-      throw new UncheckedIOException(
-          "Failed to delete the media file folder " + mediaFileFolder, e);
+      log.warn("Failed to delete the empty media file folder {}", mediaFileFolder, e);
     }
   }
 
@@ -217,4 +228,6 @@ public class SubtitleDocumentStore {
         extracted.originalDocument().stream()
             .map(format -> new SubtitleAttemptFile.OriginalDocument(trackNumber, format)));
   }
+
+  private record IdFolder(Path path, UUID id, Instant lastModified) {}
 }

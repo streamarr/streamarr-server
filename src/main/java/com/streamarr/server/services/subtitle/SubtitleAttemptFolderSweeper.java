@@ -2,6 +2,7 @@ package com.streamarr.server.services.subtitle;
 
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
+import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
  * sweep before it found the folder deletable too, so a stream session that starts between the two
  * sweeps keeps its folder.
  */
+@Slf4j
 @Component
 @Builder
 public class SubtitleAttemptFolderSweeper {
@@ -40,8 +43,16 @@ public class SubtitleAttemptFolderSweeper {
     var cutoff = clock.instant().minus(extraction.timeout()).minus(MARGIN);
     var deletable = deletableFolders(cutoff);
     var deletableBefore = deletableAtLastSweep.getAndSet(deletable);
-    deletable.stream().filter(deletableBefore::contains).forEach(store::deleteAttempt);
+    deletable.stream().filter(deletableBefore::contains).forEach(this::deleteAttempt);
     store.deleteEmptyMediaFileFoldersWrittenBefore(cutoff);
+  }
+
+  private void deleteAttempt(SubtitleAttemptFolder folder) {
+    try {
+      store.deleteAttempt(folder);
+    } catch (UncheckedIOException e) {
+      log.warn("Failed to delete the subtitle attempt folder {}", folder, e);
+    }
   }
 
   private Set<SubtitleAttemptFolder> deletableFolders(Instant cutoff) {

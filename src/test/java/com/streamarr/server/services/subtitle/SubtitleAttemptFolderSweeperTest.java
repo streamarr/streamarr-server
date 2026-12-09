@@ -1,6 +1,8 @@
 package com.streamarr.server.services.subtitle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -18,8 +20,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -35,6 +39,10 @@ class SubtitleAttemptFolderSweeperTest {
 
   private static final Duration ATTEMPT_TIMEOUT = Duration.ofHours(6);
   private static final Duration LONG_AGO = Duration.ofDays(2);
+  private static final String OPEN = "rwx------";
+  private static final String UNWRITABLE = "r-x------";
+  private static final String UNLISTABLE = "-wx------";
+  private static final String UNSEARCHABLE = "r--------";
 
   @TempDir private Path root;
 
@@ -225,6 +233,8 @@ class SubtitleAttemptFolderSweeperTest {
   void shouldLeaveAFolderAloneWhenItsNameIsNotAnId() throws IOException {
     var lostAndFound = written(root.resolve("lost+found"), LONG_AGO);
     var scratch = written(root.resolve(UUID.randomUUID().toString()).resolve("scratch"), LONG_AGO);
+    var upperCaseId =
+        written(root.resolve(UUID.randomUUID().toString().toUpperCase(Locale.ROOT)), LONG_AGO);
     var sweeper = newSweeper();
 
     sweeper.sweep();
@@ -232,6 +242,129 @@ class SubtitleAttemptFolderSweeperTest {
 
     assertThat(lostAndFound).isDirectory();
     assertThat(scratch).isDirectory();
+    assertThat(upperCaseId).isDirectory();
+  }
+
+  @Test
+  @DisplayName("Should keep a media file folder when it still holds an attempt's folder")
+  void shouldKeepAMediaFileFolderWhenItStillHoldsAnAttemptsFolder() throws IOException {
+    var accepted = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    accept(accepted);
+    var mediaFileFolder = written(pathOf(accepted).getParent(), LONG_AGO);
+
+    newSweeper().sweep();
+
+    assertThat(mediaFileFolder).isDirectory();
+  }
+
+  @Test
+  @DisplayName("Should delete the other attempt folders when it cannot delete one")
+  void shouldDeleteTheOtherAttemptFoldersWhenItCannotDeleteOne() throws IOException {
+    var undeletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var deletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var sweeper = newSweeper();
+    sweeper.sweep();
+    var lockedMediaFileFolder = withPermissions(pathOf(undeletable).getParent(), UNWRITABLE);
+    try {
+      assumeFalse(
+          Files.isWritable(lockedMediaFileFolder), "folder permissions apply to the test user");
+
+      assertThatNoException().isThrownBy(sweeper::sweep);
+
+      assertThat(pathOf(undeletable)).isDirectory();
+      assertThat(pathOf(deletable)).doesNotExist();
+    } finally {
+      withPermissions(lockedMediaFileFolder, OPEN);
+    }
+  }
+
+  @Test
+  @DisplayName("Should keep an empty media file folder when it cannot delete it")
+  void shouldKeepAnEmptyMediaFileFolderWhenItCannotDeleteIt() throws IOException {
+    var emptied = mediaFileFolderWritten(LONG_AGO);
+    var lockedRoot = withPermissions(root, UNWRITABLE);
+    try {
+      assumeFalse(Files.isWritable(lockedRoot), "folder permissions apply to the test user");
+
+      assertThatNoException().isThrownBy(newSweeper()::sweep);
+
+      assertThat(emptied).isDirectory();
+    } finally {
+      withPermissions(lockedRoot, OPEN);
+    }
+  }
+
+  @Test
+  @DisplayName("Should neither fail nor create the storage path when it does not exist yet")
+  void shouldNeitherFailNorCreateTheStoragePathWhenItDoesNotExistYet() {
+    var missing = root.resolve("missing");
+    store = new SubtitleDocumentStore(new SubtitleProperties(missing.toString()));
+
+    assertThatNoException().isThrownBy(newSweeper()::sweep);
+
+    assertThat(missing).doesNotExist();
+  }
+
+  @Test
+  @DisplayName("Should delete the other attempt folders when it cannot list a media file folder")
+  void shouldDeleteTheOtherAttemptFoldersWhenItCannotListAMediaFileFolder() throws IOException {
+    var unlisted = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var deletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var lockedMediaFileFolder = withPermissions(pathOf(unlisted).getParent(), UNLISTABLE);
+    try {
+      assumeFalse(
+          Files.isReadable(lockedMediaFileFolder), "folder permissions apply to the test user");
+      var sweeper = newSweeper();
+
+      sweeper.sweep();
+      sweeper.sweep();
+
+      assertThat(pathOf(deletable)).doesNotExist();
+    } finally {
+      withPermissions(lockedMediaFileFolder, OPEN);
+    }
+
+    assertThat(pathOf(unlisted)).isDirectory();
+  }
+
+  @Test
+  @DisplayName(
+      "Should delete the other attempt folders when it cannot read a media file folder's entries")
+  void shouldDeleteTheOtherAttemptFoldersWhenItCannotReadAMediaFileFoldersEntries()
+      throws IOException {
+    var unread = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var deletable = writtenAttempt(UUID.randomUUID(), LONG_AGO);
+    var lockedMediaFileFolder = withPermissions(pathOf(unread).getParent(), UNSEARCHABLE);
+    try {
+      assumeFalse(
+          Files.isExecutable(lockedMediaFileFolder), "folder permissions apply to the test user");
+      var sweeper = newSweeper();
+
+      sweeper.sweep();
+      sweeper.sweep();
+
+      assertThat(pathOf(deletable)).doesNotExist();
+    } finally {
+      withPermissions(lockedMediaFileFolder, OPEN);
+    }
+
+    assertThat(pathOf(unread)).isDirectory();
+  }
+
+  @Test
+  @DisplayName("Should leave a file alone when its name is an id")
+  void shouldLeaveAFileAloneWhenItsNameIsAnId() throws IOException {
+    var inRoot = fileWritten(root.resolve(UUID.randomUUID().toString()));
+    var inMediaFileFolder =
+        fileWritten(
+            root.resolve(UUID.randomUUID().toString()).resolve(UUID.randomUUID().toString()));
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(inRoot).isRegularFile();
+    assertThat(inMediaFileFolder).isRegularFile();
   }
 
   private SubtitleAttemptFolderSweeper newSweeper() {
@@ -289,5 +422,16 @@ class SubtitleAttemptFolderSweeperTest {
 
   private Path pathOf(SubtitleAttemptFolder folder) {
     return root.resolve(folder.mediaFileId().toString()).resolve(folder.attemptId().toString());
+  }
+
+  private Path fileWritten(Path file) throws IOException {
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, "");
+    Files.setLastModifiedTime(file, FileTime.from(clock.instant().minus(LONG_AGO)));
+    return file;
+  }
+
+  private static Path withPermissions(Path folder, String permissions) throws IOException {
+    return Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(permissions));
   }
 }
