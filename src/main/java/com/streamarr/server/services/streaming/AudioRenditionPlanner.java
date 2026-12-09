@@ -73,9 +73,8 @@ final class AudioRenditionPlanner {
     return renditionOf(plan, source, track);
   }
 
-  // Empty for a dependent default track, and for a copy of the default track that ends early when
-  // no encode in the session's codec delivers it: a copy cannot carry the silence after an early
-  // end.
+  // Empty for a dependent default track, and for a copy of the default track that runs short when
+  // no encode in the session's codec delivers it: a copy cannot carry the silence after its end.
   private static Optional<AudioDecision> defaultRendition(
       AudioRenditionPlan plan, MediaProbe source, StreamInfo defaultTrack) {
     if (isDependent(defaultTrack)) {
@@ -83,7 +82,7 @@ final class AudioRenditionPlanner {
     }
 
     var audio = plan.audioDecision();
-    if (audio.mode() != AudioMode.COPY || !source.sessionAudioEndsEarly(plan.segment())) {
+    if (audio.mode() != AudioMode.COPY || !copyRunsShort(plan, defaultTrack)) {
       return Optional.of(audio);
     }
 
@@ -107,13 +106,17 @@ final class AudioRenditionPlanner {
       return Optional.empty();
     }
 
-    if (source.audioTrackEndsEarly(track, plan.segment())
-        || endsBeforeTheLastSegment(plan, track)) {
+    if (copyRunsShort(plan, track)) {
       return Optional.empty();
     }
 
     return Optional.of(plan.trackAudioDecision().apply(track))
         .filter(decision -> decision.mode() == AudioMode.COPY);
+  }
+
+  private static boolean copyRunsShort(AudioRenditionPlan plan, StreamInfo track) {
+    return plan.source().audioTrackEndsEarly(track, plan.segment())
+        || endsBeforeTheLastSegment(plan, track);
   }
 
   // A copy of a track that a scan ends at or before the last segment's start leaves an attempt

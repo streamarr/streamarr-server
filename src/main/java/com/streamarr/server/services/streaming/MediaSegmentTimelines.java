@@ -62,13 +62,17 @@ final class MediaSegmentTimelines {
   }
 
   /**
-   * Where the last media segment starts that a session in the mode advertises, unless a recovered
-   * format fixed its end: the latest start that a job attempt of it can have.
+   * Where the last media segment starts that a session in the mode advertises: the latest start
+   * that a job attempt of it can have.
    */
   static Duration lastMediaSegmentStart(
-      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
+      TranscodeDecisionRequest request, TranscodeMode mode, StreamingProperties properties) {
+    var probe = request.source();
     var mediaEnd =
-        endOfCopiedSessionAudioSegment(probe, mode, properties).orElseGet(probe::mediaEnd);
+        request
+            .fixedMediaEnd()
+            .or(() -> endOfCopiedSessionAudioSegment(probe, mode, properties))
+            .orElseGet(probe::mediaEnd);
     var timeline = of(probe, gridEndingAt(mediaEnd, properties), mode);
     // The end of the segment before the last one, or zero when there is no such segment.
     return timeline.mediaSegmentEnd(timeline.mediaSegmentCount() - 2);
