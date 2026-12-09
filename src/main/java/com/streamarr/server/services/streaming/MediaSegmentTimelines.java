@@ -62,8 +62,8 @@ final class MediaSegmentTimelines {
   }
 
   /**
-   * Where the last media segment starts that a session in the mode advertises: the latest start
-   * that a job attempt of it can have.
+   * Where the last media segment starts that a session advertises whose video and default track's
+   * audio take the mode: the latest start that a job attempt of it can have.
    */
   static Duration lastMediaSegmentStart(
       TranscodeDecisionRequest request, TranscodeMode mode, StreamingProperties properties) {
@@ -78,8 +78,7 @@ final class MediaSegmentTimelines {
     return timeline.mediaSegmentEnd(timeline.mediaSegmentCount() - 2);
   }
 
-  // Before its audio delivery is planned, a session in a mode that passes audio through copies
-  // its audio track.
+  // A mode that passes audio through copies the default track, the session's audio track.
   private static Optional<Duration> endOfCopiedSessionAudioSegment(
       MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
     return switch (mode) {

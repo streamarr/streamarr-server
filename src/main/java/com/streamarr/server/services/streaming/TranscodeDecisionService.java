@@ -321,7 +321,11 @@ public class TranscodeDecisionService {
             .transcodeMode(mode)
             .segment(properties.targetSegmentDuration())
             .lastSegmentStart(
-                () -> MediaSegmentTimelines.lastMediaSegmentStart(request, mode, properties))
+                defaultTrackAudio ->
+                    MediaSegmentTimelines.lastMediaSegmentStart(
+                        request,
+                        TranscodeMode.of(mode.copiesVideo(), defaultTrackAudio.mode()),
+                        properties))
             .trackAudioDecision(
                 track -> decideAudio(source.withSessionAudioStream(track), declaration).decision())
             .audioRenditionsDeliverable(request.audioRenditionsDeliverable())

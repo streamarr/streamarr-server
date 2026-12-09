@@ -15,7 +15,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -70,7 +69,7 @@ final class AudioRenditionPlanner {
       return Optional.empty();
     }
 
-    return renditionOf(plan, source, track);
+    return renditionOf(plan, defaultRendition, track);
   }
 
   // Empty for a dependent default track, and for a copy of the default track that runs short when
@@ -82,7 +81,7 @@ final class AudioRenditionPlanner {
     }
 
     var audio = plan.audioDecision();
-    if (audio.mode() != AudioMode.COPY || !copyRunsShort(plan, defaultTrack)) {
+    if (audio.mode() != AudioMode.COPY || !copyRunsShort(plan, defaultTrack, audio)) {
       return Optional.of(audio);
     }
 
@@ -90,23 +89,23 @@ final class AudioRenditionPlanner {
   }
 
   private static Optional<AudioRendition> renditionOf(
-      AudioRenditionPlan plan, MediaProbe source, StreamInfo track) {
-    var copy = copyOf(plan, source, track);
+      AudioRenditionPlan plan, AudioRendition defaultRendition, StreamInfo track) {
+    var copy = copyOf(plan, defaultRendition, track);
     if (copy.isPresent()) {
       return Optional.of(new AudioRendition(track.index(), copy.get()));
     }
 
-    return encodeInSessionCodec(plan, source, track)
+    return encodeInSessionCodec(plan, plan.source(), track)
         .map(decision -> new AudioRendition(track.index(), decision));
   }
 
   private static Optional<AudioDecision> copyOf(
-      AudioRenditionPlan plan, MediaProbe source, StreamInfo track) {
+      AudioRenditionPlan plan, AudioRendition defaultRendition, StreamInfo track) {
     if (track.codec().filter(plan.audioDecision().codec()::equals).isEmpty()) {
       return Optional.empty();
     }
 
-    if (copyRunsShort(plan, track)) {
+    if (copyRunsShort(plan, track, defaultRendition.decision())) {
       return Optional.empty();
     }
 
@@ -114,17 +113,22 @@ final class AudioRenditionPlanner {
         .filter(decision -> decision.mode() == AudioMode.COPY);
   }
 
-  private static boolean copyRunsShort(AudioRenditionPlan plan, StreamInfo track) {
+  // The default track's rendition places the last segment: a copied default track ends the
+  // session with its audio (ADR 0064), and an encoded one keeps the video's end.
+  private static boolean copyRunsShort(
+      AudioRenditionPlan plan, StreamInfo track, AudioDecision defaultTrackAudio) {
     return plan.source().audioTrackEndsEarly(track, plan.segment())
-        || endsBeforeTheLastSegment(plan, track);
+        || endsBeforeTheLastSegment(plan, track, defaultTrackAudio);
   }
 
   // A copy of a track that a scan ends at or before the last segment's start leaves an attempt
   // from there without a sample of it (ADR 0094). A track whose end no scan read stays a copy.
-  private static boolean endsBeforeTheLastSegment(AudioRenditionPlan plan, StreamInfo track) {
+  private static boolean endsBeforeTheLastSegment(
+      AudioRenditionPlan plan, StreamInfo track, AudioDecision defaultTrackAudio) {
     return plan.source()
         .scannedStreamEnd(track.index())
-        .filter(end -> end.endTime().compareTo(plan.lastSegmentStart().get()) <= 0)
+        .filter(
+            end -> end.endTime().compareTo(plan.lastSegmentStart().apply(defaultTrackAudio)) <= 0)
         .isPresent();
   }
 
@@ -183,7 +187,8 @@ final class AudioRenditionPlanner {
   }
 
   // trackAudioDecision gives the decision that the server would make for a track as the session's
-  // audio track, and lastSegmentStart where the session's last media segment starts.
+  // audio track, and lastSegmentStart where the session's last media segment starts when its
+  // default track's rendition takes the given audio.
   @Builder
   record AudioRenditionPlan(
       @NonNull MediaProbe source,
@@ -191,7 +196,7 @@ final class AudioRenditionPlanner {
       @NonNull AudioDecision audioDecision,
       @NonNull TranscodeMode transcodeMode,
       @NonNull Duration segment,
-      @NonNull Supplier<Duration> lastSegmentStart,
+      @NonNull Function<AudioDecision, Duration> lastSegmentStart,
       @NonNull Function<StreamInfo, AudioDecision> trackAudioDecision,
       boolean audioRenditionsDeliverable) {}
 }
