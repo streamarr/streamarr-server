@@ -11,7 +11,9 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.junit.jupiter.api.Named.named;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -73,6 +75,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -293,6 +296,39 @@ class SubtitleLayerFilesTest {
 
     assertThat(document).isEmpty();
     assertThat(font).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("opensMissingARequiredValue")
+  @DisplayName("Should refuse to open a subtitle layer file when a required value is missing")
+  void shouldRefuseToOpenASubtitleLayerFileWhenARequiredValueIsMissing(
+      String missingValue, Consumer<SubtitleLayerFiles> open) {
+    assertThatThrownBy(() -> open.accept(layerFiles))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining(missingValue);
+  }
+
+  private static Stream<Arguments> opensMissingARequiredValue() {
+    var sessionId = UUID.randomUUID();
+    var identity = identityFor(playbackAuthorityFor(UUID.randomUUID()));
+    return Stream.of(
+        openWithout(
+            named("an original document without a stream session id", "streamSessionId"),
+            files -> files.openOriginalDocument(null, identity, ASS_TRACK)),
+        openWithout(
+            named("an original document without an identity", "identity"),
+            files -> files.openOriginalDocument(sessionId, null, ASS_TRACK)),
+        openWithout(
+            named("a font without a stream session id", "streamSessionId"),
+            files -> files.openFont(null, identity, NAMED_FONT_STREAM)),
+        openWithout(
+            named("a font without an identity", "identity"),
+            files -> files.openFont(sessionId, null, NAMED_FONT_STREAM)));
+  }
+
+  private static Arguments openWithout(
+      Named<String> missingValue, Consumer<SubtitleLayerFiles> open) {
+    return Arguments.of(missingValue, open);
   }
 
   @ParameterizedTest

@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.fixtures.StreamSessionFixture.withActiveVariantHandles;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
@@ -81,6 +82,7 @@ import lombok.Builder;
 import org.apache.catalina.Globals;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -760,13 +762,13 @@ class StreamControllerTest {
     assertThat(answer.getContentAsByteArray()).isEqualTo(FONT_BYTES);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("statedMediaTypesThatNoHeaderMayCarry")
   @DisplayName(
-      "Should answer a font as application/octet-stream when its stated media type holds a line"
-          + " break")
-  void shouldAnswerAFontAsApplicationOctetStreamWhenItsStatedMediaTypeHoldsALineBreak()
-      throws Exception {
-    var stated = "font/otf; name=\"example\r\nX-Example: injected\"";
+      "Should answer a font as application/octet-stream when its stated media type holds a"
+          + " character that no header may carry")
+  void shouldAnswerAFontAsOctetStreamWhenItsStatedMediaTypeHoldsACharacterNoHeaderMayCarry(
+      String stated) throws Exception {
     startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of(stated));
 
     var answer =
@@ -774,6 +776,14 @@ class StreamControllerTest {
 
     assertThat(answer.getContentType()).isEqualTo("application/octet-stream");
     assertThat(answer.getContentAsByteArray()).isEqualTo(FONT_BYTES);
+  }
+
+  // Each is a valid media type with a quoted parameter, so only the character refuses it.
+  private static Stream<Named<String>> statedMediaTypesThatNoHeaderMayCarry() {
+    return Stream.of(
+        named("a line break", "font/otf; name=\"example\r\nX-Example: injected\""),
+        named("a letter outside ASCII", "font/otf; name=\"Caf\u00E9\""),
+        named("the delete character", "font/otf; name=\"example\u007F\""));
   }
 
   @Test
