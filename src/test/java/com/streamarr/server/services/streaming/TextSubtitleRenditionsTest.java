@@ -46,6 +46,7 @@ import com.streamarr.server.support.HlsPlaylistLines;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -90,7 +91,7 @@ class TextSubtitleRenditionsTest {
   private static final SourceFileSnapshot SNAPSHOT = SubtitleExtractionFixture.SNAPSHOT;
   private static final String TOKEN = "playback-token";
   private static final Pattern NAME = Pattern.compile("NAME=\"([^\"]*)\"");
-  private static final Pattern URI = Pattern.compile("URI=\"([^\"]*)\"");
+  private static final Pattern URI_ATTRIBUTE = Pattern.compile("URI=\"([^\"]*)\"");
   private static final String SDH_CHARACTERISTICS =
       "\"public.accessibility.transcribes-spoken-dialog,"
           + "public.accessibility.describes-music-and-sound\"";
@@ -130,7 +131,7 @@ class TextSubtitleRenditionsTest {
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
         .containsExactly("English", "French");
-    assertThat(valuesOf(URI, subtitleRenditionLines(multivariant)))
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
         .containsExactly(
             "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
     assertThat(streamInfLines(multivariant))
@@ -280,9 +281,51 @@ class TextSubtitleRenditionsTest {
 
     assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
         .containsExactly("English", "Spanish");
-    assertThat(valuesOf(URI, subtitleRenditionLines(multivariant)))
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
         .containsExactly(
             "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/2/stream.m3u8?t=" + TOKEN);
+  }
+
+  @Test
+  @DisplayName("Should name the track by its language alone when the other track in it failed")
+  void shouldNameTheTrackByItsLanguageAloneWhenTheOtherTrackInItFailed() {
+    var file = probedFileWith(subtitle("eng"), subtitle("eng"));
+    storeExtraction(
+        file,
+        extracted(0)
+            .outcome(new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)),
+        extracted(1));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("English");
+  }
+
+  @Test
+  @DisplayName("Should list no subtitle rendition when the whole extraction failed")
+  void shouldListNoSubtitleRenditionWhenTheWholeExtractionFailed() {
+    var file = probedFileWith(subtitle("eng"));
+    extractions.publish(SubtitleExtractionFixture.failedBuilder(file.getId()).build());
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(multivariant).doesNotContain("TYPE=SUBTITLES");
+  }
+
+  @Test
+  @DisplayName("Should list no rendition of a subtitle file when the extraction read one")
+  void shouldListNoRenditionOfASubtitleFileWhenTheExtractionReadOne() {
+    var file = probedFileWith(subtitle("eng"));
+    storeExtraction(
+        file,
+        extracted(0),
+        extracted(1)
+            .subtitleFile(Optional.of(URI.create("file:///media/movies/subtitled.fr.srt"))));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
+        .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
   }
 
   @Test
@@ -396,7 +439,8 @@ class TextSubtitleRenditionsTest {
   private static ExtractedTrack.ExtractedTrackBuilder extracted(int trackNumber) {
     return ExtractedTrack.builder()
         .trackNumber(trackNumber)
-        .outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(1).build());
+        .outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(1).build())
+        .subtitleFile(Optional.empty());
   }
 
   private static SubtitleTrackOutcome lostLines(LostLineReason reason) {
@@ -479,6 +523,13 @@ class TextSubtitleRenditionsTest {
 
   // The language tag is the one that the extraction's inputs give the stream.
   private SubtitleExtractionTrack extractionTrackOf(MediaFile file, ExtractedTrack track) {
+    if (track.subtitleFile().isPresent()) {
+      return SubtitleExtractionTrack.builder()
+          .trackNumber(track.trackNumber())
+          .source(new SubtitleTrackSource.SubtitleFile(track.subtitleFile().get()))
+          .build();
+    }
+
     var stream = subtitleStreams.get(file.getId()).get(track.trackNumber());
     return SubtitleExtractionTrack.builder()
         .trackNumber(track.trackNumber())
@@ -568,7 +619,11 @@ class TextSubtitleRenditionsTest {
   @Builder
   private record NamingCase(List<StreamInfo.StreamInfoBuilder> tracks, List<String> names) {}
 
-  /** Track {@code trackNumber} of an extraction, which read subtitle stream {@code trackNumber}. */
+  /**
+   * Track {@code trackNumber} of an extraction, which read subtitle stream {@code trackNumber} or
+   * the subtitle file beside the media file.
+   */
   @Builder
-  private record ExtractedTrack(int trackNumber, SubtitleTrackOutcome outcome) {}
+  private record ExtractedTrack(
+      int trackNumber, SubtitleTrackOutcome outcome, Optional<URI> subtitleFile) {}
 }
