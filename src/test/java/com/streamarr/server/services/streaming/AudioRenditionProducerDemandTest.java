@@ -179,8 +179,7 @@ class AudioRenditionProducerDemandTest {
     assertThat(lastHoldBack()).doesNotContainKey(attemptId);
   }
 
-  // Segments 2 to 12 lead the viewer, at 1080p's segment 1, by 66 s. The switch cannot stop 480p,
-  // so nothing wakes the audio request while it looks: its own look must move its demand.
+  // Segments 2 to 12 lead the viewer, at 1080p's segment 1, by 66 s.
   @Test
   @DisplayName(
       "Should release the hold-back of the variant that the player switched to when an audio"

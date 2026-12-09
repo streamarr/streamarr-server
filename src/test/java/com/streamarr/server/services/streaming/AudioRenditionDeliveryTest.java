@@ -551,7 +551,7 @@ class AudioRenditionDeliveryTest {
   @DisplayName(
       "Should replace a dead job attempt once, from an older held audio rendition's missing"
           + " segment, when either that audio request or a held video request recovers it first")
-  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhicheverRequestRecoversItFirst(
+  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhenEitherRequestRecoversItFirst(
       FirstToRecover first) throws Exception {
     var sessionId = startedRenditionsSession();
     var audio = audioBehindStoredVideo(sessionId);
