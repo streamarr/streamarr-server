@@ -302,10 +302,9 @@ public class SegmentDeliveryCoordinator {
       }
 
       var fetched =
-          fetchedAudioTracks.compute(
-              sessionId, (_, tracked) -> trackedWhileLive(sessionId, tracked));
+          fetchedAudioTracks.compute(sessionId, (_, tracked) -> trackedWhileLive(tracked));
       if (fetched != null) {
-        fetched.record(sessionId, streamIndex);
+        fetched.updateTo(sessionId, streamIndex);
       }
     }
 
@@ -313,16 +312,16 @@ public class SegmentDeliveryCoordinator {
     public void close() {
       heldRequests.releaseRenditionDemand(sessionId, demanded);
     }
-  }
 
-  // Destruction removes the session from the registry before forgetSession drops its entry, so
-  // looking inside the entry's compute never recreates a destroyed session's entry.
-  private FetchedAudioTrack trackedWhileLive(UUID sessionId, FetchedAudioTrack tracked) {
-    if (tracked != null || runtimeRegistry.findById(sessionId).isEmpty()) {
-      return tracked;
+    // Destruction removes the session from the registry before forgetSession drops its entry, so
+    // looking inside the entry's compute never recreates a destroyed session's entry.
+    private FetchedAudioTrack trackedWhileLive(FetchedAudioTrack tracked) {
+      if (tracked != null || runtimeRegistry.findById(sessionId).isEmpty()) {
+        return tracked;
+      }
+
+      return new FetchedAudioTrack();
     }
-
-    return new FetchedAudioTrack();
   }
 
   // The update and the announcement share one monitor per stream session, so the announcements
@@ -331,7 +330,7 @@ public class SegmentDeliveryCoordinator {
 
     private OptionalInt lastStreamIndex = OptionalInt.empty();
 
-    synchronized void record(UUID sessionId, int streamIndex) {
+    synchronized void updateTo(UUID sessionId, int streamIndex) {
       if (lastStreamIndex.isPresent() && lastStreamIndex.getAsInt() == streamIndex) {
         return;
       }
