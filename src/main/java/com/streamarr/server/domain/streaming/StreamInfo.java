@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -46,6 +47,14 @@ public record StreamInfo(
     @NonNull Optional<String> sampleEntry,
     @NonNull Optional<Fraction> maximumFrameRate,
     @NonNull Presence captionData) {
+
+  private static final Set<String> TEXT_SUBTITLE_CODECS =
+      Set.of("subrip", "ass", "ssa", "webvtt", "mov_text");
+
+  /** Whether the stream is a subtitle track in SubRip, ASS, SSA, WebVTT or MP4 timed text. */
+  public boolean isTextSubtitle() {
+    return "subtitle".equals(codecType) && codec.filter(TEXT_SUBTITLE_CODECS::contains).isPresent();
+  }
 
   // Lombok builder defaults — its generated setters assign them
   @SuppressWarnings({"java:S1068", "java:S9438"})
