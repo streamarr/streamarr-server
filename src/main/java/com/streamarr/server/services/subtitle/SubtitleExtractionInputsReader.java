@@ -4,6 +4,7 @@ import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.subtitle.RightToLeftScripts;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
@@ -108,8 +109,8 @@ public class SubtitleExtractionInputsReader {
     return stream.captionData() == Presence.PRESENT;
   }
 
-  // CEA-608 states no language and writes left to right, so the video stream's language tag names
-  // the track, or else the language of the default audio stream, or of the first one.
+  // CEA-608 states no language and writes left to right. The track takes the language that a
+  // rendition of the video stream would name, else that of the default or the first audio stream.
   private static SubtitleExtractionTrack captionTrackOf(
       int trackNumber, StreamInfo video, List<StreamInfo> streams) {
     var audio = streams.stream().filter(stream -> "audio".equals(stream.codecType())).toList();
@@ -122,14 +123,14 @@ public class SubtitleExtractionInputsReader {
         .trackNumber(trackNumber)
         .source(new SubtitleTrackSource.VideoStreamCaptions(video.index()))
         .languageTag(
-            languageTagOf(video)
-                .or(() -> spoken.flatMap(SubtitleExtractionInputsReader::languageTagOf)))
+            renditionLanguageOf(video)
+                .or(() -> spoken.flatMap(SubtitleExtractionInputsReader::renditionLanguageOf)))
         .rightToLeft(false)
         .build();
   }
 
-  private static Optional<String> languageTagOf(StreamInfo stream) {
-    return stream.language().flatMap(Language::ofFileCode).map(Language::tag);
+  private static Optional<String> renditionLanguageOf(StreamInfo stream) {
+    return RenditionLanguage.of(stream).map(RenditionLanguage::tag);
   }
 
   private List<SubtitleFileBeside> subtitleFilesBeside(String mediaFileUri) {
@@ -181,7 +182,7 @@ public class SubtitleExtractionInputsReader {
     return SubtitleExtractionTrack.builder()
         .trackNumber(trackNumber)
         .source(new SubtitleTrackSource.InFileStream(stream.index()))
-        .languageTag(languageTagOf(stream))
+        .languageTag(stream.language().flatMap(Language::ofFileCode).map(Language::tag))
         .rightToLeft(stream.language().map(RightToLeftScripts::isRightToLeft).orElse(false))
         .build();
   }

@@ -326,6 +326,27 @@ class TextSubtitleRenditionsTest {
 
   @Test
   @DisplayName(
+      "Should name the captions in their language when the language table does not list the"
+          + " language")
+  void shouldNameTheCaptionsInTheirLanguageWhenTheLanguageTableDoesNotListTheLanguage() {
+    var file = captionedFileWith();
+    storeExtraction(file, captions(0).captionLanguageTag(Optional.of("fil")));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(subtitleRenditionLines(multivariant))
+        .singleElement()
+        .extracting(HlsPlaylistLines::attributesOf)
+        .isEqualTo(
+            attributes(
+                entry("NAME", "\"Filipino\""),
+                entry("LANGUAGE", "\"fil\""),
+                entry("AUTOSELECT", "NO"),
+                entry("CHARACTERISTICS", SDH_CHARACTERISTICS)));
+  }
+
+  @Test
+  @DisplayName(
       "Should name the captions SDH when a subtitle track of the same language is listed beside"
           + " them")
   void shouldNameTheCaptionsSdhWhenASubtitleTrackOfTheSameLanguageIsListedBesideThem() {
@@ -607,11 +628,12 @@ class TextSubtitleRenditionsTest {
     return ExtractedTrack.builder()
         .trackNumber(trackNumber)
         .outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(1).build())
-        .subtitleFile(Optional.empty());
+        .subtitleFile(Optional.empty())
+        .captionLanguageTag(Optional.empty());
   }
 
   private static ExtractedTrack.ExtractedTrackBuilder captions(int trackNumber) {
-    return extracted(trackNumber).videoStreamCaptions(true);
+    return extracted(trackNumber).videoStreamCaptions(true).captionLanguageTag(Optional.of("en"));
   }
 
   private static SubtitleTrackOutcome lostLines(LostLineReason reason) {
@@ -701,14 +723,13 @@ class TextSubtitleRenditionsTest {
     return extraction;
   }
 
-  // The language tag is the one that the extraction's inputs give the stream, or give the captions:
-  // the English audio's.
+  // The language tag is the one that the extraction's inputs give the stream, or the captions'.
   private SubtitleExtractionTrack extractionTrackOf(MediaFile file, ExtractedTrack track) {
     if (track.videoStreamCaptions()) {
       return SubtitleExtractionTrack.builder()
           .trackNumber(track.trackNumber())
           .source(new SubtitleTrackSource.VideoStreamCaptions(0))
-          .languageTag(Optional.of("en"))
+          .languageTag(track.captionLanguageTag())
           .build();
     }
 
@@ -819,5 +840,6 @@ class TextSubtitleRenditionsTest {
       int trackNumber,
       SubtitleTrackOutcome outcome,
       Optional<URI> subtitleFile,
-      boolean videoStreamCaptions) {}
+      boolean videoStreamCaptions,
+      Optional<String> captionLanguageTag) {}
 }

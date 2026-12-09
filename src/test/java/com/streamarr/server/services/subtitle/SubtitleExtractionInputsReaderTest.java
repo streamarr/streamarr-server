@@ -187,6 +187,34 @@ class SubtitleExtractionInputsReaderTest {
         Arguments.of("no audio stream", List.of(), Optional.empty()));
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("captionLanguagesTheTableDoesNotList")
+  @DisplayName(
+      "Should give a caption track the language that its stream names when the language table does"
+          + " not list it")
+  void shouldGiveACaptionTrackTheLanguageThatItsStreamNamesWhenTheLanguageTableDoesNotListIt(
+      String description, StreamInfo video, StreamInfo audio) {
+    outcomes.publish(probedWithVideo(mediaFileId, video, audio).build());
+
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
+
+    assertThat(inputs)
+        .map(SubtitleExtractionInputs::tracks)
+        .contains(List.of(captionTrack(0, 0).languageTag(Optional.of("fil")).build()));
+  }
+
+  static Stream<Arguments> captionLanguagesTheTableDoesNotList() {
+    return Stream.of(
+        Arguments.of(
+            "a Filipino video stream beside English audio",
+            captionedVideo().language(Optional.of("fil")).build(),
+            audioStream(1, "eng").isDefault(true).build()),
+        Arguments.of(
+            "Filipino audio beside an untagged video stream",
+            captionedVideo().build(),
+            audioStream(1, "fil").build()));
+  }
+
   @ParameterizedTest
   @EnumSource(
       value = Presence.class,
