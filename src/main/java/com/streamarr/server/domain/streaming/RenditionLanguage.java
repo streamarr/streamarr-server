@@ -24,7 +24,7 @@ public record RenditionLanguage(@NonNull String tag, @NonNull String word) {
       return Optional.of(new RenditionLanguage(known.get(), wordOf(known.get())));
     }
 
-    return ofUnlisted(Locale.forLanguageTag(streamTag));
+    return ofUnlisted(Locale.forLanguageTag(streamTag.replace('_', '-')));
   }
 
   // A region or a script names no language, and Java names a language it does not know by its code.

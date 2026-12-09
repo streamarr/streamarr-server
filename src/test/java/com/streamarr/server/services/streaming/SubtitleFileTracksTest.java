@@ -57,6 +57,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Issue #60's subtitle files beside a media file, from the media file's folder through the
@@ -174,23 +176,25 @@ class SubtitleFileTracksTest {
                 + "public.accessibility.describes-music-and-sound\"");
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "Movie.ckb.srt, Central Kurdish, ckb",
+    "Movie.ckb_IQ.srt, Central Kurdish (Iraq), ckb-IQ"
+  })
   @DisplayName(
       "Should give a subtitle file's rendition the language its name gives when the language"
           + " table lacks it")
-  void shouldGiveASubtitleFilesRenditionTheLanguageItsNameGivesWhenTheLanguageTableLacksIt() {
-    write("Movie.ckb.srt", "A line in Central Kurdish");
+  void shouldGiveASubtitleFilesRenditionTheLanguageItsNameGivesWhenTheLanguageTableLacksIt(
+      String subtitleFile, String renditionName, String languageTag) {
+    write(subtitleFile, "A line in Central Kurdish");
 
     extract();
     var session = sessionStartingNow();
 
     assertThat(session.getSubtitles().renditions())
         .last()
-        .satisfies(
-            rendition -> {
-              assertThat(rendition.name().name()).isEqualTo("Central Kurdish");
-              assertThat(rendition.languageTag()).contains("ckb");
-            });
+        .extracting(rendition -> rendition.name().name(), SubtitleRendition::languageTag)
+        .containsExactly(renditionName, Optional.of(languageTag));
   }
 
   @Test
