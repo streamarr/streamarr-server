@@ -99,7 +99,7 @@ public record PlaybackDecision(
   // Fetching the default track again restores exactly the audio that the decision started with.
   private static Optional<TrackDelivery<AudioFormat>> defaultTrackDelivery(
       MediaProbe source, TranscodeDecision decision) {
-    return audio(source, decision.audioDecision());
+    return audio(source, decision.defaultTrackAudio());
   }
 
   private static Optional<TrackDelivery<AudioFormat>> fetchedAudio(

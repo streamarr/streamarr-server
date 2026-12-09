@@ -32,5 +32,20 @@ public sealed interface SessionAudioDelivery {
       renditions = List.copyOf(renditions);
       replacementAudioTrackStreamIndexes = List.copyOf(replacementAudioTrackStreamIndexes);
     }
+
+    /** The decision of the rendition that plays as the default track. */
+    public AudioDecision defaultTrackDecision() {
+      return renditions.stream()
+          .filter(rendition -> rendition.streamIndex() == defaultTrackStreamIndex)
+          .map(AudioRendition::decision)
+          .findFirst()
+          .orElseThrow();
+    }
+
+    /** True when any delivered track's rendition encodes its audio. */
+    public boolean encodesAnyTrack() {
+      return renditions.stream()
+          .anyMatch(rendition -> rendition.decision().mode() == AudioMode.TRANSCODE);
+    }
   }
 }

@@ -52,7 +52,7 @@ public class HlsPlaylistService {
   private final StreamingProperties properties;
 
   public String generateMultivariantPlaylist(StreamSession session, String token) {
-    var audio = session.getTranscodeDecision().audioDecision();
+    var audio = session.getTranscodeDecision().defaultTrackAudio();
     var hasAudio = audio.mode() != AudioMode.NONE;
     var renditions = countedRenditions(session);
 
@@ -201,7 +201,7 @@ public class HlsPlaylistService {
   }
 
   private static String codecs(StreamSession session, String videoCodecString) {
-    var audioCodecString = session.getTranscodeDecision().audioDecision().hlsCodecString();
+    var audioCodecString = session.getTranscodeDecision().defaultTrackAudio().hlsCodecString();
     if (audioCodecString.isEmpty()) {
       return videoCodecString;
     }
@@ -248,7 +248,7 @@ public class HlsPlaylistService {
   }
 
   private void appendAudioRendition(StringBuilder sb, StreamSession session) {
-    var channels = session.getTranscodeDecision().audioDecision().channels();
+    var channels = session.getTranscodeDecision().defaultTrackAudio().channels();
     sb.append("#EXT-X-MEDIA:");
     sb.append("TYPE=AUDIO");
     sb.append(",GROUP-ID=\"").append(AUDIO_GROUP_ID).append("\"");

@@ -140,7 +140,7 @@ final class AudioStepTrack {
       return plan.sessionAudio();
     }
 
-    return renditionAt(renditions, renditions.defaultTrackStreamIndex()).orElseThrow();
+    return renditions.defaultTrackDecision();
   }
 
   // The largest rendition by count; a tie that holds the default track, or a copy whose bitrate

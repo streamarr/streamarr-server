@@ -22,6 +22,7 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
+import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.WorkerCapabilities;
@@ -224,6 +225,43 @@ class RemoteTranscodeExecutorTest {
       } finally {
         olderChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
         strippingChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+      }
+    }
+  }
+
+  // ADR 0043: a stream session delivers audio renditions only when a connected worker lists them,
+  // and multiplexes its audio otherwise.
+  @Test
+  @DisplayName(
+      "Should deliver audio renditions only once a connected worker lists them when an older worker"
+          + " is connected")
+  void shouldDeliverAudioRenditionsOnlyOnceAConnectedWorkerListsThemWhenAnOlderWorkerIsConnected()
+      throws Exception {
+    var listingWorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    try (var server = server()) {
+      server.start();
+      var olderChannel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
+      var listingChannel = plaintextChannelBuilder(server.port(), listingWorkerId).build();
+      try (var olderWorker =
+          LoopbackWorker.register(olderChannel, WORKER_ID, WorkerCapabilities.newBuilder())) {
+        assertThat(olderWorker.nextResponse().hasSessionAccepted()).isTrue();
+        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+
+        assertThat(executor.deliversAudioRenditions()).isFalse();
+
+        try (var listingWorker =
+            LoopbackWorker.register(
+                listingChannel,
+                listingWorkerId,
+                WorkerCapabilities.newBuilder()
+                    .addAudioFeatures(AudioFeature.AUDIO_FEATURE_RENDITIONS))) {
+          assertThat(listingWorker.nextResponse().hasSessionAccepted()).isTrue();
+
+          assertThat(executor.deliversAudioRenditions()).isTrue();
+        }
+      } finally {
+        olderChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+        listingChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
       }
     }
   }

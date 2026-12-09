@@ -90,6 +90,14 @@ public record TranscodeDecision(
     }
   }
 
+  /** The audio that delivers the default track. */
+  public AudioDecision defaultTrackAudio() {
+    return switch (audioDelivery) {
+      case SessionAudioDelivery.Multiplexed _ -> audioDecision();
+      case SessionAudioDelivery.Renditions renditions -> renditions.defaultTrackDecision();
+    };
+  }
+
   /**
    * This decision with a lower audio step that the viewer's maximum bitrate takes (ADR 0050), which
    * the reasons name. Audio that no longer passes through moves the mode to the one that encodes

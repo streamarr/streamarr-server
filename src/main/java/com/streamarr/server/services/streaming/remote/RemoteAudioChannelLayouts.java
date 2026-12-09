@@ -1,6 +1,9 @@
 package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.transcode.v1.AudioChannelLayout;
+import com.streamarr.transcode.v1.AudioDecision;
+import com.streamarr.transcode.v1.AudioRendition;
+import com.streamarr.transcode.v1.TranscodeDecision;
 
 // A job that names a layout of 3, 4, 7 or 8 channels needs a worker that encodes in the named
 // layout. For 1, 2, 5 and 6 channels, FFmpeg's default layout for the count with -ac is the layout
@@ -8,6 +11,19 @@ import com.streamarr.transcode.v1.AudioChannelLayout;
 final class RemoteAudioChannelLayouts {
 
   private RemoteAudioChannelLayouts() {}
+
+  // The layout rule reads every audio decision of the job: the multiplexed audio, or each
+  // rendition's decision (ADR 0105).
+  static boolean needsLayoutEncodingWorker(TranscodeDecision decision) {
+    if (decision.hasAudioRenditions()) {
+      return decision.getAudioRenditions().getRenditionsByStreamIndexMap().values().stream()
+          .map(AudioRendition::getDecision)
+          .map(AudioDecision::getChannelLayout)
+          .anyMatch(RemoteAudioChannelLayouts::needsLayoutEncodingWorker);
+    }
+
+    return needsLayoutEncodingWorker(decision.getAudio().getChannelLayout());
+  }
 
   static boolean needsLayoutEncodingWorker(AudioChannelLayout layout) {
     return switch (layout) {
