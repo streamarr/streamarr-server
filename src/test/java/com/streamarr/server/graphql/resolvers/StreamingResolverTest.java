@@ -8,7 +8,8 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildEpisode;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
-import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringAtOnce;
+import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
+import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -81,6 +82,7 @@ import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -129,6 +131,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -950,35 +953,39 @@ class StreamingResolverTest {
       "Should deliver nothing and stay open when another Profile owns the playback session, as"
           + " when none exists")
   void shouldDeliverNothingAndStayOpenWhenAnotherProfileOwnsThePlaybackSessionAsWhenNoneExists() {
-    var otherIdentity = identityFor(playbackAuthorityFor(UUID.randomUUID()));
-    STUB_SERVICE.setNextResult(buildSessionOwnedBy(UUID.randomUUID(), otherIdentity.profileId()));
-    var foreignPlayback =
-        playbackSessions
-            .start(
-                StartPlaybackSessionCommand.builder()
-                    .mediaFileId(UUID.randomUUID())
-                    .identity(otherIdentity)
-                    .options(StreamingOptions.builder().build())
-                    .capabilityDeclaration(defaultDeclarationBuilder().build())
-                    .build())
-            .fold(
-                Function.identity(),
-                rejections -> {
-                  throw new AssertionError(rejections);
-                });
-    var foreignId = foreignPlayback.playbackSessionId();
+    var notice = noticeForAPlaybackSessionOfAnotherProfile();
     var absentId = UUID.randomUUID();
-    var foreign = subscribeToTheFinishedExtractionOf(foreignId);
+    var foreign = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
     var absent = subscribeToTheFinishedExtractionOf(absentId);
 
-    broadcast(
-        new PlaybackSubtitleExtractionFinishedEvent(
-            foreignId, foreignPlayback.currentFormatAttempt().streamSessionId()));
+    broadcast(notice);
     broadcast(new PlaybackSubtitleExtractionFinishedEvent(absentId, UUID.randomUUID()));
 
     assertThat(foreign.delivered).isEmpty();
     assertThat(foreign.isOpen()).isTrue();
     assertThat(absent.delivered).isEmpty();
+    assertThat(absent.isOpen()).isTrue();
+  }
+
+  // SUBSCRIPTION_OVERFLOW ends an operation that holds more notices than its buffer. Another
+  // caller's operation must hold none, or the error would tell it that the playback session exists.
+  @Test
+  @DisplayName(
+      "Should keep another Profile's operation open when more notices than an operation holds"
+          + " await delivery, as when no playback session exists")
+  void shouldKeepAnotherProfilesOperationOpenWhenMoreNoticesThanAnOperationHoldsAwaitDelivery() {
+    var notice = noticeForAPlaybackSessionOfAnotherProfile();
+    var foreign = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
+    var absent = subscribeToTheFinishedExtractionOf(UUID.randomUUID());
+    var owners = Operation.receiving(finishedExtractions.register(notice.playbackSessionId()));
+
+    deliveriesHeld = true;
+    IntStream.rangeClosed(0, OPERATION_BUFFER).forEach(_ -> broadcast(notice));
+    deliverHeld();
+
+    assertThat(owners.errors).singleElement().isInstanceOf(SubscriptionOverflowException.class);
+    assertThat(foreign.delivered).isEmpty();
+    assertThat(foreign.isOpen()).isTrue();
     assertThat(absent.isOpen()).isTrue();
   }
 
@@ -1027,6 +1034,28 @@ class StreamingResolverTest {
         .isInstanceOf(InvalidIdException.class);
   }
 
+  private PlaybackSubtitleExtractionFinishedEvent noticeForAPlaybackSessionOfAnotherProfile() {
+    var otherIdentity = identityFor(playbackAuthorityFor(UUID.randomUUID()));
+    STUB_SERVICE.setNextResult(buildSessionOwnedBy(UUID.randomUUID(), otherIdentity.profileId()));
+    var foreignPlayback =
+        playbackSessions
+            .start(
+                StartPlaybackSessionCommand.builder()
+                    .mediaFileId(UUID.randomUUID())
+                    .identity(otherIdentity)
+                    .options(StreamingOptions.builder().build())
+                    .capabilityDeclaration(defaultDeclarationBuilder().build())
+                    .build())
+            .fold(
+                Function.identity(),
+                rejections -> {
+                  throw new AssertionError(rejections);
+                });
+    return new PlaybackSubtitleExtractionFinishedEvent(
+        foreignPlayback.playbackSessionId(),
+        foreignPlayback.currentFormatAttempt().streamSessionId());
+  }
+
   // The notice that the announcer publishes for the current stream session of a playback session.
   private PlaybackSubtitleExtractionFinishedEvent noticeForANewPlaybackSession() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
@@ -1038,6 +1067,13 @@ class StreamingResolverTest {
 
   private void broadcast(PlaybackSubtitleExtractionFinishedEvent notice) {
     finishedExtractions.broadcast(notice.playbackSessionId(), notice);
+  }
+
+  private static void deliverHeld() {
+    deliveriesHeld = false;
+    while (!HELD_DELIVERIES.isEmpty()) {
+      HELD_DELIVERIES.remove().run();
+    }
   }
 
   private Operation<DataFetcherResult<PlaybackSessionDto>> subscribeToTheFinishedExtractionOf(
@@ -2583,6 +2619,8 @@ class StreamingResolverTest {
   private static final StubStreamingService STUB_SERVICE = new StubStreamingService();
   private static final StubWatchStatusService STUB_WATCH_STATUS = new StubWatchStatusService();
   private static final ArrayDeque<Runnable> REPLACEMENT_TASKS = new ArrayDeque<>();
+  private static final ArrayDeque<Runnable> HELD_DELIVERIES = new ArrayDeque<>();
+  private static boolean deliveriesHeld;
   private static final FakePlaybackAuthorityGate AUTHORITY_GATE = new FakePlaybackAuthorityGate();
   // The media file's stored subtitle extraction, which a replacement stream session would serve.
   private static volatile StreamSessionSubtitles storedExtraction = StreamSessionSubtitles.none();
@@ -2630,7 +2668,17 @@ class StreamingResolverTest {
     @Bean
     KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
         playbackSubtitleExtractionFinishedBroadcaster() {
-      return broadcasterDeliveringAtOnce();
+      return broadcasterDeliveringThrough(TestConfig::deliverUnlessHeld);
+    }
+
+    // Runs on the broadcasting thread, so a test reads each delivery when broadcast returns.
+    private static void deliverUnlessHeld(Runnable delivery) {
+      if (deliveriesHeld) {
+        HELD_DELIVERIES.add(delivery);
+        return;
+      }
+
+      delivery.run();
     }
 
     /** The real issuer, so the resolver tests exercise its ownership refusal end to end. */
@@ -2677,6 +2725,8 @@ class StreamingResolverTest {
   void resetStubService() {
     playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
     REPLACEMENT_TASKS.clear();
+    HELD_DELIVERIES.clear();
+    deliveriesHeld = false;
     AUTHORITY_GATE.allow();
     storedExtraction = StreamSessionSubtitles.none();
     storedExtractionUnreadable = false;
