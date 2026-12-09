@@ -48,7 +48,11 @@ public record LanguagePreference(
         .audioSource(firstSourceWhere(scoped, override -> override.audioLanguage().isPresent()))
         .subtitleLanguage(
             firstSet(scoped, LanguageOverride::subtitleLanguage).or(profile::subtitleLanguage))
-        .subtitleLanguages(List.of())
+        .subtitleLanguages(
+            inOrder(
+                scoped,
+                LanguageOverride::subtitleLanguage,
+                profile.subtitleLanguage().stream().toList()))
         .subtitleMode(
             firstSet(scoped, LanguageOverride::subtitleMode).orElse(profile.subtitleMode()))
         .subtitleSource(firstSourceWhere(scoped, LanguageOverride::setsSubtitles))
