@@ -465,6 +465,23 @@ class RenditionNamesTest {
     }
 
     @Test
+    @DisplayName("Should number SDH tracks when only an SDH token tells their titles apart")
+    void shouldNumberSdhTracksWhenOnlyAnSdhTokenTellsTheirTitlesApart() {
+      var names =
+          subtitleNames(
+              subtitle("eng")
+                  .title(Optional.of("English"))
+                  .hearingImpaired(Optional.of(true))
+                  .build(),
+              subtitle("eng")
+                  .title(Optional.of("English SDH"))
+                  .hearingImpaired(Optional.of(true))
+                  .build());
+
+      assertThat(names).containsExactly("English · SRT", "English · SRT 2");
+    }
+
+    @Test
     @DisplayName(
         "Should name a subtitle by language and flags when its title is only the SDH token")
     void shouldNameASubtitleByLanguageAndFlagsWhenItsTitleIsOnlyTheSdhToken() {
