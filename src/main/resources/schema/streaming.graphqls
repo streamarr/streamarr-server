@@ -26,9 +26,11 @@ interface StreamSession {
     fonts: [Font!]!
     """
     The text subtitle tracks that a stream session replacing this one would add as WebVTT renditions, in track
-    number order (ADR 0097): the text tracks of the media file's stored subtitle extraction that this stream
-    session does not play as renditions. The server reads them on every read of the stream session, so they
-    appear once the media file's subtitle extraction finishes. Empty while no subtitle extraction is stored.
+    number order (ADR 0097). A stream session that started when no subtitle extraction of its media file was
+    stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
+    time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
+    until then. A stream session that started with a stored extraction keeps it (ADR 0112), and each type
+    says what it lists then.
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
 }
@@ -79,10 +81,12 @@ type DirectPlayStreamSession implements StreamSession {
     fonts: [Font!]!
     """
     The text subtitle tracks that a stream session replacing this one would add as WebVTT renditions, in track
-    number order (ADR 0097): the text tracks of the media file's stored subtitle extraction that this stream
-    session does not play as renditions. The server reads them on every read of the stream session, so they
-    appear once the media file's subtitle extraction finishes. Empty while no subtitle extraction is stored.
-    A direct-play stream session plays no rendition, so it lists every text track of the stored extraction.
+    number order (ADR 0097). A stream session that started when no subtitle extraction of its media file was
+    stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
+    time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
+    until then. A direct-play stream session that started with a stored extraction lists every text track
+    of that extraction, because it plays no rendition. It keeps that extraction (ADR 0112), so a later
+    extraction does not change the list.
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
 }
@@ -197,11 +201,11 @@ type HlsStreamSession implements StreamSession {
     fonts: [Font!]!
     """
     The text subtitle tracks that a stream session replacing this one would add as WebVTT renditions, in track
-    number order (ADR 0097): the text tracks of the media file's stored subtitle extraction that this stream
-    session does not play as renditions. The server reads them on every read of the stream session, so they
-    appear once the media file's subtitle extraction finishes. Empty while no subtitle extraction is stored.
-    Empty too when this stream session started with a stored subtitle extraction: subtitleTracks lists its
-    tracks, and the stream session plays each one as a rendition.
+    number order (ADR 0097). A stream session that started when no subtitle extraction of its media file was
+    stored lists the text tracks of the extraction that is stored now. The server reads that extraction each
+    time a client reads this field, so the tracks appear once the extraction finishes, and the list is empty
+    until then. An HLS stream session that started with a stored extraction lists no track: subtitleTracks
+    lists that extraction's tracks, and the stream session plays each one as a rendition.
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
     """
