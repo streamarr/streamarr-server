@@ -887,7 +887,9 @@ final class LiveWorkerConnectionRegistry {
               .streamSessionId(streamSessionId)
               .jobAttemptId(jobAttemptId)
               .variantLabel(variantLabel)
-              .streamIndexes(WorkerConnection.copiedStreamsWithoutSamples(job, failed))
+              .streamIndexes(WorkerConnection.namedStreamsWithoutSamples(failed))
+              .namesCopiedVideoOrMultiplexedTrack(
+                  WorkerConnection.namesCopiedVideoOrMultiplexedTrack(job, failed))
               .build());
       return;
     }
@@ -1869,14 +1871,28 @@ final class LiveWorkerConnectionRegistry {
     }
 
     // The named streams that the job copies: its copied video, its copied multiplexed audio, and
-    // the copied audio renditions. An entry without a stream index names nothing.
+    // the copied audio renditions.
     static Set<Integer> copiedStreamsWithoutSamples(VariantJob job, JobAttemptFailed failed) {
       var decision = job.getDecision();
+      return namedStreamsWithoutSamples(failed).stream()
+          .filter(index -> isCopiedStream(decision, index))
+          .collect(Collectors.toUnmodifiableSet());
+    }
+
+    // An entry without a stream index names nothing.
+    static Set<Integer> namedStreamsWithoutSamples(JobAttemptFailed failed) {
       return failed.getStreamsWithoutSamplesList().stream()
           .filter(SourceStreamWithoutSamples::hasStreamIndex)
           .map(SourceStreamWithoutSamples::getStreamIndex)
-          .filter(index -> isCopiedStream(decision, index))
           .collect(Collectors.toUnmodifiableSet());
+    }
+
+    static boolean namesCopiedVideoOrMultiplexedTrack(VariantJob job, JobAttemptFailed failed) {
+      var decision = job.getDecision();
+      return namedStreamsWithoutSamples(failed).stream()
+          .anyMatch(
+              index ->
+                  copiesVideoStream(decision, index) || copiesMultiplexedAudio(decision, index));
     }
 
     private static boolean isCopiedStream(TranscodeDecision decision, int streamIndex) {

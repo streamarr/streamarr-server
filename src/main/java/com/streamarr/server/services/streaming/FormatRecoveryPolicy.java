@@ -107,8 +107,6 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
     return next;
   }
 
-  // The failure that ends playback when a recovery that spends one format attempt would run over
-  // the budget.
   Optional<PlaybackSessionFailure> exhaustedBy(int formatAttemptCount) {
     if (formatAttemptCount >= maximumFormatAttempts) {
       return Optional.of(new PlaybackSessionFailure.AttemptsExhausted());

@@ -7,14 +7,16 @@ import lombok.NonNull;
 
 /**
  * A job attempt reported copied streams that delivered no sample, so every replacement attempt
- * would fail the same way; the named streams end early in the next format attempt (ADR 0094).
+ * would fail the same way; {@code streamIndexes} holds every stream the report names with a stream
+ * index, copied or encoded, and they end early in the next format attempt (ADR 0094).
  */
 @Builder
 public record CopiedStreamsWithoutSamplesEvent(
     @NonNull UUID streamSessionId,
     @NonNull UUID jobAttemptId,
     @NonNull String variantLabel,
-    @NonNull Set<Integer> streamIndexes) {
+    @NonNull Set<Integer> streamIndexes,
+    boolean namesCopiedVideoOrMultiplexedTrack) {
 
   public CopiedStreamsWithoutSamplesEvent {
     streamIndexes = Set.copyOf(streamIndexes);
