@@ -62,6 +62,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -69,6 +71,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.apache.catalina.Globals;
@@ -81,6 +85,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -88,6 +93,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -766,40 +772,87 @@ class StreamControllerTest {
     assertThat(answer.getContentAsByteArray()).isEqualTo(FONT_BYTES);
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("fontAnswers")
-  @DisplayName(
-      "Should serve each requested range of a font and close the font when its answer ends")
-  void shouldServeEachRequestedRangeOfAFontAndCloseTheFontWhenItsAnswerEnds(RangeAnswer expected)
-      throws Exception {
+  @Test
+  @DisplayName("Should answer one requested range of a font with exactly that range's bytes")
+  void shouldAnswerOneRequestedRangeOfAFontWithExactlyThatRangesBytes() throws Exception {
     startSessionServingOriginalsAndAFont(StreamDelivery.DIRECT_PLAY, Optional.of("font/otf"));
-    var request = fontRequest();
-    if (expected.range() != null) {
-      request.header(HttpHeaders.RANGE, expected.range());
-    }
 
-    var answer = mockMvc.perform(request).andReturn().getResponse();
+    var answer =
+        mockMvc
+            .perform(fontRequest().header(HttpHeaders.RANGE, "bytes=4-5"))
+            .andExpect(status().isPartialContent())
+            .andReturn()
+            .getResponse();
 
-    assertThat(answer.getStatus()).isEqualTo(expected.status());
-    assertThat(expected.servedRanges())
-        .allSatisfy(served -> assertThat(answer.getContentAsByteArray()).containsSequence(served));
-    assertThat(layerFileStore.openedFiles()).isNotEmpty().noneMatch(FileChannel::isOpen);
+    assertThat(answer.getContentType()).isEqualTo("font/otf");
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_RANGE)).isEqualTo("bytes 4-5/7");
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_LENGTH)).isEqualTo("2");
+    assertThat(answer.getContentAsByteArray()).containsExactly(0xFF, 0xFE);
   }
 
-  private static Stream<RangeAnswer> fontAnswers() {
-    return Stream.of(
-        RangeAnswer.builder().status(200).servedRanges(List.of(FONT_BYTES)).build(),
-        RangeAnswer.builder()
-            .range("bytes=4-5")
-            .status(206)
-            .servedRanges(List.of(new byte[] {(byte) 0xFF, (byte) 0xFE}))
-            .build(),
-        RangeAnswer.builder()
-            .range("bytes=0-0,5-6")
-            .status(206)
-            .servedRanges(List.of(new byte[] {0x4F}, new byte[] {(byte) 0xFE, 0x00}))
-            .build(),
-        RangeAnswer.builder().range("bytes=7-").status(416).servedRanges(List.of()).build());
+  @Test
+  @DisplayName("Should answer several requested ranges of a font as one part for each range")
+  void shouldAnswerSeveralRequestedRangesOfAFontAsOnePartForEachRange() throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.DIRECT_PLAY, Optional.of("font/otf"));
+
+    var answer =
+        mockMvc
+            .perform(fontRequest().header(HttpHeaders.RANGE, "bytes=0-0,5-6"))
+            .andExpect(status().isPartialContent())
+            .andReturn()
+            .getResponse();
+
+    assertThat(rangePartsOf(answer))
+        .containsExactly(
+            new RangePart("font/otf", "bytes 0-0/7", "4f"),
+            new RangePart("font/otf", "bytes 5-6/7", "fe00"));
+  }
+
+  // One part of a multipart/byteranges answer, with its bytes in hex.
+  private record RangePart(String contentType, String contentRange, String bytes) {}
+
+  private static List<RangePart> rangePartsOf(MockHttpServletResponse answer) {
+    var boundary = MediaType.parseMediaType(answer.getContentType()).getParameter("boundary");
+    var body = new String(answer.getContentAsByteArray(), StandardCharsets.ISO_8859_1);
+    var sections = body.split(Pattern.quote("\r\n--" + boundary), -1);
+    assertThat(sections[0]).isEmpty();
+    assertThat(sections[sections.length - 1]).isEqualTo("--");
+
+    return Arrays.stream(sections, 1, sections.length - 1)
+        .map(StreamControllerTest::rangePartOf)
+        .toList();
+  }
+
+  private static RangePart rangePartOf(String section) {
+    var headersAndBytes = section.split("\r\n\r\n", 2);
+    var headers =
+        headersAndBytes[0]
+            .lines()
+            .filter(line -> !line.isEmpty())
+            .map(line -> line.split(": ", 2))
+            .collect(Collectors.toMap(header -> header[0], header -> header[1]));
+    var bytes = headersAndBytes[1].getBytes(StandardCharsets.ISO_8859_1);
+
+    return new RangePart(
+        headers.get(HttpHeaders.CONTENT_TYPE),
+        headers.get(HttpHeaders.CONTENT_RANGE),
+        HexFormat.of().formatHex(bytes));
+  }
+
+  @ParameterizedTest(name = "Range {0}")
+  @NullSource
+  @ValueSource(strings = {"bytes=4-5", "bytes=0-0,5-6", "bytes=7-"})
+  @DisplayName("Should close the font when its answer ends")
+  void shouldCloseTheFontWhenItsAnswerEnds(String range) throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.DIRECT_PLAY, Optional.of("font/otf"));
+    var request = fontRequest();
+    if (range != null) {
+      request.header(HttpHeaders.RANGE, range);
+    }
+
+    mockMvc.perform(request);
+
+    assertThat(layerFileStore.openedFiles()).isNotEmpty().noneMatch(FileChannel::isOpen);
   }
 
   @Test
