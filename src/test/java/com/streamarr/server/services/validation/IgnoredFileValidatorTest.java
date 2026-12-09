@@ -9,6 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Ignored File Validator Tests")
@@ -57,6 +59,13 @@ class IgnoredFileValidatorTest {
   @DisplayName("Should ignore when given .tmp temporary file")
   void shouldIgnoreWhenGivenTmpExtension() {
     assertTrue(validator.shouldIgnore(Path.of("download.tmp")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"Movie.en.srt", "Movie.en.ass", "Movie.en.ssa", "Movie.en.vtt"})
+  @DisplayName("Should ignore when given a text subtitle file, which is no media file")
+  void shouldIgnoreWhenGivenATextSubtitleFile(String fileName) {
+    assertTrue(validator.shouldIgnore(Path.of(fileName)));
   }
 
   @Test

@@ -391,6 +391,27 @@ class SubtitleExtractionExecutionTest {
 
   @Test
   @DisplayName(
+      "Should store nothing and report the inputs changed when a subtitle file beside the media"
+          + " file changes during the attempt")
+  void shouldStoreNothingAndReportTheInputsChangedWhenASubtitleFileChangesDuringTheAttempt()
+      throws IOException {
+    var subtitleFile = folder.resolve("movie.en.srt");
+    Files.writeString(subtitleFile, "1\n00:00:01,000 --> 00:00:02,000\nA line\n");
+    extractor.answerWith(
+        attempt -> {
+          writeFile(subtitleFile, "1\n00:00:01,000 --> 00:00:02,000\nA line that changed\n");
+          return reportExtracted(attempt);
+        });
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.InputsChanged());
+    assertThat(extractor.attempts().getFirst().inputs().tracks()).hasSize(2);
+    assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
       "Should complete without storing and delete the attempt's files when the source changes"
           + " during the attempt")
   void shouldCompleteWithoutStoringAndDeleteTheAttemptsFilesWhenTheSourceChangesDuringTheAttempt() {
@@ -512,8 +533,12 @@ class SubtitleExtractionExecutionTest {
   }
 
   private void writeSource(String content) {
+    writeFile(source, content);
+  }
+
+  private static void writeFile(Path file, String content) {
     try {
-      Files.writeString(source, content);
+      Files.writeString(file, content);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

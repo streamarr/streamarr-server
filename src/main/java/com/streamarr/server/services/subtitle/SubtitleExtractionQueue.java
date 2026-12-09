@@ -9,7 +9,9 @@ import com.streamarr.server.repositories.media.SubtitleExtractionPriorityReposit
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
+import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.nio.file.FileSystem;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -56,6 +58,7 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   private final SubtitleExtractionPriorityRepository priorities;
   private final SubtitleExtractionProperties properties;
   private final MeterRegistry meterRegistry;
+  private final FileSystem fileSystem;
   private final ExecutorService work =
       SystemWork.newExecutorRunningAsSystemActor("subtitle-extraction-queue-");
 
@@ -91,6 +94,15 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   public void onPlayableMediaFileRequested(PlayableMediaFileRequestedEvent event) {
     var mediaFileId = event.mediaFileId();
     runAside(PLAYBACK_TRIGGER, () -> moveAhead(mediaFileId));
+  }
+
+  /**
+   * Requests at the probed priority the extraction of each media file that the subtitle file
+   * belongs to, when it is needed.
+   */
+  @EventListener
+  public void onSubtitleFileChanged(SubtitleFileChangedEvent event) {
+    // Slice 6b's red commit: the request follows.
   }
 
   private void runAside(String trigger, Supplier<String> run) {

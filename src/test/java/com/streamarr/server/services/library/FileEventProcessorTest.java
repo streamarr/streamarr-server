@@ -12,6 +12,7 @@ import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.exceptions.ProbeTaskSchedulingException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CountingSleeper;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
 import com.streamarr.server.fakes.FakeLibraryMutationTransaction;
@@ -29,6 +30,7 @@ import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.concurrency.Sleeper;
+import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.MetadataProvider;
 import com.streamarr.server.services.metadata.movie.MovieMetadataProviderResolver;
@@ -74,6 +76,7 @@ class FileEventProcessorTest {
   private FakeMediaFileRepository mediaFileRepository;
   private FakeProbeTaskRequests probeTaskRequests;
   private final TrackingExecutors executors = new TrackingExecutors();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final CountingSleeper retrySleeper = new CountingSleeper();
   private AtomicReference<Sleeper> sleeperRef;
   private AtomicReference<FileStabilityChecker> stabilityCheckerRef;
@@ -191,6 +194,7 @@ class FileEventProcessorTest {
             .ignoredFileValidator(ignoredFileValidator)
             .executors(executors)
             .sleeper(duration -> sleeperRef.get().sleep(duration))
+            .eventPublisher(events)
             .build();
 
     eventProcessor.reset(libraryRepository.findAll());
@@ -789,6 +793,59 @@ class FileEventProcessorTest {
 
     executors.awaitQuiet(QUIET_BOUND);
     assertThat(stabilityCheckerCalled).isFalse();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = DirectoryChangeEvent.EventType.class,
+      names = {"CREATE", "MODIFY"})
+  @DisplayName(
+      "Should announce a subtitle file, and match no media file, once it is stable when the"
+          + " watcher reports it")
+  void shouldAnnounceASubtitleFileOnceItIsStableWhenTheWatcherReportsIt(
+      DirectoryChangeEvent.EventType eventType) throws Exception {
+    var path = createFile("/media/movies/Movie (2024)/Movie (2024).en.srt");
+
+    eventProcessor.handleFileEvent(eventType, path);
+    executors.awaitQuiet(QUIET_BOUND);
+
+    assertThat(events.getEventsOfType(SubtitleFileChangedEvent.class))
+        .containsExactly(new SubtitleFileChangedEvent(FilepathCodec.encode(path)));
+    assertThat(mediaFileRepository.findAll()).isEmpty();
+    assertThat(probeTaskRequests.requests()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should announce a subtitle file at once when the watcher reports it deleted")
+  void shouldAnnounceASubtitleFileAtOnceWhenTheWatcherReportsItDeleted() {
+    var path = fileSystem.getPath("/media/movies/Movie (2024)/Movie (2024).en.srt");
+
+    eventProcessor.handleFileEvent(DirectoryChangeEvent.EventType.DELETE, path);
+
+    assertThat(events.getEventsOfType(SubtitleFileChangedEvent.class))
+        .containsExactly(new SubtitleFileChangedEvent(FilepathCodec.encode(path)));
+  }
+
+  @Test
+  @DisplayName("Should announce nothing when a subtitle file never stabilizes")
+  void shouldAnnounceNothingWhenASubtitleFileNeverStabilizes() throws Exception {
+    var path = createFile("/media/movies/Movie (2024).en.srt");
+    stabilityCheckerRef.set(_ -> false);
+
+    eventProcessor.handleFileEvent(DirectoryChangeEvent.EventType.CREATE, path);
+    executors.awaitQuiet(QUIET_BOUND);
+
+    assertThat(events.getEventsOfType(SubtitleFileChangedEvent.class)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should announce no subtitle file when the watcher reports a media file deleted")
+  void shouldAnnounceNoSubtitleFileWhenTheWatcherReportsAMediaFileDeleted() {
+    var path = fileSystem.getPath("/media/movies/Movie (2024).mkv");
+
+    eventProcessor.handleFileEvent(DirectoryChangeEvent.EventType.DELETE, path);
+
+    assertThat(events.getEventsOfType(SubtitleFileChangedEvent.class)).isEmpty();
   }
 
   private Path createFile(String pathStr) throws IOException {

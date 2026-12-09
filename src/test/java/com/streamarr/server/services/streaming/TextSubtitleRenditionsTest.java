@@ -366,19 +366,22 @@ class TextSubtitleRenditionsTest {
   }
 
   @Test
-  @DisplayName("Should list no rendition of a subtitle file when the extraction read one")
-  void shouldListNoRenditionOfASubtitleFileWhenTheExtractionReadOne() {
+  @DisplayName(
+      "Should list a subtitle file's rendition after the media file's own text track when the"
+          + " extraction read one")
+  void shouldListASubtitleFilesRenditionAfterTheMediaFilesOwnTextTrackWhenTheExtractionReadOne() {
     var file = probedFileWith(subtitle("eng"));
+    var subtitleFile = file.getFilepathUri().replaceFirst("\\.mkv$", ".srt");
     storeExtraction(
-        file,
-        extracted(0),
-        extracted(1)
-            .subtitleFile(Optional.of(URI.create("file:///media/movies/subtitled.fr.srt"))));
+        file, extracted(0), extracted(1).subtitleFile(Optional.of(URI.create(subtitleFile))));
 
     var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
 
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English", "Unknown");
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
-        .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
+        .containsExactly(
+            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
   }
 
   @Test

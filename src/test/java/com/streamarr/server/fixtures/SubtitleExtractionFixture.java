@@ -15,7 +15,9 @@ import com.streamarr.server.domain.subtitle.SubtitleTrackFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -117,6 +119,15 @@ public final class SubtitleExtractionFixture {
     return SubtitleExtractionTrack.builder()
         .trackNumber(trackNumber)
         .source(new SubtitleTrackSource.InFileStream(streamIndex));
+  }
+
+  /** A track that reads the subtitle file at this path. */
+  public static SubtitleExtractionTrack.SubtitleExtractionTrackBuilder subtitleFileTrack(
+      int trackNumber, Path subtitleFile) {
+    return SubtitleExtractionTrack.builder()
+        .trackNumber(trackNumber)
+        .source(
+            new SubtitleTrackSource.SubtitleFile(URI.create(FilepathCodec.encode(subtitleFile))));
   }
 
   private static SubtitleExtraction.SubtitleExtractionBuilder baseBuilder(

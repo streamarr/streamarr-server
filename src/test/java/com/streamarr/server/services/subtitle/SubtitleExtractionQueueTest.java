@@ -25,10 +25,14 @@ import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
+import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.support.SignallingMeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
@@ -49,6 +53,7 @@ import org.junit.jupiter.api.io.TempDir;
 class SubtitleExtractionQueueTest {
 
   private static final Duration BOUND = Duration.ofSeconds(10);
+  private static final String CUE = "1\n00:00:01,000 --> 00:00:02,000\nA line\n";
 
   // The queue's extractions list no track, so no file of theirs lies on disk.
   @TempDir private static Path storagePath;
@@ -351,11 +356,134 @@ class SubtitleExtractionQueueTest {
     }
   }
 
+  @Nested
+  @DisplayName("Request after a subtitle file changes")
+  class SubtitleFileRequest {
+
+    @TempDir private Path folder;
+
+    @Test
+    @DisplayName(
+        "Should request the media file's extraction at the probed priority and count it as"
+            + " requested when a subtitle file of the media file appears")
+    void shouldRequestTheMediaFilesExtractionAtTheProbedPriorityWhenASubtitleFileOfItAppears()
+        throws IOException {
+      var movie = extractedFileIn(folder, "Movie.mkv");
+      var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
+
+      queue.onSubtitleFileChanged(changed(subtitleFile));
+      meters.awaitCounted("requested");
+
+      assertThat(scheduler.scheduledFor(movie.mediaFileId())).contains(scheduledAt(movie, PROBED));
+      assertThat(countOf("watcher", "requested")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should request the media file's extraction when a subtitle file that its stored"
+            + " extraction read disappears")
+    void shouldRequestTheMediaFilesExtractionWhenASubtitleFileThatItsExtractionReadDisappears()
+        throws IOException {
+      var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
+      var movie = extractedFileIn(folder, "Movie.mkv");
+      Files.delete(subtitleFile);
+
+      queue.onSubtitleFileChanged(changed(subtitleFile));
+      meters.awaitCounted("requested");
+
+      assertThat(scheduler.scheduledFor(movie.mediaFileId())).contains(scheduledAt(movie, PROBED));
+    }
+
+    @Test
+    @DisplayName(
+        "Should request only the extraction of the media file whose base name the subtitle file"
+            + " carries when the folder holds two media files")
+    void shouldRequestOnlyTheExtractionOfTheMediaFileWhoseBaseNameTheSubtitleFileCarries()
+        throws IOException {
+      var movie = extractedFileIn(folder, "Movie.mkv");
+      var sequel = extractedFileIn(folder, "Sequel.mkv");
+      var subtitleFile = Files.writeString(folder.resolve("Sequel.en.srt"), CUE);
+
+      queue.onSubtitleFileChanged(changed(subtitleFile));
+      meters.awaitCounted("requested");
+
+      assertThat(scheduler.scheduledFor(sequel.mediaFileId()))
+          .contains(scheduledAt(sequel, PROBED));
+      assertThat(scheduler.scheduledFor(movie.mediaFileId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should schedule nothing and count the request as not needed when the stored extraction"
+            + " already read the subtitle file")
+    void shouldScheduleNothingWhenTheStoredExtractionAlreadyReadTheSubtitleFile()
+        throws IOException {
+      var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
+      var movie = extractedFileIn(folder, "Movie.mkv");
+
+      queue.onSubtitleFileChanged(changed(subtitleFile));
+      meters.awaitCounted("not_needed");
+
+      assertThat(scheduler.scheduledFor(movie.mediaFileId())).isEmpty();
+      assertThat(countOf("watcher", "not_needed")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should count the request as not needed when no media file has the subtitle file's base"
+            + " name")
+    void shouldCountTheRequestAsNotNeededWhenNoMediaFileHasTheSubtitleFilesBaseName()
+        throws IOException {
+      Files.writeString(folder.resolve("Movie.nfo"), "<movie/>");
+      var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
+
+      queue.onSubtitleFileChanged(changed(subtitleFile));
+      meters.awaitCounted("not_needed");
+
+      assertThat(countOf("watcher", "not_needed")).isOne();
+    }
+
+    @Test
+    @DisplayName("Should count the request as not needed when the subtitle file's folder is gone")
+    void shouldCountTheRequestAsNotNeededWhenTheSubtitleFilesFolderIsGone() {
+      var gone = folder.resolve("Gone").resolve("Movie.en.srt");
+
+      queue.onSubtitleFileChanged(changed(gone));
+      meters.awaitCounted("not_needed");
+
+      assertThat(countOf("watcher", "not_needed")).isOne();
+    }
+
+    @Test
+    @DisplayName("Should count the request as failed when the extraction cannot be scheduled")
+    void shouldCountTheRequestAsFailedWhenTheExtractionCannotBeScheduled() throws IOException {
+      extractedFileIn(folder, "Movie.mkv");
+      var subtitleFile = Files.writeString(folder.resolve("Movie.en.srt"), CUE);
+      replaceQueue(
+          queueBuilder()
+              .requester(
+                  requesterWith(
+                      (_, _) -> {
+                        throw new IllegalStateException("The scheduler table is unavailable");
+                      })));
+
+      queue.onSubtitleFileChanged(changed(subtitleFile));
+      meters.awaitCounted("failed");
+
+      assertThat(countOf("watcher", "failed")).isOne();
+    }
+
+    private static SubtitleFileChangedEvent changed(Path subtitleFile) {
+      return new SubtitleFileChangedEvent(FilepathCodec.encode(subtitleFile));
+    }
+  }
+
   private SubtitleExtractionQueue.SubtitleExtractionQueueBuilder queueBuilder() {
     return SubtitleExtractionQueue.builder()
         .requester(requesterWith(scheduler))
         .probedFiles(probedFiles)
         .mediaFiles(mediaFiles)
+        .fileSystem(FileSystems.getDefault())
         .priorities(scheduler)
         .properties(SubtitleExtractionProperties.builder().build())
         .meterRegistry(meters);
@@ -382,8 +510,11 @@ class SubtitleExtractionQueueTest {
 
   /** A media file whose stored outcome lists one SubRip stream and that has no extraction. */
   private ProbedMediaFile probedFile() {
-    var mediaFile =
-        MediaFile.builder().filepathUri("file:///library/" + UUID.randomUUID() + ".mkv").build();
+    return probedFileAt("file:///library/" + UUID.randomUUID() + ".mkv");
+  }
+
+  private ProbedMediaFile probedFileAt(String filepathUri) {
+    var mediaFile = MediaFile.builder().filepathUri(filepathUri).build();
     mediaFile.setId(UUID.randomUUID());
     mediaFiles.save(mediaFile);
     assertThat(
@@ -397,7 +528,16 @@ class SubtitleExtractionQueueTest {
   }
 
   private ProbedMediaFile extractedFile() {
-    var file = probedFile();
+    return extracted(probedFile());
+  }
+
+  // The media file at this name in the folder, with an extraction of the folder's subtitle files.
+  private ProbedMediaFile extractedFileIn(Path folder, String fileName) throws IOException {
+    var path = Files.writeString(folder.resolve(fileName), "media bytes");
+    return extracted(probedFileAt(FilepathCodec.encode(path)));
+  }
+
+  private ProbedMediaFile extracted(ProbedMediaFile file) {
     var current = inputs.inputsOf(file.mediaFileId(), file.filepathUri()).orElseThrow();
     assertThat(
             extractions.publish(

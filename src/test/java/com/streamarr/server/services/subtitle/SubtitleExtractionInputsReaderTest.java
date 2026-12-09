@@ -1,6 +1,7 @@
 package com.streamarr.server.services.subtitle;
 
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.subtitleFileTrack;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -15,16 +16,28 @@ import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import java.io.IOException;
+import java.net.URI;
 import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Subtitle extraction inputs reader")
@@ -32,6 +45,9 @@ class SubtitleExtractionInputsReaderTest {
 
   private static final SourceFileSnapshot SNAPSHOT = SubtitleExtractionFixture.SNAPSHOT;
   private static final String FILEPATH_URI = "file:///library/Movie%20(2026)/Movie%20(2026).mkv";
+  private static final String CUE = "1\n00:00:01,000 --> 00:00:02,000\nA line\n";
+
+  @TempDir private Path folder;
 
   private final UUID mediaFileId = UUID.randomUUID();
   private final FakeMediaFileContainerInfoRepository outcomes =
@@ -160,5 +176,118 @@ class SubtitleExtractionInputsReaderTest {
             .build());
 
     assertThat(reader.inputsOf(mediaFileId, FILEPATH_URI)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list each subtitle file beside the media file as a track after the text streams,"
+          + " in the order of their names, when the folder holds them")
+  void shouldListEachSubtitleFileAsATrackAfterTheTextStreamsInTheOrderOfTheirNames()
+      throws IOException {
+    var mediaFile = write("Movie.mkv");
+    var plain = write("Movie.srt");
+    var forced = write("Movie.eng.forced.srt");
+    var arabic = write("Movie.ar.ass");
+    write("Movie Extended.en.srt");
+    write("Other.en.srt");
+    write("Movie.en.sub");
+    Files.createDirectory(folder.resolve("Movie.de.srt"));
+    outcomes.publish(
+        probedWith(
+            mediaFileId,
+            SNAPSHOT,
+            subtitleStream(2, "subrip", "eng"),
+            subtitleStream(4, "ass", "ara")));
+
+    var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
+
+    assertThat(inputs)
+        .contains(
+            SubtitleExtractionInputs.builder()
+                .snapshot(SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .tracks(
+                    List.of(
+                        inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
+                        inFileTrack(1, 4).languageTag(Optional.of("ar")).rightToLeft(true).build(),
+                        subtitleFileTrack(2, arabic)
+                            .languageTag(Optional.of("ar"))
+                            .rightToLeft(true)
+                            .build(),
+                        subtitleFileTrack(3, forced).languageTag(Optional.of("en")).build(),
+                        subtitleFileTrack(4, plain).build()))
+                .subtitleFileSnapshots(
+                    Map.of(
+                        uriOf(arabic), snapshotOf(arabic),
+                        uriOf(forced), snapshotOf(forced),
+                        uriOf(plain), snapshotOf(plain)))
+                .build());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("subtitleFileChanges")
+  @DisplayName(
+      "Should read inputs of another digest when a subtitle file beside the media file appears,"
+          + " changes or disappears")
+  void shouldReadInputsOfAnotherDigestWhenASubtitleFileBesideTheMediaFileChanges(
+      SubtitleFileChange change) throws IOException {
+    var mediaFile = write("Movie.mkv");
+    write("Movie.en.srt");
+    outcomes.publish(probedWith(mediaFileId, SNAPSHOT, subtitleStream(2, "subrip", "eng")));
+    var before = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile)).orElseThrow();
+
+    change.applyTo(folder);
+
+    var after = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile)).orElseThrow();
+    assertThat(after.digest()).isNotEqualTo(before.digest());
+  }
+
+  static Stream<Arguments> subtitleFileChanges() {
+    return Stream.of(
+        subtitleFileChange(
+            "a subtitle file appears",
+            folder -> Files.writeString(folder.resolve("Movie.fr.srt"), CUE)),
+        subtitleFileChange(
+            "a subtitle file's text changes",
+            folder -> Files.writeString(folder.resolve("Movie.en.srt"), CUE + "A second line\n")),
+        subtitleFileChange(
+            "a subtitle file disappears", folder -> Files.delete(folder.resolve("Movie.en.srt"))));
+  }
+
+  @Test
+  @DisplayName("Should leave out a subtitle file when it is a soft link")
+  void shouldLeaveOutASubtitleFileWhenItIsASoftLink() throws IOException {
+    var mediaFile = write("Movie.mkv");
+    var elsewhere =
+        Files.writeString(
+            Files.createDirectory(folder.resolve("elsewhere")).resolve("Movie.en.srt"), CUE);
+    Files.createSymbolicLink(folder.resolve("Movie.en.srt"), elsewhere);
+    outcomes.publish(probedWith(mediaFileId, SNAPSHOT));
+
+    var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
+
+    assertThat(inputs).map(SubtitleExtractionInputs::tracks).contains(List.of());
+  }
+
+  private Path write(String fileName) throws IOException {
+    return Files.writeString(folder.resolve(fileName), CUE);
+  }
+
+  private static URI uriOf(Path file) {
+    return URI.create(FilepathCodec.encode(file));
+  }
+
+  private static SourceFileSnapshot snapshotOf(Path file) throws IOException {
+    return SourceFileSnapshot.of(Files.readAttributes(file, BasicFileAttributes.class));
+  }
+
+  private static Arguments subtitleFileChange(String name, SubtitleFileChange change) {
+    return Arguments.of(Named.of(name, change));
+  }
+
+  /** A change to the subtitle files in the media file's folder. */
+  @FunctionalInterface
+  private interface SubtitleFileChange {
+    void applyTo(Path folder) throws IOException;
   }
 }
