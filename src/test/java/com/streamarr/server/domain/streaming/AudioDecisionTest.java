@@ -169,7 +169,7 @@ class AudioDecisionTest {
   @Test
   @DisplayName("Should give a FLAC encode's largest frame when the decision encodes FLAC")
   void shouldGiveAFlacEncodesLargestFrameWhenTheDecisionEncodesFlac() {
-    assertThat(flacEncode().build().largestFlacFrameBytes()).hasValue(43_242L);
+    assertThat(flacEncode().build().largestLosslessFrameBytes()).hasValue(43_242L);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -177,7 +177,7 @@ class AudioDecisionTest {
   @DisplayName("Should give no largest FLAC frame when the decision is not a FLAC encode")
   void shouldGiveNoLargestFlacFrameWhenTheDecisionIsNotAFlacEncode(
       String scenario, AudioDecision decision) {
-    assertThat(decision.largestFlacFrameBytes()).isEmpty();
+    assertThat(decision.largestLosslessFrameBytes()).isEmpty();
   }
 
   static Stream<Arguments> decisionsThatAreNotAFlacEncode() {

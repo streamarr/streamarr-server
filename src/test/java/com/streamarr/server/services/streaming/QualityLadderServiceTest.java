@@ -1185,7 +1185,8 @@ class QualityLadderServiceTest {
         .capabilityDeclaration(defaultDeclarationBuilder().build())
         .codecProfile(EncodeCodecProfile.H264_HIGH)
         .frameRate(new Fraction(24, 1))
-        .audioSteps(new AudioSteps(List.of(AudioDecision.none())));
+        .audioSteps(new AudioSteps(List.of(AudioDecision.none())))
+        .stepCost(AudioDecision::bitrate);
   }
 
   private static MediaProbe.MediaProbeBuilder buildProbeBuilder(int width, int height) {

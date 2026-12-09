@@ -10,16 +10,18 @@ import java.util.Optional;
 import lombok.NonNull;
 
 /**
- * An unmeasured FLAC encode's count (#503) in bits per second, rounded up, over a target-duration
- * segment: on average its bitrate plus its framing, and at its peak its frames and one more that
- * the snap can move, each the largest frame that the encoder writes, plus their framing.
+ * An unmeasured lossless encode's count (#503) in bits per second, rounded up, over a
+ * target-duration segment: its bitrate plus its framing on average, and at its peak one more frame
+ * than the segment holds, each the encoder's largest frame plus its framing.
  */
-record UnmeasuredFlacCount(long average, long peak) {
+record UnmeasuredLosslessCount(long average, long peak) {
 
-  /** The count of the session's audio when it is a FLAC encode, or empty for any other audio. */
-  static Optional<UnmeasuredFlacCount> of(
+  /**
+   * The count of the session's audio when it is a lossless encode, or empty for any other audio.
+   */
+  static Optional<UnmeasuredLosslessCount> of(
       @NonNull AudioDecision audio, @NonNull Duration targetSegmentDuration) {
-    var largestFrameBytes = audio.largestFlacFrameBytes();
+    var largestFrameBytes = audio.largestLosslessFrameBytes();
     if (largestFrameBytes.isEmpty()) {
       return Optional.empty();
     }
@@ -33,7 +35,7 @@ record UnmeasuredFlacCount(long average, long peak) {
             .multiply(BigInteger.valueOf(largestFrameBytes.getAsLong()))
             .add(SegmentFraming.trackBytes(BigInteger.ONE, peakFrames));
     return Optional.of(
-        new UnmeasuredFlacCount(
+        new UnmeasuredLosslessCount(
             audio.bitrate() + bitsPerSecond(averageFraming, seconds),
             bitsPerSecond(peakBytes, seconds)));
   }

@@ -435,22 +435,28 @@ public class TranscodeDecisionService {
 
     var steps = AudioSteps.below(sessionAudio, AudioTrackChannels.of(source), declaration);
     var playlist = CopyMediaPlaylist.of(source, properties);
-    var stepWithinMaximum = limits.audioStepBesideCopyOf(source, steps, playlist);
+    var copyCost =
+        VideoCopyBandwidth.copyCost(
+            source, playlist, step -> List.of(new CountedAudioRendition(source, step)));
+    var stepWithinMaximum = limits.audioStepBesideCopyOf(steps, copyCost);
     var limitRefusals = viewerLimitRefusals(limits.allowsCopyPictureOf(source), stepWithinMaximum);
     if (!limitRefusals.isEmpty() && hasVerifiedEncodeThatTheClientPlays(request)) {
       return new VideoCopyChoice.Refused(beforeViewerLimits(request, limitRefusals));
     }
 
     var audio = stepWithinMaximum.orElse(sessionAudio);
+    var countedRenditions = List.of(new CountedAudioRendition(source, audio));
     return switch (acceptedVideoCopyPlan(request, countsRefusals)) {
       case PlanChoice.Refused(var reasons) -> new VideoCopyChoice.Refused(reasons);
       case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->
           new VideoCopyChoice.Refused(List.of(DecisionReason.NO_WORKER_DELIVERS_COPY));
       case PlanChoice.Accepted _
-          when VideoCopyBandwidth.exceedsSegmentCap(source, audio, playlist) ->
+          when VideoCopyBandwidth.exceedsSegmentCapOfRenditions(
+              source, countedRenditions, playlist) ->
           segmentCapRefusal(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP, countsRefusals);
       case PlanChoice.Accepted _
-          when VideoCopyBandwidth.estimateExceedsSegmentCap(source, audio, playlist) ->
+          when VideoCopyBandwidth.estimateExceedsSegmentCapOfRenditions(
+              source, countedRenditions, playlist) ->
           segmentCapRefusal(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP, countsRefusals);
       case PlanChoice.Accepted(var plan, var reasons) ->
           new VideoCopyChoice.Copied(audio, withAssumedMatrixWhenSupported(request, plan), reasons);

@@ -96,9 +96,9 @@ final class CopySegmentSizes {
 
   private static Function<BigInteger, BigDecimal> peakPayloadBytes(
       EncodedAudioFrames encoded, AudioDecision audio) {
-    var largestFlacFrameBytes = audio.largestFlacFrameBytes();
-    if (largestFlacFrameBytes.isPresent()) {
-      var frameBytes = BigInteger.valueOf(largestFlacFrameBytes.getAsLong());
+    var largestLosslessFrameBytes = audio.largestLosslessFrameBytes();
+    if (largestLosslessFrameBytes.isPresent()) {
+      var frameBytes = BigInteger.valueOf(largestLosslessFrameBytes.getAsLong());
       return frames -> new BigDecimal(frames.multiply(frameBytes));
     }
 

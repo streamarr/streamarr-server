@@ -94,7 +94,7 @@ public record AudioDecision(
    * The largest frame that a FLAC encode writes, in bytes, which bounds its peak (#503); empty for
    * any other decision.
    */
-  public OptionalLong largestFlacFrameBytes() {
+  public OptionalLong largestLosslessFrameBytes() {
     if (!FLAC.equals(codec)) {
       return OptionalLong.empty();
     }

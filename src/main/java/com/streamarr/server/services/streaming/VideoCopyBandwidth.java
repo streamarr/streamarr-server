@@ -12,11 +12,13 @@ import com.streamarr.server.services.streaming.PeakSegmentBitRate.SegmentSize;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.function.Function;
+import java.util.function.ToLongFunction;
 import lombok.NonNull;
 
 /**
@@ -26,22 +28,28 @@ import lombok.NonNull;
  */
 final class VideoCopyBandwidth {
 
-  private static final List<Integer> AAC_SAMPLE_RATES =
-      List.of(
-          7_350, 8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 64_000,
-          88_200, 96_000);
-  private static final List<Integer> AC3_SAMPLE_RATES = List.of(32_000, 44_100, 48_000);
-
-  /** The FFmpeg audio encoders that a session runs, by the codec that they encode. */
-  private static final Map<String, AudioEncoder> AUDIO_ENCODERS =
-      Map.of(
-          "aac", new AudioEncoder(1_024, 1_024, AAC_SAMPLE_RATES),
-          "ac3", new AudioEncoder(1_536, 256, AC3_SAMPLE_RATES),
-          "eac3", new AudioEncoder(1_536, 256, AC3_SAMPLE_RATES));
-
   private static final BigDecimal UNMEASURED_SEGMENT_RATE_FACTOR = BigDecimal.TWO;
 
   private VideoCopyBandwidth() {}
+
+  /**
+   * A copy's cost beside each audio step: whether the copy's cost is known, and the copy's cost
+   * beside the step's audio (ADR 0050, 0054).
+   */
+  record CopyCost(boolean known, ToLongFunction<AudioDecision> besideStep) {}
+
+  /**
+   * The CopyCost of a copy over a media playlist, whose cost beside each step comes from the
+   * renditions under that step (ADR 0050).
+   */
+  static CopyCost copyCost(
+      @NonNull MediaProbe source,
+      @NonNull CopyMediaPlaylist playlist,
+      @NonNull Function<AudioDecision, List<CountedAudioRendition>> renditionsUnderStep) {
+    return new CopyCost(
+        isKnown(source, playlist),
+        step -> averageBandwidthOfRenditions(source, renditionsUnderStep.apply(step), playlist));
+  }
 
   /**
    * The copied video's bitrate plus the session's audio, never below what the player downloads: the
@@ -53,6 +61,25 @@ final class VideoCopyBandwidth {
       @NonNull AudioDecision audio,
       @NonNull CopyMediaPlaylist playlist) {
     return measuredCost(source, audio, playlist).orElseGet(() -> unmeasuredCost(source, audio));
+  }
+
+  /**
+   * The copied video's bitrate plus the largest counted rendition's audio, never below what the
+   * player downloads: the largest of the renditions' single-track costs (ADR 0043, 0054). An empty
+   * list is no audio at all.
+   */
+  static long averageBandwidthOfRenditions(
+      @NonNull MediaProbe source,
+      @NonNull List<CountedAudioRendition> renditions,
+      @NonNull CopyMediaPlaylist playlist) {
+    if (renditions.isEmpty()) {
+      return averageBandwidth(source, AudioDecision.none(), playlist);
+    }
+
+    return renditions.stream()
+        .mapToLong(rendition -> averageBandwidth(rendition.probe(), rendition.decision(), playlist))
+        .max()
+        .orElseThrow();
   }
 
   /**
@@ -89,6 +116,30 @@ final class VideoCopyBandwidth {
   }
 
   /**
+   * A measured copy's peak segment bit rate over its counted renditions: the largest
+   * single-rendition peak, empty when any rendition's peak is empty (ADR 0043, 0054). An empty list
+   * is no audio at all.
+   */
+  static OptionalLong peakBandwidthOfRenditions(
+      @NonNull MediaProbe source,
+      @NonNull List<CountedAudioRendition> renditions,
+      @NonNull CopyMediaPlaylist playlist) {
+    if (renditions.isEmpty()) {
+      return peakBandwidth(source, AudioDecision.none(), playlist);
+    }
+
+    var peaks =
+        renditions.stream()
+            .map(rendition -> peakBandwidth(rendition.probe(), rendition.decision(), playlist))
+            .toList();
+    if (peaks.stream().anyMatch(OptionalLong::isEmpty)) {
+      return OptionalLong.empty();
+    }
+
+    return OptionalLong.of(peaks.stream().mapToLong(OptionalLong::getAsLong).max().orElseThrow());
+  }
+
+  /**
    * Whether a measured segment of the copy, with the session's audio for its interval, exceeds the
    * segment cap (ADR 0037); unmeasured copied audio counts nothing. False without a video
    * measurement over the keyframe positions, where the estimate or the worker's own check applies.
@@ -112,6 +163,64 @@ final class VideoCopyBandwidth {
   }
 
   /**
+   * Whether a measured segment of the copy exceeds the segment cap with every counted rendition's
+   * segments in it (ADR 0037, 0043): the video plus the renditions' segment sizes added per
+   * segment.
+   */
+  static boolean exceedsSegmentCapOfRenditions(
+      @NonNull MediaProbe source,
+      @NonNull List<CountedAudioRendition> renditions,
+      @NonNull CopyMediaPlaylist playlist) {
+    var positions = keyframePositions(source);
+    var video = measuredVideo(source);
+    if (positions.isEmpty()
+        || video.isEmpty()
+        || !playlist.isKnown()
+        || !followsKeyframes(video.get(), positions.get())) {
+      return false;
+    }
+
+    return SegmentCap.isExceededBy(
+        CopySegmentSizes.video(video.get(), playlist),
+        summedAudioSegmentSizes(renditions, positions.get(), playlist));
+  }
+
+  // The renditions' audio segment sizes added per segment: their bytes and samples together, the
+  // segment's own length unchanged, as one list of sizes (ADR 0037).
+  private static List<SegmentSize> summedAudioSegmentSizes(
+      List<CountedAudioRendition> renditions,
+      KeyframePositions positions,
+      CopyMediaPlaylist playlist) {
+    var sizes = new ArrayList<SegmentSize>();
+    for (var segment = 0; segment < playlist.segmentCount(); segment++) {
+      sizes.add(
+          new SegmentSize(
+              BigDecimal.ZERO, playlist.segments().get(segment).extinfSeconds(), BigInteger.ZERO));
+    }
+
+    for (var rendition : renditions) {
+      var renditionSizes =
+          audioSegmentSizes(rendition.probe(), rendition.decision(), positions, playlist);
+      if (renditionSizes.size() != sizes.size()) {
+        continue;
+      }
+
+      for (var segment = 0; segment < sizes.size(); segment++) {
+        sizes.set(segment, summed(sizes.get(segment), renditionSizes.get(segment)));
+      }
+    }
+
+    return sizes;
+  }
+
+  private static SegmentSize summed(SegmentSize first, SegmentSize second) {
+    return new SegmentSize(
+        first.bytes().add(second.bytes()),
+        first.extinfSeconds(),
+        first.samples().add(second.samples()));
+  }
+
+  /**
    * Whether, without a video measurement, a segment's estimate exceeds the cap (ADR 0037): twice
    * the copy's unmeasured cost over its EXTINF duration, for above-average segments, framing and
    * heap, file size standing in for a missing container bitrate.
@@ -124,8 +233,34 @@ final class VideoCopyBandwidth {
       return false;
     }
 
+    return estimateExceedsSegmentCapAt(
+        unmeasuredCost(source, audio, containerOrFileBitrate(source, playlist)), playlist);
+  }
+
+  /**
+   * Whether, without a video measurement, a segment's estimate exceeds the cap with the counted
+   * renditions in it (ADR 0037, 0043): the first rendition's single-track estimate, as today's
+   * estimate does for the session's audio.
+   */
+  static boolean estimateExceedsSegmentCapOfRenditions(
+      @NonNull MediaProbe source,
+      @NonNull List<CountedAudioRendition> renditions,
+      @NonNull CopyMediaPlaylist playlist) {
+    if (measuredVideo(source).isPresent()) {
+      return false;
+    }
+
+    return estimateExceedsSegmentCapAt(
+        unmeasuredCostOfFirstRendition(
+            source, renditions, containerOrFileBitrate(source, playlist)),
+        playlist);
+  }
+
+  // Twice the copy's unmeasured cost per second, as each segment's estimate over its EXTINF
+  // duration, checked against the cap (ADR 0037).
+  private static boolean estimateExceedsSegmentCapAt(long cost, CopyMediaPlaylist playlist) {
     var bytesPerSecond =
-        BigDecimal.valueOf(unmeasuredCost(source, audio, containerOrFileBitrate(source, playlist)))
+        BigDecimal.valueOf(cost)
             .multiply(UNMEASURED_SEGMENT_RATE_FACTOR)
             .divide(BigDecimal.valueOf(Byte.SIZE));
     var estimates =
@@ -138,6 +273,18 @@ final class VideoCopyBandwidth {
                         BigInteger.ZERO))
             .toList();
     return SegmentCap.isExceededBy(estimates, List.of());
+  }
+
+  // The default rendition — the first in the list, the one the session's audio is — costs the copy
+  // as today's single-track cost does; an empty list is the session's audio as none.
+  private static long unmeasuredCostOfFirstRendition(
+      MediaProbe source, List<CountedAudioRendition> renditions, long containerBitrate) {
+    if (renditions.isEmpty()) {
+      return unmeasuredCost(source, AudioDecision.none(), containerBitrate);
+    }
+
+    var first = renditions.getFirst();
+    return unmeasuredCost(first.probe(), first.decision(), containerBitrate);
   }
 
   /**
@@ -322,28 +469,12 @@ final class VideoCopyBandwidth {
    */
   private static Optional<EncodedAudioFrames> encodedAudioFrames(
       MediaProbe source, AudioDecision audio) {
-    var written = audio.writtenSamples();
-    if (written.isPresent()) {
-      return Optional.of(EncodedAudioFrames.flac(written.get()));
-    }
-
-    var encoder = Optional.ofNullable(audio.codec()).map(AUDIO_ENCODERS::get);
-    if (encoder.isEmpty()) {
-      return Optional.empty();
-    }
-
-    var rate = encoder.get().highestRate();
     var sourceRate =
         source.audioStreams().stream()
             .findFirst()
             .map(StreamInfo::sampleRate)
             .orElse(OptionalInt.empty());
-    if (sourceRate.isPresent()) {
-      rate = encoder.get().rateAtOrAbove(sourceRate.getAsInt());
-    }
-
-    return Optional.of(
-        new EncodedAudioFrames(encoder.get().frameSamples(), encoder.get().primingSamples(), rate));
+    return EncodedAudioFrames.of(audio, sourceRate);
   }
 
   /** The bytes in bits per second of a media playlist's EXTINF durations, rounded up. */
@@ -373,24 +504,5 @@ final class VideoCopyBandwidth {
         .filter(stream -> stream.index() == streamIndex.get())
         .flatMapToLong(stream -> stream.bitrate().stream())
         .findFirst();
-  }
-
-  /**
-   * An audio encoder that writes frames of {@code frameSamples} after {@code primingSamples} of
-   * priming, at one of {@code sampleRates} in ascending order.
-   */
-  private record AudioEncoder(long frameSamples, long primingSamples, List<Integer> sampleRates) {
-
-    int highestRate() {
-      return sampleRates.getLast();
-    }
-
-    /** The lowest rate at or above the source's, or the highest rate below it. */
-    int rateAtOrAbove(int sourceRate) {
-      return sampleRates.stream()
-          .filter(rate -> rate >= sourceRate)
-          .findFirst()
-          .orElseGet(this::highestRate);
-    }
   }
 }

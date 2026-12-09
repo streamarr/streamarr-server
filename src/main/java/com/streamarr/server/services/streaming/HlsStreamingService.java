@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioSteps;
 import com.streamarr.server.domain.streaming.AudioTrackChannels;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
@@ -664,6 +665,7 @@ public class HlsStreamingService implements StreamingService {
                     decision.audioDecision(),
                     AudioTrackChannels.of(decisionRequest.source()),
                     declaration))
+            .stepCost(AudioDecision::bitrate)
             .build();
     return qualityLadderService.generateVariants(request).inPlaylistOrder();
   }

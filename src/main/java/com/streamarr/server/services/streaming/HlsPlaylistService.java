@@ -52,6 +52,7 @@ public class HlsPlaylistService {
   public String generateMultivariantPlaylist(StreamSession session, String token) {
     var audio = session.getTranscodeDecision().audioDecision();
     var hasAudio = audio.mode() != AudioMode.NONE;
+    var renditions = countedRenditions(session);
 
     var sb = new StringBuilder();
     sb.append(HEADER_TAG);
@@ -72,7 +73,7 @@ public class HlsPlaylistService {
       var size = probe.displayedSize();
       var codecs = codecs(session, copiedVideoCodecString(session));
       appendStreamInf(
-          sb, copyBandwidth(probe, audio), size.width(), size.height(), codecs, hasAudio);
+          sb, copyBandwidth(probe, renditions), size.width(), size.height(), codecs, hasAudio);
       appendCopiedFrameRate(sb, probe);
       appendVideoRange(sb, session);
       appendSupplementalCodecs(sb, session);
@@ -96,6 +97,14 @@ public class HlsPlaylistService {
     return sb.toString();
   }
 
+  // The counted renditions are the session's audio beside the session's probe until a session
+  // delivers its renditions as their own tracks (ADR 0043).
+  private static List<CountedAudioRendition> countedRenditions(StreamSession session) {
+    return List.of(
+        new CountedAudioRendition(
+            session.getMediaProbe(), session.getTranscodeDecision().audioDecision()));
+  }
+
   // RFC 8216bis section 4.4.2.2: the player starts at the start position, in the segment that holds
   // it, and renders nothing that presents before it. The multivariant playlist carries the tag, so
   // no media playlist repeats it.
@@ -112,32 +121,32 @@ public class HlsPlaylistService {
   // An encoded variant adds headroom to its average (ADR 0054), or beside a FLAC encode to its
   // video alone (#503).
   private Bandwidth encodedBandwidth(QualityVariant variant, AudioDecision audio) {
-    return unmeasuredFlacCount(audio)
-        .map(flac -> Bandwidth.besideFlac(variant.videoBitrate(), flac))
+    return unmeasuredLosslessCount(audio)
+        .map(lossless -> Bandwidth.besideLossless(variant.videoBitrate(), lossless))
         .orElseGet(() -> Bandwidth.withHeadroom(variant.averageBandwidth(audio.bitrate())));
   }
 
   // A measured copy advertises its measured peak. An unmeasured copy, like an encoded variant, adds
   // headroom to its average, or beside a FLAC encode to the copy without its audio (#503).
-  private Bandwidth copyBandwidth(MediaProbe probe, AudioDecision audio) {
+  private Bandwidth copyBandwidth(MediaProbe probe, List<CountedAudioRendition> renditions) {
     var playlist = CopyMediaPlaylist.of(probe, properties);
-    var average = VideoCopyBandwidth.averageBandwidth(probe, audio, playlist);
-    var peak = VideoCopyBandwidth.peakBandwidth(probe, audio, playlist);
+    var average = VideoCopyBandwidth.averageBandwidthOfRenditions(probe, renditions, playlist);
+    var peak = VideoCopyBandwidth.peakBandwidthOfRenditions(probe, renditions, playlist);
     if (peak.isPresent()) {
       return new Bandwidth(peak.getAsLong(), average);
     }
 
-    var flac = unmeasuredFlacCount(audio);
-    if (flac.isPresent()) {
+    var lossless = unmeasuredLosslessCount(renditions.getFirst().decision());
+    if (lossless.isPresent()) {
       var withoutAudio = VideoCopyBandwidth.averageBandwidth(probe, AudioDecision.none(), playlist);
-      return Bandwidth.besideFlac(withoutAudio, flac.get());
+      return Bandwidth.besideLossless(withoutAudio, lossless.get());
     }
 
     return Bandwidth.withHeadroom(average);
   }
 
-  private Optional<UnmeasuredFlacCount> unmeasuredFlacCount(AudioDecision audio) {
-    return UnmeasuredFlacCount.of(audio, properties.targetSegmentDuration());
+  private Optional<UnmeasuredLosslessCount> unmeasuredLosslessCount(AudioDecision audio) {
+    return UnmeasuredLosslessCount.of(audio, properties.targetSegmentDuration());
   }
 
   private static String codecs(StreamSession session, String videoCodecString) {
@@ -275,12 +284,12 @@ public class HlsPlaylistService {
       return new Bandwidth(average + average * PEAK_HEADROOM_PERCENT / 100, average);
     }
 
-    // A FLAC encode has no target bitrate, so the variant adds the headroom to the average without
-    // the audio and then the FLAC encode's own peak (#503).
-    static Bandwidth besideFlac(long averageWithoutAudio, UnmeasuredFlacCount flac) {
+    // A lossless encode has no target bitrate, so the variant adds the headroom to the average
+    // without the audio and then the lossless encode's own peak (#503).
+    static Bandwidth besideLossless(long averageWithoutAudio, UnmeasuredLosslessCount lossless) {
       return new Bandwidth(
-          withHeadroom(averageWithoutAudio).peak() + flac.peak(),
-          averageWithoutAudio + flac.average());
+          withHeadroom(averageWithoutAudio).peak() + lossless.peak(),
+          averageWithoutAudio + lossless.average());
     }
   }
 
