@@ -8,6 +8,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.awaitLatch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.google.common.util.concurrent.Uninterruptibles;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
@@ -27,6 +28,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -52,6 +55,8 @@ class SubtitleExtractionNoticeContentionTest {
 
   private final Map<UUID, StreamSessionSubtitles> storedExtractions = new ConcurrentHashMap<>();
   private final AtomicReference<UUID> mediaFileWhoseNextReadWaits = new AtomicReference<>();
+  private final AtomicReference<Thread> waitingRead = new AtomicReference<>();
+  private final AtomicInteger reads = new AtomicInteger();
   private final CountDownLatch readWaits = new CountDownLatch(1);
   private final CountDownLatch readMayReturn = new CountDownLatch(1);
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
@@ -167,6 +172,29 @@ class SubtitleExtractionNoticeContentionTest {
   }
 
   @Test
+  @DisplayName(
+      "Should close while a stored extraction read waits, and tell no stream session and read the"
+          + " store no more when the read returns")
+  void shouldCloseWhileAStoredExtractionReadWaitsAndTellNoStreamSessionWhenTheReadReturns()
+      throws Exception {
+    var command = startPlaybackBuilder().build();
+    storeExtraction(command.mediaFileId());
+    holdTheNextReadOf(command.mediaFileId());
+    var started = startWithinTheBound(command);
+    awaitLatch(readWaits);
+
+    BoundedTask.runWithin(RETURN_BOUND, announcer::close);
+    reportTimelineOf(started);
+    announcer.onSubtitleExtractionFinished(
+        new SubtitleExtractionFinishedEvent(command.mediaFileId()));
+    readMayReturn.countDown();
+    awaitTheEndOfTheWaitingReadsThread();
+
+    assertThat(told()).isEmpty();
+    assertThat(reads).hasValue(1);
+  }
+
+  @Test
   @DisplayName("Should let a playback session change and end when the announcer has closed")
   void shouldLetAPlaybackSessionChangeAndEndWhenTheAnnouncerHasClosed() {
     var command = startPlaybackBuilder().build();
@@ -184,15 +212,25 @@ class SubtitleExtractionNoticeContentionTest {
   }
 
   // The first read of the media file's extraction waits, and returns what was stored as it began.
+  // No interrupt ends the wait, as none ends the read of a file on a mount that stopped answering.
   private StreamSessionSubtitles read(UUID mediaFileId) {
+    reads.incrementAndGet();
     var storedAsTheReadBegan =
         storedExtractions.getOrDefault(mediaFileId, StreamSessionSubtitles.none());
     if (mediaFileWhoseNextReadWaits.compareAndSet(mediaFileId, null)) {
+      waitingRead.set(Thread.currentThread());
       readWaits.countDown();
-      awaitLatch(readMayReturn);
+      Uninterruptibles.awaitUninterruptibly(
+          readMayReturn, RETURN_BOUND.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     return storedAsTheReadBegan;
+  }
+
+  // The announcer decides on the reading thread what to do with a read, after the read returns,
+  // so the thread's end is the only signal that it has decided.
+  private void awaitTheEndOfTheWaitingReadsThread() throws InterruptedException {
+    assertThat(waitingRead.get().join(RETURN_BOUND)).isTrue();
   }
 
   private void holdTheNextReadOf(UUID mediaFileId) {
