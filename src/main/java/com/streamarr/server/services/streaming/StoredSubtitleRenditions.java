@@ -86,6 +86,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
         .name(name)
         .languageTag(RenditionLanguage.of(kept.stream()).map(RenditionLanguage::tag))
         .forced(kept.stream().isForced())
+        .isDefault(kept.stream().isDefault())
         .build();
   }
 

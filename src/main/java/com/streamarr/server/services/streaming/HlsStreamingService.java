@@ -11,6 +11,8 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -87,15 +89,32 @@ public class HlsStreamingService implements StreamingService {
         .fold(
             probe ->
                 startSession(
-                    command,
-                    mediaFile.get(),
-                    withSessionAudio(probe, command, preferenceFor(command, mediaFile.get()))),
+                    command, mediaFile.get(), sessionMedia(command, mediaFile.get(), probe)),
             Outcome::rejected);
+  }
+
+  // The probe with the session's audio, and the subtitle renditions with the one playback starts
+  // on, both chosen by the client's choices and then the language preference (ADR 0096).
+  private SessionMedia sessionMedia(
+      CreateStreamSessionCommand command, MediaFile mediaFile, MediaProbe probe) {
+    var preference = preferenceFor(command, mediaFile);
+    var sessionProbe = withSessionAudio(probe, command, preference);
+    var subtitles = subtitleRenditions.subtitlesOf(command.mediaFileId(), sessionProbe);
+    return new SessionMedia(
+        sessionProbe,
+        subtitles,
+        StartingSubtitleRendition.chosenFrom(
+            subtitles.renditions(), command.options(), preference));
   }
 
   private LanguagePreference preferenceFor(CreateStreamSessionCommand command, MediaFile file) {
     return languagePreferences.languagePreferenceFor(command.identity().profileId(), file);
   }
+
+  private record SessionMedia(
+      MediaProbe probe,
+      StreamSessionSubtitles subtitles,
+      Optional<SubtitleRendition> startingSubtitleRendition) {}
 
   // A track the viewer switched to, else the session's own language, then the Profile's
   // preferences for the file (ADR 0043).
@@ -125,7 +144,8 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private Outcome<StreamSession, CreateStreamSessionRejection> startSession(
-      CreateStreamSessionCommand command, MediaFile mediaFile, MediaProbe probe) {
+      CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
+    var probe = media.probe();
     if (MediaSegmentTimelines.of(probe, properties).mediaSegmentCount() == 0) {
       return Outcome.rejected(new CreateStreamSessionRejection.NoMediaSegments());
     }
@@ -137,7 +157,10 @@ public class HlsStreamingService implements StreamingService {
 
     // Direct play uses no worker time, so it needs no connected worker (ADR 0045).
     var directPlay =
-        transcodeDecisionService.decideDirectPlay(DirectPlayRequest.of(command, probe));
+        transcodeDecisionService.decideDirectPlay(
+            DirectPlayRequest.of(command, probe).toBuilder()
+                .startsSubtitleRendition(media.startingSubtitleRendition().isPresent())
+                .build());
     if (directPlay instanceof DirectPlayChoice.Accepted(var container, var audioTrackPosition)) {
       return startDirectPlay(
           command,
@@ -230,7 +253,8 @@ public class HlsStreamingService implements StreamingService {
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
-            .subtitles(subtitleRenditions.subtitlesOf(mediaFileId, rankedProbe))
+            .subtitles(media.subtitles())
+            .startingSubtitleRendition(media.startingSubtitleRendition())
             .startPosition(command.startPosition().orElse(null))
             .createdAt(now)
             .build();

@@ -118,7 +118,10 @@ input StreamingOptionsInput {
     maxBitrate: Int
     "The audio language of this session. It wins over the Profile's language preferences and overrides."
     audioLanguage: Language
-    "The subtitle language of this session. Stored now; subtitles apply when they ship."
+    """
+    The subtitle language of this session. A full subtitle track in it starts, whatever the subtitle mode. When the
+    file holds no full track in it, the Profile's language preferences and overrides apply.
+    """
     subtitleLanguage: Language
     """
     The viewer's HDR choice (ADR 0013). Only a fixed quality takes it: SDR plays an HDR source as an SDR encode,

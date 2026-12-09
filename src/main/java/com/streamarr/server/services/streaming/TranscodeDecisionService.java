@@ -123,6 +123,10 @@ public class TranscodeDecisionService {
       refusals.add(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE);
     }
 
+    if (request.startsSubtitleRendition()) {
+      refusals.add(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN);
+    }
+
     if (!refusals.isEmpty()) {
       return new DirectPlayChoice.Refused(refusals);
     }

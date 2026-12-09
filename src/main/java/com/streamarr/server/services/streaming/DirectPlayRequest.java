@@ -9,7 +9,7 @@ import lombok.NonNull;
  * What the direct-play decision reads: the source, the declaration and the format attempt. {@code
  * startsSubtitleRendition}: the stream session starts a subtitle rendition, which only HLS serves.
  */
-@Builder
+@Builder(toBuilder = true)
 public record DirectPlayRequest(
     @NonNull MediaProbe source,
     @NonNull ClientCapabilityDeclaration capabilityDeclaration,
