@@ -16,6 +16,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -43,21 +45,30 @@ class SubtitleExtractionNoticeTest {
   private static final SubtitleRendition FRENCH = rendition(1, "French");
 
   private final Map<UUID, StreamSessionSubtitles> storedExtractions = new ConcurrentHashMap<>();
-  private final SubtitleRenditionSource stored = (mediaFileId, _) -> storedFor(mediaFileId);
+  private final AtomicInteger announcerReads = new AtomicInteger();
+  private final SubtitleRenditionSource stored =
+      (mediaFileId, _) -> {
+        announcerReads.incrementAndGet();
+        return storedFor(mediaFileId);
+      };
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackSessionService playback =
-      playbackServiceBuilder(streams).eventPublisher(events).build();
+      playbackServiceBuilder(streams).eventPublisher(this::publishAsSpringDoes).build();
   private final ReplacementSubtitleTracks replacementTracks = new ReplacementSubtitleTracks(stored);
   private final SubtitleExtractionAnnouncer announcer =
       new SubtitleExtractionAnnouncer(playback, replacementTracks, events);
   private boolean directPlay;
+  private Runnable afterTheNextStreamSessionReadTheStore = () -> {};
 
   @BeforeEach
   void startEachStreamSessionOnTheExtractionStoredThen() {
     streams.shapeSessionsByCommand(
         (command, session) -> {
           var started = session.subtitles(storedFor(command.mediaFileId()));
+          var interleaved = afterTheNextStreamSessionReadTheStore;
+          afterTheNextStreamSessionReadTheStore = () -> {};
+          interleaved.run();
           if (!directPlay) {
             return started;
           }
@@ -81,8 +92,65 @@ class SubtitleExtractionNoticeTest {
         new SubtitleExtractionFinishedEvent(command.mediaFileId()));
 
     assertThat(withoutTracks).isEmpty();
-    assertThat(toldPlaybackSessions()).containsExactly(started.playbackSessionId());
+    assertThat(told()).containsExactly(noticeFor(started));
     assertThat(replacementTracks.of(streamSessionOf(started))).containsExactly(ENGLISH, FRENCH);
+  }
+
+  // The next stream session read the store before the extraction was stored, and it became the
+  // current one after the extraction's completion was announced.
+  @Test
+  @DisplayName(
+      "Should tell the playback session when the extraction finished while its next stream session"
+          + " started")
+  void shouldTellThePlaybackSessionWhenTheExtractionFinishedWhileItsNextStreamSessionStarted() {
+    var command = startPlaybackBuilder().build();
+    var started = acceptedPlayback(playback.start(command));
+    afterTheNextStreamSessionReadTheStore = () -> finishExtraction(command.mediaFileId(), ENGLISH);
+
+    startTheNextFormatAttemptOf(started);
+
+    var current = playback.access(playbackRequest(started, command)).orElseThrow();
+    assertThat(current.currentFormatAttempt().streamSessionId())
+        .isNotEqualTo(started.currentFormatAttempt().streamSessionId());
+    assertThat(told()).containsExactly(noticeFor(current));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a stream session once when the completion is replayed after the stream session"
+          + " became the current one")
+  void shouldTellAStreamSessionOnceWhenTheCompletionIsReplayedAfterItBecameTheCurrentOne() {
+    var command = startPlaybackBuilder().build();
+    var started = acceptedPlayback(playback.start(command));
+    afterTheNextStreamSessionReadTheStore = () -> finishExtraction(command.mediaFileId(), ENGLISH);
+    startTheNextFormatAttemptOf(started);
+
+    announcer.onSubtitleExtractionFinished(
+        new SubtitleExtractionFinishedEvent(command.mediaFileId()));
+    announcer.onPlaybackSessionChanged(
+        new PlaybackSessionChangedEvent(started.playbackSessionId()));
+
+    assertThat(toldPlaybackSessions()).containsExactly(started.playbackSessionId());
+  }
+
+  // A playback session changes with every timeline report, so a change must not read the store
+  // again for a stream session that the announcer already looked at.
+  @Test
+  @DisplayName(
+      "Should read the stored extraction once when the playback session of a stream session keeps"
+          + " changing")
+  void shouldReadTheStoredExtractionOnceWhenThePlaybackSessionOfAStreamSessionKeepsChanging() {
+    var started = acceptedPlayback(playback.start(startPlaybackBuilder().build()));
+    var readsWhenItBecameCurrent = announcerReads.get();
+
+    announcer.onPlaybackSessionChanged(
+        new PlaybackSessionChangedEvent(started.playbackSessionId()));
+    announcer.onPlaybackSessionChanged(
+        new PlaybackSessionChangedEvent(started.playbackSessionId()));
+
+    assertThat(readsWhenItBecameCurrent).isEqualTo(1);
+    assertThat(announcerReads).hasValue(1);
+    assertThat(told()).isEmpty();
   }
 
   @Test
@@ -194,9 +262,7 @@ class SubtitleExtractionNoticeTest {
     var started = acceptedPlayback(playback.start(command));
     finishExtraction(command.mediaFileId(), ENGLISH);
     storedExtractions.remove(command.mediaFileId());
-    playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(
-            started.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+    startTheNextFormatAttemptOf(started);
 
     finishExtraction(command.mediaFileId(), ENGLISH);
 
@@ -247,10 +313,32 @@ class SubtitleExtractionNoticeTest {
         mediaFileId, StreamSessionSubtitles.of(UUID.randomUUID(), List.of(textTracks)));
   }
 
+  // Spring calls the announcer on the thread that publishes a playback session's change.
+  private void publishAsSpringDoes(Object event) {
+    events.publishEvent(event);
+    if (event instanceof PlaybackSessionChangedEvent changed) {
+      announcer.onPlaybackSessionChanged(changed);
+    }
+  }
+
+  private void startTheNextFormatAttemptOf(PlaybackSessionSnapshot snapshot) {
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+  }
+
+  private List<PlaybackSubtitleExtractionFinishedEvent> told() {
+    return events.getEventsOfType(PlaybackSubtitleExtractionFinishedEvent.class);
+  }
+
   private List<UUID> toldPlaybackSessions() {
-    return events.getEventsOfType(PlaybackSubtitleExtractionFinishedEvent.class).stream()
-        .map(PlaybackSubtitleExtractionFinishedEvent::playbackSessionId)
-        .toList();
+    return told().stream().map(PlaybackSubtitleExtractionFinishedEvent::playbackSessionId).toList();
+  }
+
+  private static PlaybackSubtitleExtractionFinishedEvent noticeFor(
+      PlaybackSessionSnapshot snapshot) {
+    return new PlaybackSubtitleExtractionFinishedEvent(
+        snapshot.playbackSessionId(), snapshot.currentFormatAttempt().streamSessionId());
   }
 
   private static StreamSession streamSessionOf(PlaybackSessionSnapshot snapshot) {

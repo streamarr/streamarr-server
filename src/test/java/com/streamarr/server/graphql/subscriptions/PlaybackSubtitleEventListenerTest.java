@@ -27,7 +27,8 @@ class PlaybackSubtitleEventListenerTest {
     var received = subscribe(playbackSessionId);
     var secondOperation = subscribe(playbackSessionId);
     var otherPlaybackSession = subscribe(UUID.randomUUID());
-    var finished = new PlaybackSubtitleExtractionFinishedEvent(playbackSessionId);
+    var finished =
+        new PlaybackSubtitleExtractionFinishedEvent(playbackSessionId, UUID.randomUUID());
 
     listener.onPlaybackSubtitleExtractionFinished(finished);
 

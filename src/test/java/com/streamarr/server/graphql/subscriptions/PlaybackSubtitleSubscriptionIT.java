@@ -176,8 +176,11 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
 
     finishExtraction(mediaFileId);
     var first = owner.nextMessageFor(OPERATION);
+    var streamSessionId =
+        first.at("/payload/data/" + FIELD + "/currentFormatAttempt/streamSession/id").asString();
     eventPublisher.publishEvent(
-        new PlaybackSubtitleExtractionFinishedEvent(UUID.fromString(playbackId)));
+        new PlaybackSubtitleExtractionFinishedEvent(
+            UUID.fromString(playbackId), UUID.fromString(streamSessionId)));
     var second = owner.nextMessageFor(OPERATION);
     outsiderSocket.awaitSentMessagesHandled();
 
@@ -240,7 +243,7 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
             id
             currentFormatAttempt {
               ... on ReadyPlaybackFormatAttempt {
-                streamSession { replacementSubtitleTracks { number name language forced } }
+                streamSession { id replacementSubtitleTracks { number name language forced } }
               }
             }
           }
