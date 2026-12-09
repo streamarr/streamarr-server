@@ -284,11 +284,9 @@ public record MediaProbe(
   }
 
   /**
-   * The stream session's default track candidates (ADR 0043): the session's audio track, then every
-   * other eligible audio stream of the file in the session track's language, in stream order. The
-   * session's track is a candidate even when it is not eligible itself, and two tracks share a
-   * language only when their tags name the same one, or when none names one. Empty when the file
-   * has no audio.
+   * The session's audio track, then each other eligible stream in its language, in stream order
+   * (ADR 0043). Two tracks share a language only when their tags name the same one, or none names
+   * one. The session's track counts even when it is not eligible.
    */
   public List<StreamInfo> defaultTrackCandidates() {
     var tracks = audioStreams();

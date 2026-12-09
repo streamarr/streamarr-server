@@ -32,10 +32,9 @@ public final class DefaultTrackRanking {
   public record DefaultTrackCandidate(@NonNull StreamInfo track, @NonNull AudioDecision delivery) {}
 
   /**
-   * The track that plays as the stream session's default track: the best candidate's track, or,
-   * when the best candidate is a FLAC encode of a TrueHD track that carries Dolby Atmos, the first
-   * candidate in the ranked order whose track is a copied E-AC-3 track carrying Dolby Atmos, when
-   * one exists.
+   * The default track: the best candidate's track, unless that is a FLAC encode of a TrueHD track
+   * with Dolby Atmos and a later candidate copies an E-AC-3 track with Dolby Atmos; then the first
+   * such candidate in ranked order.
    */
   public static StreamInfo best(
       @NonNull List<DefaultTrackCandidate> candidates,

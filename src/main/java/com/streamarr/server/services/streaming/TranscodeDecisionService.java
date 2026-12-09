@@ -215,10 +215,9 @@ public class TranscodeDecisionService {
   }
 
   /**
-   * The request's source with the default track candidate whose delivery ranks best as the
-   * session's audio track (ADR 0043). A candidate's delivery is the copy or encode that the server
-   * gives it as the default track, after the audio step that the viewer's maximum bitrate takes
-   * beside a copy of the video (ADR 0050).
+   * The request's source with the candidate whose delivery ranks best as the session's audio track
+   * (ADR 0043): the copy or encode it gets as the default track, after the audio step that the
+   * viewer's maximum bitrate takes beside a video copy (ADR 0050).
    */
   public MediaProbe withBestDefaultTrack(@NonNull TranscodeDecisionRequest request) {
     var source = request.source();
