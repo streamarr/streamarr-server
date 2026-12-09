@@ -1,7 +1,6 @@
 package com.streamarr.server.domain.subtitle;
 
 import com.streamarr.server.domain.language.Language;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -83,11 +82,10 @@ public record SubtitleFileName(
     var lowerCaseTokens =
         tokens.stream().map(SubtitleFileName::lowerCase).collect(Collectors.toUnmodifiableSet());
     var words = tokens.stream().filter(token -> !FLAG_TOKENS.contains(lowerCase(token))).toList();
-    var languageWord = words.stream().filter(word -> languageOf(word).isPresent()).findFirst();
-    var titleWords = new ArrayList<>(words);
-    languageWord.ifPresent(titleWords::remove);
+    var titleWords = words.stream().filter(word -> languageOf(word).isEmpty()).toList();
     return builder()
-        .language(languageWord.flatMap(SubtitleFileName::languageOf))
+        .language(
+            words.stream().map(SubtitleFileName::languageOf).flatMap(Optional::stream).findFirst())
         .title(Optional.of(String.join(" ", titleWords)).filter(Predicate.not(String::isEmpty)))
         .isForced(lowerCaseTokens.contains(FORCED_TOKEN))
         .isDefault(lowerCaseTokens.contains(DEFAULT_TOKEN))

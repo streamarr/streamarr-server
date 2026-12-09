@@ -60,6 +60,10 @@ class SubtitleFileNameTest {
             "Movie.in-depth.Commentary.en.srt",
             SubtitleFileName.builder().language(ENGLISH).title(Optional.of("in-depth Commentary"))),
         nameCase(
+            "a second language token, which sets nothing and joins no title",
+            "Movie.en.French.forced.srt",
+            SubtitleFileName.builder().language(ENGLISH).isForced(true)),
+        nameCase(
             "the default token",
             "Movie.default.de.ssa",
             SubtitleFileName.builder().language(Optional.of("de")).isDefault(true)),
