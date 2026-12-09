@@ -3,6 +3,7 @@ package com.streamarr.server.services.subtitle;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.properties.SubtitleProperties;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -20,12 +21,13 @@ class SubtitleAttemptFolderSweepSchedulingIT extends AbstractIntegrationTest {
   private static final String SWEEP = SubtitleAttemptFolderSweeper.class.getName() + ".sweep";
 
   @Autowired private List<ScheduledTaskHolder> taskHolders;
+  @Autowired private SubtitleProperties subtitleProperties;
 
   @Test
   @DisplayName(
-      "Should schedule the sweep at a fixed rate of the sweep interval when the application"
+      "Should schedule the sweep at a fixed rate of the bound sweep interval when the application"
           + " starts")
-  void shouldScheduleTheSweepAtAFixedRateOfTheSweepIntervalWhenTheApplicationStarts() {
+  void shouldScheduleTheSweepAtAFixedRateOfTheBoundSweepIntervalWhenTheApplicationStarts() {
     var sweeps =
         taskHolders.stream()
             .flatMap(holder -> holder.getScheduledTasks().stream())
@@ -38,7 +40,7 @@ class SubtitleAttemptFolderSweepSchedulingIT extends AbstractIntegrationTest {
         .isInstanceOfSatisfying(
             FixedRateTask.class,
             task -> {
-              assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+              assertThat(task.getIntervalDuration()).isEqualTo(subtitleProperties.sweepInterval());
               assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofMinutes(5));
             });
   }

@@ -363,7 +363,8 @@ class SubtitleExtractionQueueTest {
         .extractions(
             new SubtitleExtractionReader(
                 extractions,
-                new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()))))
+                new SubtitleDocumentStore(
+                    new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)))))
         .requests(requests)
         .build();
   }

@@ -89,7 +89,7 @@ class SubtitleExtractionAttemptsTest {
   private static final SubtitleReportTarget UNREPORTED =
       new SubtitleReportTarget(
           List.of(),
-          new SubtitleDocumentStore(new SubtitleProperties(null)),
+          new SubtitleDocumentStore(new SubtitleProperties(null, Duration.ofHours(1))),
           new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID()));
 
   private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
@@ -372,7 +372,8 @@ class SubtitleExtractionAttemptsTest {
             registry.register(workerId(second), second, controlStream(firstSendHeld)));
     var registrations = Map.of(first.getWorker(), first, second.getWorker(), second);
     var storage = Files.createDirectories(folder.resolve("subtitles"));
-    var creation = new HeldCreation(new SubtitleProperties(storage.toString()));
+    var creation =
+        new HeldCreation(new SubtitleProperties(storage.toString(), Duration.ofHours(1)));
     var extractor = new AttemptsExtractor(registry, creation, storage);
     var document = ByteString.copyFromUtf8("WEBVTT\n");
     var header =

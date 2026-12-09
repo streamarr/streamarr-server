@@ -148,7 +148,8 @@ class StreamControllerTest {
   }
 
   private SubtitleDocumentStore subtitleDocuments() {
-    return new SubtitleDocumentStore(new SubtitleProperties(subtitleRoot.toString()));
+    return new SubtitleDocumentStore(
+        new SubtitleProperties(subtitleRoot.toString(), Duration.ofHours(1)));
   }
 
   private SegmentDeliveryCoordinator coordinatorOver(SegmentStore store) {

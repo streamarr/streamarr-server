@@ -94,7 +94,9 @@ class SubtitleSegmentsTest {
 
   @BeforeEach
   void setUp() {
-    documents = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    documents =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
     segments = new SubtitleSegments(documents, PROPERTIES);
   }
 
@@ -452,7 +454,7 @@ class SubtitleSegmentsTest {
   private static final class UnreadableDocuments extends SubtitleDocumentStore {
 
     private UnreadableDocuments(Path storagePath) {
-      super(new SubtitleProperties(storagePath.toString()));
+      super(new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
     }
 
     @Override

@@ -113,7 +113,9 @@ class TextSubtitleRenditionsTest {
 
   @BeforeEach
   void setUp() {
-    documents = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    documents =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
     streaming =
         streaming(
             new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents)));

@@ -17,6 +17,7 @@ import com.streamarr.server.properties.SubtitleProperties;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -60,7 +61,9 @@ class SubtitleExtractionReaderTest {
 
   @BeforeEach
   void setUp() {
-    store = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    store =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
     reader = new SubtitleExtractionReader(repository, store);
     repository.storeProbeOutcome(mediaFileId, SNAPSHOT);
   }

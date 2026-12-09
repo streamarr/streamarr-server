@@ -523,7 +523,8 @@ class RemoteSubtitleExtractorTest {
 
   private static SubtitleDocumentStore documentsBeside(Path sourceRoot) {
     return new SubtitleDocumentStore(
-        new SubtitleProperties(sourceRoot.resolveSibling("subtitles").toString()));
+        new SubtitleProperties(
+            sourceRoot.resolveSibling("subtitles").toString(), Duration.ofHours(1)));
   }
 
   private Path sourceRoot() throws IOException {

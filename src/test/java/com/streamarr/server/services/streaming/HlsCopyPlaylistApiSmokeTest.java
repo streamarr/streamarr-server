@@ -237,7 +237,8 @@ class HlsCopyPlaylistApiSmokeTest {
                     new SubtitleSegments(
                         new SubtitleDocumentStore(
                             new SubtitleProperties(
-                                temporaryDirectory.resolve("subtitles").toString())),
+                                temporaryDirectory.resolve("subtitles").toString(),
+                                Duration.ofHours(1))),
                         properties)))
             .build();
   }

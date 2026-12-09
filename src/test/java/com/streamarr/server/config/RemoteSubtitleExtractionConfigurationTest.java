@@ -16,6 +16,7 @@ import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
+import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,8 @@ class RemoteSubtitleExtractionConfigurationTest {
               SubtitleDocumentStore.class,
               () ->
                   new SubtitleDocumentStore(
-                      new SubtitleProperties(sourceRoot.resolveSibling("subtitles").toString())))
+                      new SubtitleProperties(
+                          sourceRoot.resolveSibling("subtitles").toString(), Duration.ofHours(1))))
           .withBean(MeterRegistry.class, SimpleMeterRegistry::new);
 
   @Test

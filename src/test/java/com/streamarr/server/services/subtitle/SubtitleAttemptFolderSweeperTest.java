@@ -67,7 +67,7 @@ class SubtitleAttemptFolderSweeperTest {
 
   @BeforeEach
   void setUp() {
-    store = new SubtitleDocumentStore(new SubtitleProperties(root.toString()));
+    store = new SubtitleDocumentStore(new SubtitleProperties(root.toString(), Duration.ofHours(1)));
   }
 
   @Test
@@ -331,7 +331,8 @@ class SubtitleAttemptFolderSweeperTest {
       "Should neither fail, count a failure nor create the storage path when it does not exist yet")
   void shouldNeitherFailNorCountAFailureNorCreateTheStoragePathWhenItDoesNotExistYet() {
     var missing = root.resolve("missing");
-    store = new SubtitleDocumentStore(new SubtitleProperties(missing.toString()));
+    store =
+        new SubtitleDocumentStore(new SubtitleProperties(missing.toString(), Duration.ofHours(1)));
 
     assertThatNoException().isThrownBy(newSweeper()::sweep);
 

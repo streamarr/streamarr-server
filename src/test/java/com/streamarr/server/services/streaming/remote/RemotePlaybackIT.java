@@ -723,7 +723,8 @@ class RemotePlaybackIT {
             directPlayMetrics,
             new SubtitleSegments(
                 new SubtitleDocumentStore(
-                    new SubtitleProperties(tempDir.resolve("subtitles").toString())),
+                    new SubtitleProperties(
+                        tempDir.resolve("subtitles").toString(), Duration.ofHours(1))),
                 properties));
     return new PlaybackRig(controller, session);
   }

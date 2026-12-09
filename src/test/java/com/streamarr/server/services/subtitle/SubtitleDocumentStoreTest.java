@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,7 +44,9 @@ class SubtitleDocumentStoreTest {
 
   @BeforeEach
   void setUp() {
-    store = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    store =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
   }
 
   @ParameterizedTest
@@ -136,7 +139,8 @@ class SubtitleDocumentStoreTest {
   void shouldCreateTheStoragePathWhenItDoesNotExistYet() throws IOException {
     var missingPath = storagePath.resolve("not-yet").resolve("subtitles");
     var storeInMissingPath =
-        new SubtitleDocumentStore(new SubtitleProperties(missingPath.toString()));
+        new SubtitleDocumentStore(
+            new SubtitleProperties(missingPath.toString(), Duration.ofHours(1)));
     var file = new SubtitleAttemptFile.Font(9);
 
     try (var output = storeInMissingPath.create(attempt, file)) {

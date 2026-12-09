@@ -22,6 +22,7 @@ import com.streamarr.server.services.probe.PersistedProbeReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,7 +51,9 @@ class SubtitleExtractionRequesterTest {
 
   @BeforeEach
   void setUp() {
-    store = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    store =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)));
     requester =
         SubtitleExtractionRequester.builder()
             .inputs(inputs)

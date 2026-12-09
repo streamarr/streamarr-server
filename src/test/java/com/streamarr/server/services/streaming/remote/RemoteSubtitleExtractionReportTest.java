@@ -1166,7 +1166,7 @@ class RemoteSubtitleExtractionReportTest {
   }
 
   private SubtitleProperties subtitleProperties() {
-    return new SubtitleProperties(tempDir.resolve("subtitles").toString());
+    return new SubtitleProperties(tempDir.resolve("subtitles").toString(), Duration.ofHours(1));
   }
 
   private record ReportCalls(WorkerSubtitleReportCall open, WorkerSubtitleReportCall refused) {}
