@@ -298,7 +298,8 @@ public class PlaybackSessionService implements AutoCloseable {
                 switch (failures.getFirst()) {
                   case ReplacementFailure.PlaybackSessionClosed() ->
                       new AudioTrackSwitchRejection.PlaybackSessionClosed();
-                  case ReplacementFailure.StreamSessionFailed() ->
+                  case ReplacementFailure.StreamSessionFailed(),
+                      ReplacementFailure.TrackNotServed() ->
                       new AudioTrackSwitchRejection.StreamSessionFailed();
                   case ReplacementFailure.StreamSessionRefused(var rejection) ->
                       new AudioTrackSwitchRejection.StreamSessionRefused(rejection);
@@ -331,6 +332,8 @@ public class PlaybackSessionService implements AutoCloseable {
                       new SubtitleTrackSwitchRejection.PlaybackSessionClosed();
                   case ReplacementFailure.StreamSessionFailed() ->
                       new SubtitleTrackSwitchRejection.StreamSessionFailed();
+                  case ReplacementFailure.TrackNotServed() ->
+                      new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted();
                   case ReplacementFailure.StreamSessionRefused(var rejection) ->
                       new SubtitleTrackSwitchRejection.StreamSessionRefused(rejection);
                 }));
@@ -394,6 +397,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
     record StreamSessionRefused(CreateStreamSessionRejection rejection)
         implements ReplacementFailure {}
+
+    record TrackNotServed() implements ReplacementFailure {}
   }
 
   /** What a switch request does to the playback session, decided under its lock. */
@@ -515,7 +520,9 @@ public class PlaybackSessionService implements AutoCloseable {
   // worker failure or second switch can fall between them.
   private Optional<PendingReplacement> endReplacement(
       PlaybackSession playback, StreamSession session) {
-    var ended = takeReplacement(playback, session.getSessionId());
+    var ended =
+        takeReplacement(playback, session.getSessionId())
+            .map(taken -> failedUnlessItServesItsTrack(taken, session));
     if (ended.isEmpty()) {
       return ended;
     }
@@ -534,6 +541,25 @@ public class PlaybackSessionService implements AutoCloseable {
     streamOwners.remove(ended.get().replacedId(), playback);
     adopt(playback, session, choiceWhenEncodingFor(playback, track));
     return ended;
+  }
+
+  // The stored extraction can change after its tracks were listed, so a replacement may lack the
+  // subtitle track that the viewer named. It then fails, and the replaced stream session goes on.
+  private static PendingReplacement failedUnlessItServesItsTrack(
+      PendingReplacement ended, StreamSession replacement) {
+    if (ended.failure().isPresent() || serves(replacement, ended.track())) {
+      return ended;
+    }
+
+    return ended.failedWith(new ReplacementFailure.TrackNotServed());
+  }
+
+  private static boolean serves(StreamSession replacement, ChosenTrack track) {
+    return switch (track) {
+      case ChosenTrack.Audio _ -> true;
+      case ChosenTrack.Subtitle(var number, var _) ->
+          number.isEmpty() || replacement.findSubtitleRendition(number.getAsInt()).isPresent();
+    };
   }
 
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {

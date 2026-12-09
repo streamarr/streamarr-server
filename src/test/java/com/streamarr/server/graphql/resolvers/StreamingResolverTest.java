@@ -1355,6 +1355,7 @@ class StreamingResolverTest {
   void shouldReplaceTheStreamSessionAtTheViewersPositionWhenTheViewerSwitchesSubtitleTracks() {
     var created = startPlaybackBeforeItsExtractionIsStored();
     storeExtractionOf(subtitleTrack(0, "English"), subtitleTrack(1, "French"));
+    STUB_SERVICE.setNextResult(servingTheStoredExtraction(buildSession(UUID.randomUUID())));
 
     var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 1, positionSeconds: 95.5");
 
@@ -1396,7 +1397,8 @@ class StreamingResolverTest {
     var created = startPlaybackBeforeItsExtractionIsStored();
     storeExtractionOf(subtitleTrack(0, "English"));
     STUB_SERVICE.setNextResult(
-        buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
+        servingTheStoredExtraction(
+            buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264"))));
 
     var switched = switchSubtitleTrack(created, "subtitleTrackNumber: 0, positionSeconds: 12");
 
@@ -1529,6 +1531,11 @@ class StreamingResolverTest {
     return new CreatedPlayback(
         created.read(CREATED_PLAYBACK + ".id", String.class),
         created.read(CREATED_STREAM_SESSION + ".id", String.class));
+  }
+
+  // The stream session that a switch starts serves the extraction that is stored when it starts.
+  private static StreamSession servingTheStoredExtraction(StreamSession session) {
+    return sessionBuilderLike(session).subtitles(storedExtraction).build();
   }
 
   private static void storeExtractionOf(SubtitleRendition.SubtitleRenditionBuilder... textTracks) {
