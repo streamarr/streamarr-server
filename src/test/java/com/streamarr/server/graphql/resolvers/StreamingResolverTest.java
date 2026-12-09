@@ -140,6 +140,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class StreamingResolverTest {
 
   private static final String CREATED_PLAYBACK = "data.createPlaybackSession.playbackSession";
+  private static final String STARTING_SUBTITLE_RENDITION =
+      CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
 
   // One H.264 entry and one stereo AAC entry, both for HLS, as a client declares them.
   private static final String CAPABILITIES =
@@ -920,31 +922,46 @@ class StreamingResolverTest {
             .startingSubtitleRendition(Optional.of(french))
             .build());
 
-    var created =
-        dgsQueryExecutor.executeAndGetDocumentContext(
-            """
-            mutation {
-              createPlaybackSession(
-                input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
-              ) {
-                playbackSession {
-                  currentFormatAttempt {
-                    ... on ReadyPlaybackFormatAttempt {
-                      streamSession {
-                        ... on HlsStreamSession { startingSubtitleRendition { name language } }
-                      }
-                    }
+    var created = startPlaybackReadingStartingSubtitleRendition();
+
+    assertThat(created.read(STARTING_SUBTITLE_RENDITION + ".name", String.class))
+        .isEqualTo("French SDH");
+    assertThat(created.read(STARTING_SUBTITLE_RENDITION + ".language", String.class))
+        .isEqualTo("fr");
+  }
+
+  @Test
+  @DisplayName(
+      "Should give no starting subtitle rendition when an HLS stream session starts without a full"
+          + " subtitle")
+  void shouldGiveNoStartingSubtitleRenditionWhenAnHlsSessionStartsWithoutAFullSubtitle() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+
+    var created = startPlaybackReadingStartingSubtitleRendition();
+
+    assertThat(created.read(STARTING_SUBTITLE_RENDITION, Object.class)).isNull();
+  }
+
+  private DocumentContext startPlaybackReadingStartingSubtitleRendition() {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+          ) {
+            playbackSession {
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt {
+                  streamSession {
+                    ... on HlsStreamSession { startingSubtitleRendition { name language } }
                   }
                 }
               }
             }
-            """
-                .formatted(UUID.randomUUID(), CAPABILITIES));
-
-    var starting =
-        CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
-    assertThat(created.read(starting + ".name", String.class)).isEqualTo("French SDH");
-    assertThat(created.read(starting + ".language", String.class)).isEqualTo("fr");
+          }
+        }
+        """
+            .formatted(UUID.randomUUID(), CAPABILITIES));
   }
 
   private DocumentContext startPlaybackReadingChoices(VideoQuality quality) {

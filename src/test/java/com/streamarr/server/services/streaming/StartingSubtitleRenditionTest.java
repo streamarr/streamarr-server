@@ -218,6 +218,39 @@ class StartingSubtitleRenditionTest {
 
   @Test
   @DisplayName(
+      "Should start the track in the regional variant when the file also holds one in the base"
+          + " language")
+  void shouldStartTheTrackInTheRegionalVariantWhenTheFileAlsoHoldsOneInTheBaseLanguage() {
+    var brazilian = rendition(1, "Portuguese (Brazil)").languageTag(Optional.of("pt-BR")).build();
+
+    var session =
+        sessionOf(
+            always(Language.PT_BR),
+            Stream.of(rendition(0, "Portuguese").languageTag(Optional.of("pt")).build(), brazilian),
+            originalQualityOptions());
+
+    assertThat(session.getStartingSubtitleRendition()).contains(brazilian);
+  }
+
+  @Test
+  @DisplayName(
+      "Should direct-play without a subtitle when no subtitle language applies and the track that"
+          + " the file flags default has no language")
+  void shouldDirectPlayWithoutASubtitleWhenNoLanguageAppliesAndTheDefaultTrackHasNoLanguage() {
+    var session =
+        sessionOf(
+            always(Language.IT),
+            Stream.of(
+                rendition(0, "Unknown").isDefault(true).build(),
+                englishRendition().trackNumber(1).build()),
+            originalQualityOptions());
+
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    assertThat(session.getStartingSubtitleRendition()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
       "Should direct-play without a subtitle when the only track in the language is forced")
   void shouldDirectPlayWithoutASubtitleWhenTheOnlyTrackInTheLanguageIsForced() {
     var session =
