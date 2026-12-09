@@ -1316,6 +1316,81 @@
         ]
       }
     },
+    "/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8": {
+      "get": {
+        "operationId": "getAudioRenditionPlaylist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "streamIndex",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Playback token bound to this stream session",
+            "in": "query",
+            "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid segment path"
+          },
+          "404": {
+            "description": "Stream resource not found"
+          },
+          "503": {
+            "description": "Authorization unavailable"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            },
+            "description": "Refusal: route on `code`, `message` is displayable"
+          }
+        },
+        "security": [
+          {
+            "playbackQuery": [
+              "SCOPE_PLAYBACK"
+            ]
+          }
+        ],
+        "tags": [
+          "stream-controller"
+        ]
+      }
+    },
     "/api/stream/{sessionId}/audio/{streamIndex}/{segmentName}": {
       "get": {
         "operationId": "getAudioRenditionSegment",

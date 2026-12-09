@@ -11,6 +11,7 @@ import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.RenditionCharacteristic;
 import com.streamarr.server.domain.streaming.RenditionLanguage;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoEncodeDecision;
@@ -64,7 +65,7 @@ public class HlsPlaylistService {
 
     appendStart(sb, session);
     if (hasAudio) {
-      appendAudioRendition(sb, session);
+      appendAudioRenditions(sb, session, token);
     }
     appendSubtitleRenditions(sb, session.getSubtitles().renditions(), token);
 
@@ -247,7 +248,19 @@ public class HlsPlaylistService {
         .allMatch(variant -> isKeyframeVerified(session, variant.label()));
   }
 
-  private void appendAudioRendition(StringBuilder sb, StreamSession session) {
+  // One audio group per stream session (ADR 0043): a rendition tag per delivered track, or the
+  // default track's single tag without a URI when the variants multiplex the audio.
+  private void appendAudioRenditions(StringBuilder sb, StreamSession session, String token) {
+    var decision = session.getTranscodeDecision();
+    switch (decision.audioDelivery()) {
+      case SessionAudioDelivery.Multiplexed _ -> appendMultiplexedAudioRendition(sb, session);
+      case SessionAudioDelivery.Renditions renditions ->
+          AudioRenditionTags.of(session, renditions)
+              .forEach(tag -> appendAudioRenditionTag(sb, tag, token));
+    }
+  }
+
+  private static void appendMultiplexedAudioRendition(StringBuilder sb, StreamSession session) {
     var channels = session.getTranscodeDecision().defaultTrackAudio().channels();
     sb.append("#EXT-X-MEDIA:");
     sb.append("TYPE=AUDIO");
@@ -268,6 +281,27 @@ public class HlsPlaylistService {
 
   private static void appendLanguage(StringBuilder sb, Optional<String> languageTag) {
     languageTag.ifPresent(tag -> sb.append(",LANGUAGE=\"").append(tag).append("\""));
+  }
+
+  private static void appendAudioRenditionTag(
+      StringBuilder sb, AudioRenditionTag tag, String token) {
+    sb.append("#EXT-X-MEDIA:");
+    sb.append("TYPE=AUDIO");
+    sb.append(",GROUP-ID=\"").append(AUDIO_GROUP_ID).append("\"");
+    sb.append(",NAME=\"").append(tag.name()).append("\"");
+    appendLanguage(sb, tag.languageTag());
+    if (tag.defaultTrack()) {
+      sb.append(",DEFAULT=YES");
+    }
+    sb.append(",AUTOSELECT=").append(tag.autoSelect() ? "YES" : "NO");
+    appendCharacteristics(sb, tag.characteristics());
+    sb.append(",CHANNELS=\"").append(tag.channels()).append("\"");
+    sb.append(",URI=\"audio/")
+        .append(tag.streamIndex())
+        .append("/stream.m3u8?t=")
+        .append(token)
+        .append("\"");
+    sb.append("\n");
   }
 
   private static void appendSubtitleRenditions(
@@ -467,16 +501,41 @@ public class HlsPlaylistService {
    * position and duration match real media time.
    */
   public String generateMediaPlaylist(StreamSession session, String variantLabel, String token) {
-    var timeline = MediaSegmentTimelines.of(session, properties);
-    var extinfDurations = ExtinfDurations.of(timeline);
-
     var sb = new StringBuilder();
     sb.append(HEADER_TAG);
-    sb.append("#EXT-X-VERSION:").append(PLAYLIST_VERSION).append("\n");
+    appendPlaylistVersion(sb);
     if (isKeyframeVerified(session, variantLabel)
         && !isEveryVideoVariantKeyframeVerified(session)) {
       sb.append(INDEPENDENT_SEGMENTS_TAG);
     }
+
+    appendMediaPlaylistBody(sb, session, token);
+
+    return sb.toString();
+  }
+
+  /**
+   * The media playlist of one audio rendition: the stream session's segment list behind the
+   * rendition's initialization segment (ADR 0043).
+   */
+  public String generateAudioRenditionPlaylist(StreamSession session, String token) {
+    var sb = new StringBuilder();
+    sb.append(HEADER_TAG);
+    appendPlaylistVersion(sb);
+    appendMediaPlaylistBody(sb, session, token);
+
+    return sb.toString();
+  }
+
+  private static void appendPlaylistVersion(StringBuilder sb) {
+    sb.append("#EXT-X-VERSION:").append(PLAYLIST_VERSION).append("\n");
+  }
+
+  // The target duration, the media sequence, the playlist type, the initialization segment and
+  // the media segments that the video and audio rendition media playlists share.
+  private void appendMediaPlaylistBody(StringBuilder sb, StreamSession session, String token) {
+    var timeline = MediaSegmentTimelines.of(session, properties);
+    var extinfDurations = ExtinfDurations.of(timeline);
 
     sb.append("#EXT-X-TARGETDURATION:")
         .append(ExtinfDurations.targetDurationSeconds(timeline, extinfDurations))
@@ -492,7 +551,5 @@ public class HlsPlaylistService {
     appendExtinfSegments(sb, extinfDurations, token, SegmentNames::mediaSegmentName);
 
     sb.append("#EXT-X-ENDLIST\n");
-
-    return sb.toString();
   }
 }
