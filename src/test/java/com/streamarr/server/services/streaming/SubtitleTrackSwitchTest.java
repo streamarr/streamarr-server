@@ -24,6 +24,7 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -75,8 +76,12 @@ class SubtitleTrackSwitchTest {
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private Executor laterFormatAttempts = Runnable::run;
+  private Optional<Runnable> onceTheLastStreamSessionIsReady = Optional.empty();
   private final PlaybackSessionService playback =
-      playbackServiceBuilder(streams).executor(start -> laterFormatAttempts.execute(start)).build();
+      playbackServiceBuilder(streams)
+          .eventPublisher(this::afterThePlaybackSessionChanges)
+          .executor(start -> laterFormatAttempts.execute(start))
+          .build();
   private final SubtitleTrackSwitcher switcher =
       new SubtitleTrackSwitcher(playback, new ReplacementSubtitleTracks((_, _) -> readStored()));
   private UnaryOperator<StreamSession.StreamSessionBuilder> nextShape = session -> session;
@@ -756,6 +761,36 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
   }
 
+  // The viewer turns subtitles off once the new stream session is current, before the switch finds
+  // that it lacks the chosen track.
+  @Test
+  @DisplayName(
+      "Should keep subtitles off when the viewer turns them off as the replacement of an encoding"
+          + " stream session that lacks the chosen track becomes current")
+  void shouldKeepSubtitlesOffWhenTurnedOffAsAnEncodesReplacementWithoutTheTrackBecomesCurrent() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(
+            () ->
+                accepted(
+                    switcher.switchSubtitleTrack(
+                        switchCommand(encoding)
+                            .streamSessionId(creations.getLast().streamSessionId())
+                            .subtitleTrackPosition(OptionalInt.empty())
+                            .build())));
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(current(encoding)), "default"));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations).hasSize(4);
+    assertThat(creations.getLast().subtitleTrackChoice()).isEqualTo(new SubtitleTrackChoice.Off());
+  }
+
   // The encode ended to make room, so nothing plays once its replacement is refused. A stream
   // session on the earlier subtitle choice starts in its place.
   @Test
@@ -1108,6 +1143,31 @@ class SubtitleTrackSwitchTest {
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
         .build();
+  }
+
+  private void afterThePlaybackSessionChanges(Object event) {
+    if (onceTheLastStreamSessionIsReady.isEmpty()
+        || !(event instanceof PlaybackSessionChangedEvent(var playbackSessionId))
+        || !lastCreationIsReady(playbackSessionId)) {
+      return;
+    }
+
+    var hook = onceTheLastStreamSessionIsReady.get();
+    onceTheLastStreamSessionIsReady = Optional.empty();
+    hook.run();
+  }
+
+  private boolean lastCreationIsReady(UUID playbackSessionId) {
+    var lastCreation = creations.getLast().streamSessionId();
+    return playback
+        .access(
+            PlaybackSessionRequest.builder()
+                .playbackSessionId(playbackSessionId)
+                .identity(command.identity())
+                .build())
+        .filter(snapshot -> snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready)
+        .filter(snapshot -> streamIdOf(snapshot).equals(lastCreation))
+        .isPresent();
   }
 
   private SwitchPlaybackSubtitleTrackCommand namingTheLastCreation(

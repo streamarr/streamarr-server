@@ -476,7 +476,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // The stored extraction can change after its tracks were listed, so the new stream session may
   // lack the track that the viewer named. The encode has ended, so that stream session plays on,
-  // and later format attempts keep the earlier subtitle choice.
+  // and later format attempts keep the earlier subtitle choice unless the viewer chose since.
   private boolean returnsToTheEarlierChoiceWithoutTheTrack(
       PlaybackSession playback, SubtitleTrackSwitch.StartsAfter switched) {
     var replacementId = switched.replacement().next().map(ReservedFormatAttempt::streamId);
@@ -487,7 +487,11 @@ public class PlaybackSessionService implements AutoCloseable {
       return false;
     }
 
-    playback.subtitleTrackChoice = switched.earlierChoice();
+    var chosen = new SubtitleTrackChoice.AtPosition(switched.track().trackPosition());
+    if (playback.subtitleTrackChoice.equals(chosen)) {
+      playback.subtitleTrackChoice = switched.earlierChoice();
+    }
+
     return true;
   }
 
