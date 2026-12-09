@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.support.ActiveSubscriptions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +76,36 @@ class KeyedSubscriptionBroadcasterTest {
     broadcaster.register("profile-b").subscribe(new RecordingSubscriber<String>(Long.MAX_VALUE));
 
     assertThat(activeRegistrations()).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver nothing to a registration without a key when a key's value is broadcast")
+  void shouldDeliverNothingToRegistrationWithoutKeyWhenKeysValueIsBroadcast() throws Exception {
+    var withoutKey = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    var keyed = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.registerWithoutKey().subscribe(withoutKey);
+    broadcaster.register("profile-a").subscribe(keyed);
+
+    broadcaster.broadcast("profile-a", "change-for-a");
+    awaitScheduledDeliveries();
+
+    assertThat(keyed.take()).isEqualTo("change-for-a");
+    assertThat(withoutKey.deliveryThreads()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should count a registration without a key on the field gauge until it cancels")
+  void shouldCountRegistrationWithoutKeyOnFieldGaugeUntilItCancels() {
+    var withoutKey = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.register("profile-a").subscribe(new RecordingSubscriber<String>(Long.MAX_VALUE));
+    broadcaster.registerWithoutKey().subscribe(withoutKey);
+    var countedWhileOpen = activeRegistrations();
+
+    withoutKey.cancel();
+
+    assertThat(countedWhileOpen).isEqualTo(2);
+    assertThat(activeRegistrations()).isEqualTo(1);
   }
 
   @Test
@@ -281,5 +312,12 @@ class KeyedSubscriptionBroadcasterTest {
 
   private double activeRegistrations() {
     return new ActiveSubscriptions(meterRegistry).count(FIELD);
+  }
+
+  // The delivery scheduler has one thread, so a task that ran proves every earlier delivery ran.
+  private void awaitScheduledDeliveries() throws InterruptedException {
+    var ran = new CountDownLatch(1);
+    deliveryScheduler.schedule(ran::countDown);
+    assertThat(ran.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
   }
 }
