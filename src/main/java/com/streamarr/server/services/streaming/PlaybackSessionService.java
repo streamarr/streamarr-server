@@ -658,9 +658,9 @@ public class PlaybackSessionService implements AutoCloseable {
     return true;
   }
 
-  // A format failure of the replaced stream session during a replacement waits for it: the
-  // replacement's stream session already starts, and a second one could take the place that it
-  // needs. The failure recovers only when the replacement does not complete.
+  // A format failure of the replaced stream session during a replacement waits for it, because
+  // the replacement's stream session already starts. A replacement of direct play leaves the
+  // failed output and completes. Any other repeats that output, so the failure fails it too.
   private boolean deferToReplacement(
       PlaybackSession playback,
       UUID failedId,
@@ -670,7 +670,12 @@ public class PlaybackSessionService implements AutoCloseable {
       return false;
     }
 
-    playback.replacement = Optional.of(pending.get().holdingBack(recovery));
+    var held = pending.get().holdingBack(recovery);
+    if (!playsTheSourceDirectly(playback)) {
+      held = held.failedWith(new ReplacementFailure.StreamSessionFailed());
+    }
+
+    playback.replacement = Optional.of(held);
     return true;
   }
 
