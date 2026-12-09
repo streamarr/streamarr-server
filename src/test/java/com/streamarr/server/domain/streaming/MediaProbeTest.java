@@ -165,6 +165,22 @@ class MediaProbeTest {
     assertThat(probe.subtitleTrackAt(position)).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should name the burned-in subtitle of an image track and none of a text track when a"
+          + " position names either")
+  void shouldNameTheBurnedInSubtitleOfAnImageTrackAndNoneOfATextTrackWhenAPositionNamesEither() {
+    var probe =
+        probe(
+            subtitle("subrip", "eng").index(2).build(),
+            subtitle("hdmv_pgs_subtitle", "eng").index(4).build());
+
+    assertThat(probe.burnedInSubtitleAt(1))
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
+    assertThat(probe.burnedInSubtitleAt(0)).isEmpty();
+    assertThat(probe.burnedInSubtitleAt(2)).isEmpty();
+  }
+
   // The session plays the first audio stream that the probe lists, and every audio decision reads
   // the probe's audio facts.
   @Test

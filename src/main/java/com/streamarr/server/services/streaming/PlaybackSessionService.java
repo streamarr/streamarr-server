@@ -350,9 +350,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Replaces the named stream session with one that serves the stored subtitle extraction (ADR
-   * 0097) from the viewer's position, which the switcher has checked, spending no format attempt
-   * (ADR 0043). The replaced one plays until then, unless it encodes: then it ends first.
+   * Replaces the stream session with one for the chosen track, starting at the viewer's position
+   * and spending no format attempt (ADR 0043). With subtitles off, a stream session that draws no
+   * image track plays on.
    */
   Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
@@ -364,33 +364,6 @@ public class PlaybackSessionService implements AutoCloseable {
     var playback = accessible.get();
     var trackSwitch = locked(playback, () -> reserveSubtitleTrackSwitch(playback, command));
     return subtitleTrackSwitchOutcome(startTrackSwitch(playback, trackSwitch));
-  }
-
-  /**
-   * Starts every later format attempt on no subtitle track and keeps the stream session, whose
-   * renditions the client hides. A stream session that is not current and ready, or a replacement
-   * that still starts, leaves the choice as it is.
-   */
-  Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> turnSubtitlesOff(
-      @NonNull SwitchPlaybackSubtitleTrackCommand command) {
-    var accessible = accessibleSession(command.playbackSessionId(), command.identity());
-    if (accessible.isEmpty()) {
-      return Outcome.rejected(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
-    }
-
-    var playback = accessible.get();
-    locked(
-        playback,
-        () -> {
-          if (playback.replacement.isEmpty()
-              && isCurrentAttempt(playback, command.streamSessionId())
-              && playback.current instanceof PlaybackFormatAttempt.Ready) {
-            playback.subtitleTrackChoice = new SubtitleTrackChoice.Off();
-          }
-
-          return true;
-        });
-    return subtitleTrackSwitchOutcome(currentSnapshot(playback));
   }
 
   private static Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection>
@@ -474,10 +447,22 @@ public class PlaybackSessionService implements AutoCloseable {
       return new TrackSwitch.Unchanged();
     }
 
-    return reserveTrackSwitch(
-        playback,
-        session,
-        new ChosenTrack.Subtitle(command.subtitleTrackPosition().getAsInt(), command.position()));
+    var track = new ChosenTrack.Subtitle(choiceOf(command), command.position());
+    if (track.choice() instanceof SubtitleTrackChoice.Off
+        && session.getBurnedInSubtitle().isEmpty()) {
+      playback.subtitleTrackChoice = track.choice();
+      return new TrackSwitch.Unchanged();
+    }
+
+    return reserveTrackSwitch(playback, session, track);
+  }
+
+  private static SubtitleTrackChoice choiceOf(SwitchPlaybackSubtitleTrackCommand command) {
+    if (command.subtitleTrackPosition().isEmpty()) {
+      return new SubtitleTrackChoice.Off();
+    }
+
+    return new SubtitleTrackChoice.AtPosition(command.subtitleTrackPosition().getAsInt());
   }
 
   // An encode holds a transcode slot that its replacement, an encode too, needs. A worker with one
@@ -681,10 +666,10 @@ public class PlaybackSessionService implements AutoCloseable {
     record Audio(int trackPosition, Duration position) implements ChosenTrack {}
 
     /**
-     * The subtitle track at {@code trackPosition}, counting from 0 among every subtitle track of
-     * the file. The replacement starts at the viewer's {@code position}.
+     * The subtitle track that {@code choice} names, or none when it is Off. The replacement starts
+     * at the viewer's {@code position}.
      */
-    record Subtitle(int trackPosition, Duration position) implements ChosenTrack {}
+    record Subtitle(SubtitleTrackChoice choice, Duration position) implements ChosenTrack {}
   }
 
   // A track switch whose new stream session has not stored its first media segment. The switch
@@ -832,10 +817,8 @@ public class PlaybackSessionService implements AutoCloseable {
               .audioTrackPosition(OptionalInt.of(trackPosition))
               .startPosition(Optional.of(position))
               .fixedMediaEnd(Optional.empty());
-      case ChosenTrack.Subtitle(var trackPosition, var position) ->
-          command
-              .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(trackPosition))
-              .startPosition(Optional.of(position));
+      case ChosenTrack.Subtitle(var choice, var position) ->
+          command.subtitleTrackChoice(choice).startPosition(Optional.of(position));
     };
   }
 
@@ -932,10 +915,9 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private static boolean serves(StreamSession replacement, ChosenTrack track) {
     return switch (track) {
-      case ChosenTrack.Audio _ -> true;
-      case ChosenTrack.Subtitle(var trackPosition, var _) ->
-          replacement.getSubtitles().renditions().stream()
-              .anyMatch(rendition -> rendition.position() == trackPosition);
+      case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _) ->
+          playsTrackAt(replacement, trackPosition);
+      case ChosenTrack.Audio _, ChosenTrack.Subtitle _ -> true;
     };
   }
 
@@ -943,9 +925,19 @@ public class PlaybackSessionService implements AutoCloseable {
     return switch (track) {
       case ChosenTrack.Audio(var trackPosition, var _) ->
           playback.audioTrackPosition.equals(OptionalInt.of(trackPosition));
-      case ChosenTrack.Subtitle(var trackPosition, var _) ->
-          playback.subtitleTrackChoice.equals(new SubtitleTrackChoice.AtPosition(trackPosition));
+      case ChosenTrack.Subtitle(var choice, var _) -> playback.subtitleTrackChoice.equals(choice);
     };
+  }
+
+  // An image track plays drawn into the video, and a text track as a rendition.
+  private static boolean playsTrackAt(StreamSession replacement, int trackPosition) {
+    var imageTrack = replacement.getMediaProbe().burnedInSubtitleAt(trackPosition);
+    if (imageTrack.isPresent()) {
+      return imageTrack.equals(replacement.getBurnedInSubtitle());
+    }
+
+    return replacement.getSubtitles().renditions().stream()
+        .anyMatch(rendition -> rendition.position() == trackPosition);
   }
 
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {
@@ -955,8 +947,8 @@ public class PlaybackSessionService implements AutoCloseable {
         playback.fixedMediaEnd = Optional.empty();
         startLaterFormatAttemptsAt(playback, position);
       }
-      case ChosenTrack.Subtitle(var trackPosition, var position) -> {
-        playback.subtitleTrackChoice = new SubtitleTrackChoice.AtPosition(trackPosition);
+      case ChosenTrack.Subtitle(var choice, var position) -> {
+        playback.subtitleTrackChoice = choice;
         startLaterFormatAttemptsAt(playback, position);
       }
     }
@@ -968,17 +960,23 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.readyAttempts.clear();
   }
 
-  // Why the replaced stream session could not play the track itself. Only a direct-play session
-  // names a reason; an HLS stream session gives none of its own.
+  // Why the replaced stream session could not play the track itself, which only direct play
+  // names. Direct play draws no text track; an encode names an image track's reason itself.
   private static Optional<DecisionReason> causeOf(PlaybackSession playback, ChosenTrack track) {
     return switch (track) {
       case ChosenTrack.Audio _ ->
           Optional.of(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE)
               .filter(_ -> playsTheSourceDirectly(playback));
-      case ChosenTrack.Subtitle _ ->
-          Optional.of(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN)
-              .filter(_ -> playsTheSourceDirectly(playback));
+      case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _)
+          when playsTheSourceDirectly(playback) && isTextTrackAt(playback, trackPosition) ->
+          Optional.of(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN);
+      case ChosenTrack.Subtitle _ -> Optional.empty();
     };
+  }
+
+  private static boolean isTextTrackAt(PlaybackSession playback, int trackPosition) {
+    return playback.current instanceof PlaybackFormatAttempt.Ready(var session)
+        && session.getMediaProbe().burnedInSubtitleAt(trackPosition).isEmpty();
   }
 
   private static boolean playsTheSourceDirectly(PlaybackSession playback) {

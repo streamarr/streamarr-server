@@ -1,33 +1,75 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayableFileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.fileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.libx264;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.subtitleTrack;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.streamarr.server.domain.language.Language;
+import com.streamarr.server.domain.language.LanguagePreference;
+import com.streamarr.server.domain.language.SubtitlePreferenceMode;
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
+import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
+import com.streamarr.server.domain.streaming.PlannedVideoOutput;
+import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+/**
+ * ADR 0097: the viewer's switch to an image subtitle track replaces the stream session with one
+ * that burns the track into the video, and a switch away from it replaces it with one that burns in
+ * nothing.
+ */
 @Tag("UnitTest")
 @DisplayName("Image Subtitle Track Switch Tests")
 class ImageSubtitleTrackSwitchTest {
 
-  private final AudioSessionRig rig = new AudioSessionRig();
+  private static final Duration VIEWER_POSITION = Duration.ofSeconds(90);
+  private static final BurnedInSubtitle PGS_AT_INDEX_2 =
+      new BurnedInSubtitle(2, ImageSubtitleFormat.PGS);
+  private static final SubtitleTrackSwitchRejection REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT =
+      new SubtitleTrackSwitchRejection.StreamSessionRefused(
+          new CreateStreamSessionRejection.NoEligibleVideoFormat());
+  private static final SubtitleRendition ENGLISH_AT_POSITION_0 =
+      SubtitleRendition.builder()
+          .trackNumber(0)
+          .position(0)
+          .name(new RenditionName("English", Set.of()))
+          .languageTag(Optional.of("en"))
+          .build();
+
+  private StreamSessionSubtitles stored = StreamSessionSubtitles.none();
+  private LanguagePreference preference = noLanguagePreferenceBuilder().build();
+  private final AudioSessionRig rig = new AudioSessionRig((_, _) -> preference, (_, _) -> stored);
   private final AuthenticatedIdentity viewer =
       identityFor(defaultPlaybackAuthorityBuilder().build());
   private final PlaybackSessionService playback =
@@ -39,6 +81,9 @@ class ImageSubtitleTrackSwitchTest {
           .maximumFormatAttempts(2)
           .clock(new MutableClock())
           .build();
+  private final SubtitleTrackSwitcher switcher =
+      new SubtitleTrackSwitcher(
+          playback, new ReplacementSubtitleTracks((_, _) -> stored, rig.mediaFiles()));
 
   @BeforeEach
   void setUp() {
@@ -64,6 +109,234 @@ class ImageSubtitleTrackSwitchTest {
             tuple(2, "English 2", ImageSubtitleFormat.VOBSUB));
   }
 
+  @Test
+  @DisplayName(
+      "Should replace the copy with an encode that burns in the track at the viewer's position"
+          + " when the viewer switches to an image track")
+  void shouldReplaceTheCopyWithAnEncodeThatBurnsInTheTrackWhenTheViewerSwitchesToAnImageTrack() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var replacement = readySession(switched);
+    assertThat(readySession(copy).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+    assertThat(replacement.getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.Encode.class);
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_2);
+    assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
+  }
+
+  @Test
+  @DisplayName("Should burn in the listed track when the viewer switches to the track's position")
+  void shouldBurnInTheListedTrackWhenTheViewerSwitchesToTheTracksPosition() {
+    var copy =
+        start(
+            fileWith(
+                subtitleTrack("subrip"),
+                subtitleTrack("hdmv_pgs_subtitle"),
+                subtitleTrack("dvd_subtitle")));
+    var vobSub = copy.imageSubtitleTracks().getLast();
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(copy, vobSub.position())));
+
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.VOBSUB));
+  }
+
+  // Direct play sends the file as it is. Original that reaches an encode plays it in Auto (ADR
+  // 0052), and the change tells the viewer why.
+  @Test
+  @DisplayName(
+      "Should move from direct play to an encode over HLS in Auto when the viewer switches to an"
+          + " image track")
+  void shouldMoveFromDirectPlayToAnEncodeOverHlsInAutoWhenTheViewerSwitchesToAnImageTrack() {
+    var directPlay = start(directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(directPlay, 0)));
+
+    assertThat(readySession(directPlay).getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    assertThat(readySession(switched).getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_2);
+    assertThat(switched.requestedChoice()).isEqualTo(VideoQuality.ORIGINAL);
+    assertThat(switched.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(switched.formatChange()).contains(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED);
+    assertThat(switched.decisions().getLast().reasons())
+        .containsOnlyOnce(DecisionReason.IMAGE_SUBTITLE_BURNED_IN)
+        .doesNotContain(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN);
+  }
+
+  @Test
+  @DisplayName("Should name no format change when the viewer switches to an image track in Auto")
+  void shouldNameNoFormatChangeWhenTheViewerSwitchesToAnImageTrackInAuto() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_2);
+    assertThat(switched.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(switched.formatChange()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep the stream session when it already burns in the chosen image track")
+  void shouldKeepTheStreamSessionWhenItAlreadyBurnsInTheChosenImageTrack() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var kept = accepted(switcher.switchSubtitleTrack(switchingTo(burnedIn, 0)));
+
+    assertThat(kept.currentFormatAttempt()).isEqualTo(burnedIn.currentFormatAttempt());
+    assertThat(kept.decisions()).isEqualTo(burnedIn.decisions());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(burnedIn));
+  }
+
+  // The encode that plays ends before its replacement, an encode too, starts.
+  @Test
+  @DisplayName(
+      "Should burn in the next track when the viewer switches from one burned-in image track to"
+          + " another")
+  void shouldBurnInTheNextTrackWhenTheViewerSwitchesFromOneBurnedInImageTrackToAnother() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle"), subtitleTrack("dvb_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var next = accepted(switcher.switchSubtitleTrack(switchingTo(burnedIn, 1)));
+
+    assertThat(readySession(next).getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(3, ImageSubtitleFormat.DVB));
+    assertThat(readySession(next).getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(next.formatAttemptCount()).isEqualTo(1);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(next));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch and play the copy on when no worker burns in the image track's"
+          + " format")
+  void shouldRefuseTheSwitchAndPlayTheCopyOnWhenNoWorkerBurnsInTheImageTracksFormat() {
+    rig.transcodeExecutor()
+        .setTargetEncoders(
+            ExecutionTargetId.LOCAL, List.of(libx264(Set.of(VideoEncodeFeature.BURN_IN_PGS))));
+    var copy = start(fileWith(subtitleTrack("dvd_subtitle")));
+
+    var outcome = switcher.switchSubtitleTrack(switchingTo(copy, 0));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
+    assertThat(current(copy).currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(copy));
+  }
+
+  // The encode ended to make room, so the earlier track plays again in a new stream session.
+  @Test
+  @DisplayName(
+      "Should burn in the earlier track again when no worker burns in the format of the image"
+          + " track that the viewer switches to next")
+  void shouldBurnInTheEarlierTrackAgainWhenNoWorkerBurnsInTheFormatOfTheNextImageTrack() {
+    rig.transcodeExecutor()
+        .setTargetEncoders(
+            ExecutionTargetId.LOCAL, List.of(libx264(Set.of(VideoEncodeFeature.BURN_IN_PGS))));
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle"), subtitleTrack("dvb_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var outcome = switcher.switchSubtitleTrack(switchingTo(burnedIn, 1));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
+    var restored = readySession(current(copy));
+    assertThat(restored.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(restored.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_2);
+    assertThat(restored.getStartPosition()).contains(VIEWER_POSITION);
+  }
+
+  // A text rendition beside the burned-in track would show two subtitles at once.
+  @Test
+  @DisplayName(
+      "Should start no text rendition when the viewer switches to an image track although the"
+          + " Profile's languages would start one")
+  void shouldStartNoTextRenditionWhenTheViewerSwitchesToAnImageTrack() {
+    preferEnglishSubtitles();
+    stored = StreamSessionSubtitles.of(UUID.randomUUID(), List.of(ENGLISH_AT_POSITION_0));
+    var copy = start(fileWith(subtitleTrack("subrip"), subtitleTrack("hdmv_pgs_subtitle")));
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 1)));
+
+    assertThat(readySession(copy).getStartingSubtitleRendition()).contains(ENGLISH_AT_POSITION_0);
+    assertThat(readySession(switched).getStartingSubtitleRendition()).isEmpty();
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(3, ImageSubtitleFormat.PGS));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video again when the viewer turns subtitles off during a burned-in session")
+  void shouldCopyTheVideoAgainWhenTheViewerTurnsSubtitlesOffDuringABurnedInSession() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    var replacement = readySession(off);
+    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(replacement.getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
+    assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(off.formatAttemptCount()).isEqualTo(1);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
+  }
+
+  // The burned-in stream session serves the stored text track as a rendition, but it would go on
+  // drawing the image track into the picture.
+  @Test
+  @DisplayName(
+      "Should burn in nothing and start on the text track when the viewer switches from a"
+          + " burned-in track to a text track that the stream session serves")
+  void shouldBurnInNothingAndStartOnTheTextTrackWhenTheViewerSwitchesToAServedTextTrack() {
+    stored = StreamSessionSubtitles.of(UUID.randomUUID(), List.of(ENGLISH_AT_POSITION_0));
+    var copy = start(fileWith(subtitleTrack("subrip"), subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 1)));
+
+    var text = accepted(switcher.switchSubtitleTrack(switchingTo(burnedIn, 0)));
+
+    var replacement = readySession(text);
+    assertThat(readySession(burnedIn).getSubtitles().renditions())
+        .containsExactly(ENGLISH_AT_POSITION_0);
+    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
+    assertThat(replacement.getStartingSubtitleRendition()).contains(ENGLISH_AT_POSITION_0);
+  }
+
+  // Only the first format attempt may direct-play (ADR 0045), and Original that reached an encode
+  // stays in Auto (ADR 0052).
+  @Test
+  @DisplayName(
+      "Should copy the video over HLS in Auto when the viewer turns subtitles off after a switch"
+          + " from direct play")
+  void shouldCopyTheVideoOverHlsInAutoWhenTheViewerTurnsSubtitlesOffAfterASwitchFromDirectPlay() {
+    var directPlay = start(directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(directPlay, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(off).getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+    assertThat(off.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(off.formatChange()).contains(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED);
+  }
+
+  private void preferEnglishSubtitles() {
+    preference =
+        noLanguagePreferenceBuilder()
+            .subtitleLanguage(Optional.of(Language.EN))
+            .subtitleLanguages(List.of(Language.EN))
+            .subtitleMode(SubtitlePreferenceMode.ALWAYS)
+            .build();
+  }
+
   private PlaybackSessionSnapshot start(SessionRequest.SessionRequestBuilder file) {
     var request = file.build();
     return accepted(
@@ -74,5 +347,38 @@ class ImageSubtitleTrackSwitchTest {
                 .options(request.options().build())
                 .capabilityDeclaration(request.declaration())
                 .build()));
+  }
+
+  private PlaybackSessionSnapshot current(PlaybackSessionSnapshot snapshot) {
+    return playback
+        .access(
+            PlaybackSessionRequest.builder()
+                .playbackSessionId(snapshot.playbackSessionId())
+                .identity(viewer)
+                .build())
+        .orElseThrow();
+  }
+
+  private SwitchPlaybackSubtitleTrackCommand switchingTo(
+      PlaybackSessionSnapshot snapshot, int position) {
+    return switching(snapshot).subtitleTrackPosition(OptionalInt.of(position)).build();
+  }
+
+  private SwitchPlaybackSubtitleTrackCommand turningOff(PlaybackSessionSnapshot snapshot) {
+    return switching(snapshot).subtitleTrackPosition(OptionalInt.empty()).build();
+  }
+
+  private SwitchPlaybackSubtitleTrackCommand.SwitchPlaybackSubtitleTrackCommandBuilder switching(
+      PlaybackSessionSnapshot snapshot) {
+    return SwitchPlaybackSubtitleTrackCommand.builder()
+        .playbackSessionId(snapshot.playbackSessionId())
+        .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+        .identity(viewer)
+        .position(VIEWER_POSITION);
+  }
+
+  private static StreamSession readySession(PlaybackSessionSnapshot snapshot) {
+    assertThat(snapshot.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    return ((PlaybackFormatAttempt.Ready) snapshot.currentFormatAttempt()).session();
   }
 }

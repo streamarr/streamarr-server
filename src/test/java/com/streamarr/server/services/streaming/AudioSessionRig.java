@@ -140,6 +140,10 @@ final class AudioSessionRig {
     return transcodeExecutor;
   }
 
+  FakeMediaFileRepository mediaFiles() {
+    return mediaFiles;
+  }
+
   StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
     return accepted(requestSession(requestBuilder));
   }

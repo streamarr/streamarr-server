@@ -40,6 +40,7 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CapabilityEntryDelivery;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
@@ -49,6 +50,7 @@ import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackState;
@@ -1668,6 +1670,35 @@ class StreamingResolverTest {
         .isEqualTo("SUBTITLE_TRACK_SWITCHED");
   }
 
+  // ADR 0097: the stream session that burns in the image track replaces the one that plays.
+  @Test
+  @DisplayName(
+      "Should replace the stream session with one that burns in the image track when the viewer"
+          + " switches to it")
+  void shouldReplaceTheStreamSessionWithOneThatBurnsInTheImageTrackWhenTheViewerSwitchesToIt() {
+    var created = startPlaybackOf(sessionWithImageSubtitleTracks().build());
+    var burningIn =
+        sessionWithImageSubtitleTracks()
+            .transcodeDecision(
+                fullTranscodeDecision("h264").toBuilder()
+                    .burnedInSubtitle(Optional.of(new BurnedInSubtitle(3, ImageSubtitleFormat.PGS)))
+                    .build())
+            .build();
+    STUB_SERVICE.setNextResult(burningIn);
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 1, positionSeconds: 95.5");
+
+    assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
+    assertThat(
+            switched.read(
+                SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
+                String.class))
+        .isNotEqualTo(created.streamSessionId());
+    assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+    assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(95_500));
+  }
+
   @Test
   @DisplayName(
       "Should return a typed input error when no stored extraction holds the subtitle track")
@@ -1762,8 +1793,7 @@ class StreamingResolverTest {
           + " the earlier subtitle choice both fail to start")
   void shouldReturnThePlaybackSessionsFailureWhenASubtitleSwitchAndTheEarlierChoiceBothFail() {
     var created =
-        startPlaybackBeforeItsExtractionIsStored(
-            buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
+        startPlaybackOf(buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
     storeExtractionOf(subtitleTrack(0, "English"));
     STUB_SERVICE.duringNextCreate(
         _ -> {
@@ -1908,11 +1938,11 @@ class StreamingResolverTest {
   private record CreatedPlayback(String playbackSessionId, String streamSessionId) {}
 
   private CreatedPlayback startPlaybackBeforeItsExtractionIsStored() {
-    return startPlaybackBeforeItsExtractionIsStored(buildSession(UUID.randomUUID()));
+    return startPlaybackOf(buildSession(UUID.randomUUID()));
   }
 
-  private CreatedPlayback startPlaybackBeforeItsExtractionIsStored(StreamSession first) {
-    STUB_SERVICE.setNextResult(first);
+  private CreatedPlayback startPlaybackOf(StreamSession session) {
+    STUB_SERVICE.setNextResult(session);
     var created = startPlaybackReadingTheReplacementSubtitleTracks();
     return new CreatedPlayback(
         created.read(CREATED_PLAYBACK + ".id", String.class),

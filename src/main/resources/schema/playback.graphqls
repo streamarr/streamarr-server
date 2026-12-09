@@ -38,7 +38,7 @@ type PlaybackSession {
     """
     The file's image subtitle tracks in stream order: its PGS, VobSub and DVB tracks. An image track never
     becomes a subtitle rendition of the HLS playlist (ADR 0097), so a client lists these beside the playlist's
-    subtitle renditions. Empty when the file holds none.
+    subtitle renditions, and switches to one with switchPlaybackSubtitleTrack. Empty when the file holds none.
     """
     imageSubtitleTracks: [ImageSubtitleTrack!]!
     currentFormatAttempt: PlaybackFormatAttempt!
@@ -99,8 +99,9 @@ extend type Subscription {
 "One image subtitle track of the source file, as the probe found it."
 type ImageSubtitleTrack {
     """
-    Its position, counting from 0, among the file's subtitle tracks of every format in stream order. Text tracks
-    count too, so the positions of a file's image tracks can skip numbers.
+    Its position, counting from 0, among the file's subtitle tracks of every format in stream order, which
+    switchPlaybackSubtitleTrack takes. Text tracks count too, so the positions of a file's image tracks can skip
+    numbers.
     """
     position: Int!
     """
@@ -454,7 +455,10 @@ enum PlaybackFormatChange {
     DOLBY_VISION_STRIPPED
     "The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays."
     AUDIO_TRACK_SWITCHED
-    "The viewer switched subtitle tracks and the server rules out direct play and the HLS copy. An encode plays."
+    """
+    The viewer switched subtitle tracks and the server rules out direct play and the HLS copy, as it does to draw
+    an image track into the picture. An encode plays, and Auto stays after the viewer switches away from that track.
+    """
     SUBTITLE_TRACK_SWITCHED
 }
 
@@ -563,8 +567,8 @@ input SwitchPlaybackSubtitleTrackInput {
     "The stream session that plays now."
     streamSessionId: ID!
     """
-    The subtitle track that the viewer chose, by its position as ReplacementSubtitleTrack.position counts.
-    Null turns subtitles off.
+    The subtitle track that the viewer chose, by its position as ReplacementSubtitleTrack.position and
+    ImageSubtitleTrack.position count. Null turns subtitles off.
     """
     subtitleTrackPosition: Int
     """
@@ -582,8 +586,8 @@ type SwitchPlaybackSubtitleTrackPayload {
 union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | SubtitleTrackNotExtractedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 """
-The media file's stored subtitle extraction has no text track at the position that the input names. The
-position of an image track is refused the same way.
+The media file's stored subtitle extraction has no text track at the position that the input names, and the
+media file has no image subtitle track there.
 """
 type SubtitleTrackNotExtractedError implements InputMutationError & MutationError {
     message: String!

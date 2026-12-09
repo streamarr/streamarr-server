@@ -384,6 +384,13 @@ public record MediaProbe(
     return Optional.of(tracks.get(position));
   }
 
+  /**
+   * The image subtitle track at {@code position} as an encode burns it in; empty for a text track.
+   */
+  public Optional<BurnedInSubtitle> burnedInSubtitleAt(int position) {
+    return subtitleTrackAt(position).flatMap(BurnedInSubtitle::of);
+  }
+
   /** The language of the first subtitle stream that the file flags default, in stream order. */
   public Optional<Language> defaultSubtitleLanguage() {
     return subtitleStreams().stream()
