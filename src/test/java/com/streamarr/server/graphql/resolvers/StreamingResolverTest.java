@@ -81,6 +81,7 @@ import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
@@ -107,6 +108,9 @@ import com.streamarr.server.support.security.TestIdentityConstants;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
 import graphql.ExecutionResult;
+import graphql.execution.DataFetcherResult;
+import graphql.schema.DataFetchingEnvironment;
+import graphql.schema.DataFetchingEnvironmentImpl;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -154,6 +158,7 @@ import reactor.core.publisher.Flux;
     classes = {
       StreamingResolver.class,
       StreamSessionFieldResolver.class,
+      SubscriptionPayloads.class,
       StreamingResolverTest.TestConfig.class,
       SecurityContextAuthorizationService.class,
       FakeAuthorizationDecider.class
@@ -169,6 +174,9 @@ class StreamingResolverTest {
   private static final String DELIVERED_PLAYBACK = "data.playbackSubtitleExtractionFinished";
   private static final String DELIVERED_REPLACEMENT_TRACKS =
       DELIVERED_PLAYBACK + ".currentFormatAttempt.streamSession.replacementSubtitleTracks";
+  // The field of a subscription that a test opens on the resolver, outside any GraphQL execution.
+  private static final DataFetchingEnvironment UNEXECUTED =
+      DataFetchingEnvironmentImpl.newDataFetchingEnvironment().build();
 
   // One H.264 entry and one stereo AAC entry, both for HLS, as a client declares them.
   private static final String CAPABILITIES =
@@ -884,6 +892,36 @@ class StreamingResolverTest {
     assertThat(operation.isOpen()).isTrue();
   }
 
+  // Only a refusal of the caller ends the operation. Signing the playback session's URLs is no
+  // field of its own, so its failure is the error of the delivered playback session.
+  @Test
+  @DisplayName(
+      "Should deliver an error and keep the operation open when the playback session's URLs cannot"
+          + " be signed")
+  void shouldDeliverAnErrorAndKeepTheOperationOpenWhenThePlaybackSessionsUrlsCannotBeSigned() {
+    var notice = noticeForANewPlaybackSession();
+    var operation = executeTheSubscriptionTo(notice.playbackSessionId());
+
+    beforeTokenEncoding =
+        _ -> {
+          throw new JwtEncodingException("Token signing unavailable");
+        };
+    broadcast(notice);
+    operation.awaitDelivered(1);
+    broadcast(notice);
+
+    assertThat(operation.awaitDelivered(2)).hasSize(2);
+    var failed = JsonPath.parse(operation.delivered.getFirst().toSpecification());
+    assertThat(failed.<Object>read(DELIVERED_PLAYBACK)).isNull();
+    assertThat(failed.<List<List<String>>>read("errors[*].path"))
+        .containsExactly(List.of("playbackSubtitleExtractionFinished"));
+    var signedAgain = JsonPath.parse(operation.delivered.getLast().toSpecification());
+    assertThat(operation.delivered.getLast().getErrors()).isEmpty();
+    assertThat(signedAgain.read(DELIVERED_PLAYBACK + ".id", String.class))
+        .isEqualTo(notice.playbackSessionId().toString());
+    assertThat(operation.isOpen()).isTrue();
+  }
+
   // The stream session that was told stopped being the current one before its notice was
   // delivered. The one that replaced it gets its own notice when it becomes the current one.
   @Test
@@ -900,7 +938,7 @@ class StreamingResolverTest {
     broadcast(current);
 
     assertThat(operation.delivered)
-        .extracting(PlaybackSessionDto::id)
+        .extracting(delivery -> delivery.getData().id())
         .containsExactly(current.playbackSessionId().toString());
     assertThat(operation.isOpen()).isTrue();
   }
@@ -968,7 +1006,7 @@ class StreamingResolverTest {
     AUTHORITY_GATE.deny();
     var playbackId = UUID.randomUUID().toString();
 
-    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished(playbackId))
+    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished(playbackId, UNEXECUTED))
         .isInstanceOf(AuthenticationRequiredException.class);
   }
 
@@ -978,14 +1016,14 @@ class StreamingResolverTest {
   void shouldRefuseTheSubscriptionWhenTheCallerHasNoSelectedProfile() {
     var playbackId = UUID.randomUUID().toString();
 
-    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished(playbackId))
+    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished(playbackId, UNEXECUTED))
         .isInstanceOf(ProfileRequiredException.class);
   }
 
   @Test
   @DisplayName("Should refuse the subscription when the playback session id is malformed")
   void shouldRefuseTheSubscriptionWhenThePlaybackSessionIdIsMalformed() {
-    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished("invalid"))
+    assertThatThrownBy(() -> resolver.playbackSubtitleExtractionFinished("invalid", UNEXECUTED))
         .isInstanceOf(InvalidIdException.class);
   }
 
@@ -1002,9 +1040,10 @@ class StreamingResolverTest {
     finishedExtractions.broadcast(notice.playbackSessionId(), notice);
   }
 
-  private Operation<PlaybackSessionDto> subscribeToTheFinishedExtractionOf(UUID playbackSessionId) {
+  private Operation<DataFetcherResult<PlaybackSessionDto>> subscribeToTheFinishedExtractionOf(
+      UUID playbackSessionId) {
     return Operation.receiving(
-        resolver.playbackSubtitleExtractionFinished(playbackSessionId.toString()));
+        resolver.playbackSubtitleExtractionFinished(playbackSessionId.toString(), UNEXECUTED));
   }
 
   // Each delivery is resolved as its own execution, as the server resolves it for a socket.

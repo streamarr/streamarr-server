@@ -32,6 +32,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
@@ -80,6 +81,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(
     classes = {
       StreamingResolver.class,
+      SubscriptionPayloads.class,
       StreamarrDataFetcherExceptionHandler.class,
       AdversarialPlaybackTest.TestConfig.class,
       SecurityContextAuthorizationService.class,
