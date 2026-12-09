@@ -234,7 +234,7 @@ public class PlaybackSessionService implements AutoCloseable {
    * answer says nothing about one.
    */
   public void requirePlaybackAuthority(@NonNull AuthenticatedIdentity identity) {
-    requireAuthority(identity, identity.playbackAuthority());
+    authorityGate.requireAllowed(identity, identity.playbackAuthority());
   }
 
   public Optional<PlaybackSessionSnapshot> access(@NonNull PlaybackSessionRequest request) {

@@ -50,6 +50,7 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
+import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
@@ -2880,6 +2881,27 @@ class PlaybackSessionServiceTest {
 
     assertThatThrownBy(() -> service.requirePlaybackAuthority(identity))
         .isInstanceOf(AuthenticationRequiredException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a caller as unavailable when no decision is made and no playback session is named")
+  void shouldRefuseACallerAsUnavailableWhenNoDecisionIsMadeAndNoPlaybackSessionIsNamed() {
+    var identity = startCommand().build().identity();
+    authority.cannotDecide();
+
+    assertThatThrownBy(() -> service.requirePlaybackAuthority(identity))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a caller without a selected profile when no playback session is named")
+  void shouldRefuseACallerWithoutASelectedProfileWhenNoPlaybackSessionIsNamed() {
+    var account = accountScopedBuilder().build();
+
+    assertThatThrownBy(() -> service.requirePlaybackAuthority(account))
+        .isInstanceOf(ProfileRequiredException.class);
   }
 
   @Test
