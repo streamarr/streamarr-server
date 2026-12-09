@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -298,16 +299,33 @@ class StartingSubtitleRenditionTest {
       LanguagePreference.LanguagePreferenceBuilder preference,
       Stream<SubtitleRendition> renditions,
       StreamingOptions.StreamingOptionsBuilder options) {
+    return startedOn(
+        preference,
+        renditions,
+        directPlayableFileWith(subtitleStream("eng"), subtitleStream("fre")).options(options));
+  }
+
+  private static StreamSession startedOn(
+      LanguagePreference.LanguagePreferenceBuilder preference,
+      Stream<SubtitleRendition> renditions,
+      AudioSessionRig.SessionRequest.SessionRequestBuilder file) {
     var served = renditions.toList();
     var rig =
         new AudioSessionRig(
             preferring(preference), (_, _) -> StreamSessionSubtitles.of(ATTEMPT_ID, served));
-    return rig.createSession(
-        sessionWith(english("aac", STEREO), subtitleStream("eng"), subtitleStream("fre"))
-            .probe(directPlayableProbeBuilder())
-            .options(options)
-            .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
-            .declaration(directPlayDeclaration()));
+    return rig.createSession(file);
+  }
+
+  // English AAC audio and the subtitle streams, in a file that the declaration direct-plays.
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder directPlayableFileWith(
+      StreamInfo.StreamInfoBuilder... subtitles) {
+    var tracks = new ArrayList<StreamInfo.StreamInfoBuilder>(List.of(english("aac", STEREO)));
+    tracks.addAll(List.of(subtitles));
+    return sessionWith(tracks)
+        .probe(directPlayableProbeBuilder())
+        .options(originalQualityOptions())
+        .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+        .declaration(directPlayDeclaration());
   }
 
   private static PlaybackLanguagePreferences preferring(
