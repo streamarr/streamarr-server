@@ -144,6 +144,13 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
   }
 
   @Override
+  public Map<UUID, UUID> acceptedAttemptIds() {
+    return dsl.select(SUBTITLE_EXTRACTION.MEDIA_FILE_ID, SUBTITLE_EXTRACTION.ATTEMPT_ID)
+        .from(SUBTITLE_EXTRACTION)
+        .fetchMap(SUBTITLE_EXTRACTION.MEDIA_FILE_ID, SUBTITLE_EXTRACTION.ATTEMPT_ID);
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId) {
     if (!lockMediaFile(mediaFileId)) {

@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -94,7 +95,10 @@ class SubtitleSegmentsTest {
 
   @BeforeEach
   void setUp() {
-    documents = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    documents =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     segments = new SubtitleSegments(documents, PROPERTIES);
   }
 
@@ -452,7 +456,9 @@ class SubtitleSegmentsTest {
   private static final class UnreadableDocuments extends SubtitleDocumentStore {
 
     private UnreadableDocuments(Path storagePath) {
-      super(new SubtitleProperties(storagePath.toString()));
+      super(
+          new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
+          new FakeServerSettingsRepository());
     }
 
     @Override

@@ -9,31 +9,41 @@ import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.repositories.ServerSettingsRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import org.springframework.stereotype.Component;
 
 /**
- * Stores subtitle documents and fonts on disk under {@code subtitle.storage-path}, one folder per
- * subtitle extraction attempt inside one folder per media file. Files never live in PostgreSQL.
+ * Stores subtitle documents and fonts on disk under {@code subtitle.storage-path}, in a folder per
+ * attempt, inside a folder per media file, inside a folder that names this database. Files never
+ * live in PostgreSQL. Servers with different databases may share the storage path.
  */
 @Component
 public class SubtitleDocumentStore {
 
   private final Path root;
 
-  public SubtitleDocumentStore(@NonNull SubtitleProperties properties) {
-    this.root = Path.of(properties.storagePath());
+  public SubtitleDocumentStore(
+      @NonNull SubtitleProperties properties, @NonNull ServerSettingsRepository serverSettings) {
+    this.root = Path.of(properties.storagePath()).resolve(serverSettings.databaseId().toString());
   }
 
   /**
@@ -95,6 +105,125 @@ public class SubtitleDocumentStore {
     }
   }
 
+  /**
+   * Lists each folder once, without following a symbolic link: every attempt folder, and each media
+   * file folder that holds nothing. Skips a name that is not an id and a folder that a delete
+   * removes; an entry that it cannot read is skipped too, and its failure goes to {@code failures}.
+   */
+  public StoredFolders storedFolders(Consumer<Exception> failures) {
+    var mediaFileFolders =
+        databaseFolderEntries(failures)
+            .map(entries -> idFolders(entries, failures))
+            .orElse(List.of());
+    var listed =
+        mediaFileFolders.stream()
+            .flatMap(
+                folder ->
+                    entriesOf(folder.path(), failures)
+                        .map(entries -> new ListedFolder(folder, entries))
+                        .stream())
+            .toList();
+    var attemptFolders =
+        listed.stream()
+            .flatMap(
+                mediaFileFolder ->
+                    idFolders(mediaFileFolder.entries(), failures).stream()
+                        .map(attemptFolder -> storedAttemptFolder(mediaFileFolder, attemptFolder)))
+            .toList();
+    var emptyMediaFileFolders =
+        listed.stream()
+            .filter(mediaFileFolder -> mediaFileFolder.entries().isEmpty())
+            .map(
+                mediaFileFolder ->
+                    new StoredMediaFileFolder(
+                        mediaFileFolder.folder().id(), mediaFileFolder.folder().lastModified()))
+            .toList();
+    return new StoredFolders(attemptFolders, emptyMediaFileFolders);
+  }
+
+  /**
+   * Deletes the media file folder unless it holds an entry by now. A folder that it cannot delete
+   * stays, and the failure goes to {@code failures}.
+   */
+  public void deleteEmptyMediaFileFolder(UUID mediaFileId, Consumer<Exception> failures) {
+    try {
+      Files.deleteIfExists(root.resolve(mediaFileId.toString()));
+    } catch (DirectoryNotEmptyException _) {
+      // An attempt wrote into the folder after the listing.
+    } catch (IOException e) {
+      failures.accept(e);
+    }
+  }
+
+  // A link here could lead to another database's folders, so it is refused, and goes to failures.
+  private Optional<List<Path>> databaseFolderEntries(Consumer<Exception> failures) {
+    if (Files.isSymbolicLink(root)) {
+      failures.accept(
+          new FileSystemException(root.toString(), null, "The database folder is a symbolic link"));
+      return Optional.empty();
+    }
+
+    return entriesOf(root, failures);
+  }
+
+  // Empty when the folder does not exist or cannot be listed; the latter goes to failures.
+  private static Optional<List<Path>> entriesOf(Path folder, Consumer<Exception> failures) {
+    try (var entries = Files.list(folder)) {
+      return Optional.of(entries.toList());
+    } catch (NoSuchFileException _) {
+      return Optional.empty();
+    } catch (IOException | UncheckedIOException e) {
+      failures.accept(e);
+      return Optional.empty();
+    }
+  }
+
+  private static List<IdFolder> idFolders(List<Path> entries, Consumer<Exception> failures) {
+    return entries.stream().flatMap(entry -> idFolder(entry, failures).stream()).toList();
+  }
+
+  private static StoredAttemptFolder storedAttemptFolder(
+      ListedFolder mediaFileFolder, IdFolder attemptFolder) {
+    return new StoredAttemptFolder(
+        new SubtitleAttemptFolder(mediaFileFolder.folder().id(), attemptFolder.id()),
+        attemptFolder.lastModified());
+  }
+
+  private static Optional<IdFolder> idFolder(Path entry, Consumer<Exception> failures) {
+    var name = entry.getFileName().toString();
+    if (!isId(name)) {
+      return Optional.empty();
+    }
+
+    return attributesOf(entry, failures)
+        .filter(BasicFileAttributes::isDirectory)
+        .map(
+            attributes ->
+                new IdFolder(
+                    entry, UUID.fromString(name), attributes.lastModifiedTime().toInstant()));
+  }
+
+  private static boolean isId(String name) {
+    try {
+      return UUID.fromString(name).toString().equals(name);
+    } catch (IllegalArgumentException _) {
+      return false;
+    }
+  }
+
+  private static Optional<BasicFileAttributes> attributesOf(
+      Path entry, Consumer<Exception> failures) {
+    try {
+      return Optional.of(
+          Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+    } catch (NoSuchFileException _) {
+      return Optional.empty();
+    } catch (IOException e) {
+      failures.accept(e);
+      return Optional.empty();
+    }
+  }
+
   private Path pathOf(SubtitleAttemptFolder folder, SubtitleAttemptFile file) {
     var name =
         switch (file) {
@@ -138,4 +267,8 @@ public class SubtitleDocumentStore {
         extracted.originalDocument().stream()
             .map(format -> new SubtitleAttemptFile.OriginalDocument(trackNumber, format)));
   }
+
+  private record IdFolder(Path path, UUID id, Instant lastModified) {}
+
+  private record ListedFolder(IdFolder folder, List<Path> entries) {}
 }

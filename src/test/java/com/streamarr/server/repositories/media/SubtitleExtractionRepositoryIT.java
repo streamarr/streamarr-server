@@ -457,6 +457,26 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
     assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
   }
 
+  @Test
+  @DisplayName(
+      "Should read the accepted attempt of each media file when its extraction is stored, failed"
+          + " ones included")
+  void shouldReadTheAcceptedAttemptOfEachMediaFileWhenItsExtractionIsStored() {
+    var extracted =
+        SubtitleExtractionFixture.extractedBuilder(probedMediaFile(SNAPSHOT).getId()).build();
+    var failed = SubtitleExtractionFixture.failedBuilder(probedMediaFile(SNAPSHOT).getId()).build();
+    var unextracted = probedMediaFile(SNAPSHOT);
+    assertThat(repository.publish(extracted)).isTrue();
+    assertThat(repository.publish(failed)).isTrue();
+
+    var accepted = repository.acceptedAttemptIds();
+
+    assertThat(accepted)
+        .containsEntry(extracted.mediaFileId(), extracted.attemptId())
+        .containsEntry(failed.mediaFileId(), failed.attemptId())
+        .doesNotContainKey(unextracted.getId());
+  }
+
   // The drop waits for the media file, so the replacement commits before the drop reads the row.
   @Test
   @DisplayName(

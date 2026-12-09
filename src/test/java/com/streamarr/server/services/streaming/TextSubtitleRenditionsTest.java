@@ -33,6 +33,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
@@ -113,7 +114,10 @@ class TextSubtitleRenditionsTest {
 
   @BeforeEach
   void setUp() {
-    documents = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    documents =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     streaming =
         streaming(
             new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents)));

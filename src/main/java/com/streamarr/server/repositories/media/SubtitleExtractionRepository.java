@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.media;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,4 +48,7 @@ public interface SubtitleExtractionRepository {
    * does. Empty when the media file is gone or has no stored outcome. Requires a transaction.
    */
   Optional<SourceFileSnapshot> lockStoredSnapshot(UUID mediaFileId);
+
+  /** The accepted attempt of each media file's stored subtitle extraction, by media file. */
+  Map<UUID, UUID> acceptedAttemptIds();
 }

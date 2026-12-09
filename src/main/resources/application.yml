@@ -132,9 +132,13 @@ image:
   replacement-lock-timeout: ${IMAGE_REPLACEMENT_LOCK_TIMEOUT:5s}
 
 # Subtitle documents and fonts that subtitle extractions deliver. Empty means a folder in the
-# system's temporary folder.
+# system's temporary folder. Each database keeps a folder of its own here, named by its id, so
+# servers with different databases may share the path.
 subtitle:
   storage-path: ${SUBTITLE_STORAGE_PATH:}
+  # The interval of the subtitle attempt folder sweep (ADR 0112), at least five minutes. A folder goes
+  # at the second of two sweeps that both find it deletable.
+  sweep-interval: ${SUBTITLE_SWEEP_INTERVAL:1h}
 
 # How many subtitle extractions one server runs at once. Each holds its thread while a worker reads
 # the media file, on a scheduler of its own, so extractions never take probe threads.

@@ -11,12 +11,14 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -60,7 +62,10 @@ class SubtitleExtractionReaderTest {
 
   @BeforeEach
   void setUp() {
-    store = new SubtitleDocumentStore(new SubtitleProperties(storagePath.toString()));
+    store =
+        new SubtitleDocumentStore(
+            new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)),
+            new FakeServerSettingsRepository());
     reader = new SubtitleExtractionReader(repository, store);
     repository.storeProbeOutcome(mediaFileId, SNAPSHOT);
   }

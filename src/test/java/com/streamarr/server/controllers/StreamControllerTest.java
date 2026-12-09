@@ -25,6 +25,7 @@ import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
@@ -106,6 +107,7 @@ class StreamControllerTest {
 
   @TempDir private Path mediaRoot;
   @TempDir private Path subtitleRoot;
+  private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
 
   @BeforeEach
   void setUp() {
@@ -148,7 +150,8 @@ class StreamControllerTest {
   }
 
   private SubtitleDocumentStore subtitleDocuments() {
-    return new SubtitleDocumentStore(new SubtitleProperties(subtitleRoot.toString()));
+    return new SubtitleDocumentStore(
+        new SubtitleProperties(subtitleRoot.toString(), Duration.ofHours(1)), serverSettings);
   }
 
   private SegmentDeliveryCoordinator coordinatorOver(SegmentStore store) {

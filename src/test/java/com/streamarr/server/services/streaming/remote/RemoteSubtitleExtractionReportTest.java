@@ -38,6 +38,7 @@ import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.fixtures.WorkerSubtitleReportCall;
@@ -1142,7 +1143,10 @@ class RemoteSubtitleExtractionReportTest {
   private RunningAttempt runningAttempt(
       WorkerSessionServerConfiguration configuration, List<SubtitleExtractionTrack> tracks)
       throws Exception {
-    return runningAttempt(configuration, tracks, new SubtitleDocumentStore(subtitleProperties()));
+    return runningAttempt(
+        configuration,
+        tracks,
+        new SubtitleDocumentStore(subtitleProperties(), new FakeServerSettingsRepository()));
   }
 
   private RunningAttempt runningAttempt(SubtitleDocumentStore documents) throws Exception {
@@ -1166,7 +1170,7 @@ class RemoteSubtitleExtractionReportTest {
   }
 
   private SubtitleProperties subtitleProperties() {
-    return new SubtitleProperties(tempDir.resolve("subtitles").toString());
+    return new SubtitleProperties(tempDir.resolve("subtitles").toString(), Duration.ofHours(1));
   }
 
   private record ReportCalls(WorkerSubtitleReportCall open, WorkerSubtitleReportCall refused) {}
@@ -1287,7 +1291,7 @@ class RemoteSubtitleExtractionReportTest {
     private final CountDownLatch released = new CountDownLatch(1);
 
     private HeldWrites(SubtitleProperties properties) {
-      super(properties);
+      super(properties, new FakeServerSettingsRepository());
     }
 
     @Override

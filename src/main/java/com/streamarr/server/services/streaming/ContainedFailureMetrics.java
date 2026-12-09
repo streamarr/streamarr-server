@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Counts failures that streaming catches and carries on from, under one metric name. The {@code
- * operation} label names the operation that failed. Only a failure with a method here counts.
+ * operation} label names the operation that failed. The subtitle sweep counts its own failures too.
  */
 @Component
 public class ContainedFailureMetrics {
