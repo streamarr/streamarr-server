@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.StreamSessionFixture;
@@ -26,9 +27,9 @@ class StreamSessionSubtitleAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should list the attempt folder of each subtitle rendition when live stream sessions serve"
-          + " them")
-  void shouldListTheAttemptFolderOfEachSubtitleRenditionWhenLiveStreamSessionsServeThem() {
+      "Should list the attempt folder each live stream session names when the sessions serve"
+          + " subtitles")
+  void shouldListTheAttemptFolderEachLiveStreamSessionNamesWhenTheSessionsServeSubtitles() {
     var english = new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID());
     var french = new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID());
     sessions.save(sessionServing(english, 0, 1));
@@ -40,6 +41,18 @@ class StreamSessionSubtitleAttemptsTest {
     assertThat(inUse).containsExactlyInAnyOrder(english, french);
   }
 
+  @Test
+  @DisplayName(
+      "Should list the attempt folder a live stream session names when its extraction failed")
+  void shouldListTheAttemptFolderALiveStreamSessionNamesWhenItsExtractionFailed() {
+    var failed = new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID());
+    sessions.save(sessionServing(failed));
+
+    var inUse = attempts.attemptFoldersInUse();
+
+    assertThat(inUse).containsExactly(failed);
+  }
+
   private static StreamSession sessionServing(SubtitleAttemptFolder folder, int... trackNumbers) {
     var renditions =
         Arrays.stream(trackNumbers)
@@ -49,12 +62,11 @@ class StreamSessionSubtitleAttemptsTest {
                         .trackNumber(trackNumber)
                         .name(new RenditionName("Track " + trackNumber, Set.of()))
                         .languageTag(Optional.empty())
-                        .attemptId(folder.attemptId())
                         .build())
             .toList();
     return StreamSessionFixture.defaultSessionBuilder()
         .mediaFileId(folder.mediaFileId())
-        .subtitleRenditions(renditions)
+        .subtitles(StreamSessionSubtitles.of(folder.attemptId(), renditions))
         .build();
   }
 }

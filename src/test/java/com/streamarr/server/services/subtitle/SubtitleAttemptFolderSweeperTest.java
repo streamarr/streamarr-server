@@ -8,6 +8,7 @@ import com.streamarr.server.config.persistence.SecurityAuditActorSource;
 import com.streamarr.server.domain.audit.AuditActor;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
@@ -517,11 +518,10 @@ class SubtitleAttemptFolderSweeperTest {
             .trackNumber(0)
             .name(new RenditionName("English", Set.of()))
             .languageTag(Optional.of("en"))
-            .attemptId(folder.attemptId())
             .build();
     return StreamSessionFixture.defaultSessionBuilder()
         .mediaFileId(folder.mediaFileId())
-        .subtitleRenditions(List.of(rendition))
+        .subtitles(StreamSessionSubtitles.of(folder.attemptId(), List.of(rendition)))
         .build();
   }
 

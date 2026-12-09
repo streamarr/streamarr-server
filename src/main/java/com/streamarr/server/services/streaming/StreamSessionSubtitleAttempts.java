@@ -7,7 +7,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** The attempt folders whose WebVTT documents the live stream sessions cut into segments. */
+/** The attempt folders of the subtitle extraction attempts that the live stream sessions name. */
 @Component
 @RequiredArgsConstructor
 public class StreamSessionSubtitleAttempts implements SubtitleAttemptFoldersInUse {
@@ -19,11 +19,10 @@ public class StreamSessionSubtitleAttempts implements SubtitleAttemptFoldersInUs
     return registry.findAll().stream()
         .flatMap(
             session ->
-                session.getSubtitleRenditions().stream()
+                session.getSubtitles().attemptId().stream()
                     .map(
-                        rendition ->
-                            new SubtitleAttemptFolder(
-                                session.getMediaFileId(), rendition.attemptId())))
+                        attemptId ->
+                            new SubtitleAttemptFolder(session.getMediaFileId(), attemptId)))
         .collect(Collectors.toUnmodifiableSet());
   }
 }
