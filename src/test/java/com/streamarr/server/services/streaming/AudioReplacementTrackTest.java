@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -456,6 +457,63 @@ class AudioReplacementTrackTest {
             .build());
 
     assertThat(streamIdOf(current(started))).isNotEqualTo(streamIdOf(switched));
+    assertThatTheEarlierAudioTrackPlaysAgain(started);
+  }
+
+  // The worker retries a job that FFmpeg fails, so a failure that it gives up on reaches the
+  // playback session as the client's report once the client's segment request ends (ADR 0052).
+  @Test
+  @DisplayName(
+      "Should start the earlier audio track again when the client reports that the replacement"
+          + " audio track's stream session failed before its first media segment")
+  void shouldStartTheEarlierAudioTrackAgainWhenTheClientReportsTheReplacementFailed() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    var reported =
+        playback
+            .reportFormatFailure(
+                ReportPlaybackFormatFailureCommand.builder()
+                    .playbackSessionId(switched.playbackSessionId())
+                    .streamSessionId(streamIdOf(switched))
+                    .identity(command.identity())
+                    .reason(PlaybackFormatFailure.DECODE_ERROR)
+                    .build())
+            .orElseThrow();
+
+    assertThat(streamIdOf(reported)).isNotEqualTo(streamIdOf(switched));
+    assertThat(reported.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThatTheEarlierAudioTrackPlaysAgain(started);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep subtitles off when the viewer turned them off before the replacement audio"
+          + " track's stream session failed")
+  void shouldKeepSubtitlesOffWhenTheViewerTurnedThemOffBeforeTheReplacementFailed() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    var subtitles =
+        new SubtitleTrackSwitcher(
+            playback, new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none()));
+    subtitles.switchSubtitleTrack(
+        SwitchPlaybackSubtitleTrackCommand.builder()
+            .playbackSessionId(switched.playbackSessionId())
+            .streamSessionId(streamIdOf(switched))
+            .identity(command.identity())
+            .subtitleTrackPosition(OptionalInt.empty())
+            .position(VIEWER_POSITION)
+            .build());
+
+    playback.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(streamIdOf(switched))
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
+
+    assertThat(creations.getLast().subtitleTrackChoice()).isEqualTo(new SubtitleTrackChoice.Off());
     assertThatTheEarlierAudioTrackPlaysAgain(started);
   }
 

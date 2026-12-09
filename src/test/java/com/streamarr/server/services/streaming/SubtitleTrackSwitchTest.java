@@ -1176,6 +1176,75 @@ class SubtitleTrackSwitchTest {
     return Arguments.of(Named.of(named, failing));
   }
 
+  // The worker retries a job that FFmpeg fails, so a failure that it gives up on reaches the
+  // playback session as the client's report once the client's segment request ends (ADR 0052).
+  @Test
+  @DisplayName(
+      "Should start the earlier subtitle choice again when the client reports that the"
+          + " replacement failed before its first media segment")
+  void shouldStartTheEarlierSubtitleChoiceAgainWhenTheClientReportsTheReplacementFailed() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(started, OptionalInt.of(1)));
+
+    var reported =
+        playback
+            .reportFormatFailure(
+                ReportPlaybackFormatFailureCommand.builder()
+                    .playbackSessionId(switched.playbackSessionId())
+                    .streamSessionId(streamIdOf(switched))
+                    .identity(command.identity())
+                    .reason(PlaybackFormatFailure.DECODE_ERROR)
+                    .build())
+            .orElseThrow();
+
+    assertThat(streamIdOf(reported)).isNotEqualTo(streamIdOf(switched));
+    assertThat(reported.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
+    assertThatTheEarlierSubtitleChoicePlaysAgain(started);
+  }
+
+  // The replaced stream session ends after the replacement became current and before the switch
+  // answers, so a failure of the replacement then still falls inside the call.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and start the earlier subtitle choice again when the replacement"
+          + " fails while the replaced stream session ends")
+  void shouldRefuseTheSwitchWhenTheReplacementFailsWhileTheReplacedStreamSessionEnds() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = failTheReplacementWhileTheReplacedStreamSessionEnds();
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThatTheEarlierSubtitleChoicePlaysAgain(started);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end playback with the earlier subtitle choice's failure when the replacement fails"
+          + " while the replaced stream session ends and the earlier choice cannot start")
+  void shouldEndPlaybackWhenTheReplacementFailsWhileTheReplacedEndsAndTheEarlierCannotStart() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    var failing = failTheReplacementWhileTheReplacedStreamSessionEnds();
+    whileTheNextStreamSessionStarts =
+        () -> {
+          failing.run();
+          streams.rejectNextCreation(noCapacity);
+        };
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    var ended = new PlaybackSessionFailure.CreationRejected(noCapacity);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionFailed(ended));
+    assertThat(current(started).trackSwitchFailure()).isEmpty();
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
   // Creating a stream session returns once its job reaches a worker, so FFmpeg's failure of that
   // job arrives after the switch answered.
   @Test
@@ -1346,6 +1415,14 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
     playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(switched)));
     return current(started);
+  }
+
+  private Runnable failTheReplacementWhileTheReplacedStreamSessionEnds() {
+    return () -> {
+      var replacementId = creations.getLast().streamSessionId();
+      streams.beforeNextDestroy(
+          () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacementId)));
+    };
   }
 
   private void assertThatTheEarlierSubtitleChoicePlaysAgain(PlaybackSessionSnapshot before) {

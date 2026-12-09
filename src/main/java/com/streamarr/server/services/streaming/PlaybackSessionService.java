@@ -414,10 +414,20 @@ public class PlaybackSessionService implements AutoCloseable {
           playback.audioTrackPosition, playback.subtitleTrackChoice, playback.fixedMediaEnd);
     }
 
-    void restoreTo(PlaybackSession playback) {
-      playback.audioTrackPosition = audioTrackPosition;
-      playback.subtitleTrackChoice = subtitleTrackChoice;
-      playback.fixedMediaEnd = fixedMediaEnd;
+    // Puts back only what the switch changed for its own track, and only while the viewer still
+    // chooses the switched track.
+    void restoreTo(PlaybackSession playback, ChosenTrack track) {
+      if (!isStillChosen(playback, track)) {
+        return;
+      }
+
+      switch (track) {
+        case ChosenTrack.Audio _ -> {
+          playback.audioTrackPosition = audioTrackPosition;
+          playback.fixedMediaEnd = fixedMediaEnd;
+        }
+        case ChosenTrack.Subtitle _ -> playback.subtitleTrackChoice = subtitleTrackChoice;
+      }
     }
   }
 
@@ -551,7 +561,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
-    switched.earlier().restoreTo(playback);
+    switched.earlier().restoreTo(playback, switched.track());
     return Optional.of(reserveFormatAttemptAt(playback, refusedId, switched.track().position()));
   }
 
@@ -571,10 +581,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     playback.startingTrackSwitch = Optional.empty();
     var mark = starting.get();
-    if (isStillChosen(playback, mark.track())) {
-      mark.earlier().restoreTo(playback);
-    }
-
+    mark.earlier().restoreTo(playback, mark.track());
     var returned = reserveFormatAttemptAt(playback, failedId, mark.track().position());
     playback.returnedTrackSwitch =
         Optional.of(
@@ -605,10 +612,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return false;
     }
 
-    if (isStillChosen(playback, switched.track())) {
-      switched.earlier().restoreTo(playback);
-    }
-
+    switched.earlier().restoreTo(playback, switched.track());
     return true;
   }
 
@@ -829,6 +833,13 @@ public class PlaybackSessionService implements AutoCloseable {
 
     streamingService.destroySession(ended.get().replacement().replacedId());
     changed(playback);
+    // The replaced stream session ends after the replacement became current, so the replacement
+    // can fail and return to the earlier choice before the switch answers.
+    var returned = locked(playback, () -> returnedSwitchFailure(playback, session.getSessionId()));
+    if (returned.isPresent()) {
+      return Outcome.rejected(returned.get());
+    }
+
     return currentSnapshot(playback);
   }
 
@@ -1245,8 +1256,14 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveRecovery(
       PlaybackSession playback, UUID failedId, PlaybackSessionFailure fixedFailure) {
+    // The worker retries a job that FFmpeg fails, so a switch's stream session that never started
+    // can reach the playback session first as the client's report (ADR 0052).
     return reserveOrHoldBack(
-        playback, failedId, failed -> reserveFormatAttempt(failed, failedId, fixedFailure));
+        playback,
+        failedId,
+        failed ->
+            returnToTheEarlierChoice(failed, failedId)
+                .or(() -> reserveFormatAttempt(failed, failedId, fixedFailure)));
   }
 
   private Optional<FormatAttemptReservation> reserveFailure(
