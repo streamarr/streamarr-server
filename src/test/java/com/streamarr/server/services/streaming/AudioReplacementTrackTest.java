@@ -17,7 +17,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioRendition;
-import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
@@ -353,7 +352,7 @@ class AudioReplacementTrackTest {
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
 
     assertThat(switched.decisions().getLast().reasons())
-        .doesNotContain(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE);
+        .isEqualTo(streamSessionOf(switched).getTranscodeDecision().reasons());
   }
 
   // Original that reaches an encode plays it in Auto (ADR 0052). Auto plays an encode as it is.
@@ -482,6 +481,13 @@ class AudioReplacementTrackTest {
 
   private PlaybackSessionSnapshot current(PlaybackSessionSnapshot snapshot) {
     return playback.access(playbackRequest(snapshot, command)).orElseThrow();
+  }
+
+  private StreamSession streamSessionOf(PlaybackSessionSnapshot snapshot) {
+    return streams.getAllSessions().stream()
+        .filter(session -> session.getSessionId().equals(streamIdOf(snapshot)))
+        .findFirst()
+        .orElseThrow();
   }
 
   private List<UUID> liveStreamSessions() {
