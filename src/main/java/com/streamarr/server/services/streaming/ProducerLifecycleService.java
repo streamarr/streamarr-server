@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -2096,12 +2097,23 @@ public class ProducerLifecycleService {
         .keyframeSeekPosition(timeline.keyframeSeekPosition(startSequenceNumber))
         .readFromLastKeyframePresentingAtOrBefore(readTime)
         .videoEnd(readTime.flatMap(_ -> session.getMediaProbe().scannedVideoEnd()))
+        .audioStreamEnds(audioStreamEnds(session))
         .exactSegmentStarts(MediaSegmentTimelines.exactSegmentStartsOf(session, timeline))
         .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
         .transcodeDecision(session.getTranscodeDecision())
         .startSequenceNumber(startSequenceNumber)
         .mediaSegmentCount(timeline.mediaSegmentCount())
         .advertisedEnd(advertisedEnd(timeline));
+  }
+
+  // The packet-scan end of the audio stream that the job names, against which a worker checks
+  // whether that stream still has a sample after the attempt's read start (ADR 0094).
+  private static List<SourceStreamEnd> audioStreamEnds(StreamSession session) {
+    var probe = session.getMediaProbe();
+    return session.getTranscodeDecision().audioStreamIndex().stream()
+        .mapToObj(probe::scannedStreamEnd)
+        .flatMap(Optional::stream)
+        .toList();
   }
 
   // Every encoded stream may hold its last frame or pad with silence up to the last advertised

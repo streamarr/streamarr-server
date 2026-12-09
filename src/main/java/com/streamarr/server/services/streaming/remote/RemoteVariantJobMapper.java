@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.MasteringDisplayColorVolume;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.SubtitleMode;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -489,6 +490,9 @@ final class RemoteVariantJobMapper {
         .ifPresent(
             time -> execution.setReadFromLastKeyframePresentingAtOrBefore(protobufDuration(time)));
     request.videoEnd().ifPresent(end -> execution.setVideoEnd(protobufDuration(end)));
+    request.audioStreamEnds().stream()
+        .map(RemoteVariantJobMapper::streamEnd)
+        .forEach(execution::addAudioStreamEnds);
     request
         .exactSegmentStarts()
         .ifPresent(
@@ -518,9 +522,17 @@ final class RemoteVariantJobMapper {
         .build();
   }
 
-  // A keyframe seek position, the time that a keyframe search reads before and an advertised end
-  // are never negative, so their seconds and nanoseconds share a sign as protobuf's Duration
-  // requires.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.SourceStreamEnd streamEnd(SourceStreamEnd end) {
+    return com.streamarr.transcode.v1.SourceStreamEnd.newBuilder()
+        .setStreamIndex(end.streamIndex())
+        .setEndTime(protobufDuration(end.endTime()))
+        .build();
+  }
+
+  // A keyframe seek position, the time that a keyframe search reads before, a stream's end and an
+  // advertised end are never negative, so their seconds and nanoseconds share a sign as protobuf's
+  // Duration requires.
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static com.google.protobuf.Duration protobufDuration(Duration duration) {
     return com.google.protobuf.Duration.newBuilder()
