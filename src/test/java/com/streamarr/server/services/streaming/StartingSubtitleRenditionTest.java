@@ -94,8 +94,10 @@ class StartingSubtitleRenditionTest {
   }
 
   @Test
-  @DisplayName("Should name the subtitle as the reason the file does not play directly")
-  void shouldNameTheSubtitleAsTheReasonTheFileDoesNotPlayDirectly() {
+  @DisplayName(
+      "Should name the subtitle as the reason for HLS when a starting subtitle keeps the file from"
+          + " direct play")
+  void shouldNameTheSubtitleAsTheReasonForHlsWhenAStartingSubtitleKeepsTheFileFromDirectPlay() {
     var session =
         sessionOf(
             always(Language.FR), Stream.of(frenchRendition().build()), originalQualityOptions());
@@ -189,8 +191,9 @@ class StartingSubtitleRenditionTest {
 
   @Test
   @DisplayName(
-      "Should prefer the track that the file flags default among full tracks in a language")
-  void shouldPreferTheTrackThatTheFileFlagsDefaultAmongFullTracksInALanguage() {
+      "Should prefer the track that the file flags default when several full tracks are in the"
+          + " language")
+  void shouldPreferTheTrackThatTheFileFlagsDefaultWhenSeveralFullTracksAreInTheLanguage() {
     var flagged = frenchRendition().trackNumber(2).isDefault(true).build();
 
     var session =
