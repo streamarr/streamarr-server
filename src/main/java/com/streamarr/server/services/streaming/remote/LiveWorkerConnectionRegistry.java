@@ -117,6 +117,8 @@ final class LiveWorkerConnectionRegistry {
           ProbeRefusal.NO_COMPATIBLE_WORKER,
           ProbeRefusal.NO_CONNECTED_WORKER);
   private static final Duration DEFERRAL_WARNING_INTERVAL = Duration.ofMinutes(1);
+  // A worker ignores a hold or pause whose release time or hold limit is longer than this.
+  private static final Duration LONGEST_WORKER_DELAY = Duration.ofNanos(Long.MAX_VALUE);
   private static final Executor PROBE_DEADLINE_CALLBACKS =
       command -> Thread.ofVirtual().name("worker-probe-deadline").start(command);
   // Ends the open report call of a probe attempt that ended with its worker session.
@@ -1888,7 +1890,11 @@ final class LiveWorkerConnectionRegistry {
       var pause =
           PauseJobAttempts.newBuilder()
               .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
-      pause.getHoldLimitBuilder().setSeconds(holdLimit.getSeconds()).setNanos(holdLimit.getNano());
+      var schedulableHoldLimit = schedulable(holdLimit);
+      pause
+          .getHoldLimitBuilder()
+          .setSeconds(schedulableHoldLimit.getSeconds())
+          .setNanos(schedulableHoldLimit.getNano());
       return YieldToSeekCommand.newBuilder().setPause(pause);
     }
 
@@ -1908,13 +1914,19 @@ final class LiveWorkerConnectionRegistry {
 
       var hold = HoldBackJobAttempts.newBuilder();
       releaseAfterByJobAttempt.forEach(
-          (jobAttemptId, releaseAfter) ->
-              hold.addJobAttemptsBuilder()
-                  .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
-                  .getReleaseAfterBuilder()
-                  .setSeconds(releaseAfter.getSeconds())
-                  .setNanos(releaseAfter.getNano()));
+          (jobAttemptId, releaseAfter) -> {
+            var schedulableReleaseAfter = schedulable(releaseAfter);
+            hold.addJobAttemptsBuilder()
+                .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
+                .getReleaseAfterBuilder()
+                .setSeconds(schedulableReleaseAfter.getSeconds())
+                .setNanos(schedulableReleaseAfter.getNano());
+          });
       return HoldBackCommand.newBuilder().setHold(hold);
+    }
+
+    private static Duration schedulable(Duration delay) {
+      return delay.compareTo(LONGEST_WORKER_DELAY) > 0 ? LONGEST_WORKER_DELAY : delay;
     }
 
     private synchronized void stopStreamSession(UUID streamSessionId) {
