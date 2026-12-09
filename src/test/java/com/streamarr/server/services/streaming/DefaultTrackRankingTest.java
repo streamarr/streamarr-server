@@ -3,11 +3,11 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.directPlayableProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
@@ -20,14 +20,12 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
-import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
-import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.streaming.AudioSessionRig.TrackLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -691,18 +689,6 @@ class DefaultTrackRankingTest {
     assertThat(audio)
         .extracting(AudioDecision::mode, AudioDecision::codec, AudioDecision::channels)
         .containsExactly(delivery.mode(), delivery.codec(), delivery.channels());
-  }
-
-  private static MediaProbe.MediaProbeBuilder directPlayableProbeBuilder() {
-    var facts =
-        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-            .streamIndex(0)
-            .videoProperties(
-                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
-            .build();
-    return defaultProbeBuilder()
-        .containerFormat(Optional.of("matroska,webm"))
-        .videoPlaybackFacts(Optional.of(facts));
   }
 
   private static StreamInfo.StreamInfoBuilder trueHd(TrackLayout layout) {
