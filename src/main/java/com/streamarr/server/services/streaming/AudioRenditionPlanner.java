@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -106,12 +107,22 @@ final class AudioRenditionPlanner {
       return Optional.empty();
     }
 
-    if (source.audioTrackEndsEarly(track, plan.segment())) {
+    if (source.audioTrackEndsEarly(track, plan.segment())
+        || endsBeforeTheLastSegment(plan, track)) {
       return Optional.empty();
     }
 
     return Optional.of(plan.trackAudioDecision().apply(track))
         .filter(decision -> decision.mode() == AudioMode.COPY);
+  }
+
+  // A copy of a track that a scan ends at or before the last segment's start leaves an attempt
+  // from there without a sample of it (ADR 0094). A track whose end no scan read stays a copy.
+  private static boolean endsBeforeTheLastSegment(AudioRenditionPlan plan, StreamInfo track) {
+    return plan.source()
+        .scannedStreamEnd(track.index())
+        .filter(end -> end.endTime().compareTo(plan.lastSegmentStart().get()) <= 0)
+        .isPresent();
   }
 
   // Empty for a track whose codec the probe does not name, and for a FLAC or ALAC encode that no
@@ -169,7 +180,7 @@ final class AudioRenditionPlanner {
   }
 
   // trackAudioDecision gives the decision that the server would make for a track as the session's
-  // audio track.
+  // audio track, and lastSegmentStart where the session's last media segment starts.
   @Builder
   record AudioRenditionPlan(
       @NonNull MediaProbe source,
@@ -177,6 +188,7 @@ final class AudioRenditionPlanner {
       @NonNull AudioDecision audioDecision,
       @NonNull TranscodeMode transcodeMode,
       @NonNull Duration segment,
+      @NonNull Supplier<Duration> lastSegmentStart,
       @NonNull Function<StreamInfo, AudioDecision> trackAudioDecision,
       boolean audioRenditionsDeliverable) {}
 }

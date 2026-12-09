@@ -61,6 +61,29 @@ final class MediaSegmentTimelines {
             });
   }
 
+  /**
+   * Where the last media segment starts that a session in the mode advertises, unless a recovered
+   * format fixed its end: the latest start that a job attempt of it can have.
+   */
+  static Duration lastMediaSegmentStart(
+      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
+    var mediaEnd =
+        endOfCopiedSessionAudioSegment(probe, mode, properties).orElseGet(probe::mediaEnd);
+    var timeline = of(probe, gridEndingAt(mediaEnd, properties), mode);
+    // The end of the segment before the last one, or zero when there is no such segment.
+    return timeline.mediaSegmentEnd(timeline.mediaSegmentCount() - 2);
+  }
+
+  // Before its audio delivery is planned, a session in a mode that passes audio through copies
+  // its audio track.
+  private static Optional<Duration> endOfCopiedSessionAudioSegment(
+      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
+    return switch (mode) {
+      case REMUX, VIDEO_TRANSCODE -> endOfAudioSegment(probe, mode, properties);
+      case AUDIO_TRANSCODE, FULL_TRANSCODE -> Optional.empty();
+    };
+  }
+
   private static MediaSegmentTimeline of(
       MediaProbe probe, MediaSegmentTimeline.PlainGrid grid, TranscodeMode mode) {
     if (!mode.copiesVideo()) {
