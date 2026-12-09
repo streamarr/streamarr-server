@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -136,6 +137,30 @@ class AudioReplacementTrackTest {
                 .languageTag(Optional.empty())
                 .mediaEnd(LESS_LATE_END)
                 .build());
+  }
+
+  // Without scanned ends, French ends a segment or more before the German track, so a stream
+  // session
+  // that plays French encodes its rendition and pads it up to the media end (ADR 0043).
+  @ParameterizedTest(name = "scanned ends: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should give a replacement audio track the media end of the stream session that plays it"
+          + " when the track ends before a later track")
+  void
+      shouldGiveAReplacementAudioTrackTheMediaEndOfTheStreamSessionThatPlaysItWhenTheTrackEndsBeforeALaterTrack(
+          boolean scannedEnds) {
+    var listed =
+        rig.createSession(frenchBeforeALaterGermanTrack(scannedEnds))
+            .getReplacementAudioTracks()
+            .getFirst();
+
+    var playingFrench =
+        rig.createSession(
+            frenchBeforeALaterGermanTrack(scannedEnds).audioTrackPosition(OptionalInt.of(FRENCH)));
+
+    assertThat(listed.position()).isEqualTo(FRENCH);
+    assertThat(playingFrench.getMediaEnd()).isEqualTo(listed.mediaEnd());
   }
 
   // The audio renditions and the replacement audio tracks share one menu, so they share one set of
@@ -415,6 +440,18 @@ class AudioReplacementTrackTest {
         .mediaProbe(ENGLISH_AND_FRENCH)
         .fixedMediaEnd(Optional.of(VIDEO_END))
         .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build());
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder frenchBeforeALaterGermanTrack(
+      boolean scannedEnds) {
+    return sessionWith(
+            english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+            track("fre").endTime(Optional.of(LESS_LATE_END)),
+            track("ger").endTime(Optional.of(LATE_END)))
+        .videoEnd(Optional.of(VIDEO_END))
+        .probe(defaultProbeBuilder().duration(LATE_END))
+        .scannedEnds(scannedEnds)
+        .declaration(declaring(upTo(AudioCodec.AC3, 6)));
   }
 
   private static int streamIndexAt(int trackPosition) {

@@ -456,6 +456,31 @@ class AudioRenditionDecisionTest {
             Delivered.copied(2, codec.probedName(), 2));
   }
 
+  // ADR 0064's end at the copied audio's last segment covers only multiplexed variants. The last
+  // media segment starts at 7,200 s, so the copy ends in the media segment before it.
+  @Test
+  @DisplayName(
+      "Should end a stream session at the media end when its copied default track ends less than a"
+          + " segment before it and plays in a copied rendition")
+  void
+      shouldEndAStreamSessionAtTheMediaEndWhenItsCopiedDefaultTrackEndsLessThanASegmentBeforeItAndPlaysInACopiedRendition() {
+    var mediaEnd = MEDIA_END.plusSeconds(4);
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(MEDIA_END.minusSeconds(1))),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(mediaEnd)))
+                .videoEnd(Optional.of(mediaEnd))
+                .probe(endingAt(mediaEnd))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+    assertThat(session.getMediaEnd()).isEqualTo(mediaEnd);
+  }
+
   // The worker frames FLAC in a twentieth of a second, 2,400 samples at 48 kHz.
   @Test
   @DisplayName(
