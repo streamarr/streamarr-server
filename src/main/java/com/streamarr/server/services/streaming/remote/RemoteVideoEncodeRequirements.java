@@ -1,10 +1,12 @@
 package com.streamarr.server.services.streaming.remote;
 
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.transcode.v1.CompatibleBase;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoMode;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -21,7 +23,18 @@ final class RemoteVideoEncodeRequirements {
       return Set.of();
     }
 
-    return outputFeatures(video);
+    var features = new HashSet<>(outputFeatures(video));
+    burnInFeature(decision).ifPresent(features::add);
+    return features;
+  }
+
+  private static Optional<VideoEncodeFeature> burnInFeature(TranscodeDecision decision) {
+    if (!decision.hasBurnedInSubtitle()) {
+      return Optional.empty();
+    }
+
+    return RemoteImageSubtitleFormatMapper.fromProto(decision.getBurnedInSubtitle().getFormat())
+        .map(ImageSubtitleFormat::burnInFeature);
   }
 
   private static Set<VideoEncodeFeature> outputFeatures(VideoDecision video) {
