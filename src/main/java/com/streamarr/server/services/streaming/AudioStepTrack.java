@@ -104,14 +104,17 @@ final class AudioStepTrack {
     return new AudioRendition(rendition.streamIndex(), cappedBy(step, rendition));
   }
 
-  // A track that does not fit the step is encoded in the step's codec within its channels and
-  // bitrate, never above the track's bitrate without the step but for the codec's lowest bitrate
+  // A track that does not fit is encoded in the step's codec within the lesser of the step's and
+  // its unstepped channels and bitrate; it passes that bitrate only at the codec's lowest bitrate
   // for those channels.
   private AudioDecision cappedBy(AudioDecision step, AudioRendition rendition) {
     var decision = rendition.decision();
     var unstepped = renditionAt(plan.delivery(), rendition.streamIndex()).orElse(decision);
-    var bitrate = Math.min(step.bitrate(), unstepped.bitrate());
-    if (fits(decision, step, bitrate)) {
+    var cap =
+        new RenditionCap(
+            Math.min(step.channels(), unstepped.channels()),
+            Math.min(step.bitrate(), unstepped.bitrate()));
+    if (step.codec().equals(decision.codec()) && cap.holds(decision)) {
       return decision;
     }
 
@@ -123,13 +126,7 @@ final class AudioStepTrack {
             step.codec(),
             AudioTrackChannels.of(source.withSessionAudioStream(track)));
     return AudioSteps.cappedAt(
-        HlsAudioEncodes.withAtMostChannels(encode, step.channels()), bitrate);
-  }
-
-  private static boolean fits(AudioDecision decision, AudioDecision step, long bitrate) {
-    return step.codec().equals(decision.codec())
-        && decision.channels() <= step.channels()
-        && decision.bitrate() <= bitrate;
+        HlsAudioEncodes.withAtMostChannels(encode, cap.channels()), cap.bitrate());
   }
 
   // A copied default track that ends early is delivered as an encode, which its steps start from.
@@ -202,6 +199,13 @@ final class AudioStepTrack {
   }
 
   private record CountedRendition(AudioRendition rendition, long count) {}
+
+  private record RenditionCap(int channels, long bitrate) {
+
+    boolean holds(AudioDecision decision) {
+      return decision.channels() <= channels && decision.bitrate() <= bitrate;
+    }
+  }
 
   /**
    * A session's audio before any step: its default track's audio, the delivery planned for it, how

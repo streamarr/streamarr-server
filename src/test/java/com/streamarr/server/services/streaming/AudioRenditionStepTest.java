@@ -41,6 +41,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class AudioRenditionStepTest {
 
   private static final TrackLayout FIVE_POINT_ZERO = new TrackLayout("5.0(side)", 5);
+  private static final TrackLayout QUAD = new TrackLayout("quad", 4);
   private static final long VIDEO_BITRATE = 800_000L;
   private static final Duration MEDIA_END = Duration.ofSeconds(7_200);
 
@@ -156,6 +157,26 @@ class AudioRenditionStepTest {
 
     assertThat(delivered(session))
         .containsExactly(encoded(1, "aac", 2).at(128_000L), encoded(2, "aac", 2).at(96_000L));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a capped rendition within its own channels when the step's codec would encode"
+          + " more of them")
+  void shouldKeepACappedRenditionWithinItsOwnChannelsWhenTheStepsCodecWouldEncodeMoreOfThem() {
+    var session =
+        createSession(
+            StepRequest.builder()
+                .tracks(
+                    List.of(
+                        english("aac", SURROUND).isDefault(true).bitrate(OptionalLong.of(640_000)),
+                        french("ac3", QUAD).bitrate(OptionalLong.of(192_000))))
+                .declaration(declaring(upTo(AudioCodec.AAC, 6), upTo(AudioCodec.EAC3, 6)))
+                .maxBitrate(1_250_000)
+                .build());
+
+    assertThat(delivered(session))
+        .containsExactly(encoded(1, "eac3", 6).at(448_000L), encoded(2, "eac3", 2).at(128_000L));
   }
 
   @Test
