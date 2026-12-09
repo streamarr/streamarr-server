@@ -31,6 +31,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
           StreamSession.StreamSessionBuilder>
       sessionShape = (_, session) -> session;
   private final Set<UUID> failingDestructions = ConcurrentHashMap.newKeySet();
+  private Optional<CreateStreamSessionRejection> nextRejection = Optional.empty();
 
   public FakeCreatingStreamingService() {
     this(new FakeRuntimeStreamSessionRegistry());
@@ -67,6 +68,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
     sessionShape = shape;
   }
 
+  /** Refuses the next stream session, after its shape ran, and creates the ones after it. */
+  public void rejectNextCreation(CreateStreamSessionRejection rejection) {
+    nextRejection = Optional.of(rejection);
+  }
+
   public void addSession(StreamSession session) {
     streams.addSession(session);
   }
@@ -74,6 +80,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
       CreateStreamSessionCommand command) {
+    var rejection = nextRejection;
+    nextRejection = Optional.empty();
     var session =
         sessionShape
             .apply(
@@ -88,6 +96,10 @@ public final class FakeCreatingStreamingService implements StreamingService {
                             ? fullTranscodeDecision("h264")
                             : remuxDecision()))
             .build();
+    if (rejection.isPresent()) {
+      return Outcome.rejected(rejection.get());
+    }
+
     streams.addSession(session);
     return Outcome.accepted(session);
   }

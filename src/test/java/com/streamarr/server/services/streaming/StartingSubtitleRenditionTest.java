@@ -26,6 +26,7 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -315,6 +316,59 @@ class StartingSubtitleRenditionTest {
 
     assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
     assertThat(session.getStartingSubtitleRendition()).contains(french);
+  }
+
+  // Issue #508: the viewer's subtitle choice names its track by number.
+  @Test
+  @DisplayName("Should start on the track that the viewer chose when the stream session serves it")
+  void shouldStartOnTheTrackThatTheViewerChoseWhenTheStreamSessionServesIt() {
+    var english = englishRendition().build();
+
+    var session =
+        startedOn(
+            always(Language.FR),
+            Stream.of(english, frenchRendition().build()),
+            fileWithTheViewersChoiceOf(0));
+
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(session.getStartingSubtitleRendition()).contains(english);
+  }
+
+  @Test
+  @DisplayName("Should start on a forced track when the viewer chose it")
+  void shouldStartOnAForcedTrackWhenTheViewerChoseIt() {
+    var forced = rendition(2, "English Forced").languageTag(Optional.of("en")).forced(true).build();
+    var preference = always(Language.FR).subtitleMode(SubtitlePreferenceMode.OFF);
+
+    var session =
+        startedOn(
+            preference,
+            Stream.of(englishRendition().build(), forced),
+            fileWithTheViewersChoiceOf(2));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(forced);
+  }
+
+  @Test
+  @DisplayName(
+      "Should follow the Profile's preferences when the stream session does not serve the track"
+          + " that the viewer chose")
+  void shouldFollowTheProfilesPreferencesWhenTheStreamSessionDoesNotServeTheChosenTrack() {
+    var french = frenchRendition().build();
+
+    var session =
+        startedOn(
+            always(Language.FR),
+            Stream.of(englishRendition().build(), french),
+            fileWithTheViewersChoiceOf(9));
+
+    assertThat(session.getStartingSubtitleRendition()).contains(french);
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder fileWithTheViewersChoiceOf(
+      int subtitleTrackNumber) {
+    return directPlayableFileWith(subtitleStream("eng"), subtitleStream("fre"))
+        .subtitleTrackNumber(OptionalInt.of(subtitleTrackNumber));
   }
 
   private static StreamSession sessionOf(
