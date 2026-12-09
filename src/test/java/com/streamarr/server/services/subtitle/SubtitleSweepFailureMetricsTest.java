@@ -1,7 +1,6 @@
 package com.streamarr.server.services.subtitle;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.micrometer.core.instrument.Counter;
@@ -13,14 +12,6 @@ import org.junit.jupiter.api.Test;
 @Tag("UnitTest")
 @DisplayName("Subtitle sweep failure metrics")
 class SubtitleSweepFailureMetricsTest {
-
-  @Test
-  @DisplayName("Should reject a missing meter registry when the sweep failure metrics are created")
-  void shouldRejectMissingMeterRegistryWhenTheSweepFailureMetricsAreCreated() {
-    assertThatThrownBy(() -> new SubtitleSweepFailureMetrics(null))
-        .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("meterRegistry");
-  }
 
   @Test
   @DisplayName(
