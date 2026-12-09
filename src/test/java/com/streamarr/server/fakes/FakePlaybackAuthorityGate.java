@@ -33,8 +33,17 @@ public class FakePlaybackAuthorityGate implements PlaybackAuthorityGate {
     duringNextCheck = action;
   }
 
+  public void allow() {
+    decision = PlaybackAuthorityDecision.ALLOWED;
+    failure = null;
+  }
+
   public void deny() {
     decision = PlaybackAuthorityDecision.DENIED;
+  }
+
+  public void cannotDecide() {
+    decision = PlaybackAuthorityDecision.UNAVAILABLE;
   }
 
   public void failWith(RuntimeException failure) {

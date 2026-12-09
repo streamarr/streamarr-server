@@ -13,6 +13,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Playback Authorization Service Tests")
@@ -63,13 +65,22 @@ class PlaybackAuthorizationServiceTest {
   }
 
   @Test
-  @DisplayName("Should deny playback when Cedar denies or cannot decide")
-  void shouldDenyPlaybackWhenCedarDeniesOrCannotDecide() {
+  @DisplayName("Should deny playback when Cedar denies")
+  void shouldDenyPlaybackWhenCedarDenies() {
     var authority = identity.playbackAuthority();
-
     authorization.denyAll();
+
     assertThat(service.decide(identity, authority)).isEqualTo(PlaybackAuthorityDecision.DENIED);
-    authorization.failWith(Decision.FailureCause.ENGINE_FAILURE);
-    assertThat(service.decide(identity, authority)).isEqualTo(PlaybackAuthorityDecision.DENIED);
+  }
+
+  @ParameterizedTest
+  @EnumSource(Decision.FailureCause.class)
+  @DisplayName("Should answer unavailable rather than deny when Cedar cannot decide")
+  void shouldAnswerUnavailableRatherThanDenyWhenCedarCannotDecide(Decision.FailureCause cause) {
+    var authority = identity.playbackAuthority();
+    authorization.failWith(cause);
+
+    assertThat(service.decide(identity, authority))
+        .isEqualTo(PlaybackAuthorityDecision.UNAVAILABLE);
   }
 }

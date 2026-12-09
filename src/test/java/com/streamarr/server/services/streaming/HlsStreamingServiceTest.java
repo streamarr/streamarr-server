@@ -106,6 +106,7 @@ import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -6110,6 +6111,34 @@ class HlsStreamingServiceTest {
         .isInstanceOf(AuthenticationRequiredException.class);
     assertThat(service.getActiveSessionCount()).isZero();
     assertThat(transcodeExecutor.getStarted()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse session creation as unavailable when no playback authority decision is made")
+  void shouldRefuseSessionCreationAsUnavailableWhenNoPlaybackAuthorityDecisionIsMade() {
+    var file = seedMediaFile();
+    var command = createStreamSessionCommand(file.getId(), UUID.randomUUID(), defaultOptions());
+    authorityGate.cannotDecide();
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+    assertThat(service.getActiveSessionCount()).isZero();
+    assertThat(transcodeExecutor.getStarted()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse session access as unavailable when no playback authority decision is made")
+  void shouldRefuseSessionAccessAsUnavailableWhenNoPlaybackAuthorityDecisionIsMade() {
+    var file = seedMediaFile();
+    var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
+    var lastAccessedAt = session.getLastAccessedAt();
+    authorityGate.cannotDecide();
+
+    assertThatThrownBy(() -> accessSession(session))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+    assertThat(session.getLastAccessedAt()).isEqualTo(lastAccessedAt);
   }
 
   @Test

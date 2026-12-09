@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -64,11 +65,11 @@ public class HlsStreamingService implements StreamingService {
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
       CreateStreamSessionCommand command) {
     var identity = command.identity();
-    if (identity.profileId() == null
-        || authorityGate.decide(identity, identity.playbackAuthority())
-            != PlaybackAuthorityDecision.ALLOWED) {
+    if (identity.profileId() == null) {
       throw new AuthenticationRequiredException();
     }
+
+    authorityGate.requireAllowed(identity, identity.playbackAuthority());
 
     if (command.startPosition().filter(Duration::isNegative).isPresent()) {
       return Outcome.rejected(new CreateStreamSessionRejection.StartPositionOutOfRange());
@@ -579,12 +580,14 @@ public class HlsStreamingService implements StreamingService {
       return Optional.empty();
     }
 
-    if (authorityGate.decide(identity, authority) != PlaybackAuthorityDecision.ALLOWED) {
-      return Optional.empty();
-    }
-
-    runtimeRegistry.touch(request.streamSessionId(), Instant.now());
-    return session;
+    return switch (authorityGate.decide(identity, authority)) {
+      case ALLOWED -> {
+        runtimeRegistry.touch(request.streamSessionId(), Instant.now());
+        yield session;
+      }
+      case DENIED -> Optional.empty();
+      case UNAVAILABLE -> throw new AuthorizationUnavailableException();
+    };
   }
 
   @Override

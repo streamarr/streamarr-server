@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * ADR 0018's live playback gate, decided by Cedar (ADR 0025) at stream creation and on every
- * playlist and segment request. A decision that could not be made is a denial.
+ * playlist and segment request. A decision that could not be made is unavailable, never a denial.
  */
 @Service
 @RequiredArgsConstructor
@@ -29,7 +29,8 @@ public class PlaybackAuthorizationService implements PlaybackAuthorityGate {
 
     return switch (authorizationService.decide(identity, new Intent.Playback())) {
       case Decision.Allowed<?> _ -> PlaybackAuthorityDecision.ALLOWED;
-      case Decision.Denied<?> _, Decision.Failed<?> _ -> PlaybackAuthorityDecision.DENIED;
+      case Decision.Denied<?> _ -> PlaybackAuthorityDecision.DENIED;
+      case Decision.Failed<?> _ -> PlaybackAuthorityDecision.UNAVAILABLE;
     };
   }
 }

@@ -1057,11 +1057,11 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void requireAuthority(AuthenticatedIdentity identity, PlaybackAuthority authority) {
-    if (identity.profileId() == null
-        || !identity.playbackAuthority().equals(authority)
-        || authorityGate.decide(identity, authority) != PlaybackAuthorityDecision.ALLOWED) {
+    if (identity.profileId() == null || !identity.playbackAuthority().equals(authority)) {
       throw new AuthenticationRequiredException();
     }
+
+    authorityGate.requireAllowed(identity, authority);
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
@@ -1071,14 +1071,14 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     try {
-      if (authorityGate.decide(
-              playback.command.identity(), playback.command.identity().playbackAuthority())
-          == PlaybackAuthorityDecision.ALLOWED) {
-        return true;
-      }
-
-      discard(playback);
-      return false;
+      return switch (authorityGate.decide(
+          playback.command.identity(), playback.command.identity().playbackAuthority())) {
+        case ALLOWED -> true;
+        case DENIED, UNAVAILABLE -> {
+          discard(playback);
+          yield false;
+        }
+      };
     } catch (RuntimeException failure) {
       discardAfterFailure(playback, failure);
       throw failure;
