@@ -68,14 +68,30 @@ final class MediaSegmentTimelines {
   static Duration lastMediaSegmentStart(
       TranscodeDecisionRequest request, TranscodeMode mode, StreamingProperties properties) {
     var probe = request.source();
+    var planned = plannedMode(probe, mode, properties);
     var mediaEnd =
         request
             .fixedMediaEnd()
-            .or(() -> endOfCopiedSessionAudioSegment(probe, mode, properties))
+            .or(() -> endOfCopiedSessionAudioSegment(probe, planned, properties))
             .orElseGet(probe::mediaEnd);
-    var timeline = of(probe, gridEndingAt(mediaEnd, properties), mode);
+    var timeline = of(probe, gridEndingAt(mediaEnd, properties), planned);
     // The end of the segment before the last one, or zero when there is no such segment.
     return timeline.mediaSegmentEnd(timeline.mediaSegmentCount() - 2);
+  }
+
+  // The keyframe check refuses a video copy that has no stream copy timeline, and the session
+  // encodes the video instead, so the plan takes the encode's segments.
+  private static TranscodeMode plannedMode(
+      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
+    if (streamCopyOf(probe, properties).isPresent()) {
+      return mode;
+    }
+
+    return switch (mode) {
+      case REMUX -> TranscodeMode.VIDEO_TRANSCODE;
+      case AUDIO_TRANSCODE -> TranscodeMode.FULL_TRANSCODE;
+      case VIDEO_TRANSCODE, FULL_TRANSCODE -> mode;
+    };
   }
 
   // A mode that passes audio through copies the default track, the session's audio track.
