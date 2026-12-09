@@ -22,7 +22,7 @@ public final class WebVttDocument {
   private static final Pattern TIMESTAMP =
       Pattern.compile("(?:(\\d{2,12}):)?([0-5]\\d):([0-5]\\d)\\.(\\d{3})");
   private static final Pattern HEADER_BLOCK_START = Pattern.compile("(?:REGION|STYLE)[ \\t]*");
-  private static final char BYTE_ORDER_MARK = '﻿';
+  private static final char BYTE_ORDER_MARK = '\uFEFF';
   private static final String SEGMENT_HEADER =
       SIGNATURE + "\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n";
 
@@ -184,20 +184,6 @@ public final class WebVttDocument {
     }
   }
 
-  private static Optional<Duration> parseTimestamp(String value) {
-    var timestamp = TIMESTAMP.matcher(value);
-    if (!timestamp.matches()) {
-      return Optional.empty();
-    }
-
-    var hours = Optional.ofNullable(timestamp.group(1)).map(Long::parseLong).orElse(0L);
-    return Optional.of(
-        Duration.ofHours(hours)
-            .plusMinutes(Long.parseLong(timestamp.group(2)))
-            .plusSeconds(Long.parseLong(timestamp.group(3)))
-            .plusMillis(Long.parseLong(timestamp.group(4))));
-  }
-
   private static boolean overlaps(Cue cue, MediaTimeRange interval) {
     return cue.start().compareTo(interval.end()) < 0 && cue.end().compareTo(interval.start()) > 0;
   }
@@ -228,6 +214,20 @@ public final class WebVttDocument {
 
     boolean isHeaderBlock() {
       return HEADER_BLOCK_START.matcher(lines.getFirst()).matches();
+    }
+
+    private static Optional<Duration> parseTimestamp(String value) {
+      var timestamp = TIMESTAMP.matcher(value);
+      if (!timestamp.matches()) {
+        return Optional.empty();
+      }
+
+      var hours = Optional.ofNullable(timestamp.group(1)).map(Long::parseLong).orElse(0L);
+      return Optional.of(
+          Duration.ofHours(hours)
+              .plusMinutes(Long.parseLong(timestamp.group(2)))
+              .plusSeconds(Long.parseLong(timestamp.group(3)))
+              .plusMillis(Long.parseLong(timestamp.group(4))));
     }
   }
 
