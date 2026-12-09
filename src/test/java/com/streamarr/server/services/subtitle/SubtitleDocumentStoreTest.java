@@ -252,6 +252,22 @@ class SubtitleDocumentStoreTest {
     assertThat(failures).isEmpty();
   }
 
+  @Test
+  @DisplayName("Should list no folder and report a failure when the database's folder is a link")
+  void shouldListNoFolderAndReportAFailureWhenTheDatabasesFolderIsALink(@TempDir Path elsewhere)
+      throws IOException {
+    Files.createDirectories(
+        elsewhere.resolve(mediaFileId.toString()).resolve(UUID.randomUUID().toString()));
+    Files.createSymbolicLink(databaseFolder(), elsewhere);
+    var failures = new ArrayList<Exception>();
+
+    var listed = store.storedFolders(failures::add);
+
+    assertThat(listed.attemptFolders()).isEmpty();
+    assertThat(listed.emptyMediaFileFolders()).isEmpty();
+    assertThat(failures).hasSize(1);
+  }
+
   private static Stream<SubtitleAttemptFile> everyKindOfFile() {
     return Stream.of(
         new SubtitleAttemptFile.WebVttDocument(0),

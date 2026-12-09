@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -111,7 +112,9 @@ public class SubtitleDocumentStore {
    */
   public StoredFolders storedFolders(Consumer<Exception> failures) {
     var mediaFileFolders =
-        entriesOf(root, failures).map(entries -> idFolders(entries, failures)).orElse(List.of());
+        databaseFolderEntries(failures)
+            .map(entries -> idFolders(entries, failures))
+            .orElse(List.of());
     var listed =
         mediaFileFolders.stream()
             .flatMap(
@@ -150,6 +153,17 @@ public class SubtitleDocumentStore {
     } catch (IOException e) {
       failures.accept(e);
     }
+  }
+
+  // A link here could lead to another database's folders, so it is refused, and goes to failures.
+  private Optional<List<Path>> databaseFolderEntries(Consumer<Exception> failures) {
+    if (Files.isSymbolicLink(root)) {
+      failures.accept(
+          new FileSystemException(root.toString(), null, "The database folder is a symbolic link"));
+      return Optional.empty();
+    }
+
+    return entriesOf(root, failures);
   }
 
   // Empty when the folder does not exist or cannot be listed; the latter goes to failures.

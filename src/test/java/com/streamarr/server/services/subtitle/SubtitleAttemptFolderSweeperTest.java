@@ -502,6 +502,30 @@ class SubtitleAttemptFolderSweeperTest {
 
   @Test
   @DisplayName(
+      "Should keep another database's folders and count a failure when this database's folder links"
+          + " to theirs")
+  void shouldKeepAnotherDatabasesFoldersAndCountAFailureWhenThisDatabasesFolderLinksToTheirs()
+      throws IOException {
+    var otherDatabase = storagePath.resolve(UUID.randomUUID().toString());
+    var otherAttemptFolder =
+        written(
+            otherDatabase
+                .resolve(UUID.randomUUID().toString())
+                .resolve(UUID.randomUUID().toString()),
+            LONG_AGO);
+    Files.delete(root);
+    Files.createSymbolicLink(root, otherDatabase);
+    var sweeper = newSweeper();
+
+    sweeper.sweep();
+    sweeper.sweep();
+
+    assertThat(otherAttemptFolder).isDirectory();
+    assertThat(sweepFailures()).isEqualTo(2.0);
+  }
+
+  @Test
+  @DisplayName(
       "Should neither sweep nor change the remembered folders when a firing comes while a sweep"
           + " still runs")
   void shouldNeitherSweepNorChangeTheRememberedFoldersWhenAFiringComesWhileASweepStillRuns()
