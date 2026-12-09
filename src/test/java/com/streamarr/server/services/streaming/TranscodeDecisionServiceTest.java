@@ -577,6 +577,29 @@ class TranscodeDecisionServiceTest {
         .withMessageContaining("audio");
   }
 
+  @Test
+  @DisplayName("Should refuse to cost an audio step when its request, decision or step is missing")
+  void shouldRefuseToCostAnAudioStepWhenItsRequestDecisionOrStepIsMissing() {
+    var request =
+        TranscodeDecisionRequest.builder()
+            .source(probe("h264", "aac"))
+            .capabilityDeclaration(declaring(H264))
+            .encodableVideoCodecFamilies(Set.of("h264"))
+            .build();
+    var decision = service.decide(request).orElseThrow();
+    var step = AudioDecision.stereoAac();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.audioStepCost(null, decision, step))
+        .withMessageContaining("request");
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.audioStepCost(request, null, step))
+        .withMessageContaining("decision");
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.audioStepCost(request, decision, null))
+        .withMessageContaining("step");
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("excludedEncodeFamilies")
   @DisplayName("Should choose only untried encodes when previous codec families are excluded")

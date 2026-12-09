@@ -172,18 +172,35 @@ class AudioDecisionTest {
     assertThat(flacEncode().build().largestLosslessFrameBytes()).hasValue(43_242L);
   }
 
+  // ALAC's 5.1 frame of 4,096 24-bit samples in four elements: ⌈(4 × 23 + 24 × 6 × 4,096 + 3) ÷ 8⌉
+  // bytes (#503).
+  @Test
+  @DisplayName("Should give an ALAC encode's largest frame when the decision encodes ALAC")
+  void shouldGiveAnAlacEncodesLargestFrameWhenTheDecisionEncodesAlac() {
+    assertThat(alacEncode().build().largestLosslessFrameBytes()).hasValue(73_740L);
+  }
+
   @ParameterizedTest(name = "{0}")
-  @MethodSource("decisionsThatAreNotAFlacEncode")
-  @DisplayName("Should give no largest FLAC frame when the decision is not a FLAC encode")
-  void shouldGiveNoLargestFlacFrameWhenTheDecisionIsNotAFlacEncode(
+  @MethodSource("decisionsThatAreNotALosslessEncode")
+  @DisplayName(
+      "Should give no largest lossless frame when the decision is not a FLAC or ALAC encode")
+  void shouldGiveNoLargestLosslessFrameWhenTheDecisionIsNotAFlacOrAlacEncode(
       String scenario, AudioDecision decision) {
     assertThat(decision.largestLosslessFrameBytes()).isEmpty();
   }
 
-  static Stream<Arguments> decisionsThatAreNotAFlacEncode() {
+  static Stream<Arguments> decisionsThatAreNotALosslessEncode() {
     return Stream.of(
         Arguments.of("an AAC encode", AudioDecision.stereoAac()),
-        Arguments.of("an ALAC encode", alacEncode().build()));
+        Arguments.of(
+            "a FLAC copy",
+            AudioDecision.builder()
+                .mode(AudioMode.COPY)
+                .codec("flac")
+                .channels(2)
+                .bitrate(900_000L)
+                .sourceCodecString(Optional.of("fLaC"))
+                .build()));
   }
 
   private static AudioDecision.AudioDecisionBuilder flacEncode() {

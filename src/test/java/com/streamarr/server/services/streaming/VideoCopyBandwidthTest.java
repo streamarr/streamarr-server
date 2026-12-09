@@ -95,8 +95,8 @@ class VideoCopyBandwidthTest {
   }
 
   // The encoder writes ceil((9 s * rate + priming) / frame size) frames: AAC 1,024 priming samples
-  // in frames of 1,024 and AC-3 and E-AC-3 256 in frames of 1,536. Each frame's 16 bytes and the
-  // track's 64 bytes in each segment count as framing, and the session's bitrate as the payload.
+  // in frames of 1,024, AC-3 and E-AC-3 256 in frames of 1,536, and Opus 312 in frames of 960. Each
+  // frame's 16 bytes and the track's 64 in each segment are framing, and the count is the payload.
   @ParameterizedTest(name = "{0}")
   @MethodSource("sourceRatesThatAnEncoderTakesOrRoundsUpTo")
   @DisplayName(
@@ -108,7 +108,8 @@ class VideoCopyBandwidthTest {
   }
 
   // AAC at 48 kHz writes 423 frames, at 44.1 kHz 389, and a 50 kHz source takes 64 kHz, 564
-  // frames. AC-3 at 44.1 kHz writes 259 frames.
+  // frames. AC-3 at 44.1 kHz writes 259 frames. Opus writes 48 kHz from a 44.1 kHz source, 451
+  // frames, and counts its 160,000 b/s plus 2 % (#503).
   static Stream<EncodedAudioCost> sourceRatesThatAnEncoderTakesOrRoundsUpTo() {
     return Stream.of(
         aacAt(OptionalInt.of(48_000)).cost(1_026_404L).build(),
@@ -119,6 +120,12 @@ class VideoCopyBandwidthTest {
             .sourceRate(OptionalInt.of(44_100))
             .bitrate(640_000L)
             .cost(1_536_072L)
+            .build(),
+        EncodedAudioCost.builder()
+            .codec("opus")
+            .sourceRate(OptionalInt.of(44_100))
+            .bitrate(160_000L)
+            .cost(1_062_002L)
             .build());
   }
 
@@ -220,23 +227,17 @@ class VideoCopyBandwidthTest {
         new CopyMediaPlaylist(List.of(), 3, new Fraction(1, 1)));
   }
 
-  // The server knows the framing of only the AAC, AC-3 and E-AC-3 encoders.
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("encodesWhoseFramingTheServerDoesNotKnow")
+  // An encode that names no codec names no encoder, whose framing the server would know.
+  @Test
   @DisplayName(
       "Should keep the unmeasured cost when the session encodes audio whose framing the server"
           + " does not know")
-  void shouldKeepUnmeasuredCostWhenSessionEncodesAudioWhoseFramingServerDoesNotKnow(
-      AudioDecision encoded) {
+  void shouldKeepUnmeasuredCostWhenSessionEncodesAudioWhoseFramingServerDoesNotKnow() {
     var source = measuredSource(List.of()).build();
+    var encoded = AudioDecision.stereoAac().toBuilder().codec(null).build();
 
     assertThat(VideoCopyBandwidth.averageBandwidth(source, encoded, NINE_SECONDS))
         .isEqualTo(4_128_000L);
-  }
-
-  static Stream<AudioDecision> encodesWhoseFramingTheServerDoesNotKnow() {
-    var encode = AudioDecision.stereoAac().toBuilder();
-    return Stream.of(encode.codec("opus").build(), encode.codec(null).build());
   }
 
   @Test

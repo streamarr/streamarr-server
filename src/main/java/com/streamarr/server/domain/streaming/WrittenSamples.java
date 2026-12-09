@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -12,6 +13,8 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
   private static final Set<Integer> BIT_DEPTHS = Set.of(16, 24);
   // The worker's FLAC frames hold the sample rate ÷ 20 samples, rounded down (#503).
   private static final int FLAC_FRAMES_PER_SECOND = 20;
+  // The worker's ALAC frames hold 4,096 samples each (#503).
+  private static final int ALAC_FRAME_SAMPLES = 4_096;
   // A FLAC encode that the server has not measured counts 65 % of its PCM bitrate (#503).
   private static final long UNMEASURED_PERCENT_OF_PCM = 65;
   private static final long PERCENT = 100;
@@ -21,6 +24,11 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
   private static final int FLAC_SUBFRAME_HEADER_BITS_BEYOND_DEPTH = 14;
   private static final int FLAC_FRAME_FOOTER_BYTES = 2;
   private static final int STEREO = 2;
+  // An ALAC frame's header is 3 bytes plus 23 per element descriptor, whose count runs
+  // 1, 1, 2, 3, 3, 4, 5, 5 by channel count (#503).
+  private static final int ALAC_FRAME_HEADER_BYTES = 3;
+  private static final int ALAC_ELEMENT_HEADER_BYTES = 23;
+  private static final List<Integer> ALAC_FRAME_ELEMENTS = List.of(1, 1, 2, 3, 3, 4, 5, 5);
 
   public WrittenSamples {
     if (!holdsAFlacFrame(sampleRateHz)) {
@@ -53,6 +61,11 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
     return sampleRateHz / FLAC_FRAMES_PER_SECOND;
   }
 
+  /** The samples in each ALAC frame that the worker writes (#503). */
+  public int alacFrameSamples() {
+    return ALAC_FRAME_SAMPLES;
+  }
+
   /**
    * The largest FLAC frame of this many channels that the worker's FFmpeg writes, in bytes (#503).
    * A stereo frame can store its side channel, whose samples take one more bit.
@@ -66,5 +79,16 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
         + subframeHeaderBytes
         + Math.ceilDiv(sampleBits, Byte.SIZE)
         + FLAC_FRAME_FOOTER_BYTES;
+  }
+
+  /**
+   * The largest ALAC frame of this many channels that the worker's FFmpeg writes, in bytes (#503):
+   * its header's element descriptors and its samples at the written depth.
+   */
+  public long largestAlacFrameBytes(int channels) {
+    var elements = ALAC_FRAME_ELEMENTS.get(Math.min(channels, ALAC_FRAME_ELEMENTS.size()) - 1);
+    var headerBytes = elements * ALAC_ELEMENT_HEADER_BYTES + ALAC_FRAME_HEADER_BYTES;
+    var sampleBytes = (long) ALAC_FRAME_SAMPLES * bitDepth * channels;
+    return Math.ceilDiv(headerBytes + sampleBytes, Byte.SIZE);
   }
 }

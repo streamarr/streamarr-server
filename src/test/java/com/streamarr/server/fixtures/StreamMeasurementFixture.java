@@ -142,16 +142,19 @@ public class StreamMeasurementFixture {
 
   /**
    * A copied source whose keyframe interval {@code i} holds {@code videoBytes[i]} in 24 video
-   * samples and, when set, {@code audioBytes[i]} AC-3 bytes in {@code audioPackets[i]} 32 ms
-   * frames.
+   * samples and, when set, audio bytes in 32 ms frames: {@code audioBytes[i]} in {@code
+   * audioPackets[i]} for its first track, in {@code audioCodec} or AC-3, and the second's in AC-3.
    */
   @Builder
   public record CopySource(
       Duration duration,
       List<Long> keyframeMillis,
       List<Long> videoBytes,
+      String audioCodec,
       List<Long> audioBytes,
-      List<Long> audioPackets) {
+      List<Long> audioPackets,
+      List<Long> secondAudioBytes,
+      List<Long> secondAudioPackets) {
 
     private static final long VIDEO_SAMPLES_PER_INTERVAL = 24;
     private static final long AC3_FRAME_SAMPLES = 1_536;
@@ -167,9 +170,16 @@ public class StreamMeasurementFixture {
       var streams = new ArrayList<StreamInfo>(List.of(video));
       var measured = new ArrayList<MeasuredStream>(List.of(measuredVideo(video.index())));
       if (audioBytes != null) {
-        var audio = ProbeFixture.audioStreamBuilder("ac3").index(video.index() + 1).build();
+        var codec = audioCodec == null ? "ac3" : audioCodec;
+        var audio = ProbeFixture.audioStreamBuilder(codec).index(video.index() + 1).build();
         streams.add(audio);
-        measured.add(measuredAudio(audio.index()));
+        measured.add(measuredAudio(audio.index(), audioBytes, audioPackets));
+      }
+
+      if (secondAudioBytes != null) {
+        var audio = ProbeFixture.audioStreamBuilder("ac3").index(video.index() + 2).build();
+        streams.add(audio);
+        measured.add(measuredAudio(audio.index(), secondAudioBytes, secondAudioPackets));
       }
 
       return probe
@@ -205,17 +215,18 @@ public class StreamMeasurementFixture {
           .build();
     }
 
-    private MeasuredStream measuredAudio(int streamIndex) {
-      var frames = sum(audioPackets);
+    private static MeasuredStream measuredAudio(
+        int streamIndex, List<Long> bytes, List<Long> packets) {
+      var frames = sum(packets);
       return MeasuredStream.builder()
           .streamIndex(streamIndex)
-          .measuredBytes(sum(audioBytes))
+          .measuredBytes(sum(bytes))
           .packetCount(frames)
           .timeBaseNumerator(1)
           .timeBaseDenominator(48_000)
           .measuredDuration(frames * AC3_FRAME_SAMPLES)
-          .keyframeIntervalBytes(counts(audioBytes))
-          .keyframeIntervalPacketCounts(counts(audioPackets))
+          .keyframeIntervalBytes(counts(bytes))
+          .keyframeIntervalPacketCounts(counts(packets))
           .build();
     }
 

@@ -7,6 +7,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalInt;
 import lombok.NonNull;
 
 /**
@@ -27,7 +28,8 @@ record UnmeasuredLosslessCount(long average, long peak) {
     }
 
     var seconds = DecimalSeconds.of(targetSegmentDuration);
-    var frames = EncodedAudioFrames.flac(audio.writtenSamples().orElseThrow()).over(seconds, false);
+    var frames =
+        EncodedAudioFrames.of(audio, OptionalInt.empty()).orElseThrow().over(seconds, false);
     var averageFraming = SegmentFraming.trackBytes(BigInteger.ONE, frames);
     var peakFrames = frames.add(BigInteger.ONE);
     var peakBytes =

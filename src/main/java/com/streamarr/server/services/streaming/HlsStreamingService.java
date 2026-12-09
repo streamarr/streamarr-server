@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioSteps;
 import com.streamarr.server.domain.streaming.AudioTrackChannels;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
@@ -665,9 +664,11 @@ public class HlsStreamingService implements StreamingService {
                     decision.audioDecision(),
                     AudioTrackChannels.of(decisionRequest.source()),
                     declaration))
-            .stepCost(AudioDecision::bitrate)
+            .stepCost(
+                step -> transcodeDecisionService.audioStepCost(decisionRequest, decision, step))
             .build();
-    return qualityLadderService.generateVariants(request).inPlaylistOrder();
+    var ladder = qualityLadderService.generateVariants(request);
+    return ladder.inPlaylistOrder(request.stepCost().applyAsLong(ladder.audio()));
   }
 
   // Creating a stream session starts one job attempt, so a session needs one free slot whatever

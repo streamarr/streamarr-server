@@ -1,0 +1,554 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.StreamMeasurementFixture.concat;
+import static com.streamarr.server.fixtures.StreamMeasurementFixture.everySecond;
+import static com.streamarr.server.fixtures.StreamMeasurementFixture.repeat;
+import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
+import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.english;
+import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.AudioCodec;
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.KeyframeKnowledge;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.StreamMeasurementFixture;
+import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import lombok.Builder;
+import lombok.NonNull;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+@Tag("UnitTest")
+@DisplayName("Audio Rendition Bandwidth Tests")
+class AudioRenditionBandwidthTest {
+
+  private static final Pattern BANDWIDTHS =
+      Pattern.compile("BANDWIDTH=(\\d+),AVERAGE-BANDWIDTH=(\\d+),");
+  private static final AudioDecision STEREO_16_BIT_FLAC =
+      lossless("flac", ChannelLayout.STEREO, 998_400L);
+
+  private final TranscodeDecisionService decisionService =
+      new TranscodeDecisionService(
+          StreamingProperties.builder()
+              .targetSegmentDuration(Duration.ofSeconds(6))
+              .sessionTimeout(Duration.ofSeconds(60))
+              .build(),
+          new SimpleMeterRegistry());
+  private final HlsPlaylistService service =
+      new HlsPlaylistService(
+          StreamingProperties.builder()
+              .targetSegmentDuration(Duration.ofSeconds(6))
+              .sessionTimeout(Duration.ofSeconds(60))
+              .build());
+
+  @Test
+  @DisplayName(
+      "Should advertise the larger copied rendition's average and peak when a measured copy"
+          + " carries two copied renditions")
+  void shouldAdvertiseTheLargerCopiedRenditionsAverageAndPeakWhenAMeasuredCopyCarriesTwo() {
+    var probe =
+        copySource()
+            .audioBytes(repeat(36, 48_000L))
+            .audioPackets(repeat(36, 32L))
+            .secondAudioBytes(repeat(36, 80_000L))
+            .secondAudioPackets(repeat(36, 32L))
+            .build()
+            .probe();
+
+    var playlist = multivariantPlaylist(copyWithRenditions(probe));
+
+    var larger = bandwidthsOf(copyOfOneTrack(probe, 1));
+    assertThat(larger).isNotEqualTo(bandwidthsOf(copyOfOneTrack(probe, 0)));
+    assertThat(bandwidthsOf(playlist)).isEqualTo(larger);
+  }
+
+  @Test
+  @DisplayName(
+      "Should advertise one rendition's average and another's peak when each has the larger of"
+          + " one")
+  void shouldAdvertiseOneRenditionsAverageAndAnothersPeakWhenEachHasTheLargerOfOne() {
+    var probe =
+        copySource()
+            .audioBytes(repeat(36, 60_000L))
+            .audioPackets(repeat(36, 32L))
+            .secondAudioBytes(concat(repeat(12, 30_000L), repeat(6, 150_000L), repeat(18, 30_000L)))
+            .secondAudioPackets(repeat(36, 32L))
+            .build()
+            .probe();
+
+    var playlist = multivariantPlaylist(copyWithRenditions(probe));
+
+    var largerAverage = bandwidthsOf(copyOfOneTrack(probe, 0));
+    var largerPeak = bandwidthsOf(copyOfOneTrack(probe, 1));
+    assertThat(largerAverage.average()).isGreaterThan(largerPeak.average());
+    assertThat(largerPeak.peak()).isGreaterThan(largerAverage.peak());
+    assertThat(bandwidthsOf(playlist))
+        .isEqualTo(new Bandwidths(largerPeak.peak(), largerAverage.average()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should add the largest rendition's bitrate to each encoded variant when an encoded"
+          + " rendition is larger than the default")
+  void shouldAddTheLargestRenditionsBitrateToEachEncodedVariantWhenAnEncodedRenditionIsLarger() {
+    var playlist =
+        multivariantPlaylist(
+            encodedLadder(
+                new AudioRendition(1, encode("aac", ChannelLayout.STEREO, 128_000L)),
+                new AudioRendition(2, encode("eac3", ChannelLayout.FIVE_POINT_ONE, 640_000L))));
+
+    assertThat(playlist)
+        .contains("BANDWIDTH=6768000,AVERAGE-BANDWIDTH=5640000,")
+        .contains("BANDWIDTH=4368000,AVERAGE-BANDWIDTH=3640000,");
+  }
+
+  // 448,000 + 2 % = 456,960 b/s.
+  @Test
+  @DisplayName("Should count an Opus encode at its rate plus 2 percent when it is a rendition")
+  void shouldCountAnOpusEncodeAtItsRatePlus2PercentWhenItIsARendition() {
+    var playlist =
+        multivariantPlaylist(
+            encodedLadder(
+                new AudioRendition(1, copy("opus", 2, 160_000L)),
+                new AudioRendition(2, encode("opus", ChannelLayout.FIVE_POINT_ONE, 448_000L))));
+
+    assertThat(playlist)
+        .contains("BANDWIDTH=6548352,AVERAGE-BANDWIDTH=5456960,")
+        .contains("BANDWIDTH=4148352,AVERAGE-BANDWIDTH=3456960,");
+  }
+
+  // 48,000 × 16 × 6 × 65 % = 2,995,200 b/s, plus 71 frames of 4,096 samples in 6 s: (64 + 71 × 16)
+  // × 8 ÷ 6 = 1,600 b/s. The peak's 72 frames are each ⌈(4 × 23 + 16 × 6 × 4,096 + 3) ÷ 8⌉ =
+  // 49,164 bytes: (72 × 49,164 + 64 + 72 × 16) × 8 ÷ 6 = 4,721,365.3 b/s.
+  @Test
+  @DisplayName(
+      "Should add the ALAC encode's largest frames to each encoded variant's video with headroom"
+          + " when an ALAC encode is a rendition")
+  void
+      shouldAddTheAlacEncodesLargestFramesToEachEncodedVariantsVideoWhenAnAlacEncodeIsARendition() {
+    var alac = lossless("alac", ChannelLayout.FIVE_POINT_ONE, 2_995_200L);
+
+    var playlist =
+        multivariantPlaylist(
+            encodedLadder(
+                new AudioRendition(1, copy("alac", 2, 1_000_000L)), new AudioRendition(2, alac)));
+
+    assertThat(playlist)
+        .contains("BANDWIDTH=10721366,AVERAGE-BANDWIDTH=7996800,")
+        .contains("BANDWIDTH=8321366,AVERAGE-BANDWIDTH=5996800,");
+  }
+
+  // The E-AC-3 encode peaks at 1.2 × 1,536,000 = 1,843,200 b/s, above the FLAC encode's 1,603,739.
+  @Test
+  @DisplayName(
+      "Should add an encode's count with headroom to each encoded variant's video when it peaks"
+          + " above a FLAC encode")
+  void shouldAddAnEncodesCountWithHeadroomToEachEncodedVariantsVideoWhenItPeaksAboveAFlacEncode() {
+    var playlist =
+        multivariantPlaylist(
+            encodedLadder(
+                new AudioRendition(1, STEREO_16_BIT_FLAC),
+                new AudioRendition(2, encode("eac3", ChannelLayout.FIVE_POINT_ONE, 1_536_000L))));
+
+    assertThat(playlist)
+        .contains("BANDWIDTH=7843200,AVERAGE-BANDWIDTH=6536000,")
+        .contains("BANDWIDTH=5443200,AVERAGE-BANDWIDTH=4536000,");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiedFlacDefaultsBesideAFlacEncode")
+  @DisplayName(
+      "Should advertise the larger of the copy's and the FLAC encode's average and peak when a"
+          + " copied FLAC default sits beside a FLAC encode")
+  void shouldAdvertiseTheLargerOfTheCopysAndTheFlacEncodesAverageAndPeakBesideAFlacEncode(
+      FlacBesideCopy copy) {
+    var measured =
+        copySource()
+            .audioCodec("flac")
+            .audioBytes(copy.audioBytes())
+            .audioPackets(repeat(36, 12L))
+            .build()
+            .probe();
+    var probe = withUnmeasuredAacTrack(measured);
+    var session =
+        StreamSessionFixture.abrSessionBuilder()
+            .mediaProbe(probe)
+            .transcodeDecision(
+                withRenditions(
+                    StreamSessionFixture.fullTranscodeDecision("h264"),
+                    new AudioRendition(1, copy("flac", 2, copy.copyBitrate())),
+                    new AudioRendition(2, STEREO_16_BIT_FLAC)))
+            .build();
+
+    var playlist = multivariantPlaylist(session);
+
+    assertThat(playlist).contains(copy.fullHdBandwidths()).contains(copy.hdBandwidths());
+  }
+
+  // The FLAC encode counts 998,400 + 2,646 = 1,001,046 b/s and peaks at 1,603,739 b/s, as in
+  // FlacEncodeBandwidthTest. A copy's 6 s segment spans 8 keyframe intervals with an audio frame
+  // each side: (8 × (bytes + 16 × 12) + 64) × 8 ÷ 6.
+  static Stream<FlacBesideCopy> copiedFlacDefaultsBesideAFlacEncode() {
+    return Stream.of(
+        FlacBesideCopy.builder()
+            .scenario("the encode has the larger average and peak")
+            .audioBytes(repeat(36, 100_000L))
+            .copyBitrate(800_000L)
+            .fullHdBandwidths("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=6001046,")
+            .hdBandwidths("BANDWIDTH=5203739,AVERAGE-BANDWIDTH=4001046,")
+            .build(),
+        FlacBesideCopy.builder()
+            .scenario("the copy has the larger peak, at 2,082,133.3 b/s")
+            .audioBytes(concat(repeat(12, 30_000L), repeat(6, 250_000L), repeat(18, 30_000L)))
+            .copyBitrate(533_334L)
+            .fullHdBandwidths("BANDWIDTH=8082134,AVERAGE-BANDWIDTH=6001046,")
+            .hdBandwidths("BANDWIDTH=5682134,AVERAGE-BANDWIDTH=4001046,")
+            .build());
+  }
+
+  // Segment 0's video costs 133,003,552 bytes with its framing and heap. Each AC-3 track adds
+  // 616,904: 601,000 bytes in 110 frames, as the segment's audio reaches a frame into interval 1.
+  @ParameterizedTest(name = "audio renditions delivered: {0}")
+  @CsvSource({"false, REMUX", "true, VIDEO_TRANSCODE"})
+  @DisplayName(
+      "Should count every copied rendition's segment against the segment cap when a worker"
+          + " delivers audio renditions")
+  void shouldCountEveryCopiedRenditionsSegmentAgainstTheSegmentCapWhenAWorkerDeliversRenditions(
+      boolean audioRenditionsDeliverable, TranscodeMode expectedMode) {
+    var source =
+        StreamMeasurementFixture.CopySource.builder()
+            .duration(Duration.ofSeconds(12))
+            .keyframeMillis(List.of(0L, 6_000L))
+            .videoBytes(List.of(133_000_000L, 1_000L))
+            .audioBytes(List.of(600_000L, 1_000L))
+            .audioPackets(List.of(100L, 10L))
+            .secondAudioBytes(List.of(600_000L, 1_000L))
+            .secondAudioPackets(List.of(100L, 10L))
+            .build()
+            .probeFrom(StreamSessionFixture.defaultProbeBuilder().audioCodec("ac3"));
+
+    var decision =
+        decisionService
+            .decide(
+                TranscodeDecisionRequest.builder()
+                    .source(source)
+                    .capabilityDeclaration(declaring(upTo(AudioCodec.AC3, 6)))
+                    .encodableVideoCodecFamilies(Set.of("h264"))
+                    .audioRenditionsDeliverable(audioRenditionsDeliverable)
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode()).isEqualTo(expectedMode);
+    assertThat(decision.reasons().contains(DecisionReason.SEGMENT_EXCEEDS_CAP))
+        .isEqualTo(audioRenditionsDeliverable);
+  }
+
+  // Each FLAC track is encoded to stereo AAC at 128,000 b/s beside the container's 8,132,609 b/s.
+  // Over the 64 s segment, twice 8,388,608 b/s comes to the 128 MiB segment cap (ADR 0037).
+  @ParameterizedTest(name = "audio renditions delivered: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should count every encoded rendition in an unmeasured segment's estimate when a worker"
+          + " delivers audio renditions")
+  void shouldCountEveryEncodedRenditionInAnUnmeasuredSegmentsEstimateWhenAWorkerDeliversRenditions(
+      boolean audioRenditionsDeliverable) {
+    var source =
+        StreamSessionFixture.defaultProbeBuilder()
+            .duration(Duration.ofSeconds(74))
+            .keyframes(new KeyframeKnowledge.Known(StreamMeasurementFixture.positions(900_000)))
+            .audioCodec("flac")
+            .streams(
+                List.of(
+                    ProbeFixture.audioStreamBuilder("flac").index(1).isDefault(true).build(),
+                    ProbeFixture.audioStreamBuilder("flac").index(2).build()))
+            .bitrate(8_388_609L - 256_000L)
+            .build();
+
+    var decision =
+        decisionService
+            .decide(
+                TranscodeDecisionRequest.builder()
+                    .source(source)
+                    .capabilityDeclaration(declaring())
+                    .encodableVideoCodecFamilies(Set.of("h264"))
+                    .audioRenditionsDeliverable(audioRenditionsDeliverable)
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode().copiesVideo()).isNotEqualTo(audioRenditionsDeliverable);
+    assertThat(decision.reasons().contains(DecisionReason.SEGMENT_EXCEEDS_CAP))
+        .isEqualTo(audioRenditionsDeliverable);
+  }
+
+  // Both AC-3 tracks are copied at 640,000 b/s. Beside 7,747,608 b/s of video the second copy takes
+  // the estimate from 8,387,608 to 9,027,608 b/s, over the cap; without the video's own bitrate,
+  // the container's 8,387,608 b/s already holds both copies.
+  @ParameterizedTest(name = "copied video's bitrate known: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should count a copied rendition in an unmeasured segment's estimate only when the copied"
+          + " video's bitrate is known")
+  void shouldCountACopiedRenditionInAnUnmeasuredSegmentsEstimateOnlyWhenTheVideoBitrateIsKnown(
+      boolean videoBitrateKnown) {
+    var probe =
+        StreamSessionFixture.defaultProbeBuilder()
+            .duration(Duration.ofSeconds(74))
+            .keyframes(new KeyframeKnowledge.Known(StreamMeasurementFixture.positions(900_000)))
+            .audioCodec("ac3")
+            .bitrate(8_387_608L)
+            .build();
+    var videoBitrate = videoBitrateKnown ? OptionalLong.of(7_747_608L) : OptionalLong.empty();
+    var source =
+        probe.toBuilder()
+            .streams(
+                List.of(
+                    ProbeFixture.videoStreamBuilder(probe).bitrate(videoBitrate).build(),
+                    ac3Track(1).isDefault(true).build(),
+                    ac3Track(2).build()))
+            .build();
+
+    var decision =
+        decisionService
+            .decide(
+                TranscodeDecisionRequest.builder()
+                    .source(source)
+                    .capabilityDeclaration(declaring(upTo(AudioCodec.AC3, 6)))
+                    .encodableVideoCodecFamilies(Set.of("h264"))
+                    .audioRenditionsDeliverable(true)
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode().copiesVideo()).isNotEqualTo(videoBitrateKnown);
+    assertThat(decision.reasons().contains(DecisionReason.SEGMENT_EXCEEDS_CAP))
+        .isEqualTo(videoBitrateKnown);
+  }
+
+  // The 48 kHz stereo track becomes FLAC at 16 bits, 998,400 b/s, which fits beside 5,000,000
+  // b/s of copied video only without its 2,646 b/s of framing.
+  @ParameterizedTest(name = "audio renditions delivered: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should advertise at most the maximum bitrate when a FLAC encode's framing would take the"
+          + " copy over it")
+  void shouldAdvertiseAtMostTheMaximumBitrateWhenAFlacEncodesFramingWouldTakeTheCopyOverIt(
+      boolean audioRenditionsDeliverable) {
+    var rig = new AudioSessionRig();
+    rig.transcodeExecutor().setDeliversAudioRenditions(audioRenditionsDeliverable);
+
+    var session =
+        rig.createSession(
+            sessionWith(english("pcm_s16le", STEREO).isDefault(true).bitDepth(OptionalInt.of(16)))
+                .videoBitrate(OptionalLong.of(5_000_000))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 2)))
+                .options(
+                    StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(6_000_000)));
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(averageBandwidths(multivariantPlaylist(session)))
+        .isNotEmpty()
+        .allSatisfy(average -> assertThat(average).isLessThanOrEqualTo(6_000_000L));
+  }
+
+  // Beside the French track's AAC 5.1 encode at 384 kb/s, the 480p tier's 1,500 kb/s exceeds the
+  // 1,800 kb/s maximum, which it fits beside the default track's AAC stereo copy.
+  @Test
+  @DisplayName(
+      "Should leave out each tier that the largest rendition takes over the maximum bitrate when"
+          + " the video is encoded")
+  void shouldLeaveOutEachTierThatTheLargestRenditionTakesOverTheMaximumWhenTheVideoIsEncoded() {
+    var rig = new AudioSessionRig();
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("aac", STEREO).isDefault(true).bitrate(OptionalLong.of(128_000)),
+                    english("eac3", SURROUND)
+                        .language(Optional.of("fre"))
+                        .bitrate(OptionalLong.of(640_000)))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .declaration(declaring(upTo(AudioCodec.AAC, 6)))
+                .options(
+                    StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(1_800_000)));
+
+    assertThat(session.getVariants()).extracting(QualityVariant::label).containsExactly("360p");
+    assertThat(averageBandwidths(multivariantPlaylist(session)))
+        .isNotEmpty()
+        .allSatisfy(average -> assertThat(average).isLessThanOrEqualTo(1_800_000L));
+  }
+
+  private String multivariantPlaylist(StreamSession session) {
+    return service.generateMultivariantPlaylist(session, "t");
+  }
+
+  private Bandwidths bandwidthsOf(StreamSession session) {
+    return bandwidthsOf(multivariantPlaylist(session));
+  }
+
+  private static Bandwidths bandwidthsOf(String playlist) {
+    var matcher = BANDWIDTHS.matcher(playlist);
+    assertThat(matcher.find()).isTrue();
+    return new Bandwidths(Long.parseLong(matcher.group(1)), Long.parseLong(matcher.group(2)));
+  }
+
+  private static List<Long> averageBandwidths(String playlist) {
+    var matcher = BANDWIDTHS.matcher(playlist);
+    var averages = new ArrayList<Long>();
+    while (matcher.find()) {
+      averages.add(Long.parseLong(matcher.group(2)));
+    }
+
+    return averages;
+  }
+
+  private static StreamMeasurementFixture.CopySource.CopySourceBuilder copySource() {
+    return StreamMeasurementFixture.CopySource.builder()
+        .duration(Duration.ofSeconds(36))
+        .keyframeMillis(everySecond(36))
+        .videoBytes(concat(repeat(12, 50_000L), repeat(6, 150_000L), repeat(18, 50_000L)));
+  }
+
+  // The source's two copied AC-3 tracks, each its own rendition, the first the default.
+  private static StreamSession copyWithRenditions(MediaProbe probe) {
+    var tracks = probe.audioStreams();
+    return copySession(
+        probe,
+        withRenditions(
+            StreamSessionFixture.remuxDecisionBuilder().build(),
+            new AudioRendition(tracks.get(0).index(), ac3Copy()),
+            new AudioRendition(tracks.get(1).index(), ac3Copy())));
+  }
+
+  // The same copy, multiplexed with one of the source's audio tracks alone.
+  private static StreamSession copyOfOneTrack(MediaProbe probe, int track) {
+    var withTrack = probe.withSessionAudioStream(probe.audioStreams().get(track));
+    return copySession(
+        withTrack, StreamSessionFixture.remuxDecisionBuilder().audioDecision(ac3Copy()).build());
+  }
+
+  private static StreamSession copySession(MediaProbe probe, TranscodeDecision decision) {
+    return StreamSessionFixture.defaultSessionBuilder()
+        .mediaProbe(probe)
+        .transcodeDecision(decision.toBuilder().videoSource(probe.videoPlaybackFacts()).build())
+        .build();
+  }
+
+  // The 1080p variant at 5,000,000 b/s and the 720p variant at 3,000,000 b/s.
+  private static StreamSession encodedLadder(AudioRendition... renditions) {
+    return StreamSessionFixture.abrSessionBuilder()
+        .transcodeDecision(
+            withRenditions(StreamSessionFixture.fullTranscodeDecision("h264"), renditions))
+        .build();
+  }
+
+  private static TranscodeDecision withRenditions(
+      TranscodeDecision decision, AudioRendition... renditions) {
+    return decision.withAudioDecision(renditions[0].decision()).toBuilder()
+        .audioDelivery(
+            SessionAudioDelivery.Renditions.builder()
+                .defaultTrackStreamIndex(renditions[0].streamIndex())
+                .renditions(List.of(renditions))
+                .replacementAudioTrackStreamIndexes(List.of())
+                .build())
+        .build();
+  }
+
+  private static MediaProbe withUnmeasuredAacTrack(MediaProbe probe) {
+    var streams = new ArrayList<StreamInfo>(probe.streams());
+    streams.add(ProbeFixture.audioStreamBuilder("aac").index(streams.size()).build());
+    return probe.toBuilder().streams(streams).build();
+  }
+
+  private static StreamInfo.StreamInfoBuilder ac3Track(int index) {
+    return ProbeFixture.audioStreamBuilder("ac3")
+        .index(index)
+        .channels(OptionalInt.of(6))
+        .bitrate(OptionalLong.of(640_000L));
+  }
+
+  private static AudioDecision ac3Copy() {
+    return copy("ac3", 6, 640_000L).toBuilder().sourceCodecString(Optional.of("ac-3")).build();
+  }
+
+  private static AudioDecision copy(String codec, int channels, long bitrate) {
+    return AudioDecision.builder()
+        .mode(AudioMode.COPY)
+        .codec(codec)
+        .channels(channels)
+        .bitrate(bitrate)
+        .sourceCodecString(Optional.of(codec))
+        .build();
+  }
+
+  private static AudioDecision encode(String codec, ChannelLayout layout, long bitrate) {
+    return AudioDecision.builder()
+        .mode(AudioMode.TRANSCODE)
+        .codec(codec)
+        .channels(layout.getChannels())
+        .channelLayout(Optional.of(layout))
+        .bitrate(bitrate)
+        .build();
+  }
+
+  // 16-bit samples at 48 kHz.
+  private static AudioDecision lossless(String codec, ChannelLayout layout, long bitrate) {
+    return AudioDecision.builder()
+        .mode(AudioMode.TRANSCODE)
+        .codec(codec)
+        .channels(layout.getChannels())
+        .channelLayout(Optional.of(layout))
+        .writtenSamples(Optional.of(new WrittenSamples(48_000, 16)))
+        .bitrate(bitrate)
+        .build();
+  }
+
+  private record Bandwidths(long peak, long average) {}
+
+  @Builder
+  record FlacBesideCopy(
+      @NonNull String scenario,
+      @NonNull List<Long> audioBytes,
+      long copyBitrate,
+      @NonNull String fullHdBandwidths,
+      @NonNull String hdBandwidths) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
+  }
+}

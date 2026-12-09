@@ -252,6 +252,33 @@ public class TranscodeDecisionService {
         .build();
   }
 
+  /**
+   * The cost of an audio step beside an encode's video: the largest count among the renditions that
+   * the decision delivers with the step as its default track's audio (ADR 0043, 0050).
+   */
+  public long audioStepCost(
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull TranscodeDecision decision,
+      @NonNull AudioDecision step) {
+    var stepped = withAudioStep(request, decision, step);
+    return CountedAudioRendition.largestCount(
+        countedRenditions(request, stepped.audioDecision(), stepped.audioDelivery()));
+  }
+
+  // The renditions that a copy delivers with the step as its default track's audio (ADR 0043).
+  private List<CountedAudioRendition> renditionsBesideCopy(
+      TranscodeDecisionRequest request, AudioDecision step) {
+    return countedRenditions(
+        request, step, planAudioDelivery(request, step, TranscodeMode.of(true, step.mode())));
+  }
+
+  private List<CountedAudioRendition> countedRenditions(
+      TranscodeDecisionRequest request, AudioDecision audio, SessionAudioDelivery delivery) {
+    return CountedAudioRendition.delivered(
+        new CountedAudioRendition(request.source(), audio, properties.targetSegmentDuration()),
+        delivery);
+  }
+
   private SessionAudioDelivery planAudioDelivery(
       TranscodeDecisionRequest request, AudioDecision audio, TranscodeMode mode) {
     var source = request.source();
@@ -436,12 +463,7 @@ public class TranscodeDecisionService {
     var steps = AudioSteps.below(sessionAudio, AudioTrackChannels.of(source), declaration);
     var playlist = CopyMediaPlaylist.of(source, properties);
     var copyCost =
-        VideoCopyBandwidth.copyCost(
-            source,
-            playlist,
-            step ->
-                List.of(
-                    new CountedAudioRendition(source, step, properties.targetSegmentDuration())));
+        VideoCopyBandwidth.copyCost(source, playlist, step -> renditionsBesideCopy(request, step));
     var stepWithinMaximum = limits.audioStepBesideCopyOf(steps, copyCost);
     var limitRefusals = viewerLimitRefusals(limits.allowsCopyPictureOf(source), stepWithinMaximum);
     if (!limitRefusals.isEmpty() && hasVerifiedEncodeThatTheClientPlays(request)) {
@@ -449,8 +471,7 @@ public class TranscodeDecisionService {
     }
 
     var audio = stepWithinMaximum.orElse(sessionAudio);
-    var countedRenditions =
-        List.of(new CountedAudioRendition(source, audio, properties.targetSegmentDuration()));
+    var countedRenditions = renditionsBesideCopy(request, audio);
     return switch (acceptedVideoCopyPlan(request, countsRefusals)) {
       case PlanChoice.Refused(var reasons) -> new VideoCopyChoice.Refused(reasons);
       case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->
