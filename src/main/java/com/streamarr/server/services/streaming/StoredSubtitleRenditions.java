@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.RenditionNames;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -77,7 +78,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     return SubtitleRendition.builder()
         .trackNumber(kept.track().trackNumber())
         .name(name)
-        .languageTag(kept.track().languageTag())
+        .languageTag(RenditionLanguage.of(kept.stream()).map(RenditionLanguage::tag))
         .forced(kept.stream().isForced())
         .build();
   }

@@ -178,7 +178,14 @@ class TextSubtitleRenditionsTest {
         attributeCase(
             "a track without a language",
             subtitle("eng").language(Optional.empty()).title(Optional.of("Signs and Songs")),
-            attributes(entry("NAME", "\"Signs and Songs\""), entry("AUTOSELECT", "NO"))));
+            attributes(entry("NAME", "\"Signs and Songs\""), entry("AUTOSELECT", "NO"))),
+        attributeCase(
+            "a track in a language without a two-letter code",
+            subtitle("fil"),
+            attributes(
+                entry("NAME", "\"Filipino\""),
+                entry("LANGUAGE", "\"fil\""),
+                entry("AUTOSELECT", "NO"))));
   }
 
   @Test

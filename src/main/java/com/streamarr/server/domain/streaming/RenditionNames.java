@@ -4,12 +4,10 @@ import static com.streamarr.server.domain.streaming.RenditionCharacteristic.DESC
 import static com.streamarr.server.domain.streaming.RenditionCharacteristic.DESCRIBES_VIDEO;
 import static com.streamarr.server.domain.streaming.RenditionCharacteristic.TRANSCRIBES_SPOKEN_DIALOG;
 
-import com.streamarr.server.domain.language.Language;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -160,30 +158,7 @@ public final class RenditionNames {
   }
 
   private static String languageWord(StreamInfo stream) {
-    var tag = stream.language().map(String::strip).orElse("");
-    if (tag.isEmpty()) {
-      return UNKNOWN_LANGUAGE;
-    }
-
-    var known = Language.ofFileCode(tag);
-    if (known.isPresent()) {
-      return Locale.forLanguageTag(known.get().tag()).getDisplayName(Locale.ENGLISH);
-    }
-
-    return localeLanguageWord(tag);
-  }
-
-  // Unknown unless the language itself has a display name: a region or a script names no language.
-  private static String localeLanguageWord(String tag) {
-    var locale = Locale.forLanguageTag(tag);
-    var language = locale.getLanguage();
-    // Java names a language that it does not know by the language's code.
-    if (language.isEmpty()
-        || locale.getDisplayLanguage(Locale.ENGLISH).equalsIgnoreCase(language)) {
-      return UNKNOWN_LANGUAGE;
-    }
-
-    return locale.getDisplayName(Locale.ENGLISH);
+    return RenditionLanguage.of(stream).map(RenditionLanguage::word).orElse(UNKNOWN_LANGUAGE);
   }
 
   private static List<BaseName> baseNames(List<Track> group) {
