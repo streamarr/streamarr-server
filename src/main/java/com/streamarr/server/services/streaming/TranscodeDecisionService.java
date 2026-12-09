@@ -54,6 +54,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -195,12 +196,18 @@ public class TranscodeDecisionService {
 
     var encodeCodecProfile = encode.map(EncodeChoice::codecProfile);
 
-    var audioDecision = copy.map(VideoCopyChoice.Copied::audio).orElse(sessionAudio.decision());
+    var audioDecision =
+        copy.map(VideoCopyChoice.Copied::audio)
+            .map(SteppedAudio::audio)
+            .orElse(sessionAudio.decision());
     var subtitleDecision = SubtitleDecision.exclude();
 
     var mode = resolveTranscodeMode(videoCopyable, audioDecision, subtitleDecision);
     var copyPlan = copy.filter(_ -> mode.copiesVideo()).map(VideoCopyChoice.Copied::plan);
-    var audioDelivery = planAudioDelivery(request, audioDecision, mode);
+    var audioDelivery =
+        copy.filter(_ -> mode.copiesVideo())
+            .map(copied -> copied.audio().delivery())
+            .orElseGet(() -> planAudioDelivery(request, audioDecision, mode));
 
     return Optional.of(
         TranscodeDecision.builder()
@@ -221,7 +228,7 @@ public class TranscodeDecisionService {
                     reasons(
                         withUndeclaredCodecFamily(request, videoCopy.reasons()),
                         sessionAudio,
-                        audioDecision)))
+                        copy.map(copied -> copied.audio().lowered()).orElse(false))))
             .videoCapabilityEntryRefusals(entryRefusals(request))
             .audioStreamIndex(audioStreamIndex(source, audioDecision))
             .dynamicRangeChoice(request.viewerLimits().dynamicRangeChoice())
@@ -235,21 +242,71 @@ public class TranscodeDecisionService {
   }
 
   /**
-   * The decision after the audio step of ADR 0050, with its audio renditions planned again from the
-   * stepped audio per ADR 0043. The decision is unchanged when the step leaves its audio as it is.
+   * The decision after an audio step of ADR 0050 from its step track, which caps every audio
+   * rendition (ADR 0043). The decision is unchanged when the step is the step track's own audio.
    */
   public TranscodeDecision withAudioStep(
       @NonNull TranscodeDecisionRequest request,
       @NonNull TranscodeDecision decision,
       @NonNull AudioDecision audio) {
-    if (audio.equals(decision.audioDecision())) {
+    var stepTrack = stepTrack(request, decision.audioDecision(), decision.transcodeMode());
+    if (audio.equals(stepTrack.steps().sessionAudio())) {
       return decision;
     }
 
-    var stepped = decision.withAudioDecision(audio);
-    return stepped.toBuilder()
-        .audioDelivery(planAudioDelivery(request, stepped.audioDecision(), stepped.transcodeMode()))
-        .build();
+    var stepped = stepTrack.under(audio);
+    return decision.withAudioStep(stepped.audio(), stepped.delivery());
+  }
+
+  /**
+   * The cost of an audio step beside an encode's video: the largest count among the renditions that
+   * the decision delivers with the step as its default track's audio (ADR 0043, 0050).
+   */
+  public long audioStepCost(
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull TranscodeDecision decision,
+      @NonNull AudioDecision step) {
+    var stepped = withAudioStep(request, decision, step);
+    return CountedAudioRendition.largestCount(
+        countedRenditions(request, stepped.audioDecision(), stepped.audioDelivery()));
+  }
+
+  /**
+   * The steps below the audio of a decision's step track under a maximum bitrate (ADR 0050), for an
+   * encode's ladder. The first step leaves the decision's audio as it is.
+   */
+  public AudioSteps audioSteps(
+      @NonNull TranscodeDecisionRequest request, @NonNull TranscodeDecision decision) {
+    return stepTrack(request, decision.audioDecision(), decision.transcodeMode()).steps();
+  }
+
+  private AudioStepTrack stepTrack(
+      TranscodeDecisionRequest request, AudioDecision sessionAudio, TranscodeMode mode) {
+    return AudioStepTrack.of(
+        AudioStepTrack.AudioStepPlan.builder()
+            .source(request.source())
+            .capabilityDeclaration(request.capabilityDeclaration())
+            .segment(properties.targetSegmentDuration())
+            .sessionAudio(sessionAudio)
+            .delivery(planAudioDelivery(request, sessionAudio, mode))
+            .deliveryOf(
+                audio ->
+                    planAudioDelivery(
+                        request, audio, TranscodeMode.of(mode.copiesVideo(), audio.mode())))
+            .copiedBitrateKnown(trackSource -> knownCopiedBitrate(trackSource).isPresent())
+            .build());
+  }
+
+  private List<CountedAudioRendition> countedRenditions(
+      TranscodeDecisionRequest request, SteppedAudio audio) {
+    return countedRenditions(request, audio.audio(), audio.delivery());
+  }
+
+  private List<CountedAudioRendition> countedRenditions(
+      TranscodeDecisionRequest request, AudioDecision audio, SessionAudioDelivery delivery) {
+    return CountedAudioRendition.delivered(
+        new CountedAudioRendition(request.source(), audio, properties.targetSegmentDuration()),
+        delivery);
   }
 
   private SessionAudioDelivery planAudioDelivery(
@@ -305,7 +362,7 @@ public class TranscodeDecisionService {
     }
 
     return switch (copyChoice(request, audio, false)) {
-      case VideoCopyChoice.Copied copied -> copied.audio();
+      case VideoCopyChoice.Copied copied -> copied.audio().audio();
       case VideoCopyChoice.Refused _ -> audio;
     };
   }
@@ -361,10 +418,10 @@ public class TranscodeDecisionService {
   // Video reasons come first. Audio that a copy lowers below the session's audio for the viewer's
   // bitrate limit names that limit beside any reason that the session's audio is encoded.
   private static List<DecisionReason> reasons(
-      List<DecisionReason> videoReasons, SessionAudio sessionAudio, AudioDecision audio) {
+      List<DecisionReason> videoReasons, SessionAudio sessionAudio, boolean audioLowered) {
     var reasons = new ArrayList<>(videoReasons);
     sessionAudio.encodeReason().ifPresent(reasons::add);
-    if (!audio.equals(sessionAudio.decision())) {
+    if (audioLowered) {
       reasons.add(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
     }
 
@@ -385,7 +442,7 @@ public class TranscodeDecisionService {
   private sealed interface VideoCopyChoice {
     List<DecisionReason> reasons();
 
-    record Copied(AudioDecision audio, CopyPlan plan, List<DecisionReason> reasons)
+    record Copied(SteppedAudio audio, CopyPlan plan, List<DecisionReason> reasons)
         implements VideoCopyChoice {}
 
     record Refused(List<DecisionReason> reasons) implements VideoCopyChoice {}
@@ -425,7 +482,6 @@ public class TranscodeDecisionService {
     }
 
     var source = request.source();
-    var declaration = request.capabilityDeclaration();
     var limits = request.viewerLimits();
     // A copy keeps the source's range, so SDR for an HDR source needs an encode, and without one
     // the session finds no video format rather than playing HDR (ADR 0013).
@@ -433,27 +489,32 @@ public class TranscodeDecisionService {
       return new VideoCopyChoice.Refused(List.of(DecisionReason.VIEWER_CHOSE_SDR));
     }
 
-    var steps = AudioSteps.below(sessionAudio, AudioTrackChannels.of(source), declaration);
+    var stepTrack = stepTrack(request, sessionAudio, TranscodeMode.of(true, sessionAudio.mode()));
     var playlist = CopyMediaPlaylist.of(source, properties);
-    var stepWithinMaximum = limits.audioStepBesideCopyOf(source, steps, playlist);
+    var copyCost =
+        VideoCopyBandwidth.copyCost(
+            source, playlist, step -> countedRenditions(request, stepTrack.under(step)));
+    var stepWithinMaximum = limits.audioStepBesideCopyOf(stepTrack.steps(), copyCost);
     var limitRefusals = viewerLimitRefusals(limits.allowsCopyPictureOf(source), stepWithinMaximum);
     if (!limitRefusals.isEmpty() && hasVerifiedEncodeThatTheClientPlays(request)) {
       return new VideoCopyChoice.Refused(beforeViewerLimits(request, limitRefusals));
     }
 
-    var audio = stepWithinMaximum.orElse(sessionAudio);
+    var stepped = stepTrack.under(stepWithinMaximum.orElse(stepTrack.steps().sessionAudio()));
+    var countedRenditions = countedRenditions(request, stepped);
     return switch (acceptedVideoCopyPlan(request, countsRefusals)) {
       case PlanChoice.Refused(var reasons) -> new VideoCopyChoice.Refused(reasons);
       case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->
           new VideoCopyChoice.Refused(List.of(DecisionReason.NO_WORKER_DELIVERS_COPY));
       case PlanChoice.Accepted _
-          when VideoCopyBandwidth.exceedsSegmentCap(source, audio, playlist) ->
+          when VideoCopyBandwidth.exceedsSegmentCap(source, countedRenditions, playlist) ->
           segmentCapRefusal(StreamCopyRefusal.EXCEEDS_SEGMENT_CAP, countsRefusals);
       case PlanChoice.Accepted _
-          when VideoCopyBandwidth.estimateExceedsSegmentCap(source, audio, playlist) ->
+          when VideoCopyBandwidth.estimateExceedsSegmentCap(source, countedRenditions, playlist) ->
           segmentCapRefusal(StreamCopyRefusal.ESTIMATE_EXCEEDS_SEGMENT_CAP, countsRefusals);
       case PlanChoice.Accepted(var plan, var reasons) ->
-          new VideoCopyChoice.Copied(audio, withAssumedMatrixWhenSupported(request, plan), reasons);
+          new VideoCopyChoice.Copied(
+              stepped, withAssumedMatrixWhenSupported(request, plan), reasons);
     };
   }
 
@@ -976,17 +1037,23 @@ public class TranscodeDecisionService {
         .orElseGet(() -> HlsAudioEncodes.forTrack(declaration, track));
   }
 
-  // A measurement holds the bytes that a copy delivers, so it comes before the probed bitrate and
-  // the codec's nominal one (ADR 0054). The audio steps and the encoded variants compare this
-  // bitrate with an encode's, which counts no segment framing, so it counts none either.
+  // The audio steps and the encoded variants compare this bitrate with an encode's, which counts
+  // no segment framing, so it counts none either.
   private long copiedTrackBitrate(MediaProbe source, int channels) {
+    return knownCopiedBitrate(source)
+        .orElse(AudioDecision.bitrateFor(source.audioCodec(), channels));
+  }
+
+  // A measurement holds the bytes that a copy delivers, so it comes before the probed bitrate
+  // (ADR 0054).
+  private OptionalLong knownCopiedBitrate(MediaProbe source) {
     var measured =
         VideoCopyBandwidth.copiedAudioBitrate(source, MediaSegmentTimelines.of(source, properties));
     if (measured.isPresent()) {
-      return measured.get();
+      return OptionalLong.of(measured.get());
     }
 
-    return source.audioBitrate().orElse(AudioDecision.bitrateFor(source.audioCodec(), channels));
+    return source.audioBitrate();
   }
 
   // A job's learned end can reflect a read error, so it keeps the existing padded recovery instead

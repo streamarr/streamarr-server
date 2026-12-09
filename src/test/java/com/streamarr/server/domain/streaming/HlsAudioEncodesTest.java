@@ -201,6 +201,51 @@ class HlsAudioEncodesTest {
         .contains(encode("aac", ChannelLayout.FIVE_POINT_ONE).bitrate(384_000L).build());
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("encodesUnderAChannelMaximum")
+  @DisplayName(
+      "Should keep an encode within a channel maximum, or encode the fewer channels its codec"
+          + " writes under that maximum when the encode has more")
+  void shouldKeepAnEncodeWithinAChannelMaximumOrEncodeTheFewerChannelsWhenTheEncodeHasMore(
+      ChannelCapCase capCase) {
+    assertThat(HlsAudioEncodes.withAtMostChannels(capCase.encode(), capCase.maximum()))
+        .isEqualTo(capCase.expected());
+  }
+
+  static Stream<ChannelCapCase> encodesUnderAChannelMaximum() {
+    return Stream.of(
+        ChannelCapCase.builder()
+            .scenario("AAC 5.1 under 5")
+            .encode(encode("aac", ChannelLayout.FIVE_POINT_ONE).bitrate(384_000L).build())
+            .maximum(5)
+            .expected(encode("aac", ChannelLayout.FIVE_POINT_ZERO).bitrate(384_000L).build())
+            .build(),
+        ChannelCapCase.builder()
+            .scenario("E-AC-3 5.1 under 4")
+            .encode(encode("eac3", ChannelLayout.FIVE_POINT_ONE_SIDE).bitrate(768_000L).build())
+            .maximum(4)
+            .expected(encode("eac3", ChannelLayout.STEREO).bitrate(128_000L).build())
+            .build(),
+        ChannelCapCase.builder()
+            .scenario("AAC quad under 2")
+            .encode(encode("aac", ChannelLayout.QUAD).bitrate(128_000L).build())
+            .maximum(2)
+            .expected(encode("aac", ChannelLayout.STEREO).bitrate(128_000L).build())
+            .build(),
+        ChannelCapCase.builder()
+            .scenario("AC-3 5.1 under 1")
+            .encode(encode("ac3", ChannelLayout.FIVE_POINT_ONE_SIDE).bitrate(640_000L).build())
+            .maximum(1)
+            .expected(encode("ac3", ChannelLayout.MONO).bitrate(96_000L).build())
+            .build(),
+        ChannelCapCase.builder()
+            .scenario("AAC stereo under 6")
+            .encode(encode("aac", ChannelLayout.STEREO).bitrate(128_000L).build())
+            .maximum(6)
+            .expected(encode("aac", ChannelLayout.STEREO).bitrate(128_000L).build())
+            .build());
+  }
+
   @Test
   @DisplayName(
       "Should refuse to choose an encode when the declaration, the codec or the track is missing")
@@ -208,6 +253,9 @@ class HlsAudioEncodesTest {
     var declaration = defaultDeclarationBuilder().build();
     var track = trackOf(2);
 
+    assertThatNullPointerException()
+        .isThrownBy(() -> HlsAudioEncodes.withAtMostChannels(null, 2))
+        .withMessageContaining("encode");
     assertThatNullPointerException()
         .isThrownBy(() -> HlsAudioEncodes.channelMaximum(null, "aac"))
         .withMessageContaining("declaration");
@@ -658,6 +706,19 @@ class HlsAudioEncodesTest {
       @NonNull StreamInfo stream,
       @NonNull AudioTrackChannels track,
       @NonNull AudioDecision encode) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
+  }
+
+  @Builder
+  record ChannelCapCase(
+      @NonNull String scenario,
+      @NonNull AudioDecision encode,
+      int maximum,
+      @NonNull AudioDecision expected) {
 
     @Override
     public String toString() {

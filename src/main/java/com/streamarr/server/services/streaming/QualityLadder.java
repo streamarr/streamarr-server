@@ -15,8 +15,11 @@ public record QualityLadder(@NonNull List<QualityVariant> variants, @NonNull Aud
     variants = List.copyOf(variants);
   }
 
-  /** The same ladder, with its variants in the order that the multivariant playlist lists them. */
-  public QualityLadder inPlaylistOrder() {
-    return new QualityLadder(MultivariantPlaylistOrder.of(variants, audio.bitrate()), audio);
+  /**
+   * The same ladder, with its variants in the order that the multivariant playlist lists them when
+   * each variant's AVERAGE-BANDWIDTH includes {@code playlistAudioBitrate}.
+   */
+  public QualityLadder inPlaylistOrder(long playlistAudioBitrate) {
+    return new QualityLadder(MultivariantPlaylistOrder.of(variants, playlistAudioBitrate), audio);
   }
 }

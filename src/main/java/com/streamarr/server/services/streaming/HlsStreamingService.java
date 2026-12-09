@@ -1,8 +1,6 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.streaming.AudioSteps;
-import com.streamarr.server.domain.streaming.AudioTrackChannels;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
@@ -336,13 +334,20 @@ public class HlsStreamingService implements StreamingService {
   // The decision that a stream session starts with, and the variants of its ladder.
   private record Admission(TranscodeDecision decision, List<QualityVariant> variants) {}
 
-  // The worker's job and the playlists read the audio step that the ladder takes (ADR 0050).
+  // The worker's job and the playlists read the audio step that an encode's ladder takes (ADR
+  // 0050); a copy's decision already holds the step beside the copy.
   private Admission admission(
       TranscodeDecisionRequest request, TranscodeDecision decisionWithSessionAudio) {
-    var ladder = resolveLadder(request, decisionWithSessionAudio);
-    return new Admission(
-        transcodeDecisionService.withAudioStep(request, decisionWithSessionAudio, ladder.audio()),
-        ladder.variants());
+    return decisionWithSessionAudio
+        .encodeCodecProfile()
+        .map(codecProfile -> encodedLadder(request, decisionWithSessionAudio, codecProfile))
+        .map(
+            ladder ->
+                new Admission(
+                    transcodeDecisionService.withAudioStep(
+                        request, decisionWithSessionAudio, ladder.audio()),
+                    ladder.variants()))
+        .orElseGet(() -> new Admission(decisionWithSessionAudio, List.of()));
   }
 
   // A stopped left variant's worker may encode a codec family in hardware that no free worker
@@ -358,7 +363,8 @@ public class HlsStreamingService implements StreamingService {
   // Why no worker can run the decision's encode, whatever slots are free.
   private Optional<CreateStreamSessionRejection> encodeRejection(
       TranscodeDecisionRequest request, TranscodeDecision decision) {
-    if (decision.encodeCodecProfile().isEmpty()) {
+    var codecProfile = decision.encodeCodecProfile();
+    if (codecProfile.isEmpty()) {
       return Optional.empty();
     }
 
@@ -368,7 +374,7 @@ public class HlsStreamingService implements StreamingService {
     }
 
     // An encode whose ladder has no variant has no picture that the worker encodes.
-    var variants = resolveLadder(request, decision).variants();
+    var variants = encodedLadder(request, decision, codecProfile.get()).variants();
     if (variants.isEmpty()) {
       return Optional.of(new CreateStreamSessionRejection.InvalidPictureSize());
     }
@@ -636,14 +642,6 @@ public class HlsStreamingService implements StreamingService {
 
   // Every encode runs as a variant of the ladder; a copy keeps the source and the session's audio
   // and has no ladder.
-  private QualityLadder resolveLadder(
-      TranscodeDecisionRequest decisionRequest, TranscodeDecision decision) {
-    return decision
-        .encodeCodecProfile()
-        .map(codecProfile -> encodedLadder(decisionRequest, decision, codecProfile))
-        .orElseGet(() -> new QualityLadder(List.of(), decision.audioDecision()));
-  }
-
   private QualityLadder encodedLadder(
       TranscodeDecisionRequest decisionRequest,
       TranscodeDecision decision,
@@ -659,13 +657,12 @@ public class HlsStreamingService implements StreamingService {
             // The stream session refuses an encode without an output frame rate before it sizes a
             // variant.
             .frameRate(decision.outputFrameRate().orElseThrow())
-            .audioSteps(
-                AudioSteps.below(
-                    decision.audioDecision(),
-                    AudioTrackChannels.of(decisionRequest.source()),
-                    declaration))
+            .audioSteps(transcodeDecisionService.audioSteps(decisionRequest, decision))
+            .stepCost(
+                step -> transcodeDecisionService.audioStepCost(decisionRequest, decision, step))
             .build();
-    return qualityLadderService.generateVariants(request).inPlaylistOrder();
+    var ladder = qualityLadderService.generateVariants(request);
+    return ladder.inPlaylistOrder(request.stepCost().applyAsLong(ladder.audio()));
   }
 
   // Creating a stream session starts one job attempt, so a session needs one free slot whatever

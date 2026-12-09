@@ -26,6 +26,8 @@ public record AudioDecision(
   private static final String FLAC = "flac";
   private static final String ALAC = "alac";
   private static final String OPUS = "opus";
+  private static final long OPUS_COUNTED_PERCENT = 102;
+  private static final long PERCENT = 100;
 
   // Every HLS variant is fragmented MP4, which carries exactly these codecs; copies carry the
   // source's probed codec string. MP3 is encoded, not copied: the muxer refuses it below 16 kHz and
@@ -91,17 +93,29 @@ public record AudioDecision(
   }
 
   /**
-   * The largest frame that a FLAC encode writes, in bytes, which bounds its peak (#503); empty for
-   * any other decision.
+   * The largest frame that a FLAC or ALAC encode writes, in bytes, which bounds its peak (#503);
+   * empty for any other decision.
    */
-  public OptionalLong largestFlacFrameBytes() {
-    if (!FLAC.equals(codec)) {
-      return OptionalLong.empty();
+  public OptionalLong largestLosslessFrameBytes() {
+    return writtenSamples.stream()
+        .mapToLong(
+            samples ->
+                ALAC.equals(codec)
+                    ? samples.largestAlacFrameBytes(channels)
+                    : samples.largestFlacFrameBytes(channels))
+        .findFirst();
+  }
+
+  /**
+   * The bits per second that the decision's audio counts beside its video (#503): an Opus encode's
+   * bitrate plus 2 %, rounded up, and any other decision's bitrate.
+   */
+  public long countedBitrate() {
+    if (mode != AudioMode.TRANSCODE || !OPUS.equals(codec)) {
+      return bitrate;
     }
 
-    return writtenSamples.stream()
-        .mapToLong(samples -> samples.largestFlacFrameBytes(channels))
-        .findFirst();
+    return Math.ceilDiv(bitrate * OPUS_COUNTED_PERCENT, PERCENT);
   }
 
   public String hlsCodecString() {

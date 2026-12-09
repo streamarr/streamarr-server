@@ -47,7 +47,10 @@ public class QualityLadderService {
 
     var smallestTierBitrate = QualityTier.TIER_360P.videoBitrate(request.codecProfile());
     return steps.highestFirst().stream()
-        .filter(step -> maxBitrate.getAsLong() - step.bitrate() >= smallestTierBitrate)
+        .filter(
+            step ->
+                maxBitrate.getAsLong() - request.stepCost().applyAsLong(step)
+                    >= smallestTierBitrate)
         .findFirst()
         .orElse(steps.lowest());
   }
@@ -99,7 +102,8 @@ public class QualityLadderService {
   private record Sizing(QualityLadderRequest request, OptionalLong maxBitrate, long audioBitrate) {
 
     static Sizing within(QualityLadderRequest request, AudioDecision audio) {
-      return new Sizing(request, request.viewerLimits().maxBitrate(), audio.bitrate());
+      return new Sizing(
+          request, request.viewerLimits().maxBitrate(), request.stepCost().applyAsLong(audio));
     }
 
     static Sizing withoutMaximumBitrate(QualityLadderRequest request) {

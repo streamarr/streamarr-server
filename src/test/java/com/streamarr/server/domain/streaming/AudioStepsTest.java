@@ -314,6 +314,35 @@ class AudioStepsTest {
             .build());
   }
 
+  @Test
+  @DisplayName(
+      "Should step an AAC, AC-3 or E-AC-3 encode through its own codec when the server would"
+          + " encode the track in another")
+  void shouldStepALossyEncodeThroughItsOwnCodecWhenTheServerWouldEncodeTheTrackInAnother() {
+    assertSteps(
+        StepsCase.builder()
+            .sessionAudio(encode("aac", ChannelLayout.FIVE_POINT_ONE).bitrate(384_000L).build())
+            .entries(aac51AndEac351())
+            .steps(List.of("aac 6 384000", "aac 6 320000", STEREO_STEPS))
+            .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a step at an Opus encode's bitrate when the encode counts more than its bitrate")
+  void shouldKeepAStepAtAnOpusEncodesBitrateWhenTheEncodeCountsMoreThanItsBitrate() {
+    assertSteps(
+        StepsCase.builder()
+            .sessionAudio(encode("opus", ChannelLayout.FIVE_POINT_ONE).bitrate(448_000L).build())
+            .entries(
+                List.of(
+                    aacEntryBuilder().build(),
+                    audioEntryBuilder(AudioCodec.OPUS).maxChannels(6).build(),
+                    audioEntryBuilder(AudioCodec.EAC3).maxChannels(6).build()))
+            .steps(List.of("opus 6 448000", "eac3 6 448000", "eac3 6 384000", STEREO_STEPS))
+            .build());
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("monoTracks")
   @DisplayName("Should step a mono track only to AAC mono at 96 kb/s when the track is mono")
@@ -463,6 +492,20 @@ class AudioStepsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should step within the encode's own channels when an Opus encode holds fewer channels than"
+          + " its track")
+  void shouldStepWithinTheEncodesOwnChannelsWhenAnOpusEncodeHoldsFewerChannelsThanItsTrack() {
+    var declaration = defaultDeclarationBuilder().audio(entries(AudioCodec.OPUS, 1)).build();
+    var track = new AudioTrackChannels(2, Optional.of("stereo"));
+    var opusMono = HlsAudioEncodes.opusEncode(declaration, track);
+
+    var steps = AudioSteps.below(opusMono, track, declaration);
+
+    assertThat(describe(steps)).isEqualTo("opus 1 96000, aac 1 96000");
+  }
+
+  @Test
   @DisplayName("Should keep only the session's audio when the session has no audio")
   void shouldKeepOnlyTheSessionsAudioWhenTheSessionHasNoAudio() {
     var steps =
@@ -478,6 +521,65 @@ class AudioStepsTest {
     var noSteps = List.<AudioDecision>of();
 
     assertThatThrownBy(() -> new AudioSteps(noSteps)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("encodesCappedAtABitrate")
+  @DisplayName(
+      "Should take the highest of an encode's own bitrates at or below a cap, or its lowest when"
+          + " none is")
+  void shouldTakeTheHighestOfAnEncodesOwnBitratesAtOrBelowACapOrItsLowestWhenNoneIs(
+      BitrateCapCase capCase) {
+    assertThat(AudioSteps.cappedAt(capCase.encode(), capCase.cap()))
+        .isEqualTo(capCase.encode().toBuilder().bitrate(capCase.expected()).build());
+  }
+
+  static Stream<BitrateCapCase> encodesCappedAtABitrate() {
+    return Stream.of(
+        BitrateCapCase.builder()
+            .scenario("E-AC-3 5.1 under 500 kb/s")
+            .encode(encode("eac3", ChannelLayout.FIVE_POINT_ONE_SIDE).bitrate(768_000L).build())
+            .cap(500_000L)
+            .expected(448_000L)
+            .build(),
+        BitrateCapCase.builder()
+            .scenario("AC-3 5.1 under 300 kb/s")
+            .encode(encode("ac3", ChannelLayout.FIVE_POINT_ONE_SIDE).bitrate(640_000L).build())
+            .cap(300_000L)
+            .expected(384_000L)
+            .build(),
+        BitrateCapCase.builder()
+            .scenario("AAC 5.0 under 1,000 kb/s")
+            .encode(encode("aac", ChannelLayout.FIVE_POINT_ZERO).bitrate(384_000L).build())
+            .cap(1_000_000L)
+            .expected(384_000L)
+            .build(),
+        BitrateCapCase.builder()
+            .scenario("AAC 5.0 under 350 kb/s")
+            .encode(encode("aac", ChannelLayout.FIVE_POINT_ZERO).bitrate(384_000L).build())
+            .cap(350_000L)
+            .expected(320_000L)
+            .build(),
+        BitrateCapCase.builder()
+            .scenario("AAC stereo under 100 kb/s")
+            .encode(encode("aac", ChannelLayout.STEREO).bitrate(128_000L).build())
+            .cap(100_000L)
+            .expected(96_000L)
+            .build(),
+        BitrateCapCase.builder()
+            .scenario("E-AC-3 stereo under 96 kb/s")
+            .encode(encode("eac3", ChannelLayout.STEREO).bitrate(128_000L).build())
+            .cap(96_000L)
+            .expected(128_000L)
+            .build());
+  }
+
+  @Test
+  @DisplayName("Should refuse to cap an encode's bitrate when the encode is missing")
+  void shouldRefuseToCapAnEncodesBitrateWhenTheEncodeIsMissing() {
+    assertThatNullPointerException()
+        .isThrownBy(() -> AudioSteps.cappedAt(null, 128_000L))
+        .withMessageContaining("encode");
   }
 
   // Stereo AAC, which every declaration carries, beside one surround entry for the codec.
@@ -600,4 +702,13 @@ class AudioStepsTest {
   @Builder
   record StepsCase(
       AudioDecision sessionAudio, List<AudioCapabilityEntry> entries, List<String> steps) {}
+
+  @Builder
+  record BitrateCapCase(String scenario, AudioDecision encode, long cap, long expected) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
+  }
 }

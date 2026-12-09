@@ -107,6 +107,19 @@ public record TranscodeDecision(
         .build();
   }
 
+  /**
+   * This decision under an audio step that the viewer's maximum bitrate takes (ADR 0050): the
+   * default track's audio and the renditions under the step, which the reasons name.
+   */
+  public TranscodeDecision withAudioStep(
+      @NonNull AudioDecision audio, @NonNull SessionAudioDelivery delivery) {
+    var stepped = withAudioDecision(audio);
+    return stepped.toBuilder()
+        .audioDelivery(delivery)
+        .reasons(withReason(stepped.reasons, DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT))
+        .build();
+  }
+
   private static List<DecisionReason> withReason(
       List<DecisionReason> reasons, DecisionReason added) {
     if (reasons.contains(added)) {

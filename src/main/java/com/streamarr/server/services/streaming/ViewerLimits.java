@@ -136,23 +136,18 @@ public record ViewerLimits(
   }
 
   /**
-   * The first audio step beside which a copy costs at most the maximum bitrate, empty when none
-   * does (ADR 0050). A copy in Original, without a maximum, or with no known video or container
-   * bitrate keeps the session's audio.
+   * The first audio step beside which a copy whose cost {@link VideoCopyBandwidth.CopyCost} gives
+   * fits the maximum bitrate, empty when none does (ADR 0050). A copy in Original, without a
+   * maximum, or with no known video or container bitrate keeps the session's audio.
    */
   public Optional<AudioDecision> audioStepBesideCopyOf(
-      @NonNull MediaProbe source, @NonNull AudioSteps steps, @NonNull CopyMediaPlaylist playlist) {
-    if (quality == VideoQuality.ORIGINAL
-        || maxBitrate.isEmpty()
-        || !VideoCopyBandwidth.isKnown(source, playlist)) {
+      @NonNull AudioSteps steps, @NonNull VideoCopyBandwidth.CopyCost copyCost) {
+    if (quality == VideoQuality.ORIGINAL || maxBitrate.isEmpty() || !copyCost.known()) {
       return Optional.of(steps.sessionAudio());
     }
 
     return steps.highestFirst().stream()
-        .filter(
-            step ->
-                VideoCopyBandwidth.averageBandwidth(source, step, playlist)
-                    <= maxBitrate.getAsLong())
+        .filter(step -> copyCost.besideStep().applyAsLong(step) <= maxBitrate.getAsLong())
         .findFirst();
   }
 }

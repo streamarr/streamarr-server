@@ -337,6 +337,18 @@ public final class HlsAudioEncodes {
         .orElseGet(() -> encodeWithAtMostTwoChannels(declaration, codec, track));
   }
 
+  /**
+   * The encode with at most the channels: the encode itself within them, or else its codec's encode
+   * of the channels that ADR 0105 gives a track over that maximum.
+   */
+  public static AudioDecision withAtMostChannels(@NonNull AudioDecision encode, int maximum) {
+    if (encode.channels() <= maximum) {
+      return encode;
+    }
+
+    return transcode(encode.codec(), channelsWithin(maximum, encode.channels()));
+  }
+
   /** The AAC encode of the track, with at most two channels. */
   public static AudioDecision aacForTrack(
       @NonNull ClientCapabilityDeclaration declaration, @NonNull AudioTrackChannels track) {

@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
@@ -44,6 +45,7 @@ class VideoCopyBandwidthTest {
       CopyMediaPlaylistFixture.evenlyListing(3, "3.000000");
   private static final long VIDEO_BYTES = 1_000_000;
   private static final long VIDEO_PACKETS = 216;
+  private static final Duration SIX_SECONDS = Duration.ofSeconds(6);
 
   // A probe that names no copied stream counts the container bitrate as video, and no audio adds
   // nothing to it.
@@ -95,8 +97,8 @@ class VideoCopyBandwidthTest {
   }
 
   // The encoder writes ceil((9 s * rate + priming) / frame size) frames: AAC 1,024 priming samples
-  // in frames of 1,024 and AC-3 and E-AC-3 256 in frames of 1,536. Each frame's 16 bytes and the
-  // track's 64 bytes in each segment count as framing, and the session's bitrate as the payload.
+  // in frames of 1,024, AC-3 and E-AC-3 256 in frames of 1,536, and Opus 312 in frames of 960. Each
+  // frame's 16 bytes and the track's 64 in each segment are framing, and the count is the payload.
   @ParameterizedTest(name = "{0}")
   @MethodSource("sourceRatesThatAnEncoderTakesOrRoundsUpTo")
   @DisplayName(
@@ -108,7 +110,8 @@ class VideoCopyBandwidthTest {
   }
 
   // AAC at 48 kHz writes 423 frames, at 44.1 kHz 389, and a 50 kHz source takes 64 kHz, 564
-  // frames. AC-3 at 44.1 kHz writes 259 frames.
+  // frames. AC-3 at 44.1 kHz writes 259 frames. Opus writes 48 kHz from a 44.1 kHz source, 451
+  // frames, and counts its 160,000 b/s plus 2 % (#503).
   static Stream<EncodedAudioCost> sourceRatesThatAnEncoderTakesOrRoundsUpTo() {
     return Stream.of(
         aacAt(OptionalInt.of(48_000)).cost(1_026_404L).build(),
@@ -119,6 +122,12 @@ class VideoCopyBandwidthTest {
             .sourceRate(OptionalInt.of(44_100))
             .bitrate(640_000L)
             .cost(1_536_072L)
+            .build(),
+        EncodedAudioCost.builder()
+            .codec("opus")
+            .sourceRate(OptionalInt.of(44_100))
+            .bitrate(160_000L)
+            .cost(1_062_002L)
             .build());
   }
 
@@ -209,7 +218,11 @@ class VideoCopyBandwidthTest {
             .sourceSnapshot(Optional.of(new SourceFileSnapshot(1L << 30, Instant.EPOCH)))
             .build();
 
-    assertThat(VideoCopyBandwidth.estimateExceedsSegmentCap(source, AudioDecision.none(), playlist))
+    assertThat(
+            VideoCopyBandwidth.estimateExceedsSegmentCap(
+                source,
+                List.of(new CountedAudioRendition(source, AudioDecision.none(), SIX_SECONDS)),
+                playlist))
         .isFalse();
   }
 
@@ -220,23 +233,17 @@ class VideoCopyBandwidthTest {
         new CopyMediaPlaylist(List.of(), 3, new Fraction(1, 1)));
   }
 
-  // The server knows the framing of only the AAC, AC-3 and E-AC-3 encoders.
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("encodesWhoseFramingTheServerDoesNotKnow")
+  // An encode that names no codec names no encoder, whose framing the server would know.
+  @Test
   @DisplayName(
       "Should keep the unmeasured cost when the session encodes audio whose framing the server"
           + " does not know")
-  void shouldKeepUnmeasuredCostWhenSessionEncodesAudioWhoseFramingServerDoesNotKnow(
-      AudioDecision encoded) {
+  void shouldKeepUnmeasuredCostWhenSessionEncodesAudioWhoseFramingServerDoesNotKnow() {
     var source = measuredSource(List.of()).build();
+    var encoded = AudioDecision.stereoAac().toBuilder().codec(null).build();
 
     assertThat(VideoCopyBandwidth.averageBandwidth(source, encoded, NINE_SECONDS))
         .isEqualTo(4_128_000L);
-  }
-
-  static Stream<AudioDecision> encodesWhoseFramingTheServerDoesNotKnow() {
-    var encode = AudioDecision.stereoAac().toBuilder();
-    return Stream.of(encode.codec("opus").build(), encode.codec(null).build());
   }
 
   @Test
@@ -356,14 +363,80 @@ class VideoCopyBandwidthTest {
     assertThatNullPointerException()
         .isThrownBy(() -> VideoCopyBandwidth.peakBandwidth(source, audio, null))
         .withMessageContaining("playlist");
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to cost counted renditions when the source, the renditions or the playlist is"
+          + " missing")
+  void shouldRefuseToCostCountedRenditionsWhenTheSourceTheRenditionsOrThePlaylistIsMissing() {
+    var source = defaultProbeBuilder().build();
+    var renditions =
+        List.of(new CountedAudioRendition(source, AudioDecision.stereoAac(), SIX_SECONDS));
+    var playlist = CopyMediaPlaylist.UNKNOWN;
+    var calls =
+        List.<RenditionsCall>of(
+            VideoCopyBandwidth::exceedsSegmentCap, VideoCopyBandwidth::estimateExceedsSegmentCap);
+    var costs =
+        List.<RenditionsCost>of(
+            VideoCopyBandwidth::averageBandwidthOfRenditions,
+            VideoCopyBandwidth::peakBandwidthOfRenditions);
+
+    for (var call : calls) {
+      assertThatNullPointerException()
+          .isThrownBy(() -> call.cost(null, renditions, playlist))
+          .withMessageContaining("source");
+      assertThatNullPointerException()
+          .isThrownBy(() -> call.cost(source, null, playlist))
+          .withMessageContaining("renditions");
+      assertThatNullPointerException()
+          .isThrownBy(() -> call.cost(source, renditions, null))
+          .withMessageContaining("playlist");
+    }
+
+    for (var cost : costs) {
+      assertThatNullPointerException()
+          .isThrownBy(() -> cost.of(null, playlist))
+          .withMessageContaining("renditions");
+      assertThatNullPointerException()
+          .isThrownBy(() -> cost.of(renditions, null))
+          .withMessageContaining("playlist");
+    }
+  }
+
+  private interface RenditionsCall {
+    Object cost(
+        MediaProbe source, List<CountedAudioRendition> renditions, CopyMediaPlaylist playlist);
+  }
+
+  private interface RenditionsCost {
+    Object of(List<CountedAudioRendition> renditions, CopyMediaPlaylist playlist);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to cost a copy beside its steps when the source, the playlist or the"
+          + " renditions under a step are missing")
+  void shouldRefuseToCostACopyBesideItsStepsWhenTheSourceThePlaylistOrTheRenditionsAreMissing() {
+    var source = defaultProbeBuilder().build();
+    var playlist = CopyMediaPlaylist.UNKNOWN;
+    Function<AudioDecision, List<CountedAudioRendition>> renditionsUnderStep =
+        step -> List.of(new CountedAudioRendition(source, step, SIX_SECONDS));
+
     assertThatNullPointerException()
-        .isThrownBy(() -> VideoCopyBandwidth.estimateExceedsSegmentCap(null, audio, playlist))
+        .isThrownBy(() -> VideoCopyBandwidth.copyCost(null, playlist, renditionsUnderStep))
         .withMessageContaining("source");
     assertThatNullPointerException()
-        .isThrownBy(() -> VideoCopyBandwidth.estimateExceedsSegmentCap(source, null, playlist))
-        .withMessageContaining("audio");
+        .isThrownBy(() -> VideoCopyBandwidth.copyCost(source, null, renditionsUnderStep))
+        .withMessageContaining("playlist");
     assertThatNullPointerException()
-        .isThrownBy(() -> VideoCopyBandwidth.estimateExceedsSegmentCap(source, audio, null))
+        .isThrownBy(() -> VideoCopyBandwidth.copyCost(source, playlist, null))
+        .withMessageContaining("renditionsUnderStep");
+    assertThatNullPointerException()
+        .isThrownBy(() -> VideoCopyBandwidth.copiedAudioPeak(null, playlist))
+        .withMessageContaining("source");
+    assertThatNullPointerException()
+        .isThrownBy(() -> VideoCopyBandwidth.copiedAudioPeak(source, null))
         .withMessageContaining("playlist");
   }
 

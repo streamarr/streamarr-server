@@ -750,6 +750,53 @@ class QualityLadderServiceTest {
         VideoAt.builder().maxBitrate(240_999).videoBitrate(145_000L).build());
   }
 
+  // Each step costs 32 kb/s above its bitrate, as FLAC framing or Opus overhead adds. The 360p
+  // tier's 800 kb/s fits beside 640 kb/s from 1,472 kb/s and beside 448 kb/s below it. Below 928
+  // kb/s no step leaves it, and the video gets the maximum less the 96 kb/s step's 128 kb/s.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("maximumsAroundEachStepsCostBesideThe360pTier")
+  @DisplayName(
+      "Should take the audio step and size the 360p tier by the step's cost when a step costs more"
+          + " than its bitrate")
+  void shouldTakeTheAudioStepAndSizeThe360pTierByTheStepsCostWhenAStepCostsMoreThanItsBitrate(
+      StepAndVideoAt expected) {
+    var probe = buildProbeBuilder(1920, 1080).bitrate(8_000_000L).build();
+    var request =
+        surroundEac3RequestBuilder(
+                probe, StreamingOptions.builder().maxBitrate(expected.maxBitrate()).build())
+            .stepCost(step -> step.bitrate() + 32_000L)
+            .build();
+
+    var ladder = service.generateVariants(request);
+
+    assertThat(ladder.audio().bitrate()).isEqualTo(expected.audioBitrate());
+    assertThat(ladder.variants())
+        .extracting(QualityVariant::width, QualityVariant::height, QualityVariant::videoBitrate)
+        .containsExactly(tuple(640, 360, expected.videoBitrate()));
+  }
+
+  static Stream<StepAndVideoAt> maximumsAroundEachStepsCostBesideThe360pTier() {
+    return Stream.of(
+        StepAndVideoAt.builder()
+            .maxBitrate(1_472_000)
+            .audioBitrate(640_000L)
+            .videoBitrate(800_000L)
+            .build(),
+        StepAndVideoAt.builder()
+            .maxBitrate(1_471_999)
+            .audioBitrate(448_000L)
+            .videoBitrate(800_000L)
+            .build(),
+        StepAndVideoAt.builder()
+            .maxBitrate(927_999)
+            .audioBitrate(96_000L)
+            .videoBitrate(799_999L)
+            .build());
+  }
+
+  @Builder
+  record StepAndVideoAt(int maxBitrate, long audioBitrate, long videoBitrate) {}
+
   // The 480p tier's 1,500 kb/s fits beside E-AC-3 5.1 at 768 kb/s from 2,268 kb/s, at 640 kb/s
   // from 2,140 kb/s, at 448 kb/s from 1,948 kb/s and at 384 kb/s from 1,884 kb/s.
   @ParameterizedTest(name = "{0}")
@@ -1154,6 +1201,11 @@ class QualityLadderServiceTest {
   // The ladder of a session that encodes E-AC-3 5.1 at 768 kb/s for a player that declares it.
   private static QualityLadderRequest surroundEac3Request(
       MediaProbe probe, StreamingOptions options) {
+    return surroundEac3RequestBuilder(probe, options).build();
+  }
+
+  private static QualityLadderRequest.QualityLadderRequestBuilder surroundEac3RequestBuilder(
+      MediaProbe probe, StreamingOptions options) {
     var declaration =
         defaultDeclarationBuilder()
             .audio(
@@ -1163,8 +1215,7 @@ class QualityLadderServiceTest {
             .build();
     return ladderRequest(probe, options)
         .capabilityDeclaration(declaration)
-        .audioSteps(AudioSteps.below(SURROUND_EAC3, FIVE_POINT_ONE_TRACK, declaration))
-        .build();
+        .audioSteps(AudioSteps.below(SURROUND_EAC3, FIVE_POINT_ONE_TRACK, declaration));
   }
 
   private List<QualityVariant> variantsOf(QualityLadderRequest request) {
@@ -1185,7 +1236,8 @@ class QualityLadderServiceTest {
         .capabilityDeclaration(defaultDeclarationBuilder().build())
         .codecProfile(EncodeCodecProfile.H264_HIGH)
         .frameRate(new Fraction(24, 1))
-        .audioSteps(new AudioSteps(List.of(AudioDecision.none())));
+        .audioSteps(new AudioSteps(List.of(AudioDecision.none())))
+        .stepCost(AudioDecision::bitrate);
   }
 
   private static MediaProbe.MediaProbeBuilder buildProbeBuilder(int width, int height) {
