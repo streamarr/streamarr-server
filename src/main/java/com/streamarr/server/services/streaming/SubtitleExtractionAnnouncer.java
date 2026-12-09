@@ -149,6 +149,11 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
       return;
     }
 
+    // The announcer may have closed while this read waited, and a closed one reads no store.
+    if (checksCancelled) {
+      return;
+    }
+
     startedWithoutAnExtraction(activity.get())
         .filter(session -> needsARead(playbackSessionId, session, check))
         .ifPresent(session -> readAndTell(playbackSessionId, session));
