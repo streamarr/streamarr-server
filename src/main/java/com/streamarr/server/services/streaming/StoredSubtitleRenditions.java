@@ -70,8 +70,14 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
 
     // The extraction read the probe's source snapshot, so the probe holds every stream it names.
     var stream =
-        probe.streams().stream().filter(candidate -> candidate.index() == streamIndex).findFirst();
-    return Optional.of(new KeptTrack(track, stream.orElseThrow()));
+        probe.streams().stream()
+            .filter(candidate -> candidate.index() == streamIndex)
+            .findFirst()
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "The probe lacks stream " + streamIndex + ", which the extraction read"));
+    return Optional.of(new KeptTrack(track, stream));
   }
 
   private static SubtitleRendition renditionOf(KeptTrack kept, RenditionName name) {

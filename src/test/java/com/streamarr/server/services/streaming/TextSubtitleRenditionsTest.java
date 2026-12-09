@@ -8,6 +8,7 @@ import static com.streamarr.server.support.HlsPlaylistLines.subtitleRenditionLin
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.media.MediaFile;
@@ -16,6 +17,7 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.subtitle.LostLineReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
@@ -332,6 +334,31 @@ class TextSubtitleRenditionsTest {
 
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
         .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
+  }
+
+  @Test
+  @DisplayName("Should list no subtitle rendition when the probe has no source snapshot")
+  void shouldListNoSubtitleRenditionWhenTheProbeHasNoSourceSnapshot() {
+    var file = probedFileWith(subtitle("eng"));
+    storeExtraction(file, extracted(0));
+    var source = new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents));
+
+    var subtitles = source.subtitlesOf(file.getId(), defaultProbeBuilder().build());
+
+    assertThat(subtitles).isEqualTo(StreamSessionSubtitles.none());
+  }
+
+  @Test
+  @DisplayName("Should fail when the probe lacks a stream that the stored extraction read")
+  void shouldFailWhenTheProbeLacksAStreamThatTheStoredExtractionRead() {
+    var file = probedFileWith(subtitle("eng"));
+    storeExtraction(file, extracted(0));
+    var source = new StoredSubtitleRenditions(new SubtitleExtractionReader(extractions, documents));
+    var probeWithoutTheStream = defaultProbeBuilder().sourceSnapshot(Optional.of(SNAPSHOT)).build();
+
+    assertThatThrownBy(() -> source.subtitlesOf(file.getId(), probeWithoutTheStream))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("stream 2");
   }
 
   @Test
