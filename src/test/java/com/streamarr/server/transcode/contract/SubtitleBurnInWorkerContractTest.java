@@ -8,7 +8,7 @@ import com.google.protobuf.Descriptors.EnumDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor.Type;
 import com.google.protobuf.Descriptors.FileDescriptor;
-import com.streamarr.transcode.v1.VideoDecision;
+import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import java.util.List;
 import java.util.Optional;
@@ -23,10 +23,11 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Subtitle Burn-In Worker Contract Tests")
 class SubtitleBurnInWorkerContractTest {
 
-  private static final FileDescriptor CONTRACT = VideoDecision.getDescriptor().getFile();
+  private static final FileDescriptor CONTRACT = TranscodeDecision.getDescriptor().getFile();
   private static final String IMAGE_SUBTITLE_FORMAT =
       CONTRACT.getPackage() + ".ImageSubtitleFormat";
   private static final String BURNED_IN_SUBTITLE = CONTRACT.getPackage() + ".BurnedInSubtitle";
+  private static final String SUBTITLE_DECISION = CONTRACT.getPackage() + ".SubtitleDecision";
 
   @Test
   @DisplayName(
@@ -57,13 +58,15 @@ class SubtitleBurnInWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should carry the burned-in subtitle in the video decision when a job burns a subtitle into"
-          + " its video")
-  void shouldCarryTheBurnedInSubtitleInTheVideoDecisionWhenAJobBurnsASubtitleIntoItsVideo() {
-    var burnedInSubtitle = wireShapeOf(VideoDecision.getDescriptor(), "burned_in_subtitle");
+      "Should name the burned-in subtitle as the alternative to the subtitle decision when a job"
+          + " says how it delivers a subtitle")
+  void shouldNameTheBurnedInSubtitleAsTheAlternativeToTheSubtitleDecisionWhenAJobDeliversOne() {
+    var subtitleDelivery = alternativesOf(TranscodeDecision.getDescriptor(), "subtitle_delivery");
 
-    assertThat(burnedInSubtitle)
-        .hasValue(tuple("burned_in_subtitle", 24, BURNED_IN_SUBTITLE, "singular"));
+    assertThat(subtitleDelivery)
+        .containsExactly(
+            tuple("subtitle", 4, SUBTITLE_DECISION, "oneof subtitle_delivery"),
+            tuple("burned_in_subtitle", 9, BURNED_IN_SUBTITLE, "oneof subtitle_delivery"));
   }
 
   @Test
@@ -85,12 +88,18 @@ class SubtitleBurnInWorkerContractTest {
         .map(SubtitleBurnInWorkerContractTest::wireShape);
   }
 
+  private static List<Tuple> alternativesOf(Descriptor message, String oneofName) {
+    return message.getRealOneofs().stream()
+        .filter(oneof -> oneof.getName().equals(oneofName))
+        .flatMap(oneof -> oneof.getFields().stream())
+        .map(SubtitleBurnInWorkerContractTest::wireShape)
+        .toList();
+  }
+
   private static List<Tuple> wireShapes(Descriptor message) {
     return message.getFields().stream().map(SubtitleBurnInWorkerContractTest::wireShape).toList();
   }
 
-  // Each tuple holds what a renamed, renumbered or retyped field changes on the wire: the field's
-  // name, number, type and how often it occurs.
   private static Tuple wireShape(FieldDescriptor field) {
     return tuple(field.getName(), field.getNumber(), typeOf(field), occurrenceOf(field));
   }
@@ -106,6 +115,11 @@ class SubtitleBurnInWorkerContractTest {
   private static String occurrenceOf(FieldDescriptor field) {
     if (field.isRepeated()) {
       return "repeated";
+    }
+
+    var oneof = field.getRealContainingOneof();
+    if (oneof != null) {
+      return "oneof " + oneof.getName();
     }
 
     if (field.getType() != Type.MESSAGE && field.hasPresence()) {

@@ -327,7 +327,6 @@ message VideoDecision {
   ChromaSubsampling output_chroma_subsampling = 21;
   MatrixCoefficients assumed_source_matrix = 22;
   optional sint32 source_rotation_degrees = 23;
-  BurnedInSubtitle burned_in_subtitle = 24;
 }
 
 message Deinterlace {
@@ -348,7 +347,10 @@ message TranscodeDecision {
     AudioDecision audio = 3;
     AudioRenditions audio_renditions = 8;
   }
-  SubtitleDecision subtitle = 4;
+  oneof subtitle_delivery {
+    SubtitleDecision subtitle = 4;
+    BurnedInSubtitle burned_in_subtitle = 9;
+  }
   ContainerFormat container = 5;
   reserved 6;
   reserved "align_keyframes_to_segments";
