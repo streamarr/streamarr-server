@@ -11,6 +11,18 @@ interface StreamSession {
     playback starts at the beginning of the media.
     """
     startPositionSeconds: Float
+    """
+    The media file's text subtitle tracks that this stream session serves, in track number order (ADR 0112).
+    Empty when no subtitle extraction of the media file was stored when the stream session started; a track
+    that finishes extracting later appears on the next playback. A track whose extraction failed is not listed.
+    """
+    subtitleTracks: [SubtitleTrack!]!
+    """
+    The media file's fonts, for a subtitle layer that draws an ASS original document (ADR 0112). A font that
+    the subtitle extraction failed to deliver is not listed. Empty when the subtitle extraction delivered no
+    font, or none was stored when the stream session started.
+    """
+    fonts: [Font!]!
 }
 
 """
@@ -44,6 +56,18 @@ type DirectPlayStreamSession implements StreamSession {
     Empty when the file has no audio track.
     """
     audioTracks: [AudioTrack!]!
+    """
+    The media file's text subtitle tracks that this stream session serves, in track number order (ADR 0112).
+    Empty when no subtitle extraction of the media file was stored when the stream session started; a track
+    that finishes extracting later appears on the next playback. A track whose extraction failed is not listed.
+    """
+    subtitleTracks: [SubtitleTrack!]!
+    """
+    The media file's fonts, for a subtitle layer that draws an ASS original document (ADR 0112). A font that
+    the subtitle extraction failed to deliver is not listed. Empty when the subtitle extraction delivered no
+    font, or none was stored when the stream session started.
+    """
+    fonts: [Font!]!
 }
 
 "One audio track of a source file, as the probe found it."
@@ -54,6 +78,60 @@ type AudioTrack {
     language: String
     "The title that the file gives the track. Null when the file gives none."
     title: String
+}
+
+"One text subtitle track of the media file, as the stream session's subtitle extraction wrote it (ADR 0112)."
+type SubtitleTrack {
+    """
+    The track's number in the media file's subtitle extraction. The URLs of the track's WebVTT rendition and
+    of its original document carry it. A failed track keeps its number, so the listed numbers can skip one.
+    """
+    number: Int!
+    "The name for a subtitle menu. In an HLS stream session it is the NAME of the track's WebVTT rendition."
+    name: String!
+    """
+    The track's language as a BCP 47 tag such as en or pt-BR, which is the LANGUAGE of the track's WebVTT
+    rendition. Null when the track has none.
+    """
+    language: String
+    "Whether the file marks the track forced."
+    forced: Boolean!
+    """
+    The track's original document, which a subtitle layer draws. Null for a WebVTT or mov_text track, which
+    has only its WebVTT rendition.
+    """
+    originalDocument: OriginalDocument
+}
+
+"""
+The original document of a SubRip, ASS or SSA track (ADR 0112): the track as one whole document of UTF-8
+text that keeps the track's styling, with cue times in media time. It is not a copy of the source's bytes.
+"""
+type OriginalDocument {
+    format: OriginalDocumentFormat!
+    "The URL of the document. It carries the playback token."
+    url: String!
+}
+
+"The format of an original document."
+enum OriginalDocumentFormat {
+    "A SubRip document, served as application/x-subrip."
+    SUBRIP
+    "An ASS document, which an ASS or an SSA track has, served as text/x-ssa."
+    ASS
+}
+
+"""
+A font of the media file, such as a font that a Matroska file carries for its ASS or SSA tracks (ADR 0112).
+A font belongs to the media file, never to one track.
+"""
+type Font {
+    "The file name that the media file states for the font. It is never a path. Null when the file states none."
+    fileName: String
+    "The media type that the media file states for the font. Null when the file states none."
+    mediaType: String
+    "The URL of the font's bytes. It carries the playback token."
+    url: String!
 }
 
 "A stream session that sends HLS, from job attempts that copy or encode the source."
@@ -72,6 +150,18 @@ type HlsStreamSession implements StreamSession {
     end that the playlist already advertises; temporary buffering before that end is not completion.
     """
     mediaEndSeconds: Float
+    """
+    The media file's text subtitle tracks that this stream session serves, in track number order (ADR 0112).
+    Empty when no subtitle extraction of the media file was stored when the stream session started; a track
+    that finishes extracting later appears on the next playback. A track whose extraction failed is not listed.
+    """
+    subtitleTracks: [SubtitleTrack!]!
+    """
+    The media file's fonts, for a subtitle layer that draws an ASS original document (ADR 0112). A font that
+    the subtitle extraction failed to deliver is not listed. Empty when the subtitle extraction delivered no
+    font, or none was stored when the stream session started.
+    """
+    fonts: [Font!]!
     """
     Where playback starts, in seconds from the start of the media. The multivariant playlist marks the
     same position with EXT-X-START and PRECISE=YES. Null when playback starts at the beginning of the

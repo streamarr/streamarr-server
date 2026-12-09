@@ -472,6 +472,8 @@ public class StreamingResolver {
           StreamSessionDto.HlsStreamSession.builder()
               .id(session.getSessionId().toString())
               .streamUrl(urls.of("multivariant.m3u8"))
+              .subtitleTracks(List.of())
+              .fonts(List.of())
               .transcodeMode(session.getTranscodeDecision().transcodeMode().name())
               .videoRange(session.getVideoRange().name())
               .mediaEndSeconds(
@@ -492,6 +494,8 @@ public class StreamingResolver {
     return StreamSessionDto.DirectPlayStreamSession.builder()
         .id(session.getSessionId().toString())
         .streamUrl(urls.of("source." + container.getExtension()))
+        .subtitleTracks(List.of())
+        .fonts(List.of())
         .sourceContainer(container.name())
         .videoRange(session.getVideoRange().name())
         .startPositionSeconds(startPositionSeconds(session))

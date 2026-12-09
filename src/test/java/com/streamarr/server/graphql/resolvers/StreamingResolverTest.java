@@ -52,6 +52,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
@@ -65,6 +66,10 @@ import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
+import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
+import com.streamarr.server.domain.subtitle.SubtitleFont;
+import com.streamarr.server.domain.subtitle.SubtitleFontFailureReason;
+import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeProfileRepository;
@@ -142,6 +147,8 @@ class StreamingResolverTest {
   private static final String CREATED_PLAYBACK = "data.createPlaybackSession.playbackSession";
   private static final String STARTING_SUBTITLE_RENDITION =
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
+  private static final String CREATED_STREAM_SESSION =
+      CREATED_PLAYBACK + ".currentFormatAttempt.streamSession";
 
   // One H.264 entry and one stereo AAC entry, both for HLS, as a client declares them.
   private static final String CAPABILITIES =
@@ -591,6 +598,168 @@ class StreamingResolverTest {
     track.put("language", language);
     track.put("title", title);
     return track;
+  }
+
+  // ADR 0112: every stream session, HLS or direct play, gives each text track's original document.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should give each subtitle track's original document when the stream session serves text"
+          + " tracks")
+  void shouldGiveEachSubtitleTracksOriginalDocumentWhenTheStreamSessionServesTextTracks(
+      StreamDelivery delivery) {
+    var tracks =
+        List.of(
+            subtitleTrack(0, "English")
+                .languageTag(Optional.of("en"))
+                .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
+                .build(),
+            subtitleTrack(2, "English Forced")
+                .languageTag(Optional.of("en"))
+                .forced(true)
+                .originalDocument(Optional.of(OriginalDocumentFormat.SUBRIP))
+                .build(),
+            subtitleTrack(3, "Signs").build());
+    STUB_SERVICE.setNextResult(
+        sessionDelivering(delivery, StreamSessionSubtitles.of(UUID.randomUUID(), tracks)));
+
+    var created = startPlaybackReadingTheSubtitleLayersFiles();
+
+    assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".subtitleTracks"))
+        .isEqualTo(
+            json(
+                """
+                [
+                  {"number": 0, "name": "English", "language": "en", "forced": false,
+                   "originalDocument": {"format": "ASS", "url": "%1$s/subtitles/0/original?t=%2$s"}},
+                  {"number": 2, "name": "English Forced", "language": "en", "forced": true,
+                   "originalDocument":
+                     {"format": "SUBRIP", "url": "%1$s/subtitles/2/original?t=%2$s"}},
+                  {"number": 3, "name": "Signs", "language": null, "forced": false,
+                   "originalDocument": null}
+                ]
+                """
+                    .formatted(streamRootOf(created), playbackTokenOf(created))));
+  }
+
+  // ADR 0112: a font belongs to the media file, and a font that failed has no bytes to serve.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should list each delivered font with its file name, media type and URL when the stream"
+          + " session's extraction holds fonts")
+  void shouldListEachDeliveredFontWithItsFileNameMediaTypeAndUrlWhenTheExtractionHoldsFonts(
+      StreamDelivery delivery) {
+    var fonts =
+        List.of(
+            SubtitleFont.builder()
+                .streamIndex(5)
+                .fileName(Optional.of("Example Serif Bold.otf"))
+                .mediaType(Optional.of("font/otf"))
+                .outcome(new SubtitleFontOutcome.Delivered(81_920))
+                .build(),
+            SubtitleFont.builder()
+                .streamIndex(6)
+                .fileName(Optional.of("Example Sans.ttf"))
+                .outcome(new SubtitleFontOutcome.Failed(SubtitleFontFailureReason.TOO_LARGE))
+                .build(),
+            SubtitleFont.builder()
+                .streamIndex(7)
+                .outcome(new SubtitleFontOutcome.Delivered(1_024))
+                .build());
+    STUB_SERVICE.setNextResult(
+        sessionDelivering(
+            delivery, StreamSessionSubtitles.of(UUID.randomUUID(), List.of()).withFonts(fonts)));
+
+    var created = startPlaybackReadingTheSubtitleLayersFiles();
+
+    assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".fonts"))
+        .isEqualTo(
+            json(
+                """
+                [
+                  {"fileName": "Example Serif Bold.otf", "mediaType": "font/otf",
+                   "url": "%1$s/fonts/5?t=%2$s"},
+                  {"fileName": null, "mediaType": null, "url": "%1$s/fonts/7?t=%2$s"}
+                ]
+                """
+                    .formatted(streamRootOf(created), playbackTokenOf(created))));
+  }
+
+  // Issue #60: a stream session that started before its file's extraction finished lists nothing.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should list no subtitle track and no font when the stream session names no subtitle"
+          + " extraction attempt")
+  void shouldListNoSubtitleTrackAndNoFontWhenTheStreamSessionNamesNoSubtitleExtractionAttempt(
+      StreamDelivery delivery) {
+    STUB_SERVICE.setNextResult(sessionDelivering(delivery, StreamSessionSubtitles.none()));
+
+    var created = startPlaybackReadingTheSubtitleLayersFiles();
+
+    assertThat(created.<List<Object>>read(CREATED_STREAM_SESSION + ".subtitleTracks")).isEmpty();
+    assertThat(created.<List<Object>>read(CREATED_STREAM_SESSION + ".fonts")).isEmpty();
+  }
+
+  private static SubtitleRendition.SubtitleRenditionBuilder subtitleTrack(
+      int trackNumber, String name) {
+    return SubtitleRendition.builder()
+        .trackNumber(trackNumber)
+        .name(new RenditionName(name, Set.of()))
+        .languageTag(Optional.empty());
+  }
+
+  private StreamSession sessionDelivering(StreamDelivery delivery, StreamSessionSubtitles served) {
+    var session =
+        switch (delivery) {
+          case HLS -> buildSession(UUID.randomUUID());
+          case DIRECT_PLAY -> buildDirectPlaySession(UUID.randomUUID());
+        };
+    return sessionBuilderLike(session)
+        .delivery(delivery)
+        .sourceContainer(session.getSourceContainer().orElse(null))
+        .subtitles(served)
+        .build();
+  }
+
+  // The fields are read on the StreamSession interface, which both kinds of stream session share.
+  private DocumentContext startPlaybackReadingTheSubtitleLayersFiles() {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+          ) {
+            playbackSession {
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt {
+                  streamSession {
+                    id streamUrl
+                    subtitleTracks { number name language forced originalDocument { format url } }
+                    fonts { fileName mediaType url }
+                  }
+                }
+              }
+            }
+          }
+        }
+        """
+            .formatted(UUID.randomUUID(), CAPABILITIES));
+  }
+
+  private static String streamRootOf(DocumentContext created) {
+    return "/api/stream/" + created.read(CREATED_STREAM_SESSION + ".id", String.class);
+  }
+
+  // Every URL of a stream session carries the playback token of its stream URL.
+  private static String playbackTokenOf(DocumentContext created) {
+    var streamUrl = created.read(CREATED_STREAM_SESSION + ".streamUrl", String.class);
+    return streamUrl.substring(streamUrl.indexOf("?t=") + 3);
+  }
+
+  private static Object json(String text) {
+    return JsonPath.parse(text).json();
   }
 
   static Stream<Arguments> directPlayAudioTrackPositions() {
@@ -2782,6 +2951,7 @@ class StreamingResolverTest {
               .delivery(nextResult.getDelivery())
               .sourceContainer(nextResult.getSourceContainer().orElse(null))
               .directPlayAudioTrackPosition(nextResult.getDirectPlayAudioTrackPosition())
+              .subtitles(nextResult.getSubtitles())
               .startingSubtitleRendition(nextResult.getStartingSubtitleRendition())
               .options(command.options())
               .startPosition(command.startPosition().orElse(null))
