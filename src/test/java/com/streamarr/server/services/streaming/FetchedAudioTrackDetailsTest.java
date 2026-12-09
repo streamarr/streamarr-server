@@ -286,6 +286,19 @@ class FetchedAudioTrackDetailsTest {
   }
 
   @Test
+  @DisplayName("Should show no audio before or after a fetch when the stream session plays none")
+  void shouldShowNoAudioBeforeOrAfterAFetchWhenTheStreamSessionPlaysNone() {
+    var playback = startWith(remuxDecisionBuilder().audioDecision(AudioDecision.none()).build());
+    events.clear();
+
+    service.onFetchedAudioTrackChanged(fetched(playback, FRENCH_AC3));
+
+    assertThat(playback.decisions().getFirst().audio()).isEmpty();
+    assertThat(decisionsOf(service, playback).getFirst().audio()).isEmpty();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should change nothing when the stream session plays the file directly")
   void shouldChangeNothingWhenTheStreamSessionPlaysTheFileDirectly() {
     streams.shapeSessions(
