@@ -362,7 +362,7 @@ class StreamControllerTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("segmentAnswers")
   @DisplayName("Should close the opened segment when its answer ends")
-  void shouldCloseOpenedSegmentWhenItsAnswerEnds(RangeAnswer expected) throws Exception {
+  void shouldCloseOpenedSegmentWhenItsAnswerEnds(SegmentAnswer expected) throws Exception {
     streamingService.setSession(buildSession());
     segmentStore.addSegment(SESSION_ID, "segment0.m4s", SEGMENT_BYTES);
     var request = get("/api/stream/{sessionId}/segment0.m4s", SESSION_ID);
@@ -378,25 +378,25 @@ class StreamControllerTest {
     assertThat(segmentStore.openSegmentCount()).isZero();
   }
 
-  private static Stream<RangeAnswer> segmentAnswers() {
+  private static Stream<SegmentAnswer> segmentAnswers() {
     return Stream.of(
-        RangeAnswer.builder().status(200).servedRanges(List.of(SEGMENT_BYTES)).build(),
-        RangeAnswer.builder()
+        SegmentAnswer.builder().status(200).servedRanges(List.of(SEGMENT_BYTES)).build(),
+        SegmentAnswer.builder()
             .range("bytes=1-2")
             .status(206)
             .servedRanges(List.of(new byte[] {(byte) 0xB2, (byte) 0xC3}))
             .build(),
-        RangeAnswer.builder()
+        SegmentAnswer.builder()
             .range("bytes=0-0,2-3")
             .status(206)
             .servedRanges(List.of(new byte[] {(byte) 0xA1}, new byte[] {(byte) 0xC3, (byte) 0xD4}))
             .build(),
-        RangeAnswer.builder().range("bytes=9-").status(416).servedRanges(List.of()).build());
+        SegmentAnswer.builder().range("bytes=9-").status(416).servedRanges(List.of()).build());
   }
 
   // The bytes of each range that the answer's body must hold.
   @Builder
-  private record RangeAnswer(String range, int status, List<byte[]> servedRanges) {
+  private record SegmentAnswer(String range, int status, List<byte[]> servedRanges) {
 
     @Override
     public String toString() {
