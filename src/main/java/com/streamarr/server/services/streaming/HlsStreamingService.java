@@ -114,11 +114,11 @@ public class HlsStreamingService implements StreamingService {
     }
 
     // Direct play uses no worker time, so it needs no connected worker (ADR 0045).
-    var directPlay =
-        transcodeDecisionService.decideDirectPlay(
-            DirectPlayRequest.of(command, probe).toBuilder()
-                .startsSubtitleRendition(media.startingSubtitleRendition().isPresent())
-                .build());
+    var directPlayRequest =
+        DirectPlayRequest.of(command, probe).toBuilder()
+            .startsSubtitleRendition(media.startingSubtitleRendition().isPresent())
+            .build();
+    var directPlay = transcodeDecisionService.decideDirectPlay(directPlayRequest);
     if (directPlay instanceof DirectPlayChoice.Accepted(var container, var audioTrackPosition)) {
       return startDirectPlay(
           command,
@@ -157,6 +157,7 @@ public class HlsStreamingService implements StreamingService {
             .verifiedVideoEncoders(verifiedVideoEncoders(command.softwareEncodeCodecFamily()))
             .directPlayRefusals(directPlay.refusals())
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
+            .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .build();
     var request = withRankedDefaultTrack(command, unranked);
     var rankedProbe = request.source();

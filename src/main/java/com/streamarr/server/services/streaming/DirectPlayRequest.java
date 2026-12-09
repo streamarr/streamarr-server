@@ -2,12 +2,15 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What the direct-play decision reads: the source, the declaration and the format attempt. {@code
- * startsSubtitleRendition}: the stream session starts a subtitle rendition, which only HLS serves.
+ * What the direct-play decision reads: the source, the declaration, the format attempt and the
+ * subtitle track that the viewer selected, if any. {@code startsSubtitleRendition}: the stream
+ * session starts a subtitle rendition, which only HLS serves.
  */
 @Builder(toBuilder = true)
 public record DirectPlayRequest(
@@ -15,7 +18,8 @@ public record DirectPlayRequest(
     @NonNull ClientCapabilityDeclaration capabilityDeclaration,
     @NonNull VideoFormatConstraint videoFormatConstraint,
     @NonNull ViewerLimits viewerLimits,
-    boolean startsSubtitleRendition) {
+    boolean startsSubtitleRendition,
+    @NonNull Optional<StreamInfo> selectedSubtitle) {
 
   /** The direct-play request of a stream session that starts on {@code probe}. */
   public static DirectPlayRequest of(
@@ -25,6 +29,23 @@ public record DirectPlayRequest(
         .capabilityDeclaration(command.capabilityDeclaration())
         .videoFormatConstraint(command.videoFormatConstraint())
         .viewerLimits(ViewerLimits.of(command.options()))
+        .selectedSubtitle(selectedSubtitle(command, probe))
         .build();
+  }
+
+  private static Optional<StreamInfo> selectedSubtitle(
+      CreateStreamSessionCommand command, MediaProbe probe) {
+    var position = command.subtitleTrackPosition();
+    if (position.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(probe.subtitleTrackAt(position.getAsInt()));
+  }
+
+  // Lombok builder default — its generated setter assigns it
+  @SuppressWarnings({"java:S1068", "java:S9438"})
+  public static class DirectPlayRequestBuilder {
+    private Optional<StreamInfo> selectedSubtitle = Optional.empty();
   }
 }

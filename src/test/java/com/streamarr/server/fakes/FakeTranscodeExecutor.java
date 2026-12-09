@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -659,7 +660,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
             .videoSource()
             .map(facts -> facts.dynamicRange().compatibleBase())
             .orElse(CompatibleBase.UNSPECIFIED);
-    var needed = decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase);
+    var needed = new HashSet<>(decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase));
+    decision
+        .burnedInSubtitle()
+        .map(burnedIn -> burnedIn.format().burnInFeature())
+        .ifPresent(needed::add);
     return advertisedEncoder(target, decision)
         .map(encoder -> encoder.encodeFeatures().containsAll(needed))
         .orElse(needed.isEmpty());

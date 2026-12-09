@@ -371,6 +371,17 @@ public record MediaProbe(
         .flatMap(MediaProbe::languageOf);
   }
 
+  /**
+   * The subtitle track at {@code position}, counting from 0 among the file's subtitle tracks of
+   * every format in stream order. The position must be one of the file's.
+   */
+  public StreamInfo subtitleTrackAt(int position) {
+    return subtitleStreams().stream()
+        .sorted(Comparator.comparingInt(StreamInfo::index))
+        .toList()
+        .get(position);
+  }
+
   /** The chosen video stream's probed end time, or empty when the probe states none. */
   public Optional<Duration> videoEndTime() {
     return chosenVideoStream().flatMap(StreamInfo::endTime);

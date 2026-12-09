@@ -171,6 +171,11 @@ public enum DecisionReason {
    * subtitle rendition until it declares a subtitle layer (streamarr/streamarr-server#506).
    */
   DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN,
+  /**
+   * The viewer selected an image subtitle track, PGS, VobSub or DVB, which only an encode draws
+   * into the video (ADR 0097).
+   */
+  IMAGE_SUBTITLE_BURNED_IN,
   /** An earlier format attempt's direct play failed, so this format attempt plays over HLS. */
   DIRECT_PLAY_FAILED,
   /** An earlier format attempt's copy failed, so this format attempt encodes the video. */

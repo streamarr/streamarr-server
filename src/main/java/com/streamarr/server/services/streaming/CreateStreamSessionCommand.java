@@ -30,7 +30,8 @@ public record CreateStreamSessionCommand(
     @NonNull Optional<Duration> startPosition,
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull OptionalInt audioTrackPosition,
-    @NonNull Optional<String> softwareEncodeCodecFamily) {
+    @NonNull Optional<String> softwareEncodeCodecFamily,
+    @NonNull OptionalInt subtitleTrackPosition) {
   public CreateStreamSessionCommand {
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
@@ -46,6 +47,7 @@ public record CreateStreamSessionCommand(
     private Optional<Duration> fixedMediaEnd = Optional.empty();
     private OptionalInt audioTrackPosition = OptionalInt.empty();
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
+    private OptionalInt subtitleTrackPosition = OptionalInt.empty();
 
     public CreateStreamSessionCommand build() {
       return new CreateStreamSessionCommand(
@@ -60,7 +62,8 @@ public record CreateStreamSessionCommand(
           startPosition,
           fixedMediaEnd,
           audioTrackPosition,
-          softwareEncodeCodecFamily);
+          softwareEncodeCodecFamily,
+          subtitleTrackPosition);
     }
   }
 }

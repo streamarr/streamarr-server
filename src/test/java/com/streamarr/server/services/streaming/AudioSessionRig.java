@@ -78,6 +78,7 @@ final class AudioSessionRig {
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
   private final HlsStreamingService service;
+  private final ProducerLifecycleService lifecycle;
   private final MediaFile file;
 
   AudioSessionRig() {
@@ -103,6 +104,7 @@ final class AudioSessionRig {
             .runtimeRegistry(runtimeRegistry)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .build();
+    lifecycle = rig.lifecycle();
     service =
         hlsStreamingServiceBuilder()
             .mediaFileRepository(mediaFiles)
@@ -141,6 +143,12 @@ final class AudioSessionRig {
     return accepted(requestSession(requestBuilder));
   }
 
+  /** The player asks for the variant's first media segment, which starts the variant's job. */
+  void requestVariant(StreamSession session, String variantLabel) {
+    lifecycle.prepareRequestedVariant(
+        session.getSessionId(), variantLabel, variantLabel + "/segment0.m4s");
+  }
+
   Outcome<StreamSession, CreateStreamSessionRejection> requestSession(
       SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
@@ -162,6 +170,7 @@ final class AudioSessionRig {
             .capabilityDeclaration(request.declaration())
             .videoFormatConstraint(request.videoFormatConstraint())
             .audioTrackPosition(request.audioTrackPosition())
+            .subtitleTrackPosition(request.subtitleTrackPosition())
             .build());
   }
 
@@ -279,6 +288,7 @@ final class AudioSessionRig {
       @NonNull StreamingOptions.StreamingOptionsBuilder options,
       @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull OptionalInt audioTrackPosition,
+      @NonNull OptionalInt subtitleTrackPosition,
       boolean scannedEnds) {
 
     // Lombok builder defaults — its generated setters assign them
@@ -291,6 +301,7 @@ final class AudioSessionRig {
           StreamingOptions.builder().quality(VideoQuality.AUTO);
       private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
       private OptionalInt audioTrackPosition = OptionalInt.empty();
+      private OptionalInt subtitleTrackPosition = OptionalInt.empty();
     }
   }
 }
