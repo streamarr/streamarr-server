@@ -19,6 +19,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -133,7 +134,6 @@ class AudioRenditionDeliveryTest {
     return delivery;
   }
 
-  // Returns once the request has started a job attempt at its segment.
   private CompletableFuture<SegmentDelivery> relocatingAudio(
       UUID sessionId, int streamIndex, String segmentName) {
     var starts = transcodeExecutor.getStartedRequests().size();
@@ -142,7 +142,6 @@ class AudioRenditionDeliveryTest {
     return delivery;
   }
 
-  // Returns once the request has started a job attempt of its variant.
   private CompletableFuture<SegmentDelivery> startingVideo(
       UUID sessionId, String variantLabel, int segmentIndex) {
     var starts = transcodeExecutor.getStartedRequests().size();
@@ -185,7 +184,6 @@ class AudioRenditionDeliveryTest {
     return "track %d %s".formatted(streamIndex, segmentName).getBytes();
   }
 
-  // Each started job attempt as its variant and first segment, in order of start.
   private List<String> starts(UUID sessionId) {
     return transcodeExecutor.getStartedRequests().stream()
         .filter(request -> request.sessionId().equals(sessionId))
@@ -365,9 +363,13 @@ class AudioRenditionDeliveryTest {
     for (var round = 0; round < RACE_ROUNDS; round++) {
       var sessionId = startedRenditionsSession();
       var started = transcodeExecutor.getStartedRequests().size();
+      segmentStore.holdReads(Set.of("480p/segment100.m4s", "audio/2/segment100.m4s"));
 
       var video = videoAsync(sessionId, FIRST_LISTED_VARIANT, 100);
       var audio = audioAsync(sessionId, OTHER_TRACK, "segment100.m4s");
+      // Both requests find no segment before either recovers, so both recover the variant at once.
+      segmentStore.awaitHeldReaders(2);
+      segmentStore.releaseReads(2);
       transcodeExecutor.awaitStartedRequestCount(started + 1);
       uploadVideo(sessionId, FIRST_LISTED_VARIANT, 100);
       uploadRendition(sessionId, OTHER_TRACK, "segment100.m4s");

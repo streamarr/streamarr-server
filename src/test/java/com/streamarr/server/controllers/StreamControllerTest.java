@@ -551,9 +551,6 @@ class StreamControllerTest {
     return defaultSessionBuilder().sessionId(SESSION_ID).build();
   }
 
-  // --- Audio rendition routing tests ---
-
-  // A stream session whose audio tracks 1 and 2 are audio renditions.
   private StreamSession buildRenditionsSession() {
     var renditions =
         SessionAudioDelivery.Renditions.builder()

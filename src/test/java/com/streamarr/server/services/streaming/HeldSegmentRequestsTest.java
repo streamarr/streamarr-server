@@ -100,9 +100,9 @@ class HeldSegmentRequestsTest {
 
   @Test
   @DisplayName(
-      "Should count the requests held on an audio rendition among the held segment requests until"
-          + " they close their wakes")
-  void shouldCountTheRequestsHeldOnAnAudioRenditionUntilTheyCloseTheirWakes() {
+      "Should count three held requests when one of four audio rendition and variant holders closes"
+          + " its wake")
+  void shouldCountThreeHeldRequestsWhenOneOfFourRenditionAndVariantHoldersClosesItsWake() {
     var closed = heldRequests.nextAudioRenditionWake(sessionId, 2);
     heldRequests.nextAudioRenditionWake(sessionId, 2);
     heldRequests.nextAudioRenditionWake(sessionId, 1);
