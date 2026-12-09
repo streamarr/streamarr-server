@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.subtitleRenditionLines;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.language.Language;
@@ -41,6 +42,7 @@ import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionReader;
+import com.streamarr.server.support.HlsPlaylistLines;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -49,6 +51,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -88,6 +91,9 @@ class TextSubtitleRenditionsTest {
   private static final String TOKEN = "playback-token";
   private static final Pattern NAME = Pattern.compile("NAME=\"([^\"]*)\"");
   private static final Pattern URI = Pattern.compile("URI=\"([^\"]*)\"");
+  private static final String SDH_CHARACTERISTICS =
+      "\"public.accessibility.transcribes-spoken-dialog,"
+          + "public.accessibility.describes-music-and-sound\"";
 
   @TempDir private Path storagePath;
 
@@ -130,6 +136,48 @@ class TextSubtitleRenditionsTest {
     assertThat(streamInfLines(multivariant))
         .isNotEmpty()
         .allSatisfy(line -> assertThat(line).contains("SUBTITLES=\"subs\""));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tracksAndTheirAttributes")
+  @DisplayName(
+      "Should write each attribute of a subtitle rendition from the stored extraction when a"
+          + " session lists it")
+  void shouldWriteEachAttributeOfASubtitleRenditionFromTheStoredExtractionWhenASessionListsIt(
+      AttributeCase track) {
+    var file = probedFileWith(track.stream());
+    storeExtraction(file, extracted(0));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(subtitleRenditionLines(multivariant))
+        .singleElement()
+        .extracting(HlsPlaylistLines::attributesOf)
+        .isEqualTo(track.attributes());
+  }
+
+  static Stream<Arguments> tracksAndTheirAttributes() {
+    return Stream.of(
+        attributeCase(
+            "a forced track",
+            subtitle("eng").isForced(true),
+            attributes(
+                entry("NAME", "\"English Forced\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("FORCED", "YES"),
+                entry("AUTOSELECT", "YES"))),
+        attributeCase(
+            "a hearing-impaired track",
+            subtitle("eng").hearingImpaired(Optional.of(true)),
+            attributes(
+                entry("NAME", "\"English\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("AUTOSELECT", "NO"),
+                entry("CHARACTERISTICS", SDH_CHARACTERISTICS))),
+        attributeCase(
+            "a track without a language",
+            subtitle("eng").language(Optional.empty()).title(Optional.of("Signs and Songs")),
+            attributes(entry("NAME", "\"Signs and Songs\""), entry("AUTOSELECT", "NO"))));
   }
 
   @Test
@@ -317,6 +365,23 @@ class TextSubtitleRenditionsTest {
                 .names(List.of("English", "English 2"))));
   }
 
+  private static Arguments attributeCase(
+      String name, StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {
+    return Arguments.of(
+        Named.of(name, AttributeCase.builder().stream(stream).attributes(attributes).build()));
+  }
+
+  // The attributes that the rendition of track 0 always carries, then these.
+  @SafeVarargs
+  private static Map<String, String> attributes(Map.Entry<String, String>... these) {
+    var attributes = new LinkedHashMap<String, String>();
+    attributes.put("TYPE", "SUBTITLES");
+    attributes.put("GROUP-ID", "\"subs\"");
+    attributes.put("URI", "\"subtitles/0/stream.m3u8?t=" + TOKEN + "\"");
+    Stream.of(these).forEach(attribute -> attributes.put(attribute.getKey(), attribute.getValue()));
+    return attributes;
+  }
+
   private static Arguments naming(String name, NamingCase.NamingCaseBuilder naming) {
     return Arguments.of(Named.of(name, naming.build()));
   }
@@ -493,6 +558,11 @@ class TextSubtitleRenditionsTest {
         .subtitleRenditions(subtitleRenditions)
         .build();
   }
+
+  /** One subtitle stream of a file, and the attributes of its rendition's EXT-X-MEDIA line. */
+  @Builder
+  private record AttributeCase(
+      StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {}
 
   /** The tracks of one subtitle group in file order, and the names issue #60 gives them. */
   @Builder
