@@ -476,8 +476,8 @@ public record MediaProbe(
     return sessionAudioStream().map(track -> audioTrackEndsEarly(track, margin)).orElse(false);
   }
 
-  // The session plays the first audio stream that the probe lists.
-  private Optional<StreamInfo> sessionAudioStream() {
+  /** The audio track the stream session plays: the first audio stream that the probe lists. */
+  public Optional<StreamInfo> sessionAudioStream() {
     return audioStreams().stream().findFirst();
   }
 
