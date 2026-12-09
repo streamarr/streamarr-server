@@ -33,6 +33,7 @@ public class IgnoredFileValidator {
           "sub",
           "ass",
           "ssa",
+          "vtt",
           "idx");
 
   private static final Set<String> DEFAULT_IGNORED_PREFIXES = Set.of("._");

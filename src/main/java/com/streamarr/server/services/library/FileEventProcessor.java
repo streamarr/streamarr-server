@@ -1,8 +1,10 @@
 package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.subtitle.SubtitleFileName;
 import com.streamarr.server.exceptions.ProbeTaskSchedulingException;
 import com.streamarr.server.services.concurrency.Sleeper;
+import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.validation.IgnoredFileValidator;
 import io.methvin.watcher.DirectoryChangeEvent;
@@ -104,7 +106,7 @@ class FileEventProcessor {
       return;
     }
 
-    if (ignoredFileValidator.shouldIgnore(path)) {
+    if (!isSubtitleFile(path) && ignoredFileValidator.shouldIgnore(path)) {
       log.debug("Ignoring file: {}", path);
       return;
     }
@@ -187,6 +189,11 @@ class FileEventProcessor {
       return;
     }
 
+    if (isSubtitleFile(path)) {
+      announceSubtitleFile(path);
+      return;
+    }
+
     libraryManagementService.processDiscoveredFile(libraryId, path);
   }
 
@@ -199,6 +206,17 @@ class FileEventProcessor {
     }
 
     log.info("Watcher event type: DELETE -- filepath: {}", path);
+    if (isSubtitleFile(path)) {
+      announceSubtitleFile(path);
+    }
+  }
+
+  private static boolean isSubtitleFile(Path path) {
+    return SubtitleFileName.isSubtitleFileName(path.getFileName().toString());
+  }
+
+  private void announceSubtitleFile(Path path) {
+    eventPublisher.publishEvent(new SubtitleFileChangedEvent(FilepathCodec.encode(path)));
   }
 
   private record LibraryWithPath(Library library, Path path) {}

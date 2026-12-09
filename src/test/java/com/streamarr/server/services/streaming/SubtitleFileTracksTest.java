@@ -144,6 +144,9 @@ class SubtitleFileTracksTest {
                 + "URI=\"subtitles/1/stream.m3u8?t=playback-token\"",
             "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Unknown\",AUTOSELECT=NO,"
                 + "URI=\"subtitles/2/stream.m3u8?t=playback-token\"");
+    assertThat(session.getSubtitles().renditions())
+        .extracting(SubtitleRendition::position)
+        .containsExactly(0, 1, 2);
     assertThat(segmentText(session, 1)).contains("A forced line");
     assertThat(segmentText(session, 2))
         .contains("A line of the file named with the base name alone");

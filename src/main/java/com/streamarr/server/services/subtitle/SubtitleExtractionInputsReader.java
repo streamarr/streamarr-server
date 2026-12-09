@@ -1,25 +1,41 @@
 package com.streamarr.server.services.subtitle;
 
 import com.streamarr.server.domain.language.Language;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.subtitle.RightToLeftScripts;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.domain.subtitle.SubtitleFileName;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** Reads what a media file's subtitle extraction reads from the media file's stored probe. */
+/**
+ * Reads what a media file's subtitle extraction reads: its stored probe and the subtitle files
+ * beside it.
+ */
 @Service
 @RequiredArgsConstructor
 public class SubtitleExtractionInputsReader {
@@ -31,8 +47,9 @@ public class SubtitleExtractionInputsReader {
   private final FileSystem fileSystem;
 
   /**
-   * The stored outcome's source snapshot, the current extraction version and each text subtitle
-   * stream as a track numbered from 0 in stream order. Empty without a successful stored outcome.
+   * The stored outcome's source snapshot, the current extraction version, and a track for each text
+   * subtitle stream in stream order, then each subtitle file beside the media file in name order.
+   * Empty without a successful stored outcome. A subtitle file that is a soft link is left out.
    */
   public Optional<SubtitleExtractionInputs> inputsOf(UUID mediaFileId, String filepathUri) {
     var stored = probes.find(mediaFileId);
@@ -45,24 +62,71 @@ public class SubtitleExtractionInputsReader {
       return Optional.empty();
     }
 
+    var textStreams = textStreamsOf(success.streams());
+    var subtitleFiles = subtitleFilesBeside(FilepathCodec.decode(fileSystem, filepathUri));
+    var tracks =
+        Stream.concat(
+                IntStream.range(0, textStreams.size())
+                    .mapToObj(trackNumber -> trackOf(trackNumber, textStreams.get(trackNumber))),
+                IntStream.range(0, subtitleFiles.size())
+                    .mapToObj(
+                        index -> trackOf(textStreams.size() + index, subtitleFiles.get(index))))
+            .toList();
     return Optional.of(
         SubtitleExtractionInputs.builder()
             .snapshot(stored.get().snapshot())
             .extractionVersion(SubtitleExtractionVersion.CURRENT)
-            .tracks(tracksOf(success.streams()))
+            .tracks(tracks)
+            .subtitleFileSnapshots(
+                subtitleFiles.stream()
+                    .collect(
+                        Collectors.toUnmodifiableMap(
+                            SubtitleFileBeside::uri, SubtitleFileBeside::snapshot)))
             .build());
   }
 
-  private static List<SubtitleExtractionTrack> tracksOf(List<StreamInfo> streams) {
-    var textStreams =
-        streams.stream()
-            .filter(SubtitleExtractionInputsReader::isTextSubtitle)
-            .sorted(Comparator.comparingInt(StreamInfo::index))
-            .toList();
-
-    return IntStream.range(0, textStreams.size())
-        .mapToObj(trackNumber -> trackOf(trackNumber, textStreams.get(trackNumber)))
+  private static List<StreamInfo> textStreamsOf(List<StreamInfo> streams) {
+    return streams.stream()
+        .filter(SubtitleExtractionInputsReader::isTextSubtitle)
+        .sorted(Comparator.comparingInt(StreamInfo::index))
         .toList();
+  }
+
+  private static List<SubtitleFileBeside> subtitleFilesBeside(Path mediaFile) {
+    return FolderEntries.beside(mediaFile).stream()
+        .flatMap(entry -> subtitleFileBeside(mediaFile, entry).stream())
+        .toList();
+  }
+
+  private static Optional<SubtitleFileBeside> subtitleFileBeside(Path mediaFile, Path entry) {
+    var name =
+        SubtitleFileName.belongingTo(
+            mediaFile.getFileName().toString(), entry.getFileName().toString());
+    if (name.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return regularFileSnapshotOf(entry)
+        .map(
+            snapshot ->
+                new SubtitleFileBeside(
+                    URI.create(FilepathCodec.encode(entry)), name.get(), snapshot));
+  }
+
+  private static Optional<SourceFileSnapshot> regularFileSnapshotOf(Path entry) {
+    try {
+      var attributes =
+          Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+      if (!attributes.isRegularFile()) {
+        return Optional.empty();
+      }
+
+      return Optional.of(SourceFileSnapshot.of(attributes));
+    } catch (NoSuchFileException _) {
+      return Optional.empty();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static boolean isTextSubtitle(StreamInfo stream) {
@@ -78,4 +142,16 @@ public class SubtitleExtractionInputsReader {
         .rightToLeft(stream.language().map(RightToLeftScripts::isRightToLeft).orElse(false))
         .build();
   }
+
+  private static SubtitleExtractionTrack trackOf(int trackNumber, SubtitleFileBeside file) {
+    var language = file.name().language();
+    return SubtitleExtractionTrack.builder()
+        .trackNumber(trackNumber)
+        .source(new SubtitleTrackSource.SubtitleFile(file.uri()))
+        .languageTag(language.flatMap(Language::ofFileCode).map(Language::tag))
+        .rightToLeft(language.map(RightToLeftScripts::isRightToLeft).orElse(false))
+        .build();
+  }
+
+  private record SubtitleFileBeside(URI uri, SubtitleFileName name, SourceFileSnapshot snapshot) {}
 }

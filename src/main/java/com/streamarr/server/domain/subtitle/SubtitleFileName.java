@@ -1,6 +1,16 @@
 package com.streamarr.server.domain.subtitle;
 
+import com.streamarr.server.domain.language.Language;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -16,6 +26,23 @@ public record SubtitleFileName(
     boolean isDefault,
     boolean hearingImpaired) {
 
+  private static final Set<String> TEXT_SUBTITLE_EXTENSIONS = Set.of("srt", "ass", "ssa", "vtt");
+  private static final String FORCED_TOKEN = "forced";
+  private static final String DEFAULT_TOKEN = "default";
+  private static final Set<String> HEARING_IMPAIRED_TOKENS = Set.of("sdh", "cc", "hi");
+  private static final Set<String> FLAG_TOKENS =
+      Set.of(FORCED_TOKEN, DEFAULT_TOKEN, "sdh", "cc", "hi");
+
+  private static final Map<String, String> TAGS_BY_ENGLISH_NAME =
+      Arrays.stream(Language.values())
+          .filter(language -> language.base() == language)
+          .collect(
+              Collectors.toUnmodifiableMap(
+                  language ->
+                      lowerCase(Locale.of(language.tag()).getDisplayLanguage(Locale.ENGLISH)),
+                  Language::tag,
+                  (first, _) -> first));
+
   // Lombok skips its own builder() because this one exists.
   public static SubtitleFileNameBuilder builder() {
     return new SubtitleFileNameBuilder().language(Optional.empty()).title(Optional.empty());
@@ -23,7 +50,8 @@ public record SubtitleFileName(
 
   /** Whether the file name ends in the extension of a SubRip, ASS, SSA or WebVTT file. */
   public static boolean isSubtitleFileName(@NonNull String fileName) {
-    return false;
+    var dot = fileName.lastIndexOf('.');
+    return dot > 0 && TEXT_SUBTITLE_EXTENSIONS.contains(lowerCase(fileName.substring(dot + 1)));
   }
 
   /**
@@ -32,6 +60,53 @@ public record SubtitleFileName(
    */
   public static Optional<SubtitleFileName> belongingTo(
       @NonNull String mediaFileName, @NonNull String subtitleFileName) {
-    return Optional.empty();
+    var baseName = baseNameOf(mediaFileName);
+    if (!isSubtitleFileName(subtitleFileName)
+        || !subtitleFileName.regionMatches(true, 0, baseName + ".", 0, baseName.length() + 1)) {
+      return Optional.empty();
+    }
+
+    var tokens =
+        subtitleFileName
+            .substring(baseName.length(), subtitleFileName.lastIndexOf('.'))
+            .split("\\.");
+    return Optional.of(read(Arrays.stream(tokens).filter(Predicate.not(String::isBlank)).toList()));
+  }
+
+  private static SubtitleFileName read(List<String> tokens) {
+    var lowerCaseTokens =
+        tokens.stream().map(SubtitleFileName::lowerCase).collect(Collectors.toUnmodifiableSet());
+    var words = tokens.stream().filter(token -> !FLAG_TOKENS.contains(lowerCase(token))).toList();
+    var languageWord = words.stream().filter(word -> languageOf(word).isPresent()).findFirst();
+    var titleWords = new ArrayList<>(words);
+    languageWord.ifPresent(titleWords::remove);
+    return builder()
+        .language(languageWord.flatMap(SubtitleFileName::languageOf))
+        .title(Optional.of(String.join(" ", titleWords)).filter(Predicate.not(String::isEmpty)))
+        .isForced(lowerCaseTokens.contains(FORCED_TOKEN))
+        .isDefault(lowerCaseTokens.contains(DEFAULT_TOKEN))
+        .hearingImpaired(!Collections.disjoint(lowerCaseTokens, HEARING_IMPAIRED_TOKENS))
+        .build();
+  }
+
+  private static Optional<String> languageOf(String word) {
+    if (Language.ofFileCode(word).isPresent()) {
+      return Optional.of(word);
+    }
+
+    return Optional.ofNullable(TAGS_BY_ENGLISH_NAME.get(lowerCase(word)));
+  }
+
+  private static String baseNameOf(String fileName) {
+    var dot = fileName.lastIndexOf('.');
+    if (dot <= 0) {
+      return fileName;
+    }
+
+    return fileName.substring(0, dot);
+  }
+
+  private static String lowerCase(String value) {
+    return value.toLowerCase(Locale.ROOT);
   }
 }

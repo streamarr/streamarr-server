@@ -1,6 +1,8 @@
 package com.streamarr.server.services.subtitle;
 
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.ProbedMediaFile;
+import com.streamarr.server.domain.subtitle.SubtitleFileName;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -10,10 +12,13 @@ import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.FileSystem;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
@@ -29,9 +34,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Requests subtitle extractions after a probe publication commits, for every probed file at
- * startup, and ahead of the rest for a played file. Each request runs on a thread of its own,
- * outside any transaction, and counts its outcome; no probe, startup or stream session waits.
+ * Requests subtitle extractions after a probe publication commits or a subtitle file changes, for
+ * every probed file at startup, and ahead of the rest for a played file. Each request runs on a
+ * thread of its own, outside any transaction, and counts its outcome; nothing that triggers waits.
  */
 @Slf4j
 @Component
@@ -42,10 +47,12 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   static final String REQUESTS_METRIC = "streamarr.subtitles.extraction_requests";
   static final int PAGE_SIZE = 100;
   private static final String CANCELLED = "cancelled";
+  private static final String REQUESTED = "requested";
   private static final String NOT_NEEDED = "not_needed";
   private static final String PROBE_TRIGGER = "probe";
   private static final String BACKFILL_TRIGGER = "backfill";
   private static final String PLAYBACK_TRIGGER = "playback";
+  private static final String WATCHER_TRIGGER = "watcher";
   // PostgreSQL orders every other UUID after this one.
   private static final UUID BEFORE_EVERY_ID = new UUID(0, 0);
   // A cancelled run ends within milliseconds and then counts its outcome. Without this wait the
@@ -102,7 +109,8 @@ public class SubtitleExtractionQueue implements AutoCloseable {
    */
   @EventListener
   public void onSubtitleFileChanged(SubtitleFileChangedEvent event) {
-    // Slice 6b's red commit: the request follows.
+    var filepathUri = event.filepathUri();
+    runAside(WATCHER_TRIGGER, () -> subtitleFileRequest(filepathUri));
   }
 
   private void runAside(String trigger, Supplier<String> run) {
@@ -117,12 +125,45 @@ public class SubtitleExtractionQueue implements AutoCloseable {
   private String probeRequest(UUID mediaFileId, String filepathUri) {
     try {
       return requester.requestIfNeeded(mediaFileId, filepathUri, SubtitleExtractionPriority.PROBED)
-          ? "requested"
+          ? REQUESTED
           : NOT_NEEDED;
     } catch (RuntimeException failure) {
       return failedUnlessCancelled(
           "request the subtitle extraction of media file " + mediaFileId, failure);
     }
+  }
+
+  private String subtitleFileRequest(String subtitleFileUri) {
+    try {
+      var requests =
+          mediaFilesBeside(FilepathCodec.decode(fileSystem, subtitleFileUri)).stream()
+              .map(
+                  mediaFile ->
+                      requester.requestIfNeeded(
+                          mediaFile.getId(),
+                          mediaFile.getFilepathUri(),
+                          SubtitleExtractionPriority.PROBED))
+              .toList();
+      return requests.contains(true) ? REQUESTED : NOT_NEEDED;
+    } catch (RuntimeException failure) {
+      return failedUnlessCancelled(
+          "request the subtitle extractions after subtitle file " + subtitleFileUri, failure);
+    }
+  }
+
+  // The media files beside the subtitle file whose base name the subtitle file's name carries.
+  private List<MediaFile> mediaFilesBeside(Path subtitleFile) {
+    var subtitleFileName = subtitleFile.getFileName().toString();
+    return FolderEntries.beside(subtitleFile).stream()
+        .map(entry -> entry.getFileName().toString())
+        .filter(name -> !SubtitleFileName.isSubtitleFileName(name))
+        .filter(name -> SubtitleFileName.belongingTo(name, subtitleFileName).isPresent())
+        .map(
+            name ->
+                mediaFiles.findFirstByFilepathUri(
+                    FilepathCodec.encode(subtitleFile.resolveSibling(name))))
+        .flatMap(Optional::stream)
+        .toList();
   }
 
   // Each page starts after the last file of the page before it. A failure ends the backfill: a file
