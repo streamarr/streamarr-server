@@ -204,7 +204,6 @@ public class HlsPlaylistService {
     }
   }
 
-  // A rendition never carries DEFAULT=YES: slice 7 adds the starting rendition.
   private static void appendSubtitleRendition(
       StringBuilder sb, SubtitleRendition rendition, String token) {
     sb.append("#EXT-X-MEDIA:TYPE=SUBTITLES");

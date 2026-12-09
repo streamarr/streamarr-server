@@ -51,7 +51,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
   }
 
   // A track of the media file's streams keeps its rendition only when it extracted and its stream
-  // still exists in the probe. A subtitle file source has no rendition until slice 6b serves it.
+  // still exists in the probe. A subtitle file beside the media file has no rendition yet (#60).
   private List<KeptTrack> keptTracks(List<SubtitleTrackResult> results, MediaProbe probe) {
     return results.stream()
         .filter(result -> result.outcome() instanceof SubtitleTrackOutcome.Extracted)
