@@ -24,14 +24,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("HLS ALAC Encode Tests")
 class HlsAlacEncodeTest {
 
-  // ALAC's layouts are FFmpeg's ALAC encoder's: mono, stereo, 3.0, 4.0, 5.0, 5.1, 6.1(back) and
-  // 7.1(wide). Its 7.1(wide) holds front-of-centre channels, not a second surround pair (#503).
   @ParameterizedTest(name = "{0} as {2}")
   @CsvSource(
       delimiter = '|',
       textBlock =
           """
-          # Unchanged: ALAC carries the track's layout.
           mono           | 1 | mono
           stereo         | 2 | stereo
           3.0            | 3 | 3.0
@@ -40,12 +37,10 @@ class HlsAlacEncodeTest {
           5.1            | 6 | 5.1
           6.1(back)      | 7 | 6.1(back)
           7.1(wide)      | 8 | 7.1(wide)
-          # Rename: the surround pair moves from the sides to the back.
           5.0(side)      | 5 | 5.0
           5.1(side)      | 6 | 5.1
           6.1            | 7 | 6.1(back)
           7.1(wide-side) | 8 | 7.1(wide)
-          # Pad: every channel stays in place, and the added ones are silent.
           3.0(back)      | 3 | 4.0
           quad           | 4 | 5.0
           2.1            | 3 | 5.1
@@ -53,7 +48,6 @@ class HlsAlacEncodeTest {
           4.1            | 5 | 6.1(back)
           6.0            | 6 | 6.1(back)
           hexagonal      | 6 | 6.1(back)
-          # Downmix: no ALAC layout keeps both surround pairs.
           7.0            | 7 | 5.0
           7.1            | 8 | 5.1
           """)
@@ -124,21 +118,18 @@ class HlsAlacEncodeTest {
   static Stream<AlacCount> alacEncodesAndTheirCounts() {
     var surround = new AudioTrackChannels(6, Optional.of("5.1(side)"));
     return Stream.of(
-        // 48,000 × 24 × 6 × 65 %
         AlacCount.builder().scenario("24-bit PCM 5.1 at 48 kHz").stream(pcm24Bit())
             .track(surround)
             .layout(ChannelLayout.FIVE_POINT_ONE)
             .samples(new WrittenSamples(48_000, 24))
             .bitrate(4_492_800L)
             .build(),
-        // Decoded lossy audio writes 16 bits: 48,000 × 16 × 6 × 65 %
         AlacCount.builder().scenario("AC-3 5.1 at 48 kHz").stream(ac3At(48_000))
             .track(surround)
             .layout(ChannelLayout.FIVE_POINT_ONE)
             .samples(new WrittenSamples(48_000, 16))
             .bitrate(2_995_200L)
             .build(),
-        // ALAC keeps the source's rate: 44,100 × 16 × 2 × 65 %
         AlacCount.builder().scenario("AC-3 stereo at 44.1 kHz").stream(ac3At(44_100))
             .track(new AudioTrackChannels(2, Optional.of("stereo")))
             .layout(ChannelLayout.STEREO)

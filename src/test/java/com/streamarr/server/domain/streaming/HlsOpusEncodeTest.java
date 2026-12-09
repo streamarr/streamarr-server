@@ -35,20 +35,16 @@ class HlsOpusEncodeTest {
           5.1            | 6 | 5.1
           6.1            | 7 | 6.1
           7.1            | 8 | 7.1
-          # A 3- or 4-channel layout that Opus does not carry exactly encodes in stereo.
           2.1            | 3 | stereo
           3.0(back)      | 3 | stereo
           4.0            | 4 | stereo
           3.1            | 4 | stereo
-          # A side pair and a back pair are one surround pair.
           5.0(side)      | 5 | 5.0
           5.1(side)      | 6 | 5.1
           6.1(back)      | 7 | 6.1
-          # 5 to 8 channels take the encoder's own layout for the count.
           4.1            | 5 | 5.0
           6.0            | 6 | 5.1
           7.1(wide)      | 8 | 7.1
-          # ADR 0105: a 7.0 track gains a silent low-frequency channel.
           7.0            | 7 | 7.1
           """)
   @DisplayName(

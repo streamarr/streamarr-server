@@ -26,9 +26,9 @@ class AudioDecisionTest {
         .isEqualTo(bitrate.expected());
   }
 
-  // AC-3 takes FFmpeg's 640 kb/s ceiling and E-AC-3 streamed 5.1's common 768 kb/s; 5.0 announces
-  // its codec's 5.1 rate and 7.1 never less. Opus takes #503's constrained VBR rates, with 3.0,
-  // quad and 5.0 at its 5.1 rate.
+  // AC-3 takes the 640 kb/s that FFmpeg's encoder stops at, and E-AC-3 the 768 kb/s that streamed
+  // 5.1 E-AC-3 commonly uses. A 5.0 encode announces its codec's 5.1 bitrate, and a 7.1 track
+  // never announces less.
   static Stream<BitrateCase> announcedBitrates() {
     return Stream.of(
         BitrateCase.builder().codec("aac").channels(1).expected(96_000L).build(),
@@ -106,7 +106,6 @@ class AudioDecisionTest {
         .hasMessageContaining("layout");
   }
 
-  // A FLAC or ALAC encode counts from the samples that it writes (#503).
   @ParameterizedTest(name = "{0}")
   @MethodSource("losslessEncodes")
   @DisplayName("Should refuse a FLAC or ALAC encode when it names no written samples")

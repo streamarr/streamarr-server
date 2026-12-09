@@ -360,8 +360,6 @@ class AudioRenditionDecisionTest {
     assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, layout));
   }
 
-  // ALAC pads quad to 5.0 and 4.1 to 6.1(back), and downmixes 7.1 to 5.1 (#503). A lossy track
-  // writes 16 bits, and a 24-bit lossless track 24 bits.
   @Test
   @DisplayName(
       "Should encode each track in the smallest ALAC layout that keeps its speakers, or a downmix,"
