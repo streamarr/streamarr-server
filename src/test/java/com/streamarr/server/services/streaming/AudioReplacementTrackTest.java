@@ -474,6 +474,29 @@ class AudioReplacementTrackTest {
     assertThatTheEarlierAudioTrackPlaysAgain(started);
   }
 
+  // The first switch's call still ends the replaced stream session while its replacement returns,
+  // the viewer switches again from the earlier track, and that replacement returns too.
+  @Test
+  @DisplayName(
+      "Should refuse a switch whose replacement returned while the replaced stream session ended,"
+          + " when a later switch's replacement returned as well")
+  void shouldRefuseASwitchWhoseReplacementReturnedWhenALaterSwitchReturnedAsWell() {
+    var started = acceptedPlayback(playback.start(command));
+    streams.beforeNextDestroy(
+        () -> {
+          failTheSpecificationOf(current(started));
+          var again =
+              accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
+          failTheSpecificationOf(again);
+        });
+
+    var outcome = playback.switchAudioTrack(switchTo(started, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThatTheEarlierAudioTrackPlaysAgain(started);
+  }
+
   // The worker retries a job that FFmpeg fails, so a failure that it gives up on reaches the
   // playback session as the client's report once the client's segment request ends (ADR 0052).
   @Test

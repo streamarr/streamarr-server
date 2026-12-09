@@ -145,6 +145,9 @@ public class PlaybackSessionService implements AutoCloseable {
     private final Map<UUID, StartingTrackSwitch> startingTrackSwitches = new HashMap<>();
     // The switch that returned to the earlier track, named while its stream session is current.
     @Builder.Default private Optional<ReturnedTrackSwitch> returnedTrackSwitch = Optional.empty();
+    // Every switch's stream session that failed and returned, so that a switch whose call still
+    // runs answers with its own failure after later switches returned too.
+    private final Set<UUID> returnedStreamIds = new HashSet<>();
   }
 
   @Builder
@@ -554,8 +557,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // playback.
   private Optional<ReplacementFailure> returnedSwitchFailure(
       PlaybackSession playback, UUID replacementId) {
-    var returned = playback.returnedTrackSwitch;
-    if (returned.isEmpty() || !returned.get().failedStreamId().equals(replacementId)) {
+    if (!playback.returnedStreamIds.contains(replacementId)) {
       return Optional.empty();
     }
 
@@ -589,10 +591,10 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.startingTrackSwitches.remove(failedId);
     mark.earlier().restoreTo(playback, mark.track());
     var returned = reserveFormatAttemptAt(playback, failedId, mark.track().position());
+    playback.returnedStreamIds.add(failedId);
     playback.returnedTrackSwitch =
         Optional.of(
             new ReturnedTrackSwitch(
-                failedId,
                 returned.next().map(ReservedFormatAttempt::streamId).orElseThrow(),
                 switchedTrackOf(mark.track())));
     return Optional.of(returned);
@@ -670,8 +672,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private record StartingTrackSwitch(UUID streamId, ChosenTrack track, TrackChoice earlier) {}
 
   // A switch that returned to the earlier track after its new stream session failed (ADR 0106).
-  private record ReturnedTrackSwitch(
-      UUID failedStreamId, UUID attemptStreamId, SwitchedTrack track) {}
+  private record ReturnedTrackSwitch(UUID attemptStreamId, SwitchedTrack track) {}
 
   /** Why a replacement did not complete. Each switch names it in a rejection of its own. */
   private sealed interface ReplacementFailure {
