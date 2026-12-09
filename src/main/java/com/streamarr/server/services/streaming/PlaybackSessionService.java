@@ -1326,14 +1326,15 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var position = positionOfDecision(playback, event.streamSessionId());
-    var session = readyAttemptOf(playback, event.streamSessionId());
-    if (position.isEmpty() || session.isEmpty()) {
+    if (position.isEmpty()) {
       return false;
     }
 
     var index = position.getAsInt();
     var current = playback.decisions.get(index);
-    var fetched = current.withFetchedAudioTrack(session.get(), event.streamIndex());
+    var fetched =
+        readyAttemptOf(playback, event.streamSessionId())
+            .flatMap(session -> current.withFetchedAudioTrack(session, event.streamIndex()));
     if (fetched.isEmpty() || fetched.get().equals(current)) {
       return false;
     }

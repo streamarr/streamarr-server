@@ -105,12 +105,13 @@ public record PlaybackDecision(
   private static Optional<TrackDelivery<AudioFormat>> fetchedAudio(
       SessionAudioDelivery.Renditions renditions, MediaProbe source, int streamIndex) {
     var rendition = renditionAt(renditions, streamIndex);
-    var track = audioTrackAt(source, streamIndex).flatMap(PlaybackDecision::trackSource);
-    if (rendition.isEmpty() || track.isEmpty()) {
+    if (rendition.isEmpty()) {
       return Optional.empty();
     }
 
-    return audioDelivery(track.get(), rendition.get().decision());
+    return audioTrackAt(source, streamIndex)
+        .flatMap(PlaybackDecision::trackSource)
+        .flatMap(track -> audioDelivery(track, rendition.get().decision()));
   }
 
   // A replacement audio track and an unknown index hold no audio rendition.
