@@ -2,6 +2,7 @@ package com.streamarr.server.domain.streaming;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
@@ -15,6 +16,7 @@ public record TranscodeRequest(
     @NonNull Optional<Duration> keyframeSeekPosition,
     @NonNull Optional<Duration> readFromLastKeyframePresentingAtOrBefore,
     @NonNull Optional<Duration> videoEnd,
+    @NonNull List<SourceStreamEnd> audioStreamEnds,
     @NonNull Optional<ExactSegmentStarts> exactSegmentStarts,
     int targetSegmentDuration,
     @NonNull Optional<Fraction> outputFrameRate,
@@ -32,9 +34,10 @@ public record TranscodeRequest(
   /**
    * Seek fields follow ADR 0095 and are absent at segment 0; {@code exactSegmentStarts} holds the
    * segment list of ADR 0093, and an encode holds and pads up to {@code advertisedEnd} (ADR 0094).
-   * {@code videoEnd} is a packet-scan end, never a header or job-attempt end.
+   * {@code videoEnd} and {@code audioStreamEnds} are packet-scan ends, not header or attempt ends.
    */
   public TranscodeRequest {
+    audioStreamEnds = List.copyOf(audioStreamEnds);
     if (variantLabel == null) {
       variantLabel = StreamSession.defaultVariant();
     }
@@ -85,6 +88,7 @@ public record TranscodeRequest(
         .keyframeSeekPosition(Optional.empty())
         .readFromLastKeyframePresentingAtOrBefore(Optional.empty())
         .videoEnd(Optional.empty())
+        .audioStreamEnds(List.of())
         .exactSegmentStarts(Optional.empty())
         .outputFrameRate(Optional.empty())
         .pinnedEncoder(Optional.empty())
