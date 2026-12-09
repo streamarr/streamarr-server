@@ -9,15 +9,16 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A worker reports a job attempt completed at natural EOF or the advertised media end, only after
- * the server accepted its last segment. {@code streamEnds} lists where a natural completion read
- * each chosen stream's last sample; a planned completion reports none.
+ * A worker reports a job attempt started at {@code startSequenceNumber} completed at natural EOF or
+ * the advertised media end, only after the server accepted its last segment. {@code streamEnds}
+ * lists where a natural completion read each chosen stream's last sample; a planned one, none.
  */
 @Builder
 public record JobAttemptCompletedEvent(
     @NonNull UUID streamSessionId,
     @NonNull UUID jobAttemptId,
     @NonNull String variantLabel,
+    int startSequenceNumber,
     @NonNull Optional<SourceEndedEarly> sourceEndedEarly,
     @NonNull List<SourceStreamEnd> streamEnds) {
 

@@ -933,10 +933,16 @@ final class LiveWorkerConnectionRegistry {
   ReportedJobAttemptEnd completeReportedJobAttempt(
       UUID workerId, UUID workerSessionId, JobAttemptCompleted completed) {
     var jobAttemptId = fromProto(completed.getJobAttemptId());
-    currentConnection(workerId, workerSessionId)
-        .flatMap(connection -> connection.activeJob(jobAttemptId))
-        .ifPresent(job -> publishCompletion(job, completed));
-    return endReportedJobAttempt(workerId, workerSessionId, jobAttemptId);
+    var completedJob =
+        currentConnection(workerId, workerSessionId)
+            .flatMap(connection -> connection.activeJob(jobAttemptId));
+    completedJob.ifPresent(job -> publishCompletion(job, completed));
+    var end = endReportedJobAttempt(workerId, workerSessionId, jobAttemptId);
+    // A seek can stop the job attempt while its completion is published, so its end wakes no
+    // request; the completion still answers held audio rendition requests (ADR 0043).
+    completedJob.ifPresent(
+        job -> heldRequests.wakeAudioRenditions(fromProto(job.getStreamSessionId())));
+    return end;
   }
 
   /**
@@ -1011,6 +1017,7 @@ final class LiveWorkerConnectionRegistry {
             .streamSessionId(fromProto(job.getStreamSessionId()))
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
+            .startSequenceNumber(job.getExecution().getStartSequenceNumber())
             .sourceEndedEarly(sourceEndedEarly(completed))
             .streamEnds(streamEnds(completed))
             .build());
@@ -1086,6 +1093,15 @@ final class LiveWorkerConnectionRegistry {
     return connection != null && connection.authorizesUpload(metadata);
   }
 
+  // One upload's publication outcome with the start of the job attempt it was authorized
+  // against, which an audio rendition's announcement names (#503).
+  private record AuthorizedPublication(SegmentPublication publication, int startSequenceNumber) {
+
+    private boolean isPublished() {
+      return publication == SegmentPublication.PUBLISHED;
+    }
+  }
+
   /** Empty when the upload no longer belongs to an active job attempt of this connection. */
   Optional<SegmentPublication> publishIfAuthorized(
       UUID authenticatedWorkerId,
@@ -1102,24 +1118,20 @@ final class LiveWorkerConnectionRegistry {
     var outcome = connection.publishIfStillAuthorized(metadata, publish);
     if (metadata.hasAudioRenditionSegment()) {
       announceRenditionSegmentStored(outcome, metadata);
-      return outcome;
+      return outcome.map(AuthorizedPublication::publication);
     }
 
     // Credited before the wake, so that a woken request finds the segment counted as the job
     // attempt's output.
-    outcome
-        .filter(SegmentPublication.PUBLISHED::equals)
-        .ifPresent(_ -> publishMediaSegment(connection, metadata));
+    var published = outcome.filter(AuthorizedPublication::isPublished);
+    published.ifPresent(_ -> publishMediaSegment(connection, metadata));
     outcome.ifPresent(
         _ ->
             heldRequests.wakeVariant(
                 fromProto(metadata.getStreamSessionId()), metadata.getVariantLabel()));
-    outcome
-        .filter(SegmentPublication.PUBLISHED::equals)
-        .ifPresent(
-            _ -> capacityMeters.segmentPublished(authenticatedWorkerId, connection, metadata));
-    outcome
-        .filter(SegmentPublication.PUBLISHED::equals)
+    published.ifPresent(
+        _ -> capacityMeters.segmentPublished(authenticatedWorkerId, connection, metadata));
+    published
         .filter(_ -> SegmentNames.indexOf(metadata.getSegmentName()).isPresent())
         .ifPresent(
             _ ->
@@ -1128,15 +1140,16 @@ final class LiveWorkerConnectionRegistry {
                         fromProto(metadata.getStreamSessionId()),
                         SegmentNames.storedSegmentName(
                             metadata.getVariantLabel(), metadata.getSegmentName()))));
-    return outcome;
+    return outcome.map(AuthorizedPublication::publication);
   }
 
   // A rendition's segment is no output of the variant, so it wakes no request held on the
   // variant and credits no production speed; it announces the store and wakes the rendition's
   // holders (#1025).
   private void announceRenditionSegmentStored(
-      Optional<SegmentPublication> outcome, SegmentUploadMetadata metadata) {
-    if (outcome.filter(SegmentPublication.PUBLISHED::equals).isEmpty()) {
+      Optional<AuthorizedPublication> outcome, SegmentUploadMetadata metadata) {
+    var published = outcome.filter(AuthorizedPublication::isPublished);
+    if (published.isEmpty()) {
       return;
     }
 
@@ -1146,6 +1159,7 @@ final class LiveWorkerConnectionRegistry {
         AudioRenditionSegmentStoredEvent.builder()
             .streamSessionId(streamSessionId)
             .jobAttemptId(fromProto(metadata.getJobAttemptId()))
+            .startSequenceNumber(published.get().startSequenceNumber())
             .streamIndex(streamIndex)
             .segmentName(metadata.getSegmentName())
             .build());
@@ -2020,7 +2034,26 @@ final class LiveWorkerConnectionRegistry {
     }
 
     private synchronized boolean authorizesUpload(SegmentUploadMetadata metadata) {
-      return isFromThisWorkerSession(metadata) && matchesAnActiveJob(metadata);
+      return authorizedJob(metadata).isPresent();
+    }
+
+    // The upload's active job attempt, read under the monitor that authorizes the upload: the job
+    // can be removed right after the authorization releases it (#503).
+    private synchronized Optional<VariantJob> authorizedJob(SegmentUploadMetadata metadata) {
+      if (!isFromThisWorkerSession(metadata)) {
+        return Optional.empty();
+      }
+
+      var job = activeVariants.get(fromProto(metadata.getJobAttemptId()));
+      if (job == null) {
+        return Optional.empty();
+      }
+
+      if (!jobMatchesUpload(job, metadata) || !namesNoStreamOrOneOfTheJobs(job, metadata)) {
+        return Optional.empty();
+      }
+
+      return Optional.of(job);
     }
 
     private boolean isFromThisWorkerSession(SegmentUploadMetadata metadata) {
@@ -2029,15 +2062,6 @@ final class LiveWorkerConnectionRegistry {
 
     private boolean isThisWorkerSession(Uuid namedSessionId, WorkerIdentity namedWorker) {
       return toProto(workerSessionId).equals(namedSessionId) && worker.equals(namedWorker);
-    }
-
-    private boolean matchesAnActiveJob(SegmentUploadMetadata metadata) {
-      var job = activeVariants.get(fromProto(metadata.getJobAttemptId()));
-      if (job == null) {
-        return false;
-      }
-
-      return jobMatchesUpload(job, metadata) && namesNoStreamOrOneOfTheJobs(job, metadata);
     }
 
     private boolean jobMatchesUpload(VariantJob job, SegmentUploadMetadata metadata) {
@@ -2060,9 +2084,10 @@ final class LiveWorkerConnectionRegistry {
           .containsRenditionsByStreamIndex(rendition.getStreamIndex());
     }
 
-    private synchronized Optional<SegmentPublication> publishIfStillAuthorized(
+    private synchronized Optional<AuthorizedPublication> publishIfStillAuthorized(
         SegmentUploadMetadata metadata, Supplier<SegmentPublication> publish) {
-      if (!authorizesUpload(metadata)) {
+      var job = authorizedJob(metadata);
+      if (job.isEmpty()) {
         return Optional.empty();
       }
 
@@ -2071,7 +2096,8 @@ final class LiveWorkerConnectionRegistry {
         refuseDifferingInitialization(metadata);
       }
 
-      return Optional.of(outcome);
+      return Optional.of(
+          new AuthorizedPublication(outcome, job.get().getExecution().getStartSequenceNumber()));
     }
 
     // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so

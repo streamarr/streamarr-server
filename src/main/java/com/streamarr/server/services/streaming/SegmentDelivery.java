@@ -24,6 +24,9 @@ public sealed interface SegmentDelivery {
    */
   record Unrecoverable() implements SegmentDelivery {}
 
+  /** No job attempt will store the segment; the request maps to 404. */
+  record PassedOver() implements SegmentDelivery {}
+
   /** The waiting thread was interrupted (server lifecycle); the request maps to 503. */
   record Cancelled() implements SegmentDelivery {}
 }

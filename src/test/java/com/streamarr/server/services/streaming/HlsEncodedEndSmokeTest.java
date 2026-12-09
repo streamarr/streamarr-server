@@ -127,6 +127,8 @@ class HlsEncodedEndSmokeTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .runtimeRegistry(runtimeRegistry)
+            .passedOverAudioSegments(new PassedOverAudioSegments(runtimeRegistry))
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
     playlistService = new HlsPlaylistService(properties);
     decisionService = new TranscodeDecisionService(properties, new SimpleMeterRegistry());

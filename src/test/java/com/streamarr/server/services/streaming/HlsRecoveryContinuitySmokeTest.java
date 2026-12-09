@@ -24,6 +24,7 @@ import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -128,6 +129,8 @@ class HlsRecoveryContinuitySmokeTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .runtimeRegistry(runtimeRegistry)
+            .passedOverAudioSegments(new PassedOverAudioSegments(runtimeRegistry))
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
   }
 

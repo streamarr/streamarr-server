@@ -26,6 +26,8 @@ public class SegmentDeliveryCoordinator {
   @NonNull private final ApplicationEventPublisher eventPublisher;
   @NonNull private final UnservedSegments unservedSegments;
   @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
+  @NonNull private final AnsweredWithoutSegmentMetrics answeredWithoutSegment;
+  @NonNull private final PassedOverAudioSegments passedOverAudioSegments;
 
   private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
@@ -85,6 +87,11 @@ public class SegmentDeliveryCoordinator {
       return new Pass(request, Optional.of(completed(request, stored, held)));
     }
 
+    var passedOver = passedOverDelivery(request);
+    if (passedOver.isPresent()) {
+      return new Pass(request, Optional.of(completed(request, passedOver.get(), held)));
+    }
+
     var recovery = producerLifecycle.recoverResolved(request);
     var examined = recovery.examined();
     // Seek priority reconsiders a variant's holds when a request of it waits, so the demand must
@@ -103,12 +110,45 @@ public class SegmentDeliveryCoordinator {
     return new Pass(examined, Optional.empty());
   }
 
+  // A job attempt that started at or before the segment passed it over, so no job attempt will
+  // store it (ADR 0043). A segment stored after the first read still wins, and a terminal answer
+  // checks again, because evidence can arrive while recovery runs.
+  private Optional<SegmentDelivery> passedOverDelivery(SegmentRequest request) {
+    if (!request.isAudioRendition()) {
+      return Optional.empty();
+    }
+
+    var segmentIndex = SegmentNames.indexOf(request.segmentName());
+    if (segmentIndex.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var streamIndex = request.audioRenditionStreamIndex().orElseThrow();
+    if (!passedOverAudioSegments.passedOver(
+        request.sessionId(), streamIndex, segmentIndex.getAsInt())) {
+      return Optional.empty();
+    }
+
+    var stored = tryRead(request.sessionId(), request.segmentName());
+    if (stored != null) {
+      return Optional.of(stored);
+    }
+
+    answeredWithoutSegment.countPassedOver();
+    return Optional.of(new SegmentDelivery.PassedOver());
+  }
+
   private Optional<SegmentDelivery> terminalDelivery(
       ProducerLifecycleService.RecoveryResult result, SegmentRequest examined) {
     return switch (result) {
       case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
-          Optional.of(unrecoverableDelivery(examined.sessionId(), examined.segmentName()));
-      case HARDWARE_ENCODER_FAILED -> Optional.of(continueInSoftware(examined));
+          passedOverDelivery(examined)
+              .or(
+                  () ->
+                      Optional.of(
+                          unrecoverableDelivery(examined.sessionId(), examined.segmentName())));
+      case HARDWARE_ENCODER_FAILED ->
+          passedOverDelivery(examined).or(() -> Optional.of(continueInSoftware(examined)));
       case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
       case WAITING, PAST_THE_NORMAL_END -> Optional.empty();
     };
@@ -177,6 +217,7 @@ public class SegmentDeliveryCoordinator {
   /** Drops recovery state after session destruction and wakes the session's held requests. */
   public void forgetSession(UUID sessionId) {
     fetchedAudioTracks.remove(sessionId);
+    passedOverAudioSegments.forgetSession(sessionId);
     producerLifecycle.forgetRecovery(sessionId);
     heldRequests.wakeSession(sessionId);
   }

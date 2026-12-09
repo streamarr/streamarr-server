@@ -224,6 +224,8 @@ class HlsCopySeekSmokeTest {
             .eventPublisher(new CapturingEventPublisher())
             .unservedSegments(unservedSegments)
             .runtimeRegistry(sessionRegistry)
+            .passedOverAudioSegments(new PassedOverAudioSegments(sessionRegistry))
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .build();
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();

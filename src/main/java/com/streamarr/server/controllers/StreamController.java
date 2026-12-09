@@ -637,6 +637,7 @@ public class StreamController {
     return switch (delivery) {
       case SegmentDelivery.Ready(var segment) -> segmentAnswer(segment);
       case SegmentDelivery.SessionEnded() -> ResponseEntity.notFound().build();
+      case SegmentDelivery.PassedOver() -> ResponseEntity.notFound().build();
       case SegmentDelivery.Cancelled() ->
           ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
       // Deliberately no Retry-After and no body: the player's own retry/ABR machinery is the

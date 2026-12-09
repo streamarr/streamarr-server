@@ -4,8 +4,10 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.AnsweredWithoutSegmentMetrics;
 import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
+import com.streamarr.server.services.streaming.PassedOverAudioSegments;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SeekPriority;
@@ -65,6 +67,7 @@ public final class StreamingRigFixture {
                     : serverSettings)
             .seekPriority(seekPriority)
             .build();
+    var passedOverAudioSegments = new PassedOverAudioSegments(runtimeRegistry);
     var coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)
@@ -73,12 +76,15 @@ public final class StreamingRigFixture {
             .eventPublisher(eventPublisher == null ? new CapturingEventPublisher() : eventPublisher)
             .unservedSegments(unservedSegments)
             .runtimeRegistry(runtimeRegistry)
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(meters))
+            .passedOverAudioSegments(passedOverAudioSegments)
             .build();
     return StreamingRig.builder()
         .lifecycle(lifecycle)
         .coordinator(coordinator)
         .unservedSegments(unservedSegments)
         .mediaSegmentPublications(new MediaSegmentPublicationListener(seekPriority))
+        .passedOverAudioSegments(passedOverAudioSegments)
         .build();
   }
 
@@ -91,5 +97,6 @@ public final class StreamingRigFixture {
       ProducerLifecycleService lifecycle,
       SegmentDeliveryCoordinator coordinator,
       UnservedSegments unservedSegments,
-      MediaSegmentPublicationListener mediaSegmentPublications) {}
+      MediaSegmentPublicationListener mediaSegmentPublications,
+      PassedOverAudioSegments passedOverAudioSegments) {}
 }

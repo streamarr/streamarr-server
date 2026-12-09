@@ -38,7 +38,9 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.JobAttemptCompletionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
@@ -48,7 +50,6 @@ import com.streamarr.server.services.streaming.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.ExecutionTargetId;
 import com.streamarr.server.services.streaming.FileBackedStoredSegment;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
-import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.SubtitleLayerFiles;
@@ -138,6 +139,7 @@ class StreamControllerTest {
   private StreamController controller;
   private SimpleMeterRegistry meterRegistry;
   private DirectPlayMetrics directPlayMetrics;
+  private StreamingRig rig;
 
   @TempDir private Path mediaRoot;
   @TempDir private Path subtitleRoot;
@@ -164,11 +166,12 @@ class StreamControllerTest {
     layerFileStore =
         new RememberingDocumentStore(
             new SubtitleProperties(subtitleRoot.toString(), Duration.ofHours(1)), serverSettings);
+    rig = rigOver(segmentStore);
     controller =
         new StreamController(
             streamingService,
             playlistService,
-            coordinatorOver(segmentStore),
+            rig.coordinator(),
             new FakeAuthorizationService(this::boundIdentity, VALIDATED_TOKEN),
             directPlaySources(),
             directPlayMetrics,
@@ -193,15 +196,15 @@ class StreamControllerTest {
         new SubtitleProperties(subtitleRoot.toString(), Duration.ofHours(1)), serverSettings);
   }
 
-  private SegmentDeliveryCoordinator coordinatorOver(SegmentStore store) {
+  private StreamingRig rigOver(SegmentStore store) {
     return StreamingRigFixture.streamingRigBuilder()
         .segmentStore(store)
         .transcodeExecutor(transcodeExecutor)
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)
         .heldRequests(transcodeExecutor.heldSegmentRequests())
-        .build()
-        .coordinator();
+        .meterRegistry(meterRegistry)
+        .build();
   }
 
   @Test
@@ -620,6 +623,36 @@ class StreamControllerTest {
     mockMvc
         .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer not found and count the answer for an audio rendition's segment when the"
+          + " completed job attempt passed it over")
+  void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheCompletedAttemptPassedItOver()
+      throws Exception {
+    var session = buildRenditionsSession();
+    streamingService.setSession(session);
+    runtimeRegistry.save(session);
+    rig.lifecycle().startFirstListedVariant(session);
+    JobAttemptCompletionFixture.runningAttemptCompletion()
+        .rig(rig)
+        .runtimeRegistry(runtimeRegistry)
+        .transcodeExecutor(transcodeExecutor)
+        .sessionId(SESSION_ID)
+        .complete();
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/segment3.m4s", SESSION_ID, 2))
+        .andExpect(status().isNotFound());
+
+    assertThat(
+            meterRegistry
+                .get("streamarr.streaming.segment_requests_answered_without_segment")
+                .tag("cause", "passed_over")
+                .counter()
+                .count())
+        .isEqualTo(1.0);
   }
 
   // --- Variant routing tests ---
@@ -1630,7 +1663,7 @@ class StreamControllerTest {
             new StreamController(
                 streamingService,
                 playlistService,
-                coordinatorOver(store),
+                rigOver(store).coordinator(),
                 new FakeAuthorizationService(this::boundIdentity, VALIDATED_TOKEN),
                 directPlaySources(),
                 directPlayMetrics,
