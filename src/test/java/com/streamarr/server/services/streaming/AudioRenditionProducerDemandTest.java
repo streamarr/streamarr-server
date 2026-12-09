@@ -21,6 +21,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -53,6 +54,8 @@ class AudioRenditionProducerDemandTest {
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
+  private final AudioRenditionWakeListener renditionWakes =
+      new AudioRenditionWakeListener(transcodeExecutor.heldSegmentRequests());
   private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
 
@@ -71,9 +74,17 @@ class AudioRenditionProducerDemandTest {
             .runtimeRegistry(runtimeRegistry)
             .clock(new AdvanceableSystemClock())
             .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .eventPublisher(this::publish)
             .build();
     lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
+  }
+
+  // As Spring does, hands the requested variant's change to the listener that wakes audio requests.
+  private void publish(Object event) {
+    if (event instanceof RequestedVariantChangedEvent changed) {
+      renditionWakes.onRequestedVariantChanged(changed);
+    }
   }
 
   // Destroying each session ends every request still held on it, so no request outlives its test.
@@ -197,6 +208,34 @@ class AudioRenditionProducerDemandTest {
         .until(audio::isAwaitingALatchWithDeadline);
 
     assertThat(lastHoldBack()).doesNotContainKey(switchedAttempt);
+  }
+
+  // 480p's own video through 9 keeps the audio request waiting on 480p without relocating it. The
+  // switch cannot stop 480p, so only the change of the requested variant can wake the request.
+  @Test
+  @DisplayName(
+      "Should release the hold-back of the variant that the player switches to while an audio"
+          + " rendition's request waits on the earlier variant, when the switch leaves the earlier"
+          + " variant running")
+  void shouldReleaseTheSwitchedToVariantsHoldBackWhenThePlayerSwitchesWhileAnAudioRequestWaits() {
+    var sessionId = startedRenditionsLadderSession();
+    deliveredVideo(sessionId, FIRST_LISTED_VARIANT, 0);
+    startedByItsInitializationSegment(sessionId, SWITCHED_VARIANT);
+    uploadVideoThrough(sessionId, 9);
+    uploadVideoThrough(sessionId, SWITCHED_VARIANT, 12);
+    var audio = waiting(audio(sessionId, "segment13.m4s"));
+    transcodeExecutor.failOnStopVariant(sessionId);
+    var switchedAttempt = attemptOf(sessionId, SWITCHED_VARIANT);
+
+    deliveredStoredVideo(sessionId, SWITCHED_VARIANT, 1);
+
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(() -> !lastHoldBack().containsKey(switchedAttempt));
+    assertThat(audio.isDone()).isFalse();
+    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(starts(sessionId)).containsExactly("480p@0", "1080p@1");
   }
 
   // An initialization segment's request starts its variant on demand; the player still requests
@@ -359,7 +398,12 @@ class AudioRenditionProducerDemandTest {
   }
 
   private Map<UUID, Duration> lastHoldBack() {
-    return transcodeExecutor.holdBacks().getLast().releaseAfterByJobAttempt();
+    var holdBacks = transcodeExecutor.holdBacks();
+    if (holdBacks.isEmpty()) {
+      return Map.of();
+    }
+
+    return holdBacks.getLast().releaseAfterByJobAttempt();
   }
 
   private static String variantKey(UUID sessionId, String variantLabel) {

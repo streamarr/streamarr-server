@@ -99,6 +99,14 @@ public final class HeldSegmentRequests {
         });
   }
 
+  /**
+   * Wakes the requests held on every audio rendition of the session: its requested variant changed.
+   * It fires no variant's wake.
+   */
+  public void wakeAudioRenditions(@NonNull UUID sessionId) {
+    fireRenditionWakes(sessionId);
+  }
+
   /** Wakes every request held on the stream session, such as when the session is destroyed. */
   public void wakeSession(UUID sessionId) {
     wakes.keySet().stream()

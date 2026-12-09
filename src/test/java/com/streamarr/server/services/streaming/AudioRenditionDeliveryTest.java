@@ -33,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
@@ -545,57 +546,58 @@ class AudioRenditionDeliveryTest {
     }
   }
 
-  @Test
+  @ParameterizedTest(name = "{0} request recovers first")
+  @EnumSource
   @DisplayName(
       "Should replace a dead job attempt once, from an older held audio rendition's missing"
-          + " segment, when a held video request recovers it before that audio request looks")
-  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhenVideoRecoversItFirst()
-      throws Exception {
+          + " segment, when either that audio request or a held video request recovers it first")
+  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhicheverRequestRecoversItFirst(
+      FirstToRecover first) throws Exception {
     var sessionId = startedRenditionsSession();
     var audio = audioBehindStoredVideo(sessionId);
     var next = heldVideo(sessionId, FIRST_LISTED_VARIANT, 102);
-    segmentStore.holdReads(Set.of("audio/2/segment101.m4s"));
+    awaitQuiescent(audio, next);
+    segmentStore.holdReads(Set.of(first.secondRequestsRead));
     var started = transcodeExecutor.getStartedRequests().size();
 
     transcodeExecutor.markDead(sessionId, FIRST_LISTED_VARIANT);
     transcodeExecutor.awaitStartedRequestCount(started + 1);
-    lookedAfterTheReplacement(sessionId);
-    uploadVideo(sessionId, FIRST_LISTED_VARIANT, 102);
-    uploadRendition(sessionId, OTHER_TRACK, "segment101.m4s");
-
-    assertThat(answer(next)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(answer(audio)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(starts(sessionId)).containsExactly("480p@0", "480p@101", "480p@100", "480p@101");
-  }
-
-  @Test
-  @DisplayName(
-      "Should replace a dead job attempt once, from an older held audio rendition's missing"
-          + " segment, when that audio request recovers it before a held video request looks")
-  void shouldReplaceADeadAttemptOnceFromAnOlderHeldAudioSegmentWhenAudioRecoversItFirst()
-      throws Exception {
-    var sessionId = startedRenditionsSession();
-    var audio = audioBehindStoredVideo(sessionId);
-    var next = heldVideo(sessionId, FIRST_LISTED_VARIANT, 102);
-    segmentStore.holdReads(Set.of("480p/segment102.m4s"));
-    var started = transcodeExecutor.getStartedRequests().size();
-
-    transcodeExecutor.markDead(sessionId, FIRST_LISTED_VARIANT);
-    transcodeExecutor.awaitStartedRequestCount(started + 1);
-    lookedAfterTheReplacement(sessionId);
-    uploadVideo(sessionId, FIRST_LISTED_VARIANT, 102);
-    uploadRendition(sessionId, OTHER_TRACK, "segment101.m4s");
-
-    assertThat(answer(next)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(answer(audio)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(starts(sessionId)).containsExactly("480p@0", "480p@101", "480p@100", "480p@101");
-  }
-
-  private void lookedAfterTheReplacement(UUID sessionId) {
     segmentStore.awaitHeldReaders(1);
-    var looks = transcodeExecutor.livenessChecks(sessionId, FIRST_LISTED_VARIANT);
     segmentStore.releaseReads(1);
-    transcodeExecutor.awaitLivenessCheckCount(sessionId, FIRST_LISTED_VARIANT, looks + 1);
+    awaitQuiescent(audio, next);
+    uploadVideo(sessionId, FIRST_LISTED_VARIANT, 102);
+    uploadRendition(sessionId, OTHER_TRACK, "segment101.m4s");
+
+    assertThat(answer(next)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(answer(audio)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).containsExactly("480p@0", "480p@101", "480p@100", "480p@101");
+  }
+
+  // Holds the read of the request that recovers second, so it looks only after the other request
+  // has replaced the dead job attempt.
+  enum FirstToRecover {
+    VIDEO("audio/2/segment101.m4s"),
+    AUDIO("480p/segment102.m4s");
+
+    private final String secondRequestsRead;
+
+    FirstToRecover(String secondRequestsRead) {
+      this.secondRequestsRead = secondRequestsRead;
+    }
+  }
+
+  // A request parked on its next wake holds it in the count until it fires, so a request counted
+  // and parked has finished its look.
+  @SafeVarargs
+  private void awaitQuiescent(BoundedTask<SegmentDelivery>... held) {
+    var parked = List.of(held);
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(Duration.ofSeconds(5))
+        .until(
+            () ->
+                transcodeExecutor.heldRequestCount() == parked.size()
+                    && parked.stream().allMatch(BoundedTask::isAwaitingALatchWithDeadline));
   }
 
   @Test

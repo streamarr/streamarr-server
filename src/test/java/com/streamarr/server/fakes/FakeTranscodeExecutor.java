@@ -75,8 +75,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final Map<ProcessKey, AtomicLong> livenessChecksByVariant = new ConcurrentHashMap<>();
   private final Set<UUID> failingOnStopVariant = ConcurrentHashMap.newKeySet();
   private final Set<ProcessKey> endingAfterNextLivenessCheck = ConcurrentHashMap.newKeySet();
-  private final HeldSegmentRequests heldRequests =
-      new HeldSegmentRequests(new SimpleMeterRegistry());
+  private final SimpleMeterRegistry heldRequestsMetrics = new SimpleMeterRegistry();
+  private final HeldSegmentRequests heldRequests = new HeldSegmentRequests(heldRequestsMetrics);
   private final Object observationMonitor = new Object();
   private int availableSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
   private volatile int jobSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
@@ -307,6 +307,14 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
    */
   public HeldSegmentRequests heldSegmentRequests() {
     return heldRequests;
+  }
+
+  /**
+   * The requests that hold a wake that has not fired yet, as the held-requests gauge counts them.
+   */
+  public int heldRequestCount() {
+    return (int)
+        heldRequestsMetrics.get("streamarr.streaming.held_segment_requests").gauge().value();
   }
 
   private void endAll(UUID sessionId) {
