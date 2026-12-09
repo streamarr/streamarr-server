@@ -63,9 +63,10 @@ class BurnInWorkerEligibilityTest {
         "IMAGE_SUBTITLE_FORMAT_DVB"
       })
   @DisplayName(
-      "Should send a burn-in job to the worker that advertises the track's format when another"
-          + " worker with the same encoder advertises no burn-in")
-  void shouldSendABurnInJobToTheWorkerThatAdvertisesTheTracksFormat(ImageSubtitleFormat format) {
+      "Should send a burn-in job to the worker that advertises the format when another advertises"
+          + " none")
+  void shouldSendABurnInJobToTheWorkerThatAdvertisesTheFormatWhenAnotherAdvertisesNone(
+      ImageSubtitleFormat format) {
     var withoutBurnIn = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var withBurnIn = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     registry.register(UUID.randomUUID(), worker(), collecting(withoutBurnIn));
@@ -104,8 +105,8 @@ class BurnInWorkerEligibilityTest {
   }
 
   @Test
-  @DisplayName("Should send an encode that burns nothing in to a worker that advertises no burn-in")
-  void shouldSendAnEncodeThatBurnsNothingInToAWorkerThatAdvertisesNoBurnIn() {
+  @DisplayName("Should send an encode to a worker without burn-in when the encode burns nothing in")
+  void shouldSendAnEncodeToAWorkerWithoutBurnInWhenTheEncodeBurnsNothingIn() {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     registry.register(UUID.randomUUID(), worker(), collecting(responses));
 
@@ -117,9 +118,9 @@ class BurnInWorkerEligibilityTest {
   // where the worker burns in the track's format.
   @Test
   @DisplayName(
-      "Should keep a pinned burn-in variant off a worker that runs the pinned encoder when the"
-          + " worker advertises no burn-in")
-  void shouldKeepAPinnedBurnInVariantOffAWorkerThatRunsThePinnedEncoderWithoutBurnIn() {
+      "Should keep a pinned burn-in variant off the pinned encoder's worker when it advertises no"
+          + " burn-in")
+  void shouldKeepAPinnedBurnInVariantOffThePinnedEncodersWorkerWhenItAdvertisesNoBurnIn() {
     var pinned = WorkerVerifiedEncoderFixture.libx264();
     var job = burnInJob(ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS);
     registry.register(UUID.randomUUID(), worker(), collecting(new CopyOnWriteArrayList<>()));
@@ -131,9 +132,9 @@ class BurnInWorkerEligibilityTest {
 
   @Test
   @DisplayName(
-      "Should restart a pinned burn-in variant on the worker that runs the pinned encoder and"
-          + " advertises the track's format")
-  void shouldRestartAPinnedBurnInVariantOnTheWorkerThatAdvertisesTheTracksFormat() {
+      "Should restart a pinned burn-in variant on the pinned encoder's worker when it advertises"
+          + " the format")
+  void shouldRestartAPinnedBurnInVariantOnThePinnedEncodersWorkerWhenItAdvertisesTheFormat() {
     var pinned = WorkerVerifiedEncoderFixture.libx264();
     var job = burnInJob(ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS);
     registry.register(UUID.randomUUID(), worker(), collecting(new CopyOnWriteArrayList<>()));
@@ -153,9 +154,9 @@ class BurnInWorkerEligibilityTest {
   // the format, so each encoder of the worker lists what the worker burns in.
   @Test
   @DisplayName(
-      "Should list the formats that a worker burns in among the encode features of each of its"
-          + " encoders")
-  void shouldListTheFormatsThatAWorkerBurnsInAmongTheEncodeFeaturesOfEachOfItsEncoders() {
+      "Should list a worker's burn-in formats among each encoder's features when the worker"
+          + " registers")
+  void shouldListAWorkersBurnInFormatsAmongEachEncodersFeaturesWhenTheWorkerRegisters() {
     var registration =
         workerBurningIn(
             ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS,

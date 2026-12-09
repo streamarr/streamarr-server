@@ -141,8 +141,8 @@ class MediaProbeTest {
   @Test
   @DisplayName(
       "Should name the subtitle track at each position in stream order when the probe lists the"
-          + " tracks out of order beside audio")
-  void shouldNameTheSubtitleTrackAtEachPositionInStreamOrder() {
+          + " tracks out of order")
+  void shouldNameTheSubtitleTrackAtEachPositionInStreamOrderWhenTheProbeListsThemOutOfOrder() {
     var text = subtitle("subrip", "eng").index(2).build();
     var pgs = subtitle("hdmv_pgs_subtitle", "eng").index(4).build();
     var vobSub = subtitle("dvd_subtitle", "fra").index(5).build();

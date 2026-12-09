@@ -91,9 +91,8 @@ class ImageSubtitleBurnInTest {
   // Two image tracks in one language remain separate choices, so a position names the track.
   @Test
   @DisplayName(
-      "Should burn in the track at the selected position among the file's subtitle tracks when the"
-          + " file holds text and image tracks in one language")
-  void shouldBurnInTheTrackAtTheSelectedPositionAmongTheFilesSubtitleTracks() {
+      "Should burn in the track at the selected position when the file holds text and image tracks")
+  void shouldBurnInTheTrackAtTheSelectedPositionWhenTheFileHoldsTextAndImageTracks() {
     var session =
         rig.createSession(
             fileWith(
@@ -108,9 +107,9 @@ class ImageSubtitleBurnInTest {
 
   @Test
   @DisplayName(
-      "Should send every variant's job an encode with the same burned-in track when the session's"
-          + " ladder holds several variants")
-  void shouldSendEveryVariantsJobAnEncodeWithTheSameBurnedInTrack() {
+      "Should send every variant's job the same burned-in track when the ladder holds several"
+          + " variants")
+  void shouldSendEveryVariantsJobTheSameBurnedInTrackWhenTheLadderHoldsSeveralVariants() {
     var session =
         rig.createSession(
             fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
@@ -177,9 +176,9 @@ class ImageSubtitleBurnInTest {
 
   @Test
   @DisplayName(
-      "Should start the burn-in on the worker that lists the track's format when another worker"
-          + " with a free slot lists none")
-  void shouldStartTheBurnInOnTheWorkerThatListsTheTracksFormat() {
+      "Should start the burn-in on the worker that lists the format when another free worker lists"
+          + " none")
+  void shouldStartTheBurnInOnTheWorkerThatListsTheFormatWhenAnotherFreeWorkerListsNone() {
     var workers = rig.transcodeExecutor();
     var burningIn = new ExecutionTargetId("burning-in");
     workers.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, burningIn));
