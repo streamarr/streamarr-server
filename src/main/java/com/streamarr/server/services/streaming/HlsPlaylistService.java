@@ -99,10 +99,12 @@ public class HlsPlaylistService {
 
   // The counted renditions are the session's audio beside the session's probe until a session
   // delivers its renditions as their own tracks (ADR 0043).
-  private static List<CountedAudioRendition> countedRenditions(StreamSession session) {
+  private List<CountedAudioRendition> countedRenditions(StreamSession session) {
     return List.of(
         new CountedAudioRendition(
-            session.getMediaProbe(), session.getTranscodeDecision().audioDecision()));
+            session.getMediaProbe(),
+            session.getTranscodeDecision().audioDecision(),
+            properties.targetSegmentDuration()));
   }
 
   // RFC 8216bis section 4.4.2.2: the player starts at the start position, in the segment that holds

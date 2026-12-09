@@ -437,7 +437,11 @@ public class TranscodeDecisionService {
     var playlist = CopyMediaPlaylist.of(source, properties);
     var copyCost =
         VideoCopyBandwidth.copyCost(
-            source, playlist, step -> List.of(new CountedAudioRendition(source, step)));
+            source,
+            playlist,
+            step ->
+                List.of(
+                    new CountedAudioRendition(source, step, properties.targetSegmentDuration())));
     var stepWithinMaximum = limits.audioStepBesideCopyOf(steps, copyCost);
     var limitRefusals = viewerLimitRefusals(limits.allowsCopyPictureOf(source), stepWithinMaximum);
     if (!limitRefusals.isEmpty() && hasVerifiedEncodeThatTheClientPlays(request)) {
@@ -445,7 +449,8 @@ public class TranscodeDecisionService {
     }
 
     var audio = stepWithinMaximum.orElse(sessionAudio);
-    var countedRenditions = List.of(new CountedAudioRendition(source, audio));
+    var countedRenditions =
+        List.of(new CountedAudioRendition(source, audio, properties.targetSegmentDuration()));
     return switch (acceptedVideoCopyPlan(request, countsRefusals)) {
       case PlanChoice.Refused(var reasons) -> new VideoCopyChoice.Refused(reasons);
       case PlanChoice.Accepted(var plan, _) when !hasWorkerThatDeliversTheCopy(request, plan) ->

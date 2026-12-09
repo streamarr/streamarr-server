@@ -50,6 +50,8 @@ class ViewerLimitsTest {
   private static final CopyMediaPlaylist TWO_HOURS =
       CopyMediaPlaylistFixture.evenlyListing(1_200, "6.000000");
 
+  private static final Duration TARGET_SEGMENT_DURATION = Duration.ofSeconds(6);
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("sourcesAgainstFixedQualityBoxes")
   @DisplayName(
@@ -123,7 +125,7 @@ class ViewerLimitsTest {
             VideoCopyBandwidth.copyCost(
                 source,
                 CopyMediaPlaylist.UNKNOWN,
-                step -> List.of(new CountedAudioRendition(source, step))));
+                step -> List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))));
 
     assertThat(audio).contains(COPIED_AAC_ONLY.sessionAudio());
   }
@@ -141,7 +143,7 @@ class ViewerLimitsTest {
             VideoCopyBandwidth.copyCost(
                 source,
                 CopyMediaPlaylist.UNKNOWN,
-                step -> List.of(new CountedAudioRendition(source, step))));
+                step -> List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))));
 
     assertThat(audio).isEmpty();
   }
@@ -161,7 +163,8 @@ class ViewerLimitsTest {
                 VideoCopyBandwidth.copyCost(
                     source,
                     CopyMediaPlaylist.UNKNOWN,
-                    step -> List.of(new CountedAudioRendition(source, step))));
+                    step ->
+                        List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))));
 
     assertThat(audio).contains(COPIED_AAC_ONLY.sessionAudio());
   }
@@ -204,7 +207,7 @@ class ViewerLimitsTest {
             VideoCopyBandwidth.copyCost(
                 source,
                 CopyMediaPlaylist.UNKNOWN,
-                step -> List.of(new CountedAudioRendition(source, step))));
+                step -> List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))));
 
     assertThat(audio.map(AudioDecision::bitrate)).contains(expected.bitrate());
   }
@@ -233,7 +236,9 @@ class ViewerLimitsTest {
         limits.audioStepBesideCopyOf(
             STEREO_AAC_ONLY,
             VideoCopyBandwidth.copyCost(
-                source, TWO_HOURS, step -> List.of(new CountedAudioRendition(source, step))));
+                source,
+                TWO_HOURS,
+                step -> List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))));
 
     assertThat(audio).contains(AudioDecision.stereoAac());
   }
@@ -250,7 +255,9 @@ class ViewerLimitsTest {
         limits.audioStepBesideCopyOf(
             STEREO_AAC_ONLY,
             VideoCopyBandwidth.copyCost(
-                source, TWO_HOURS, step -> List.of(new CountedAudioRendition(source, step))));
+                source,
+                TWO_HOURS,
+                step -> List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))));
 
     assertThat(audio).isEmpty();
   }
@@ -319,7 +326,9 @@ class ViewerLimitsTest {
     return limits.audioStepBesideCopyOf(
         new AudioSteps(List.of(AudioDecision.none())),
         VideoCopyBandwidth.copyCost(
-            source, playlist, step -> List.of(new CountedAudioRendition(source, step))));
+            source,
+            playlist,
+            step -> List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))));
   }
 
   // A probe without playback facts names no copied stream, so the container bitrate stands in for
@@ -344,7 +353,9 @@ class ViewerLimitsTest {
                     VideoCopyBandwidth.copyCost(
                         source,
                         CopyMediaPlaylist.UNKNOWN,
-                        step -> List.of(new CountedAudioRendition(source, step))))
+                        step ->
+                            List.of(
+                                new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION))))
                 .isPresent())
         .isEqualTo(allowed);
   }
@@ -369,7 +380,11 @@ class ViewerLimitsTest {
                 limits.audioStepBesideCopyOf(
                     COPIED_AAC_ONLY,
                     VideoCopyBandwidth.copyCost(
-                        null, playlist, step -> List.of(new CountedAudioRendition(source, step)))))
+                        null,
+                        playlist,
+                        step ->
+                            List.of(
+                                new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)))))
         .withMessageContaining("source");
     assertThatNullPointerException()
         .isThrownBy(
@@ -379,7 +394,9 @@ class ViewerLimitsTest {
                     VideoCopyBandwidth.copyCost(
                         source,
                         playlist,
-                        step -> List.of(new CountedAudioRendition(source, step)))))
+                        step ->
+                            List.of(
+                                new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)))))
         .withMessageContaining("steps");
     assertThatNullPointerException()
         .isThrownBy(
@@ -387,7 +404,11 @@ class ViewerLimitsTest {
                 limits.audioStepBesideCopyOf(
                     COPIED_AAC_ONLY,
                     VideoCopyBandwidth.copyCost(
-                        source, null, step -> List.of(new CountedAudioRendition(source, step)))))
+                        source,
+                        null,
+                        step ->
+                            List.of(
+                                new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)))))
         .withMessageContaining("playlist");
   }
 
@@ -421,7 +442,8 @@ class ViewerLimitsTest {
                 VideoCopyBandwidth.copyCost(
                     source,
                     CopyMediaPlaylist.UNKNOWN,
-                    step -> List.of(new CountedAudioRendition(source, step)))))
+                    step ->
+                        List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)))))
         .contains(COPIED_AAC_ONLY.sessionAudio());
   }
 
