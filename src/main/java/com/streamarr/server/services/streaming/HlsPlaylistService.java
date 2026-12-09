@@ -248,8 +248,6 @@ public class HlsPlaylistService {
         .allMatch(variant -> isKeyframeVerified(session, variant.label()));
   }
 
-  // One audio group per stream session (ADR 0043): a rendition tag per delivered track, or the
-  // default track's single tag without a URI when the variants multiplex the audio.
   private void appendAudioRenditions(StringBuilder sb, StreamSession session, String token) {
     var decision = session.getTranscodeDecision();
     switch (decision.audioDelivery()) {
@@ -531,8 +529,6 @@ public class HlsPlaylistService {
     sb.append("#EXT-X-VERSION:").append(PLAYLIST_VERSION).append("\n");
   }
 
-  // The target duration, the media sequence, the playlist type, the initialization segment and
-  // the media segments that the video and audio rendition media playlists share.
   private void appendMediaPlaylistBody(StringBuilder sb, StreamSession session, String token) {
     var timeline = MediaSegmentTimelines.of(session, properties);
     var extinfDurations = ExtinfDurations.of(timeline);
