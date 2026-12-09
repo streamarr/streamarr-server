@@ -287,6 +287,7 @@ class StreamControllerTest {
         "subtitles/0/segment0.vtt",
         "subtitles/0/original",
         "fonts/7",
+        "audio/2/stream.m3u8",
         "audio/2/init.mp4",
         "audio/2/segment0.m4s"
       })
@@ -316,6 +317,7 @@ class StreamControllerTest {
         "subtitles/0/segment0.vtt",
         "subtitles/0/original",
         "fonts/7",
+        "audio/2/stream.m3u8",
         "audio/2/init.mp4",
         "audio/2/segment0.m4s"
       })
@@ -622,6 +624,54 @@ class StreamControllerTest {
 
     mockMvc
         .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName(
+      "Should serve an audio rendition's media playlist with the validated token when the stream"
+          + " session delivers that rendition")
+  void shouldServeAnAudioRenditionsMediaPlaylistWithTheValidatedTokenWhenTheSessionDeliversIt()
+      throws Exception {
+    streamingService.setSession(buildRenditionsSession());
+
+    var result =
+        mockMvc
+            .perform(
+                get("/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8", SESSION_ID, 2)
+                    .param("t", SPOOFED_PARAM))
+            .andExpect(status().isOk())
+            .andReturn();
+
+    var body = result.getResponse().getContentAsString();
+    assertThat(result.getResponse().getContentType()).isEqualTo("application/vnd.apple.mpegurl");
+    assertThat(body).contains("#EXT-X-MAP:URI=\"init.mp4?t=" + VALIDATED_TOKEN + "\"");
+    assertPlaylistEmbedsValidatedToken(body);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer not found for an audio rendition's media playlist when the stream session"
+          + " multiplexes its audio")
+  void shouldAnswerNotFoundForAnAudioRenditionsMediaPlaylistWhenTheSessionMultiplexesItsAudio()
+      throws Exception {
+    streamingService.setSession(buildAbrSession());
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8", SESSION_ID, 2))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer not found for an audio rendition's media playlist when the stream is not one"
+          + " of the stream session's audio renditions")
+  void shouldAnswerNotFoundForAnAudioRenditionsMediaPlaylistWhenTheStreamIsNotOneOfTheRenditions()
+      throws Exception {
+    streamingService.setSession(buildRenditionsSession());
+
+    mockMvc
+        .perform(get("/api/stream/{sessionId}/audio/{streamIndex}/stream.m3u8", SESSION_ID, 3))
         .andExpect(status().isNotFound());
   }
 
