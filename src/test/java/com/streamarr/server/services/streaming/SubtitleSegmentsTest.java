@@ -184,6 +184,26 @@ class SubtitleSegmentsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep no line of a note or cue that the segment leaves out when the player reads past"
+          + " large ones")
+  void shouldKeepNoLineOfANoteOrCueThatTheSegmentLeavesOutWhenThePlayerReadsPastLargeOnes() {
+    var attemptId = UUID.randomUUID();
+    var session =
+        copyOfUnevenKeyframes()
+            .subtitles(StreamSessionSubtitles.of(attemptId, List.of(rendition())))
+            .build();
+    var document = documentWithALargeNoteAndCueBeforeTheSecondSegment(200_000);
+    writeDocument(session, attemptId, document);
+    // The first read loads the classes that cutting needs, which allocates too.
+    segments.segment(session, TRACK, 1);
+
+    var allocated = bytesAllocatedBy(() -> segments.segment(session, TRACK, 1));
+
+    assertThat(allocated).isLessThan(document.length() / 10L);
+  }
+
+  @Test
   @DisplayName("Should cut no segment when the session has no rendition of the track")
   void shouldCutNoSegmentWhenTheSessionHasNoRenditionOfTheTrack() {
     var attemptId = UUID.randomUUID();
@@ -303,6 +323,16 @@ class SubtitleSegmentsTest {
                     .append(i)
                     .append('\n'));
     return document.toString();
+  }
+
+  // A note and a cue at 1 s, each of the given number of lines, then a cue in [7 s, 13 s).
+  private static String documentWithALargeNoteAndCueBeforeTheSecondSegment(int lines) {
+    var payload = "A line\n".repeat(lines);
+    return "WEBVTT\n\nNOTE\n"
+        + payload
+        + "\n00:00:01.000 --> 00:00:02.000\n"
+        + payload
+        + "\n00:00:08.000 --> 00:00:09.000\nInside the second segment\n";
   }
 
   private static String timestamp(int seconds) {

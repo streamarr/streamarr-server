@@ -3,7 +3,6 @@ package com.streamarr.server.domain.streaming;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -40,8 +39,8 @@ public final class WebVttDocument {
     requireWebVttSignature(document.readLine());
     skipHeader(document);
     var segment = new StringBuilder(SEGMENT_HEADER);
-    var firstCueBlock = appendHeaderBlocks(document, segment);
-    appendOverlappingCues(document, firstCueBlock, interval, segment);
+    var firstCue = appendHeaderBlocks(document, segment);
+    appendOverlappingCues(document, firstCue, interval, segment);
     return segment.toString();
   }
 
@@ -76,74 +75,113 @@ public final class WebVttDocument {
     }
   }
 
-  // Appends the region and style blocks before the first cue, and returns the first cue's block.
-  private static List<String> appendHeaderBlocks(BufferedReader document, StringBuilder segment)
-      throws IOException {
-    var block = nextBlock(document);
-    while (!block.isEmpty() && parseCue(block).isEmpty()) {
-      if (isHeaderBlock(block)) {
-        appendBlock(segment, block);
+  // Appends the region and style blocks before the first cue, and returns the first cue's head.
+  private static Optional<BlockHead> appendHeaderBlocks(
+      BufferedReader document, StringBuilder segment) throws IOException {
+    var head = nextBlockHead(document);
+    for (; head.isPresent() && head.get().cue().isEmpty(); head = nextBlockHead(document)) {
+      if (head.get().isHeaderBlock()) {
+        appendBlock(document, head.get(), segment);
+        continue;
       }
 
-      block = nextBlock(document);
+      skipRestOfBlock(document, head.get());
     }
 
-    return block;
+    return head;
   }
 
   private static void appendOverlappingCues(
       BufferedReader document,
-      List<String> firstCueBlock,
+      Optional<BlockHead> firstCue,
       MediaTimeRange interval,
       StringBuilder segment)
       throws IOException {
-    for (var block = firstCueBlock; !block.isEmpty(); block = nextBlock(document)) {
-      var cue = parseCue(block);
+    for (var head = firstCue; head.isPresent(); head = nextBlockHead(document)) {
+      var cue = head.get().cue();
       if (cue.isPresent() && cue.get().start().compareTo(interval.end()) >= 0) {
         return;
       }
 
       if (cue.filter(found -> overlaps(found, interval)).isPresent()) {
-        appendBlock(segment, block);
-      }
-    }
-  }
-
-  // The lines of the next block, after any blank lines; empty at the document's end.
-  private static List<String> nextBlock(BufferedReader document) throws IOException {
-    var block = new ArrayList<String>();
-    for (var line = document.readLine(); line != null; line = document.readLine()) {
-      if (!line.isEmpty()) {
-        block.add(line);
+        appendBlock(document, head.get(), segment);
         continue;
       }
 
-      if (!block.isEmpty()) {
-        return block;
+      skipRestOfBlock(document, head.get());
+    }
+  }
+
+  // The first lines of the next block, after any blank lines: enough to find its timing line.
+  private static Optional<BlockHead> nextBlockHead(BufferedReader document) throws IOException {
+    var first = document.readLine();
+    while (first != null && first.isEmpty()) {
+      first = document.readLine();
+    }
+
+    if (first == null) {
+      return Optional.empty();
+    }
+
+    if (first.contains(TIMING_ARROW)) {
+      return Optional.of(new BlockHead(List.of(first), false));
+    }
+
+    var second = document.readLine();
+    if (second == null || second.isEmpty()) {
+      return Optional.of(new BlockHead(List.of(first), true));
+    }
+
+    return Optional.of(new BlockHead(List.of(first, second), false));
+  }
+
+  private static void appendBlock(BufferedReader document, BlockHead head, StringBuilder segment)
+      throws IOException {
+    segment.append('\n');
+    head.lines().forEach(line -> segment.append(line).append('\n'));
+    if (head.ended()) {
+      return;
+    }
+
+    var line = document.readLine();
+    while (line != null && !line.isEmpty()) {
+      segment.append(line).append('\n');
+      line = document.readLine();
+    }
+  }
+
+  // Reads to the blank line that ends the block one character at a time, so it keeps no line.
+  private static void skipRestOfBlock(BufferedReader document, BlockHead head) throws IOException {
+    if (head.ended()) {
+      return;
+    }
+
+    var atLineStart = true;
+    for (var character = document.read(); character != -1; character = document.read()) {
+      if (character != '\n' && character != '\r') {
+        atLineStart = false;
+        continue;
       }
-    }
 
-    return block;
+      skipLineFeedAfterCarriageReturn(document, character);
+      if (atLineStart) {
+        return;
+      }
+
+      atLineStart = true;
+    }
   }
 
-  private static Optional<Cue> parseCue(List<String> block) {
-    var timing = timingLine(block).map(TIMING_LINE::matcher).filter(Matcher::lookingAt);
-    if (timing.isEmpty()) {
-      return Optional.empty();
+  private static void skipLineFeedAfterCarriageReturn(BufferedReader document, int character)
+      throws IOException {
+    if (character != '\r') {
+      return;
     }
 
-    var start = parseTimestamp(timing.get().group(1));
-    var end = parseTimestamp(timing.get().group(2));
-    if (start.isEmpty() || end.isEmpty()) {
-      return Optional.empty();
+    document.mark(1);
+    if (document.read() != '\n') {
+      document.reset();
     }
-
-    return Optional.of(new Cue(start.get(), end.get()));
-  }
-
-  // The timing line is a block's first line, or its second after a cue identifier.
-  private static Optional<String> timingLine(List<String> block) {
-    return block.stream().limit(2).filter(line -> line.contains(TIMING_ARROW)).findFirst();
   }
 
   private static Optional<Duration> parseTimestamp(String value) {
@@ -160,19 +198,36 @@ public final class WebVttDocument {
             .plusMillis(Long.parseLong(timestamp.group(4))));
   }
 
-  private static boolean isHeaderBlock(List<String> block) {
-    return HEADER_BLOCK_START.matcher(block.getFirst()).matches();
-  }
-
   private static boolean overlaps(Cue cue, MediaTimeRange interval) {
     return cue.start().compareTo(interval.end()) < 0 && cue.end().compareTo(interval.start()) > 0;
   }
 
-  private static void appendBlock(StringBuilder segment, List<String> lines) {
-    segment.append('\n');
+  // A block's first line, and its second when the first holds no timing; ended when that is all.
+  private record BlockHead(List<String> lines, boolean ended) {
 
-    for (var line : lines) {
-      segment.append(line).append('\n');
+    // The timing line is a block's first line, or its second after a cue identifier.
+    Optional<Cue> cue() {
+      var timing =
+          lines.stream()
+              .filter(line -> line.contains(TIMING_ARROW))
+              .findFirst()
+              .map(TIMING_LINE::matcher)
+              .filter(Matcher::lookingAt);
+      if (timing.isEmpty()) {
+        return Optional.empty();
+      }
+
+      var start = parseTimestamp(timing.get().group(1));
+      var end = parseTimestamp(timing.get().group(2));
+      if (start.isEmpty() || end.isEmpty()) {
+        return Optional.empty();
+      }
+
+      return Optional.of(new Cue(start.get(), end.get()));
+    }
+
+    boolean isHeaderBlock() {
+      return HEADER_BLOCK_START.matcher(lines.getFirst()).matches();
     }
   }
 
