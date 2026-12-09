@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import lombok.NonNull;
 
 /**
  * The frames that a session's audio encoder writes: frames of {@code frameSamples} at {@code
@@ -40,8 +39,7 @@ record EncodedAudioFrames(long frameSamples, long primingSamples, int sampleRate
    * audio stream, or at a FLAC or ALAC encode's written rate. Empty for an encoder whose framing is
    * not known.
    */
-  static Optional<EncodedAudioFrames> of(
-      @NonNull AudioDecision audio, @NonNull OptionalInt sourceSampleRate) {
+  static Optional<EncodedAudioFrames> of(AudioDecision audio, OptionalInt sourceSampleRate) {
     var written = audio.writtenSamples();
     if (written.isPresent()) {
       return Optional.of(losslessFrames(audio.codec(), written.get()));

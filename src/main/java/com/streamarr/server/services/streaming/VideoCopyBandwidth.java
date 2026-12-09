@@ -140,34 +140,11 @@ final class VideoCopyBandwidth {
   }
 
   /**
-   * Whether a measured segment of the copy, with the session's audio for its interval, exceeds the
-   * segment cap (ADR 0037); unmeasured copied audio counts nothing. False without a video
+   * Whether a measured segment of the copy, with every counted rendition for its interval, exceeds
+   * the segment cap (ADR 0037, 0043); unmeasured copied audio counts nothing. False without a video
    * measurement over the keyframe positions, where the estimate or the worker's own check applies.
    */
   static boolean exceedsSegmentCap(
-      @NonNull MediaProbe source,
-      @NonNull AudioDecision audio,
-      @NonNull CopyMediaPlaylist playlist) {
-    var positions = keyframePositions(source);
-    var video = measuredVideo(source);
-    if (positions.isEmpty()
-        || video.isEmpty()
-        || !playlist.isKnown()
-        || !followsKeyframes(video.get(), positions.get())) {
-      return false;
-    }
-
-    return SegmentCap.isExceededBy(
-        CopySegmentSizes.video(video.get(), playlist),
-        audioSegmentSizes(source, audio, positions.get(), playlist));
-  }
-
-  /**
-   * Whether a measured segment of the copy exceeds the segment cap with every counted rendition's
-   * segments in it (ADR 0037, 0043): the video plus the renditions' segment sizes added per
-   * segment.
-   */
-  static boolean exceedsSegmentCapOfRenditions(
       @NonNull MediaProbe source,
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {
@@ -221,28 +198,11 @@ final class VideoCopyBandwidth {
   }
 
   /**
-   * Whether, without a video measurement, a segment's estimate exceeds the cap (ADR 0037): twice
-   * the copy's unmeasured cost over its EXTINF duration, for above-average segments, framing and
-   * heap, file size standing in for a missing container bitrate.
+   * Whether, without a video measurement, a segment's estimate exceeds the cap (ADR 0037): the copy
+   * with its default rendition, the first, plus each other rendition's count (ADR 0043), file size
+   * standing in for a missing container bitrate.
    */
   static boolean estimateExceedsSegmentCap(
-      @NonNull MediaProbe source,
-      @NonNull AudioDecision audio,
-      @NonNull CopyMediaPlaylist playlist) {
-    if (measuredVideo(source).isPresent()) {
-      return false;
-    }
-
-    return estimateExceedsSegmentCapAt(
-        unmeasuredCost(source, audio, containerOrFileBitrate(source, playlist)), playlist);
-  }
-
-  /**
-   * Whether, without a video measurement, a segment's estimate exceeds the cap with the counted
-   * renditions in it (ADR 0037, 0043): the default rendition's single-track estimate, the first in
-   * the list, plus each other rendition's count.
-   */
-  static boolean estimateExceedsSegmentCapOfRenditions(
       @NonNull MediaProbe source,
       @NonNull List<CountedAudioRendition> renditions,
       @NonNull CopyMediaPlaylist playlist) {
@@ -274,8 +234,8 @@ final class VideoCopyBandwidth {
     return rendition.count();
   }
 
-  // Twice the copy's unmeasured cost per second, as each segment's estimate over its EXTINF
-  // duration, checked against the cap (ADR 0037).
+  // Twice the copy's unmeasured cost over each segment's EXTINF duration, for above-average
+  // segments, framing and heap, checked against the cap (ADR 0037).
   private static boolean estimateExceedsSegmentCapAt(long cost, CopyMediaPlaylist playlist) {
     var bytesPerSecond =
         BigDecimal.valueOf(cost)

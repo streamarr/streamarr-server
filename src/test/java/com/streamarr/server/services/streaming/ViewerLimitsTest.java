@@ -362,11 +362,15 @@ class ViewerLimitsTest {
 
   @Test
   @DisplayName(
-      "Should refuse to check a copy when the source, the audio steps or the playlist is missing")
-  void shouldRefuseToCheckACopyWhenTheSourceTheAudioStepsOrThePlaylistIsMissing() {
+      "Should refuse to check a copy when the source, the audio steps or the copy's cost is missing")
+  void shouldRefuseToCheckACopyWhenTheSourceTheAudioStepsOrTheCopysCostIsMissing() {
     var limits = ViewerLimits.none();
     var source = defaultProbeBuilder().build();
-    var playlist = CopyMediaPlaylist.UNKNOWN;
+    var copyCost =
+        VideoCopyBandwidth.copyCost(
+            source,
+            CopyMediaPlaylist.UNKNOWN,
+            step -> List.of(new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)));
 
     assertThatNullPointerException()
         .isThrownBy(() -> limits.allowsCopyPictureOf(null))
@@ -375,41 +379,11 @@ class ViewerLimitsTest {
         .isThrownBy(() -> limits.allowsCopyRangeOf(null))
         .withMessageContaining("source");
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                limits.audioStepBesideCopyOf(
-                    COPIED_AAC_ONLY,
-                    VideoCopyBandwidth.copyCost(
-                        null,
-                        playlist,
-                        step ->
-                            List.of(
-                                new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)))))
-        .withMessageContaining("source");
-    assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                limits.audioStepBesideCopyOf(
-                    null,
-                    VideoCopyBandwidth.copyCost(
-                        source,
-                        playlist,
-                        step ->
-                            List.of(
-                                new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)))))
+        .isThrownBy(() -> limits.audioStepBesideCopyOf(null, copyCost))
         .withMessageContaining("steps");
     assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                limits.audioStepBesideCopyOf(
-                    COPIED_AAC_ONLY,
-                    VideoCopyBandwidth.copyCost(
-                        source,
-                        null,
-                        step ->
-                            List.of(
-                                new CountedAudioRendition(source, step, TARGET_SEGMENT_DURATION)))))
-        .withMessageContaining("playlist");
+        .isThrownBy(() -> limits.audioStepBesideCopyOf(COPIED_AAC_ONLY, null))
+        .withMessageContaining("copyCost");
   }
 
   @Test

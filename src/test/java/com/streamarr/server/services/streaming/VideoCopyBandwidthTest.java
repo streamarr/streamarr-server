@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
@@ -44,6 +45,7 @@ class VideoCopyBandwidthTest {
       CopyMediaPlaylistFixture.evenlyListing(3, "3.000000");
   private static final long VIDEO_BYTES = 1_000_000;
   private static final long VIDEO_PACKETS = 216;
+  private static final Duration SIX_SECONDS = Duration.ofSeconds(6);
 
   // A probe that names no copied stream counts the container bitrate as video, and no audio adds
   // nothing to it.
@@ -216,7 +218,11 @@ class VideoCopyBandwidthTest {
             .sourceSnapshot(Optional.of(new SourceFileSnapshot(1L << 30, Instant.EPOCH)))
             .build();
 
-    assertThat(VideoCopyBandwidth.estimateExceedsSegmentCap(source, AudioDecision.none(), playlist))
+    assertThat(
+            VideoCopyBandwidth.estimateExceedsSegmentCap(
+                source,
+                List.of(new CountedAudioRendition(source, AudioDecision.none(), SIX_SECONDS)),
+                playlist))
         .isFalse();
   }
 
@@ -357,14 +363,66 @@ class VideoCopyBandwidthTest {
     assertThatNullPointerException()
         .isThrownBy(() -> VideoCopyBandwidth.peakBandwidth(source, audio, null))
         .withMessageContaining("playlist");
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to cost counted renditions when the source, the renditions or the playlist is"
+          + " missing")
+  void shouldRefuseToCostCountedRenditionsWhenTheSourceTheRenditionsOrThePlaylistIsMissing() {
+    var source = defaultProbeBuilder().build();
+    var renditions =
+        List.of(new CountedAudioRendition(source, AudioDecision.stereoAac(), SIX_SECONDS));
+    var playlist = CopyMediaPlaylist.UNKNOWN;
+    var calls =
+        List.<RenditionsCall>of(
+            VideoCopyBandwidth::averageBandwidthOfRenditions,
+            VideoCopyBandwidth::peakBandwidthOfRenditions,
+            VideoCopyBandwidth::exceedsSegmentCap,
+            VideoCopyBandwidth::estimateExceedsSegmentCap);
+
+    for (var call : calls) {
+      assertThatNullPointerException()
+          .isThrownBy(() -> call.cost(null, renditions, playlist))
+          .withMessageContaining("source");
+      assertThatNullPointerException()
+          .isThrownBy(() -> call.cost(source, null, playlist))
+          .withMessageContaining("renditions");
+      assertThatNullPointerException()
+          .isThrownBy(() -> call.cost(source, renditions, null))
+          .withMessageContaining("playlist");
+    }
+  }
+
+  private interface RenditionsCall {
+    Object cost(
+        MediaProbe source, List<CountedAudioRendition> renditions, CopyMediaPlaylist playlist);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to cost a copy beside its steps when the source, the playlist or the"
+          + " renditions under a step are missing")
+  void shouldRefuseToCostACopyBesideItsStepsWhenTheSourceThePlaylistOrTheRenditionsAreMissing() {
+    var source = defaultProbeBuilder().build();
+    var playlist = CopyMediaPlaylist.UNKNOWN;
+    Function<AudioDecision, List<CountedAudioRendition>> renditionsUnderStep =
+        step -> List.of(new CountedAudioRendition(source, step, SIX_SECONDS));
+
     assertThatNullPointerException()
-        .isThrownBy(() -> VideoCopyBandwidth.estimateExceedsSegmentCap(null, audio, playlist))
+        .isThrownBy(() -> VideoCopyBandwidth.copyCost(null, playlist, renditionsUnderStep))
         .withMessageContaining("source");
     assertThatNullPointerException()
-        .isThrownBy(() -> VideoCopyBandwidth.estimateExceedsSegmentCap(source, null, playlist))
-        .withMessageContaining("audio");
+        .isThrownBy(() -> VideoCopyBandwidth.copyCost(source, null, renditionsUnderStep))
+        .withMessageContaining("playlist");
     assertThatNullPointerException()
-        .isThrownBy(() -> VideoCopyBandwidth.estimateExceedsSegmentCap(source, audio, null))
+        .isThrownBy(() -> VideoCopyBandwidth.copyCost(source, playlist, null))
+        .withMessageContaining("renditionsUnderStep");
+    assertThatNullPointerException()
+        .isThrownBy(() -> VideoCopyBandwidth.copiedAudioPeak(null, playlist))
+        .withMessageContaining("source");
+    assertThatNullPointerException()
+        .isThrownBy(() -> VideoCopyBandwidth.copiedAudioPeak(source, null))
         .withMessageContaining("playlist");
   }
 
