@@ -955,6 +955,33 @@ class AudioRenditionDecisionTest {
         .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
   }
 
+  // The copied default track ends the session with its segment at 24 s (ADR 0064), so the last
+  // segment starts at 18 s, not at 24 s on the grid of the 29 s video.
+  @Test
+  @DisplayName(
+      "Should copy every track's rendition when each ends inside the last segment of a session that"
+          + " the copied default track ends")
+  void
+      shouldCopyEveryTracksRenditionWhenEachEndsInsideTheLastSegmentOfASessionThatTheCopiedDefaultTrackEnds() {
+    var videoEnd = Duration.ofSeconds(29);
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofMillis(23_500))),
+                    track("fre", "ac3", SURROUND).endTime(Optional.of(Duration.ofMillis(23_100))))
+                .videoEnd(Optional.of(videoEnd))
+                .probe(endingAt(videoEnd))
+                .scannedEnds(true)
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY));
+
+    assertThat(session.getMediaEnd()).isEqualTo(Duration.ofSeconds(24));
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+  }
+
   // A copy of the video fixed the media end at 26 s, and the encode that replaces it keeps that
   // end, whose last segment starts at 24 s: after the end of each track here.
   @Test
