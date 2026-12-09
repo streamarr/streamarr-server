@@ -28,8 +28,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -138,8 +140,9 @@ public class PlaybackSessionService implements AutoCloseable {
     // The reason that the format attempt before the pending one gives it: its failure, or a track
     // switch that its player could not make in direct play.
     @Builder.Default private Optional<DecisionReason> pendingAttemptCause = Optional.empty();
-    // The track switch whose new stream session has not stored its first media segment (ADR 0106).
-    @Builder.Default private Optional<StartingTrackSwitch> startingTrackSwitch = Optional.empty();
+    // Each track switch whose new stream session has not stored its first media segment, by that
+    // stream session: the current one, and a replacement that starts beside it (ADR 0106).
+    private final Map<UUID, StartingTrackSwitch> startingTrackSwitches = new HashMap<>();
     // The switch that returned to the earlier track, named while its stream session is current.
     @Builder.Default private Optional<ReturnedTrackSwitch> returnedTrackSwitch = Optional.empty();
   }
@@ -466,12 +469,10 @@ public class PlaybackSessionService implements AutoCloseable {
     var earlier = TrackChoice.of(playback);
     keepChosenTrack(playback, track);
     var replacement = reserveFormatAttemptAt(playback, replaced.getSessionId(), track.position());
-    playback.startingTrackSwitch =
-        Optional.of(
-            new StartingTrackSwitch(
-                replacement.next().map(ReservedFormatAttempt::streamId).orElseThrow(),
-                track,
-                earlier));
+    markStarting(
+        playback,
+        new StartingTrackSwitch(
+            replacement.next().map(ReservedFormatAttempt::streamId).orElseThrow(), track, earlier));
     return new TrackSwitch.StartsAfter(replacement, track, earlier);
   }
 
@@ -525,16 +526,27 @@ public class PlaybackSessionService implements AutoCloseable {
       return Outcome.rejected(new ReplacementFailure.StreamSessionRefused(refusal.get()));
     }
 
-    var returned = locked(playback, () -> returnedSwitchFailure(playback, replacementId));
-    if (returned.isPresent()) {
-      return Outcome.rejected(returned.get());
-    }
+    return locked(
+        playback,
+        () -> {
+          if (returnsToTheEarlierChoiceWithoutTheTrack(playback, switched)) {
+            return Outcome.rejected(new ReplacementFailure.TrackNotServed());
+          }
 
-    if (locked(playback, () -> returnsToTheEarlierChoiceWithoutTheTrack(playback, switched))) {
-      return Outcome.rejected(new ReplacementFailure.TrackNotServed());
-    }
+          return answerOf(playback, replacementId);
+        });
+  }
 
-    return currentSnapshot(playback);
+  // The answer and the snapshot that it carries come from one critical section, so a return to
+  // the earlier choice cannot fall between them (ADR 0106).
+  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerOf(
+      PlaybackSession playback, UUID replacementId) {
+    return locked(
+        playback,
+        () ->
+            returnedSwitchFailure(playback, replacementId)
+                .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
+                .orElseGet(() -> currentSnapshot(playback)));
   }
 
   // The switch returned to the earlier choice after its replacement failed to start. The earlier
@@ -569,18 +581,12 @@ public class PlaybackSessionService implements AutoCloseable {
   // playback to the earlier track at the viewer's position, spending no format attempt (ADR 0106).
   private Optional<FormatAttemptReservation> returnToTheEarlierChoice(
       PlaybackSession playback, UUID failedId) {
-    var starting =
-        playback.startingTrackSwitch.filter(
-            mark ->
-                mark.streamId().equals(failedId)
-                    && isCurrentAttempt(playback, failedId)
-                    && !endedNormally(playback));
-    if (starting.isEmpty()) {
+    var mark = playback.startingTrackSwitches.get(failedId);
+    if (mark == null || !isCurrentAttempt(playback, failedId) || endedNormally(playback)) {
       return Optional.empty();
     }
 
-    playback.startingTrackSwitch = Optional.empty();
-    var mark = starting.get();
+    playback.startingTrackSwitches.remove(failedId);
     mark.earlier().restoreTo(playback, mark.track());
     var returned = reserveFormatAttemptAt(playback, failedId, mark.track().position());
     playback.returnedTrackSwitch =
@@ -745,9 +751,19 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.replacement = Optional.of(pending);
     playback.streamIds.add(pending.streamId());
     streamOwners.put(pending.streamId(), playback);
-    playback.startingTrackSwitch =
-        Optional.of(new StartingTrackSwitch(pending.streamId(), track, TrackChoice.of(playback)));
+    markStarting(
+        playback, new StartingTrackSwitch(pending.streamId(), track, TrackChoice.of(playback)));
     return pending;
+  }
+
+  // Only the current stream session and a replacement beside it can still start, so the marks of
+  // every other stream session go.
+  private static void markStarting(PlaybackSession playback, StartingTrackSwitch starting) {
+    var live = new HashSet<UUID>();
+    live.add(playback.current.streamSessionId());
+    playback.replacement.ifPresent(pending -> live.add(pending.streamId()));
+    playback.startingTrackSwitches.keySet().retainAll(live);
+    playback.startingTrackSwitches.put(starting.streamId(), starting);
   }
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startReplacement(
@@ -835,12 +851,7 @@ public class PlaybackSessionService implements AutoCloseable {
     changed(playback);
     // The replaced stream session ends after the replacement became current, so the replacement
     // can fail and return to the earlier choice before the switch answers.
-    var returned = locked(playback, () -> returnedSwitchFailure(playback, session.getSessionId()));
-    if (returned.isPresent()) {
-      return Outcome.rejected(returned.get());
-    }
-
-    return currentSnapshot(playback);
+    return answerOf(playback, session.getSessionId());
   }
 
   // Ending the replacement shares one critical section with adopting its stream session, or with
@@ -1838,8 +1849,7 @@ public class PlaybackSessionService implements AutoCloseable {
     locked(
         playback,
         () -> {
-          playback.startingTrackSwitch =
-              playback.startingTrackSwitch.filter(mark -> !mark.streamId().equals(streamSessionId));
+          playback.startingTrackSwitches.remove(streamSessionId);
           return true;
         });
   }

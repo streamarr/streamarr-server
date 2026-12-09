@@ -448,15 +448,29 @@ class AudioReplacementTrackTest {
     var started = acceptedPlayback(playback.start(command));
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
 
-    playback.onTerminalTranscodeFailure(
-        TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(streamIdOf(switched))
-            .jobAttemptId(UUID.randomUUID())
-            .variantLabel("default")
-            .failure(TranscodeFailure.INVALID_SPECIFICATION)
-            .build());
+    failTheSpecificationOf(switched);
 
     assertThat(streamIdOf(current(started))).isNotEqualTo(streamIdOf(switched));
+    assertThatTheEarlierAudioTrackPlaysAgain(started);
+  }
+
+  // A second switch's replacement starts beside the first switch's stream session and is
+  // refused, so the first one still counts as starting.
+  @Test
+  @DisplayName(
+      "Should start the earlier audio track again when the replacement fails before its first"
+          + " media segment after a second switch's replacement was refused")
+  void shouldStartTheEarlierAudioTrackAgainWhenTheReplacementFailsAfterASecondSwitchWasRefused() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    var refusal = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    streams.rejectNextCreation(refusal);
+    var secondSwitch = playback.switchAudioTrack(switchTo(switched, ENGLISH).build());
+
+    failTheSpecificationOf(switched);
+
+    assertThat(secondSwitch)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionRefused(refusal)));
     assertThatTheEarlierAudioTrackPlaysAgain(started);
   }
 
@@ -505,13 +519,7 @@ class AudioReplacementTrackTest {
             .position(VIEWER_POSITION)
             .build());
 
-    playback.onTerminalTranscodeFailure(
-        TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(streamIdOf(switched))
-            .jobAttemptId(UUID.randomUUID())
-            .variantLabel("default")
-            .failure(TranscodeFailure.INVALID_SPECIFICATION)
-            .build());
+    failTheSpecificationOf(switched);
 
     assertThat(creations.getLast().subtitleTrackChoice()).isEqualTo(new SubtitleTrackChoice.Off());
     assertThatTheEarlierAudioTrackPlaysAgain(started);
@@ -645,6 +653,16 @@ class AudioReplacementTrackTest {
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
     playback.onMediaSegmentStored(
         new MediaSegmentStoredEvent(streamIdOf(snapshot), "segment0.m4s"));
+  }
+
+  private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
+    playback.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(streamIdOf(snapshot))
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
   }
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
