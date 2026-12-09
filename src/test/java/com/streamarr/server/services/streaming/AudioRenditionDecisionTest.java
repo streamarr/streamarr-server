@@ -323,8 +323,6 @@ class AudioRenditionDecisionTest {
     assertThat(encodedLayouts(planned)).isEqualTo(Map.of(2, "5.1"));
   }
 
-  // ADR 0105: a 7.0 track pads to Opus 7.1 under an entry of 8 channels, and otherwise encodes in
-  // the encoder's 5.0.
   @ParameterizedTest(name = "Opus entry of {0} channels: {1}")
   @CsvSource({"8, 7.1, 8", "6, 5.0, 5"})
   @DisplayName(

@@ -83,31 +83,32 @@ class HlsAlacEncodeTest {
     assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(alacLayout);
   }
 
-  // ADR 0105's rules for a channel maximum: a 3- or 4-channel track whose padded layout the entry
-  // refuses encodes in stereo, and a larger track in 5.0 or 5.1.
-  @ParameterizedTest(name = "{0} under an ALAC maximum of {1}")
-  @CsvSource({
-    "quad, 4, 4, stereo",
-    "2.1, 3, 5, stereo",
-    "4.1, 5, 6, 5.0",
-    "7.1(wide), 8, 6, 5.1",
-    "6.1(back), 7, 6, 5.1",
-    "5.1, 6, 5, 5.0",
-    "5.1, 6, 2, stereo"
-  })
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("alacTracksUnderTheirEntrysMaximum")
   @DisplayName(
       "Should write ADR 0105's layout under the ALAC entry's channel maximum when the entry refuses"
           + " the track's ALAC layout")
   void shouldWriteAdr0105sLayoutUnderTheAlacEntrysChannelMaximumWhenTheEntryRefusesTheTracksLayout(
-      String trackLayout, int trackChannels, int alacMaximum, String alacLayout) {
-    var track = new AudioTrackChannels(trackChannels, Optional.of(trackLayout));
-
-    var encode = HlsAudioEncodes.alacEncode(alacUpTo(alacMaximum), track, pcm24Bit());
+      AlacCap cap) {
+    var encode = HlsAudioEncodes.alacEncode(alacUpTo(cap.maximum()), cap.track(), pcm24Bit());
 
     assertThat(encode)
         .flatMap(AudioDecision::channelLayout)
         .map(ChannelLayout::getFfmpegName)
-        .contains(alacLayout);
+        .contains(cap.layout());
+  }
+
+  // ADR 0105's rules for a channel maximum: a 3- or 4-channel track whose padded layout the entry
+  // refuses encodes in stereo, and a larger track in 5.0 or 5.1.
+  static Stream<AlacCap> alacTracksUnderTheirEntrysMaximum() {
+    return Stream.of(
+        AlacCap.builder().track(track("quad", 4)).maximum(4).layout("stereo").build(),
+        AlacCap.builder().track(track("2.1", 3)).maximum(5).layout("stereo").build(),
+        AlacCap.builder().track(track("4.1", 5)).maximum(6).layout("5.0").build(),
+        AlacCap.builder().track(track("7.1(wide)", 8)).maximum(6).layout("5.1").build(),
+        AlacCap.builder().track(track("6.1(back)", 7)).maximum(6).layout("5.1").build(),
+        AlacCap.builder().track(track("5.1", 6)).maximum(5).layout("5.0").build(),
+        AlacCap.builder().track(track("5.1", 6)).maximum(2).layout("stereo").build());
   }
 
   @ParameterizedTest(name = "{0}")
@@ -207,7 +208,6 @@ class HlsAlacEncodeTest {
         .build();
   }
 
-  // 24-bit PCM at 48 kHz.
   private static StreamInfo pcm24Bit() {
     return ProbeFixture.audioStreamBuilder("pcm_s24le")
         .sampleRate(OptionalInt.of(48_000))
@@ -217,6 +217,10 @@ class HlsAlacEncodeTest {
 
   private static StreamInfo ac3At(int sampleRate) {
     return ProbeFixture.audioStreamBuilder("ac3").sampleRate(OptionalInt.of(sampleRate)).build();
+  }
+
+  private static AudioTrackChannels track(String layout, int channels) {
+    return new AudioTrackChannels(channels, Optional.of(layout));
   }
 
   private static AudioTrackChannels stereoTrack() {
@@ -246,6 +250,17 @@ class HlsAlacEncodeTest {
     @Override
     public String toString() {
       return scenario;
+    }
+  }
+
+  @Builder
+  record AlacCap(@NonNull AudioTrackChannels track, int maximum, @NonNull String layout) {
+
+    @Override
+    public String toString() {
+      return track.layout().orElse(track.count() + " channels")
+          + " under an ALAC maximum of "
+          + maximum;
     }
   }
 }
