@@ -3,9 +3,11 @@ package com.streamarr.server.services.subtitle;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.SNAPSHOT;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probeFailed;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWithVideo;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
@@ -18,6 +20,7 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler;
 import com.streamarr.server.fakes.FakeSubtitleExtractionScheduler.Scheduled;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.fixtures.SubtitleProbeFixture;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -94,6 +97,33 @@ class SubtitleExtractionRequesterTest {
 
     requester.requestIfNeeded(mediaFileId, FILEPATH_URI, SubtitleExtractionPriority.PROBED);
 
+    assertThat(scheduler.scheduledFor(mediaFileId))
+        .contains(new Scheduled(requestOfTheStoredSnapshot(), SubtitleExtractionPriority.PROBED));
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule the extraction once more when a new probe of the snapshot finds caption"
+          + " data that the stored extraction did not read")
+  void
+      shouldScheduleTheExtractionOnceMoreWhenANewProbeFindsCaptionDataThatTheStoredOneDidNotRead() {
+    storeOutcomeWithASubRipStream();
+    storeExtractionWithDigest(inputs.inputsOf(mediaFileId, FILEPATH_URI).orElseThrow().digest());
+    outcomes.publish(
+        probedWithVideo(
+                mediaFileId,
+                SubtitleProbeFixture.VIDEO.toBuilder().captionData(Presence.PRESENT).build(),
+                subtitleStream(2, "subrip", "eng"))
+            .build());
+
+    var neededForTheCaptions =
+        requester.requestIfNeeded(mediaFileId, FILEPATH_URI, SubtitleExtractionPriority.PROBED);
+    storeExtractionWithDigest(inputs.inputsOf(mediaFileId, FILEPATH_URI).orElseThrow().digest());
+    var neededOnceTheyAreExtracted =
+        requester.requestIfNeeded(mediaFileId, FILEPATH_URI, SubtitleExtractionPriority.PROBED);
+
+    assertThat(neededForTheCaptions).isTrue();
+    assertThat(neededOnceTheyAreExtracted).isFalse();
     assertThat(scheduler.scheduledFor(mediaFileId))
         .contains(new Scheduled(requestOfTheStoredSnapshot(), SubtitleExtractionPriority.PROBED));
   }
