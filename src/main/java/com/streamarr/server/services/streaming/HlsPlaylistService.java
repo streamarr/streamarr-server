@@ -172,8 +172,9 @@ public class HlsPlaylistService {
     return renditions.stream().mapToLong(rendition -> peakOf(rendition, playlist)).max();
   }
 
-  // Outside a measured copy a rendition peaks at a lossless encode's largest frames, at a copied
-  // track's measured peak, or else at its count with headroom (#503).
+  // Outside a measured copy a rendition peaks at a lossless encode's largest frames, or else at its
+  // count with headroom, which keeps a variant's peak above its average; a copied track's measured
+  // peak raises that floor (#503).
   private static long peakOf(CountedAudioRendition rendition, CopyMediaPlaylist playlist) {
     var lossless = rendition.lossless();
     if (lossless.isPresent()) {
@@ -185,7 +186,8 @@ public class HlsPlaylistService {
       return withHeadroom;
     }
 
-    return VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(withHeadroom);
+    return Math.max(
+        VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(0L), withHeadroom);
   }
 
   // A copied track peaks at no less than its share of the copy's average with headroom, because
