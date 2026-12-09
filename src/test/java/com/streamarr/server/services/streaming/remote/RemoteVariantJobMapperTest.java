@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -724,6 +725,41 @@ class RemoteVariantJobMapperTest {
             .build();
 
     assertThat(mapper.map(request).getExecution().hasVideoEnd()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should send each audio stream's scanned end with its stream index when a copy names its"
+          + " audio streams")
+  void shouldSendEachAudioStreamsScannedEndWithItsStreamIndexWhenACopyNamesItsAudioStreams() {
+    var request =
+        copyAttempt()
+            .audioStreamEnds(
+                List.of(
+                    new SourceStreamEnd(0, Duration.ofSeconds(12).plusNanos(123_456_789)),
+                    new SourceStreamEnd(4, Duration.ofSeconds(7_200))))
+            .build();
+
+    var execution = mapper.map(request).getExecution();
+
+    assertThat(execution.getAudioStreamEndsCount()).isEqualTo(2);
+    var first = execution.getAudioStreamEnds(0);
+    assertThat(first.hasStreamIndex()).as("stream index 0 is present").isTrue();
+    assertThat(first.getStreamIndex()).isZero();
+    assertThat(first.getEndTime().getSeconds()).isEqualTo(12);
+    assertThat(first.getEndTime().getNanos()).isEqualTo(123_456_789);
+    var second = execution.getAudioStreamEnds(1);
+    assertThat(second.getStreamIndex()).isEqualTo(4);
+    assertThat(second.getEndTime().getSeconds()).isEqualTo(7_200);
+    assertThat(second.getEndTime().getNanos()).isZero();
+  }
+
+  @Test
+  @DisplayName("Should send no audio stream end when an attempt carries no scanned audio end")
+  void shouldSendNoAudioStreamEndWhenAnAttemptCarriesNoScannedAudioEnd() {
+    var request = encodeAttempt("h264").build();
+
+    assertThat(mapper.map(request).getExecution().getAudioStreamEndsList()).isEmpty();
   }
 
   @Test
