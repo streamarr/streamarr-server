@@ -186,7 +186,7 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
             .index(4)
             .codecType("subtitle")
             .codec(Optional.of("subrip"))
-            .isForced(true)
+            .forcedDisposition(true)
             .build();
     var streams = List.of(video, audio, otherVideo, otherAudio, subtitle);
     entityManager.persist(outcomeBuilder(file.getId()).container(container).build());

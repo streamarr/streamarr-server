@@ -451,7 +451,7 @@ class ImageSubtitleTrackSwitchTest {
     var vobSub =
         start(
             fileWith(
-                    subtitleTrack("dvd_subtitle").isForced(true),
+                    subtitleTrack("dvd_subtitle").forcedDisposition(true),
                     subtitleTrack("hdmv_pgs_subtitle"))
                 .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
     assertThat(readySession(vobSub).getTranscodeDecision().burnedInSubtitle())
@@ -473,7 +473,7 @@ class ImageSubtitleTrackSwitchTest {
   void shouldKeepTheCopyWhenTheViewerTurnsSubtitlesOffAndTheSubtitleLayerDrawsTheForcedPgsTrack() {
     var copy =
         start(
-            fileWith(subtitleTrack("hdmv_pgs_subtitle").isForced(true))
+            fileWith(subtitleTrack("hdmv_pgs_subtitle").forcedDisposition(true))
                 .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
     var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
 

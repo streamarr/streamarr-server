@@ -334,7 +334,7 @@ class TranscodeDecisionDirectPlayTest {
             .codecType("subtitle")
             .codec(Optional.of("hdmv_pgs_subtitle"))
             .language(Optional.of(subtitleLanguage))
-            .isForced(true)
+            .forcedDisposition(true)
             .build();
     var source = h264Source().streams(List.of(aac("eng"), aac("fra"), forced)).build();
     var request =
@@ -366,7 +366,7 @@ class TranscodeDecisionDirectPlayTest {
             .codecType("subtitle")
             .codec(Optional.of(codec))
             .language(Optional.of("fra"))
-            .isForced(true)
+            .forcedDisposition(true)
             .build();
     var source = h264Source().streams(List.of(aac("eng"), aac("fra"), forced)).build();
     var declaration =
@@ -404,7 +404,7 @@ class TranscodeDecisionDirectPlayTest {
             .codecType("subtitle")
             .codec(Optional.of("dvd_subtitle"))
             .language(Optional.of("fra"))
-            .isForced(true)
+            .forcedDisposition(true)
             .build();
     var named = subtitleTrack("hdmv_pgs_subtitle");
     var source = h264Source().streams(List.of(aac("eng"), aac("fra"), forced, named)).build();

@@ -26,7 +26,7 @@ public record StreamInfo(
     @NonNull OptionalInt height,
     @NonNull OptionalDouble framerate,
     boolean isDefault,
-    boolean isForced,
+    boolean forcedDisposition,
     @NonNull Optional<VideoDynamicRange> dynamicRange,
     @NonNull OptionalInt bitDepth,
     @NonNull Optional<ChromaSubsampling> chromaSubsampling,
@@ -50,6 +50,10 @@ public record StreamInfo(
 
   private static final Set<String> TEXT_SUBTITLE_CODECS =
       Set.of("subrip", "ass", "ssa", "webvtt", "mov_text");
+
+  public boolean isForced() {
+    return forcedDisposition;
+  }
 
   /** Whether the stream is a subtitle track in SubRip, ASS, SSA, WebVTT or MP4 timed text. */
   public boolean isTextSubtitle() {

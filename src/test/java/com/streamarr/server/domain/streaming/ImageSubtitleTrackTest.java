@@ -74,7 +74,7 @@ class ImageSubtitleTrackTest {
             subtitle("hdmv_pgs_subtitle").language(Optional.of("eng")).index(2).build(),
             subtitle("hdmv_pgs_subtitle")
                 .language(Optional.of("eng"))
-                .isForced(true)
+                .forcedDisposition(true)
                 .index(3)
                 .build(),
             subtitle("hdmv_pgs_subtitle").language(Optional.of("eng")).index(4).build(),

@@ -382,7 +382,7 @@ class StartingSubtitleTrackTest {
   }
 
   private static StreamInfo.StreamInfoBuilder forcedEnglish(String codec) {
-    return subtitleTrack(codec).isForced(true);
+    return subtitleTrack(codec).forcedDisposition(true);
   }
 
   private static SubtitleRendition.SubtitleRenditionBuilder textTrack(

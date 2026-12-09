@@ -950,7 +950,7 @@ class RemoteFfprobeServiceIT {
     assertThat(probe.audioStreams()).extracting(StreamInfo::index).containsExactly(1, 3);
     assertThat(probe.subtitleStreams()).extracting(StreamInfo::index).containsExactly(4);
     assertThat(probe.subtitleStreams().getFirst().language()).contains("eng");
-    assertThat(probe.subtitleStreams().getFirst().isForced()).isTrue();
+    assertThat(probe.subtitleStreams().getFirst().forcedDisposition()).isTrue();
   }
 
   @ParameterizedTest
@@ -980,7 +980,7 @@ class RemoteFfprobeServiceIT {
     assertThat(probe.subtitleStreams()).isEmpty();
     assertThat(probe.streams().getFirst().language()).isEmpty();
     assertThat(probe.streams().getFirst().isDefault()).isFalse();
-    assertThat(probe.streams().getFirst().isForced()).isFalse();
+    assertThat(probe.streams().getFirst().forcedDisposition()).isFalse();
   }
 
   @ParameterizedTest

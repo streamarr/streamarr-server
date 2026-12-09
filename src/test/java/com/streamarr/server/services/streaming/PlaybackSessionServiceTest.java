@@ -3165,7 +3165,7 @@ class PlaybackSessionServiceTest {
             .codecType("subtitle")
             .codec(Optional.of("hdmv_pgs_subtitle"))
             .language(Optional.of("fra"))
-            .isForced(true)
+            .forcedDisposition(true)
             .build();
     return probeWithTwoAudioTracks().toBuilder()
         .streams(
