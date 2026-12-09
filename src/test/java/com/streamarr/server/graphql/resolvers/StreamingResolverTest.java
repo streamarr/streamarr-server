@@ -1432,6 +1432,28 @@ class StreamingResolverTest {
         .containsExactly("positionSeconds");
   }
 
+  // The switch's input names the position, so the error points at that field.
+  @Test
+  @DisplayName(
+      "Should return a typed input error when the replacement audio track ends at the viewer's"
+          + " position")
+  void shouldReturnATypedInputErrorWhenTheReplacementAudioTrackEndsAtTheViewersPosition() {
+    STUB_SERVICE.setNextResult(sessionWithTwoReplacementAudioTracks());
+    var created = startPlaybackReadingChoices(VideoQuality.AUTO);
+
+    var switched =
+        switchAudioTrack(
+            created.read(CREATED_PLAYBACK + ".id", String.class),
+            created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
+            "audioTrackPosition: 1, positionSeconds: 130.5");
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("AudioTrackEndedError");
+    assertThat(switched.<List<String>>read(AUDIO_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("positionSeconds");
+  }
+
   @Test
   @DisplayName("Should return a typed input error when the file has no audio track at the position")
   void shouldReturnATypedInputErrorWhenTheFileHasNoAudioTrackAtThePosition() {

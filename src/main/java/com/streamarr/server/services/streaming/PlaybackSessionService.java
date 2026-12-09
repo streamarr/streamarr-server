@@ -276,9 +276,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Moves a direct-play session to HLS for the viewer's audio track (ADR 0045) from the viewer's
-   * position, spending no format attempt (ADR 0043). Direct play stops only once HLS has started,
-   * so a switch that fails leaves it playing and the outcome says why.
+   * Replaces the current stream session with one that plays the chosen audio track from the
+   * viewer's position, spending no format attempt (ADR 0043): from direct play (ADR 0045), or from
+   * an HLS stream session to one of its replacement audio tracks.
    */
   public Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection> switchAudioTrack(
       @NonNull SwitchPlaybackAudioTrackCommand command) {
@@ -397,15 +397,19 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /** The tracks that later format attempts play, as a switch found them. */
   private record TrackChoice(
-      OptionalInt audioTrackPosition, SubtitleTrackChoice subtitleTrackChoice) {
+      OptionalInt audioTrackPosition,
+      SubtitleTrackChoice subtitleTrackChoice,
+      Optional<Duration> fixedMediaEnd) {
 
     static TrackChoice of(PlaybackSession playback) {
-      return new TrackChoice(playback.audioTrackPosition, playback.subtitleTrackChoice);
+      return new TrackChoice(
+          playback.audioTrackPosition, playback.subtitleTrackChoice, playback.fixedMediaEnd);
     }
 
     void restoreTo(PlaybackSession playback) {
       playback.audioTrackPosition = audioTrackPosition;
       playback.subtitleTrackChoice = subtitleTrackChoice;
+      playback.fixedMediaEnd = fixedMediaEnd;
     }
   }
 
@@ -577,22 +581,48 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackSwitch(
       PlaybackSession playback, SwitchPlaybackAudioTrackCommand command) {
-    var directPlay = currentDirectPlay(playback, command.streamSessionId());
-    if (directPlay.isEmpty() || playback.replacement.isPresent()) {
+    if (playback.replacement.isPresent()
+        || !isCurrentAttempt(playback, command.streamSessionId())
+        || !(playback.current instanceof PlaybackFormatAttempt.Ready(var session))) {
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
-    var session = directPlay.get();
     var trackPosition = command.audioTrackPosition();
     if (trackPosition < 0 || trackPosition >= session.getMediaProbe().audioStreams().size()) {
       return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackNotInFile());
     }
 
-    if (session.getDirectPlayAudioTrackPosition().equals(OptionalInt.of(trackPosition))) {
+    var track = new ChosenTrack.Audio(trackPosition, command.position());
+    return switch (session.getDelivery()) {
+      case DIRECT_PLAY -> reserveDirectPlayAudioSwitch(playback, session, track);
+      case HLS -> reserveReplacementAudioSwitch(playback, session, track);
+    };
+  }
+
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveDirectPlayAudioSwitch(
+      PlaybackSession playback, StreamSession session, ChosenTrack.Audio track) {
+    if (session.getDirectPlayAudioTrackPosition().equals(OptionalInt.of(track.trackPosition()))) {
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
-    var track = new ChosenTrack.Audio(trackPosition, command.position());
+    return Outcome.accepted(reserveTrackSwitch(playback, session, track));
+  }
+
+  // A replacement audio track that ends at or before the viewer's position cannot start there.
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveReplacementAudioSwitch(
+      PlaybackSession playback, StreamSession session, ChosenTrack.Audio track) {
+    var replacement =
+        session.getReplacementAudioTracks().stream()
+            .filter(candidate -> candidate.position() == track.trackPosition())
+            .findFirst();
+    if (replacement.isEmpty()) {
+      return Outcome.accepted(new TrackSwitch.Unchanged());
+    }
+
+    if (track.position().compareTo(replacement.get().mediaEnd()) >= 0) {
+      return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded());
+    }
+
     return Outcome.accepted(reserveTrackSwitch(playback, session, track));
   }
 
@@ -659,7 +689,8 @@ public class PlaybackSessionService implements AutoCloseable {
       case ChosenTrack.Audio(var trackPosition, var position) ->
           command
               .audioTrackPosition(OptionalInt.of(trackPosition))
-              .startPosition(Optional.of(position));
+              .startPosition(Optional.of(position))
+              .fixedMediaEnd(Optional.empty());
       case ChosenTrack.Subtitle(var trackPosition, var position) ->
           command
               .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(trackPosition))
@@ -776,6 +807,7 @@ public class PlaybackSessionService implements AutoCloseable {
     switch (track) {
       case ChosenTrack.Audio(var trackPosition, var position) -> {
         playback.audioTrackPosition = OptionalInt.of(trackPosition);
+        playback.fixedMediaEnd = Optional.empty();
         startLaterFormatAttemptsAt(playback, position);
       }
       case ChosenTrack.Subtitle(var trackPosition, var position) -> {
@@ -791,12 +823,13 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.readyAttempts.clear();
   }
 
-  // Why the replaced stream session could not play the track itself. An HLS stream session that
-  // started before the extraction was stored gives no reason of its own.
+  // Why the replaced stream session could not play the track itself. Only a direct-play session
+  // names a reason; an HLS stream session gives none of its own.
   private static Optional<DecisionReason> causeOf(PlaybackSession playback, ChosenTrack track) {
     return switch (track) {
       case ChosenTrack.Audio _ ->
-          Optional.of(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE);
+          Optional.of(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE)
+              .filter(_ -> playsTheSourceDirectly(playback));
       case ChosenTrack.Subtitle _ ->
           Optional.of(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN)
               .filter(_ -> playsTheSourceDirectly(playback));
@@ -809,17 +842,15 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // Original that reaches an encode plays it in Auto (ADR 0052). Auto and a quality tier play an
-  // encode as they are, so a subtitle switch keeps them.
+  // encode as they are, so a track switch keeps them.
   private static PlayingChoice choiceWhenEncodingFor(PlaybackSession playback, ChosenTrack track) {
+    if (playback.choice.playbackChoice() != VideoQuality.ORIGINAL) {
+      return playback.choice;
+    }
+
     return switch (track) {
       case ChosenTrack.Audio _ -> AUTO_AFTER_AN_AUDIO_TRACK_SWITCH;
-      case ChosenTrack.Subtitle _ -> {
-        if (playback.choice.playbackChoice() != VideoQuality.ORIGINAL) {
-          yield playback.choice;
-        }
-
-        yield AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH;
-      }
+      case ChosenTrack.Subtitle _ -> AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH;
     };
   }
 
@@ -933,19 +964,6 @@ public class PlaybackSessionService implements AutoCloseable {
     return snapshot(playback)
         .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::accepted)
         .orElseGet(() -> Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed()));
-  }
-
-  private Optional<StreamSession> currentDirectPlay(PlaybackSession playback, UUID streamId) {
-    if (!isCurrentAttempt(playback, streamId)) {
-      return Optional.empty();
-    }
-
-    if (playback.current instanceof PlaybackFormatAttempt.Ready(var session)
-        && session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
-      return Optional.of(session);
-    }
-
-    return Optional.empty();
   }
 
   public void close(@NonNull PlaybackSessionRequest request) {

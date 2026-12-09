@@ -299,6 +299,10 @@ public class StreamingResolver {
           new PlaybackSessionError.AudioTrackNotInFileError(
               "This video has no audio track there. Choose another audio track.",
               InputPath.of("audioTrackPosition"));
+      case AudioTrackSwitchRejection.AudioTrackEnded() ->
+          new PlaybackSessionError.AudioTrackEndedError(
+              "This audio track ends before this point. Choose another audio track.",
+              InputPath.of("positionSeconds"));
       case AudioTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(
               "The audio track can't change now. Keep the current audio track, or try again later.");

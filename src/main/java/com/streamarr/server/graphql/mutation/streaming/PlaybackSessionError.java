@@ -23,6 +23,9 @@ public sealed interface PlaybackSessionError extends MutationError {
   record AudioTrackNotInFileError(String message, List<String> inputPath)
       implements PlaybackSessionError, InputMutationError {}
 
+  record AudioTrackEndedError(String message, List<String> inputPath)
+      implements PlaybackSessionError, InputMutationError {}
+
   record SubtitleTrackNotExtractedError(String message, List<String> inputPath)
       implements PlaybackSessionError, InputMutationError {}
 }

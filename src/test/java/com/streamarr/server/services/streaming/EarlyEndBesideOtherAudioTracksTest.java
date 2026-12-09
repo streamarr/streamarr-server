@@ -346,9 +346,9 @@ class EarlyEndBesideOtherAudioTracksTest {
     assertThat(request.advertisedEnd()).contains(EARLY_END);
   }
 
-  // A switch moves only a direct-play stream session to a new stream session; an HLS stream session
-  // keeps the one audio track that it started with (switchPlaybackAudioTrack). So a running copy
-  // keeps its track and its end, and its player receives nothing of the other track's last 7 s.
+  // An HLS stream session that multiplexes its audio lists no replacement audio track, so a switch
+  // keeps it (switchPlaybackAudioTrack). A running copy keeps its track and its end, and its player
+  // receives nothing of the other track's last 7 s.
   @Test
   @DisplayName(
       "Should keep a running HLS copy and its end when the viewer asks to switch to a track that"
