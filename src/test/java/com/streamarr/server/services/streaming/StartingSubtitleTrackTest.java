@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
@@ -63,7 +64,9 @@ class StartingSubtitleTrackTest {
 
   private StreamSessionSubtitles stored = StreamSessionSubtitles.none();
   private LanguagePreference preference = noLanguagePreferenceBuilder().build();
-  private final AudioSessionRig rig = new AudioSessionRig((_, _) -> preference, (_, _) -> stored);
+  private Runnable whileTheNextStreamSessionStarts = () -> {};
+  private final AudioSessionRig rig =
+      new AudioSessionRig(this::preferenceReadAsAStreamSessionStarts, (_, _) -> stored);
   private final AuthenticatedIdentity viewer =
       identityFor(defaultPlaybackAuthorityBuilder().build());
   private final PlaybackSessionService playback =
@@ -205,6 +208,24 @@ class StartingSubtitleTrackTest {
     assertThat(rig.streamingService().getAllSessions()).isEmpty();
   }
 
+  // The close ends the playback session's stream sessions before the first one exists.
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"its media file closes", "the server shuts down"})
+  @DisplayName(
+      "Should leave no stream session when the start is refused after the playback session closes"
+          + " while its first stream session starts")
+  void shouldLeaveNoStreamSessionWhenTheStartIsRefusedAfterThePlaybackSessionCloses(
+      String closing) {
+    var file = fileWith(subtitleTrack("hdmv_pgs_subtitle"));
+    var mediaFileId = rig.storeFile(file.build());
+    whileTheNextStreamSessionStarts = () -> close(closing, mediaFileId);
+
+    var outcome = startOn(file, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(SUBTITLE_TRACK_NOT_EXTRACTED);
+    assertThat(rig.streamingService().getAllSessions()).isEmpty();
+  }
+
   @Test
   @DisplayName(
       "Should refuse the start and leave no stream session when no stored extraction holds the"
@@ -284,6 +305,21 @@ class StartingSubtitleTrackTest {
     stored =
         StreamSessionSubtitles.of(
             UUID.randomUUID(), List.of(ENGLISH_AT_POSITION_0, FRENCH_AT_POSITION_1));
+  }
+
+  private LanguagePreference preferenceReadAsAStreamSessionStarts(UUID profileId, MediaFile file) {
+    var interleaved = whileTheNextStreamSessionStarts;
+    whileTheNextStreamSessionStarts = () -> {};
+    interleaved.run();
+    return preference;
+  }
+
+  private void close(String closing, UUID mediaFileId) {
+    switch (closing) {
+      case "its media file closes" -> playback.closeMediaFiles(Set.of(mediaFileId));
+      case "the server shuts down" -> playback.closeAll();
+      default -> throw new AssertionError(closing);
+    }
   }
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {

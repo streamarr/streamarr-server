@@ -226,6 +226,7 @@ public class PlaybackSessionService implements AutoCloseable {
                   .build());
       return switch (outcome) {
         case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
+          streamingService.destroySession(session.getSessionId());
           discard(playback);
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
