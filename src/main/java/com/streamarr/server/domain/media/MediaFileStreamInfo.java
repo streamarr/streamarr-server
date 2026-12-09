@@ -176,6 +176,9 @@ public class MediaFileStreamInfo {
   private Integer maximumFrameRateDenominator;
 
   @Enumerated(EnumType.STRING)
+  private Presence captionData;
+
+  @Enumerated(EnumType.STRING)
   private DolbyVisionEnhancementLayer rpuEnhancementLayer;
 
   private Integer rpuMaxContentLightLevel;
@@ -238,6 +241,7 @@ public class MediaFileStreamInfo {
         .maximumFrameRate(
             Optional.ofNullable(maximumFrameRateNumerator)
                 .map(numerator -> new Fraction(numerator, maximumFrameRateDenominator)))
+        .captionData(captionData)
         .build();
   }
 
@@ -419,6 +423,7 @@ public class MediaFileStreamInfo {
       sampleEntry = info.sampleEntry().orElse(null);
       maximumFrameRateNumerator = info.maximumFrameRate().map(Fraction::numerator).orElse(null);
       maximumFrameRateDenominator = info.maximumFrameRate().map(Fraction::denominator).orElse(null);
+      captionData = info.captionData();
       return this;
     }
 

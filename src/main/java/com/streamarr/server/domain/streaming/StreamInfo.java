@@ -44,7 +44,8 @@ public record StreamInfo(
     @NonNull Optional<Boolean> comment,
     @NonNull Optional<AudioStreamProperties> audioProperties,
     @NonNull Optional<String> sampleEntry,
-    @NonNull Optional<Fraction> maximumFrameRate) {
+    @NonNull Optional<Fraction> maximumFrameRate,
+    @NonNull Presence captionData) {
 
   // Lombok builder defaults — its generated setters assign them
   @SuppressWarnings({"java:S1068", "java:S9438"})
@@ -75,5 +76,6 @@ public record StreamInfo(
     private Optional<AudioStreamProperties> audioProperties = Optional.empty();
     private Optional<String> sampleEntry = Optional.empty();
     private Optional<Fraction> maximumFrameRate = Optional.empty();
+    private Presence captionData = Presence.UNSPECIFIED;
   }
 }

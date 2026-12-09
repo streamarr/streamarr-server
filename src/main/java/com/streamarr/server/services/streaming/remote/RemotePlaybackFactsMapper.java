@@ -36,9 +36,9 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.function.Function;
 
-// Maps the facts that probe version 4 adds for playback, the RPU facts of probe version 5, and the
-// maximum frame rate and RPU facts of probe version 8. Domain and protobuf contracts intentionally
-// share simple names.
+// Maps the playback facts of probe version 4, the RPU facts of version 5, the maximum frame rate
+// and RPU facts of version 8, and the caption data of version 10. Domain and protobuf contracts
+// intentionally share simple names.
 final class RemotePlaybackFactsMapper {
 
   private static final String WORKER_PROBE_PREFIX = "Worker probe ";
@@ -63,6 +63,7 @@ final class RemotePlaybackFactsMapper {
                 : Optional.empty())
         .maximumFrameRate(
             reportsRpuFacts(probeVersion) ? maximumFrameRate(stream) : Optional.empty())
+        .captionData(reportsCaptionData(probeVersion) ? captionData(stream) : Presence.UNSPECIFIED)
         .bitDepth(positive(stream.hasBitDepth(), stream.getBitDepth(), "bit depth"))
         .chromaSubsampling(chromaSubsampling(stream.getChromaSubsampling()))
         .rotationDegrees(rotation(stream))
@@ -152,6 +153,19 @@ final class RemotePlaybackFactsMapper {
     return Integer.compareUnsigned(
             probeVersion, ProbeVersion.FIRST_TO_REPORT_MAXIMUM_FRAME_RATE_AND_RPU_FACTS)
         >= 0;
+  }
+
+  private static boolean reportsCaptionData(int probeVersion) {
+    return Integer.compareUnsigned(probeVersion, ProbeVersion.FIRST_TO_REPORT_CAPTION_DATA) >= 0;
+  }
+
+  private static Presence captionData(ProbeStreamInfo stream) {
+    var captionData = presence(stream.getCaptionData());
+    if (captionData != Presence.UNSPECIFIED && !"video".equals(stream.getCodecType())) {
+      throw contractViolation("Worker probe gave caption data to a stream that is not video");
+    }
+
+    return captionData;
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
