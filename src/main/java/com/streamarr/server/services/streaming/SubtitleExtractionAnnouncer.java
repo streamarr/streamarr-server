@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,6 +12,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import lombok.Builder;
 import lombok.NonNull;
 import org.springframework.context.ApplicationEventPublisher;
@@ -25,6 +27,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
  */
 public class SubtitleExtractionAnnouncer implements AutoCloseable {
 
+  private static final Duration CLOSE_BOUND = Duration.ofSeconds(1);
+
   private final PlaybackSessionService playbackSessions;
   private final ReplacementSubtitleTracks replacementTracks;
   private final ApplicationEventPublisher eventPublisher;
@@ -35,6 +39,7 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
   private final Optional<ExecutorService> ownedExecutor;
   private final ConcurrentHashMap<UUID, Check> checks = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<UUID, StoreRead> lastReads = new ConcurrentHashMap<>();
+  private volatile boolean checksCancelled;
 
   /** The stream session that a playback session's last check read the store for. */
   private record StoreRead(UUID streamSessionId, boolean told) {}
@@ -124,7 +129,7 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
     do {
       check(playbackSessionId, check);
       check = checks.compute(playbackSessionId, (_, asked) -> asked.next());
-    } while (check != null);
+    } while (check != null && !checksCancelled);
   }
 
   private void check(UUID playbackSessionId, Check check) {
@@ -176,8 +181,9 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
       return;
     }
 
-    // The playback session may have ended or changed its stream session while the store was read.
-    if (!plays(playbackSessionId, streamSessionId)) {
+    // The playback session may have ended or changed its stream session while the store was read,
+    // and the server may have stopped.
+    if (checksCancelled || !plays(playbackSessionId, streamSessionId)) {
       return;
     }
 
@@ -196,9 +202,29 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
         .isPresent();
   }
 
-  /** Waits for the checks that run. Later changes and completions start none. */
+  /**
+   * Waits one second for the checks that run, then interrupts them. A check that returns later
+   * tells no stream session, and later changes and completions start none.
+   */
   @Override
   public void close() {
-    ownedExecutor.ifPresent(ExecutorService::close);
+    ownedExecutor.ifPresent(this::closeWithinTheBound);
+  }
+
+  private void closeWithinTheBound(ExecutorService checking) {
+    checking.shutdown();
+    try {
+      if (!checking.awaitTermination(CLOSE_BOUND.toMillis(), TimeUnit.MILLISECONDS)) {
+        cancelChecks(checking);
+      }
+    } catch (InterruptedException _) {
+      cancelChecks(checking);
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private void cancelChecks(ExecutorService checking) {
+    checksCancelled = true;
+    checking.shutdownNow();
   }
 }
