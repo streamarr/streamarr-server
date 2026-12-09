@@ -199,20 +199,21 @@ class StartingSubtitleTrackTest {
   @ParameterizedTest
   @ValueSource(ints = {-1, 1})
   @DisplayName(
-      "Should refuse the start and leave no stream session when the named position holds no"
+      "Should refuse the start and leave no session open when the named position holds no"
           + " subtitle track")
   void shouldRefuseTheStartWhenTheNamedPositionHoldsNoSubtitleTrack(int position) {
     var outcome = startOn(fileWith(subtitleTrack("hdmv_pgs_subtitle")), OptionalInt.of(position));
 
     assertThat(rejectionOf(outcome)).isEqualTo(SUBTITLE_TRACK_NOT_EXTRACTED);
     assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(playback.activity()).isEmpty();
   }
 
   // The close ends the playback session's stream sessions before the first one exists.
   @ParameterizedTest(name = "{0}")
   @ValueSource(strings = {"its media file closes", "the server shuts down"})
   @DisplayName(
-      "Should leave no stream session when the start is refused after the playback session closes"
+      "Should leave no session open when the start is refused after the playback session closes"
           + " while its first stream session starts")
   void shouldLeaveNoStreamSessionWhenTheStartIsRefusedAfterThePlaybackSessionCloses(
       String closing) {
@@ -224,6 +225,7 @@ class StartingSubtitleTrackTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(SUBTITLE_TRACK_NOT_EXTRACTED);
     assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(playback.activity()).isEmpty();
   }
 
   // Only the forced-track rule refuses direct play here, and it applies only when the start names
@@ -251,13 +253,14 @@ class StartingSubtitleTrackTest {
 
   @Test
   @DisplayName(
-      "Should refuse the start and leave no stream session when no stored extraction holds the"
+      "Should refuse the start and leave no session open when no stored extraction holds the"
           + " named text track")
   void shouldRefuseTheStartWhenNoStoredExtractionHoldsTheNamedTextTrack() {
     var outcome = startOn(fileWith(subtitleTrack("subrip")), OptionalInt.of(0));
 
     assertThat(rejectionOf(outcome)).isEqualTo(SUBTITLE_TRACK_NOT_EXTRACTED);
     assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(playback.activity()).isEmpty();
   }
 
   // ADR 0045 counts a subtitle that the client's layer draws as covered for direct play.
