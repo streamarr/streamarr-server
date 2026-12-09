@@ -9,10 +9,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Passes each committed watch-state change to the operations of the change's Profile. It reads
- * nothing: each subscriber resolves the change's items on a delivery thread, after the writer has
- * released its database connection. A write inside a transaction is delivered only after commit; a
- * write without one is delivered at once.
+ * Passes each committed watch-state change to its Profile's operations without reading: each
+ * subscriber resolves the items on a delivery thread, after the writer released its connection.
  */
 @Component
 @RequiredArgsConstructor

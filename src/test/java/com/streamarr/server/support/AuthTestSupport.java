@@ -44,10 +44,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Creates a complete ADR 0024 identity for integration tests — Household, unrestricted Adult
- * Personal Profile, HouseholdAdmin Account, structural share, and a session — and mints tokens for
- * it. The identity is created in one transaction because the deferred invariant triggers check the
- * complete identity state at commit.
+ * Creates a complete ADR 0024 identity and mints tokens for it, in one transaction, because the
+ * deferred invariant triggers check the complete identity at commit.
  */
 @RequiredArgsConstructor
 public class AuthTestSupport {

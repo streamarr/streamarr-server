@@ -11,13 +11,7 @@ import org.springframework.security.crypto.keygen.Base64StringKeyGenerator;
 import org.springframework.security.crypto.keygen.StringKeyGenerator;
 import org.springframework.stereotype.Component;
 
-/**
- * Generates and verifies digest-at-rest {@code publicId.secret} one-time codes.
- *
- * @see <a
- *     href="https://github.com/streamarr/streamarr-adr/blob/main/adr/0024-identity-authority-by-relationship.adoc#_invitations">ADR
- *     0024 §Invitations</a>
- */
+/** Generates and verifies digest-at-rest {@code publicId.secret} one-time codes (ADR 0024). */
 @Component
 public class OpaqueOneTimeCodes {
 

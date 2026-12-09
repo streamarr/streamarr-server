@@ -17,10 +17,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Logs server-wide artwork progress by priority from stored artwork requests and recorded artwork
- * results, so the report stays correct across restarts. A priority's busy period starts when the
- * oldest of its pending requests was first made and ends at the first report that finds no pending
- * image. Counts cover the results recorded since the busy period started.
+ * Logs artwork progress by priority from stored requests and results, so it survives restarts. A
+ * busy period starts at the oldest pending request and ends at the first report with none pending.
  */
 @Slf4j
 @Component

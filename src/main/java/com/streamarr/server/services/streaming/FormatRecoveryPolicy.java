@@ -5,15 +5,9 @@ import java.util.Optional;
 import lombok.NonNull;
 
 /**
- * Decides what follows a format failure of a playback session's current format attempt (ADR 0052).
- * Auto encodes again while its budget lasts. Original falls back from a failed direct play to HLS
- * at original quality, which copies when it can (ADR 0045). Otherwise Original's failure is a
- * failed copy, because an encode that Original reaches plays in Auto, so it falls back to an encode
- * in Auto. A fixed quality's failed copy falls back to an encode at the same fixed quality, and the
- * failure of the fixed quality's own encode ends playback. In every playback choice, a Dolby Vision
- * copy on a PQ or HLG base that the client rejects, or whose Dolby Vision conversion the worker
- * fails, first falls back to the copy with Dolby Vision stripped, which keeps the playback choice;
- * a worker's mismatch or a short copy would repeat in that copy, so it goes straight to the encode.
+ * Decides what follows a format failure of a playback session's current format attempt (ADR 0052,
+ * ADR 0045). A worker's mismatch or a short copy would repeat in the copy with Dolby Vision
+ * stripped, so those failures go straight to the encode.
  */
 record FormatRecoveryPolicy(int maximumFormatAttempts) {
   private static final PlayingChoice AUTO_AFTER_A_FAILED_COPY =

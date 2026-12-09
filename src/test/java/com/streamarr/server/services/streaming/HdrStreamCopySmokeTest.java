@@ -86,9 +86,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Real-worker proof that an HDR copy delivers what its decision and playlist describe (ADR 0013,
- * ADR 0036). Each test probes a synthetic libx265 source through the pinned worker image, starts a
- * stream session for a client that declares HDR, and reads back the initialization and media
- * segments that the worker's copy delivered.
+ * ADR 0036), reading back the segments the pinned worker image copies from a synthetic source.
  */
 @Tag("SmokeTest")
 @DisplayName("HDR Stream Copy Smoke Tests")
@@ -240,11 +238,9 @@ class HdrStreamCopySmokeTest {
                     CONTENT_LIGHT_LEVEL_PAYLOAD, contentLightLevelPayload(CONTENT_LIGHT_LEVEL))));
   }
 
-  // ADR 0037: every job attempt of a variant writes the same initialization segment. Each keyframe
-  // carries its own number in an SEI message in its sample, so a record built from an attempt's
-  // first sample would differ between attempts. An MPEG-TS source, which also keeps its parameter
-  // sets in its samples, copies only once the probe stores its start time correction (ADR 0037,
-  // segment list), so the source is an MP4 file.
+  // ADR 0037: every attempt of a variant writes the same initialization segment, which a record
+  // built from a first sample would break, as each keyframe numbers itself in SEI. MPEG-TS copies
+  // only once the probe stores its start time correction (ADR 0093), so this source is MP4.
   @Test
   @DisplayName(
       "Should deliver the same initialization segment from a replacement attempt that starts at a"
@@ -425,10 +421,9 @@ class HdrStreamCopySmokeTest {
         .allSatisfy(segment -> assertWithoutDolbyVisionUnits(session, segment));
   }
 
-  // streamarr/streamarr-server#399 and ADR 0036: a dual-track profile 6 or profile 7 source plays
-  // the PQ picture of its base layer track, so its copy delivers that track without a record. The
-  // enhancement layer track carries the RPUs and no colour description, so a copy of the wrong
-  // track would show in the range, the colr box or the samples.
+  // #399 and ADR 0036: a dual-track profile 6 or 7 source plays its base layer's PQ picture, so its
+  // copy delivers that track without a record; a copy of the enhancement layer track, with the RPUs
+  // and no colour description, would show in the range, the colr box or the samples.
   @ParameterizedTest(name = "profile {0}")
   @ValueSource(ints = {6, 7})
   @DisplayName(
@@ -521,10 +516,9 @@ class HdrStreamCopySmokeTest {
         .build();
   }
 
-  // streamarr/streamarr-server#399 and ADR 0013: profile 5 has no compatible base, so its copy
-  // carries a dvh1 sample entry with the parameter sets and a profile 5 record, which an hev1
-  // source with its parameter sets in its samples, or a source without a record, does not hold,
-  // and keeps each RPU with its own picture.
+  // #399 and ADR 0013: profile 5 has no compatible base, so its copy carries a dvh1 entry with the
+  // parameter sets and a profile 5 record, which an hev1 or recordless source lacks, and keeps each
+  // RPU with its own picture.
   @ParameterizedTest(name = "{0}")
   @MethodSource("profile5Copies")
   @DisplayName(
@@ -565,14 +559,9 @@ class HdrStreamCopySmokeTest {
         .contains(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_5, DOLBY_VISION_LEVEL));
     var initialization = deliveredInitializationSegment(session);
     assertThat(Fmp4Fixture.videoSampleEntryType(initialization)).isEqualTo("dvh1");
-    // ISO/IEC 14496-15 8.4.1.1.1: a dvh1 entry, as an hvc1 entry, holds every parameter set in
-    // complete arrays. The mp4 muxer writes an hev1 entry's arrays incomplete, so complete arrays
-    // show the worker's own dvh1 entry rather than a renamed hev1 one. This check does not read
-    // whether the samples also carry parameter sets. Each array must hold, byte for byte, the sets
-    // of its own type that libx265 wrote, which the hev1 source carries in its samples alone. The
-    // source's own hvcC ends its PPS with a zero byte that FFmpeg's raw HEVC demuxer kept from the
-    // next start code. A NAL unit never ends with one (ITU-T H.265 7.4.2), and the worker drops it
-    // from the record that it delivers (streamarr/streamarr-transcode-worker#235).
+    // ISO/IEC 14496-15 8.4.1.1.1: a dvh1 entry holds complete parameter set arrays, which the mp4
+    // muxer writes incomplete for hev1, so complete ones show the worker's own entry: libx265's
+    // sets, less a stray PPS zero (streamarr/streamarr-transcode-worker#235).
     var sourceSets = synthetic.parameterSetsHex(sourceRoot);
     assertThat(Fmp4Fixture.hvccArrays(initialization))
         .as(
@@ -1575,10 +1564,9 @@ class HdrStreamCopySmokeTest {
         .build();
   }
 
-  // An MPEG-TS source has no index, so the probe asks for a packet scan of its keyframes. The scan
-  // is a new attempt, so it carries a new attempt ID, as the worker contract requires.
-  // The conformance row's hand-built source must hold the Dolby Vision facts that a probe stores
-  // for the constructed media behind the row's sample checks.
+  // An MPEG-TS source has no index, so its probe asks for a packet scan, a new probe attempt with
+  // its own ID (ATTEMPT_IN_PROGRESS refuses a pending one). The row's hand-built source must hold
+  // the Dolby Vision facts a probe stores for its media.
   private void assertStoredProbeMatchesRow(String row) {
     assertThat(ProbeFacts.of(storedProbe.mediaProbe()))
         .as("the stored probe facts of the constructed source behind the row %s", row)

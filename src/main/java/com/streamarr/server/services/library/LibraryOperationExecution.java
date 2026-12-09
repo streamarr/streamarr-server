@@ -26,19 +26,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * One execution of a stored library operation, independent of the scheduler that runs the
- * execution. Every execution walks the library from the start, unless a ServerAdmin's stop is
- * stored with the operation. The walk admits no further task once the stop is stored or the
- * scheduler shuts down, and the tasks it admitted finish their foreground steps (ADR 0027). A
- * shutdown leaves the operation stored, so the operation runs again when a scheduler starts. An
- * execution that finds the stop stored when it starts admits no task and waits only for the primary
- * artwork that earlier executions of the operation requested. Otherwise a scan or refresh first
- * checks the library folder. Then the finishing steps run, and one transaction ends the operation:
- * as failed when the scan or refresh threw or the library folder failed its check, as stopped when
- * the stop is stored, and as finished otherwise. The transaction locks the library's row, gives the
- * library its final status and deletes the operation. It also publishes the status change and the
- * end of the scan or refresh for listeners that run after the commit. An end that cannot be saved
- * escapes, so the scheduler runs the operation again with backoff.
+ * One execution of a stored library operation (ADR 0027). A shutdown leaves the operation stored to
+ * run again; an end that cannot be saved escapes, so the scheduler runs it again with backoff.
  */
 @Slf4j
 @Service
@@ -59,13 +48,8 @@ public class LibraryOperationExecution {
   private final LibraryOperationMetrics metrics;
 
   /**
-   * Runs the stored operation once.
-   *
-   * @param shuttingDown reads whether the scheduler that runs the execution shuts down, which
-   *     drains the execution: it admits no further task and leaves the operation stored
-   * @return {@link LibraryOperationExecutionResult.Ended} when the operation ended or no longer
-   *     exists, or {@link LibraryOperationExecutionResult.Interrupted} when a shutdown drained or
-   *     interrupted the execution. The interrupt flag is then set if a shutdown interrupted it.
+   * Runs the stored operation once. A shutdown, which {@code shuttingDown} reads, drains it and
+   * returns {@code Interrupted}, with the interrupt flag set if it interrupted the execution.
    */
   public LibraryOperationExecutionResult execute(
       UUID libraryOperationId, BooleanSupplier shuttingDown) {

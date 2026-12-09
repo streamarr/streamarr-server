@@ -92,10 +92,9 @@ public class JooqQueryHelper {
     return (Class<T>) value.getClass();
   }
 
-  // Hibernate types an untyped parameter or scalar by the basic type registered for its Java
-  // class, which binds and reads java.time values through java.sql.Date and java.sql.Timestamp
-  // regardless of hibernate.type.java_time_use_direct_jdbc. A value of a Java class binds and reads
-  // with the JDBC type an entity attribute of the same class uses.
+  // Hibernate binds an untyped parameter's java.time value through java.sql types whatever
+  // hibernate.type.java_time_use_direct_jdbc says, so a value binds and reads here with the JDBC
+  // type an entity attribute of its class uses.
   private <T> BasicType<T> directJdbcType(Class<T> javaClass, TypeConfiguration types) {
     var javaType = types.getJavaTypeRegistry().resolveDescriptor(javaClass);
     var jdbcType = javaType.getRecommendedJdbcType(types.getCurrentBaseSqlTypeIndicators());

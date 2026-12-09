@@ -8,11 +8,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The outcome of the latest attempt at one step for one catalog item. Artwork results name the
- * image type, the generation of the artwork request they were recorded for, and, when the provider
- * offered one, the source key the attempt used. A result that counts for a library operation
- * carries the operation's id: an artwork result carries the id of the operation that waited for its
- * request when the result was saved, and a metadata result carries the id of the operation whose
+ * The outcome of the latest attempt at one step for one catalog item. An artwork result carries the
+ * operation that waited for its request when it was saved; a metadata result, the operation whose
  * task saved it.
  */
 @Builder(toBuilder = true)

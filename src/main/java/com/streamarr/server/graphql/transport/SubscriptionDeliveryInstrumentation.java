@@ -15,13 +15,9 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
 /**
- * Executes each value a subscription delivers in delivery order, without letting one slow value
- * hold back the values after it.
- *
- * <p>graphql-java sends an operation's results in the order the values arrived, so a later value
- * waits for every earlier value. Each asynchronous field of a delivered value is bounded by {@link
- * SubscriptionProperties#deliveryFetchTimeout()}: a slower field resolves as an error on that value
- * instead of stalling the operation.
+ * graphql-java sends results in arrival order, so a slow value holds back the later ones. Each
+ * asynchronous field of a delivered value is bounded by {@link
+ * SubscriptionProperties#deliveryFetchTimeout()} and otherwise resolves as an error.
  */
 @Component
 class SubscriptionDeliveryInstrumentation extends SimplePerformantInstrumentation {

@@ -49,11 +49,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One cell of the Dolby Vision conformance matrix: the first format attempt of a playback session
- * in Auto that the real playback session service, transcode decision and playlist writer plan for
- * the row's source and the client's declaration, beside one software worker that advertises what
- * the pinned worker image advertises. Every cell starts from fresh fakes, so no cell sees another's
- * stream session.
+ * One Dolby Vision conformance matrix cell: the first Auto format attempt the real services plan
+ * for the row's source and client, beside one software worker advertising what the pinned worker
+ * image does. Every cell starts from fresh fakes.
  */
 @Builder
 record ConformanceCell(

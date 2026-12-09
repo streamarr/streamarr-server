@@ -3,11 +3,8 @@ package com.streamarr.server.services.auth;
 import java.text.Normalizer;
 
 /**
- * Sanitizes the one free-text field a pre-auth caller controls. Unicode names survive intact —
- * "Salón TV" is a real device name — because output encoding, not an input whitelist, is the
- * defence against injection on the page that renders it. What is stripped is what a name can never
- * legitimately contain: control characters that would forge log lines and bidi controls that would
- * visually reorder text after output encoding.
+ * Sanitizes the one free text a pre-auth caller controls. Unicode names survive, since output
+ * encoding defends the page; control and bidi characters, which forge logs or reorder text, go.
  */
 public final class DeviceName {
 

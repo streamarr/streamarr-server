@@ -32,10 +32,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 
 /**
- * A worker whose session and report calls a test drives against the service without a socket. The
- * worker runs probes of version 1, measures streams at measurement version 1, and grants 8 playback
- * probes, 8 background probes and 8 keyframe packet scans unless the test registers other
- * capacities.
+ * A worker whose session and report calls a test drives without a socket: probe and measurement
+ * version 1, and 8 units each of playback probes, background probes and keyframe packet scans
+ * unless the test registers others.
  */
 final class ReportingWorker {
 

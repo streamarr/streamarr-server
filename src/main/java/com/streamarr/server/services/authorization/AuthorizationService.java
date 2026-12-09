@@ -7,10 +7,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * The one authorization entry point (ADR 0015, ADR 0025): request identity is read here, and every
- * point decision is made here by submitting a typed {@link Intent}. Auditing reads the
- * SecurityContext separately for audit columns. Resolvers and controllers resolve identity through
- * this facade on the request thread and pass explicit ids down — services and batch loaders never
+ * The one authorization entry point (ADR 0015, ADR 0025). Resolvers and controllers resolve the
+ * identity here on the request thread and pass explicit ids down; services and batch loaders never
  * touch the SecurityContext.
  */
 public interface AuthorizationService {
@@ -25,10 +23,8 @@ public interface AuthorizationService {
   String currentTokenValue();
 
   /**
-   * Expiry of the signature-verified token that authenticated this request. Sourced from the
-   * validated token, never reparsed from the raw value, so derived credentials (scope-change
-   * tokens) cap their lifetime against trusted input. Never null: the strict expiry validator
-   * rejects tokens without an exp claim before they authenticate.
+   * Expiry of the verified token that authenticated this request, never reparsed from the raw
+   * value, so derived tokens cap their lifetime against trusted input. Never null.
    */
   Instant currentTokenExpiry();
 
@@ -71,10 +67,9 @@ public interface AuthorizationService {
   Decision<AuthorizationUnit> decideForAccount(UUID accountId, Intent.UnitIntent intent);
 
   /**
-   * Gates a whole surface: returns the intent's value when allowed, throws {@link
-   * org.springframework.security.access.AccessDeniedException} (top-level FORBIDDEN) when denied,
-   * and {@link com.streamarr.server.exceptions.AuthorizationUnavailableException} when no decision
-   * could be made.
+   * Gates a whole surface: throws AccessDeniedException (top-level FORBIDDEN) when denied, and
+   * {@link com.streamarr.server.exceptions.AuthorizationUnavailableException} when no decision was
+   * made.
    */
   AuthorizationUnit requireAllowed(AuthenticatedIdentity identity, Intent.UnitIntent intent);
 

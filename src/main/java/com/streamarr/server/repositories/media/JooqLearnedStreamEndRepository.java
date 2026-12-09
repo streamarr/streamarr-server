@@ -26,13 +26,9 @@ public class JooqLearnedStreamEndRepository implements LearnedStreamEndRepositor
 
   private final DSLContext dsl;
 
-  // The media file's row lock, which probe publication also takes, makes the insert read the
-  // stored outcome as it stands once any publication has committed. The end is stored only while
-  // that outcome holds its snapshot, so a completion of an attempt that read an earlier version of
-  // the file stores nothing. The first end learned for a snapshot wins against a concurrent
-  // completion, and an end learned for an earlier version of the file is replaced. The end is
-  // stored as a job attempt's, whatever the record says: only a keyframe packet scan publication
-  // stores a scanned end.
+  // The media file's row lock, which probe publication also takes, lets the insert read the stored
+  // outcome as committed, so an attempt that read an earlier version of the file stores nothing.
+  // Only a keyframe packet scan publication stores a scanned end.
   @Override
   @Transactional
   public boolean store(LearnedStreamEnd learned) {

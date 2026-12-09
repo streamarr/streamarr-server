@@ -83,9 +83,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Format recovery from a rejected HDR output through the real transcode decision and playlist (ADR
- * 0052): a Dolby Vision copy on a PQ or HLG base falls back to the copy with Dolby Vision stripped,
- * an HDR copy falls back to an encode that keeps HDR only when a worker encodes it (#397), and Auto
- * gives HDR up for SDR after an HDR encode fails.
+ * 0052, #397).
  */
 @Tag("UnitTest")
 @DisplayName("HDR Format Recovery Tests")
@@ -192,10 +190,9 @@ class HdrFormatRecoveryTest {
             DolbyVisionProfile.PROFILE_10_4, VideoQuality.AUTO, VideoRange.HLG, Optional.empty()));
   }
 
-  // streamarr/streamarr-server#651: a single-track profile 7 source copies as profile 8.1 for a
-  // client that declares profile 8.1, with the conversion and the normalized record in its decision
-  // and profile 8.1 in its playlist entry. When the worker cannot convert a picture, the copy with
-  // Dolby Vision stripped follows and the playback choice stays (#401, ADR 0052).
+  // #651: a single-track profile 7 source copies as profile 8.1 for a client declaring 8.1. When
+  // the worker cannot convert a picture, the copy with Dolby Vision stripped follows and the
+  // playback choice stays (#401, ADR 0052).
   @ParameterizedTest(name = "{0}")
   @MethodSource("qualitiesAfterAStrippedCopy")
   @DisplayName(
@@ -304,9 +301,8 @@ class HdrFormatRecoveryTest {
     assertThat(decisionOf(encode).transcodeMode().copiesVideo()).isFalse();
   }
 
-  // ADR 0052: a source without an output frame rate cannot be encoded (#446), so no encode can
-  // replace its copies. A rejected Dolby Vision copy still falls back to the copy with Dolby Vision
-  // stripped in every playback choice, and the rejected stripped copy ends playback with the typed
+  // ADR 0052: a source without an output frame rate cannot be encoded (#446). A rejected Dolby
+  // Vision copy still falls back to the stripped copy, whose rejection ends playback with the typed
   // error.
   @ParameterizedTest
   @EnumSource(
@@ -391,9 +387,7 @@ class HdrFormatRecoveryTest {
   }
 
   // ADR 0013 and ADR 0052: the server never silently replaces a manual choice. The viewer rejects
-  // every format attempt until playback ends. Each scenario lists every format attempt that the
-  // server delivers: the playback choice, what plays, the range that the answer, the decision and
-  // the playlist report, the change that the answer names, and the picture.
+  // every format attempt until playback ends, and each scenario lists every attempt delivered.
   @ParameterizedTest(name = "{0}")
   @MethodSource("manualChoices")
   @DisplayName(
@@ -588,11 +582,9 @@ class HdrFormatRecoveryTest {
             .build());
   }
 
-  // #397 and #401: Auto may give up HDR for SDR as part of its bounded recovery, and only after an
-  // HDR encode fails. A rejected HDR or 10-bit encode keeps its format out of every later format
-  // attempt, and a rejected 8-bit SDR encode keeps its codec family out. A rejected copy falls back
-  // to the best encode, HDR included. A manual choice never gives HDR up (ADR 0052). Each format
-  // attempt's answer, decision and playlist describe the output that it plans.
+  // #397 and #401: Auto may give up HDR for SDR only after an HDR encode fails, a manual choice
+  // never (ADR 0052). A rejected HDR or 10-bit encode keeps its format out of later attempts, a
+  // rejected 8-bit SDR encode its codec family, and a rejected copy falls back to the best encode.
   @ParameterizedTest(name = "{0}")
   @MethodSource("scenariosWithHdrEncodes")
   @DisplayName(
@@ -703,11 +695,8 @@ class HdrFormatRecoveryTest {
             .build());
   }
 
-  // #397: the viewer's switch from Auto to a fixed quality starts a new playback session (ADR
-  // 0052),
-  // whose HDR choice is the range that plays, as the client's HDR toggle shows it. After Auto gave
-  // up HDR, the fixed quality plays SDR where an HDR copy or encode would fit, and after Auto
-  // played HDR, the fixed quality keeps HDR.
+  // #397: switching from Auto to a fixed quality starts a new playback session (ADR 0052) whose HDR
+  // choice is the range playing: SDR where Auto gave HDR up, HDR where Auto played it.
   @ParameterizedTest(name = "{0}")
   @MethodSource("switchesFromAuto")
   @DisplayName(

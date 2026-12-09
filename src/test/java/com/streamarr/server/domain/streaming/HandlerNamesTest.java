@@ -81,12 +81,9 @@ class HandlerNamesTest {
             "mp7t", "mpd ", "mpdl", "MPEG", "musi", "nrtm", "null", "ocsm", "odsm", "pict", "qd3d",
             "sbtl", "sdsm", "skmm", "smhr", "soun", "sprt", "strm", "subt", "text", "tmcd", "twen",
             "uri ", "vide", "volv", "hapt", "nnet");
-    // The QuickTime handler and media types that the registry leaves out. Apple's QuickTime File
-    // Format documentation (https://developer.apple.com/documentation/quicktime-file-format) names
-    // the handler component types, the alias data handler, the metadata handler and the QuickTime
-    // VR
-    // tracks. The QuickTime 7 headers of the Mac OS X 10.6 SDK list the legacy types: the handler
-    // and media type enums of Movies.h and the track types of QuickTimeVR.h.
+    // QuickTime types the registry leaves out, from Apple's QuickTime File Format documentation
+    // (https://developer.apple.com/documentation/quicktime-file-format) and the legacy handler and
+    // media type enums of the Mac OS X 10.6 SDK's Movies.h and QuickTimeVR.h.
     var quickTime =
         Stream.of(
             "mhlr", "dhlr", "alis", "mdta", "qtvr", "pano", "obje", "gnrc", "flsh", "moov", "skin",

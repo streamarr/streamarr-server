@@ -17,14 +17,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Turns committed library changes into libraryStatusChanged, libraryAdded and libraryRemoved
- * payloads. Each event reads the library once, for every subscriber, in a transaction of its own,
- * so the payload carries the library's latest committed row. A write inside a transaction is
- * delivered only after commit; a write without one is delivered at once.
- *
- * <p>Publication never fails the scan, refresh or commit that triggered it. A failure is counted on
- * {@value #PUBLICATION_FAILURES_METRIC} instead, and subscribers recover current state through
- * their ordinary queries.
+ * Reads each committed library change once for every subscriber, in a transaction of its own.
+ * Publication never fails the scan, refresh or commit that triggered it: failures are counted on
+ * {@value #PUBLICATION_FAILURES_METRIC}, and subscribers recover through their ordinary queries.
  */
 @Slf4j
 @Component

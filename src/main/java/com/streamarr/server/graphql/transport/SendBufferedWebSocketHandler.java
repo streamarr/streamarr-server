@@ -19,11 +19,8 @@ import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 import org.springframework.web.socket.handler.WebSocketSessionDecorator;
 
 /**
- * Bounds the frames a connection holds for its client (ADR 0042). The GraphQL handler hands each
- * frame over without waiting; a writer on the send executor writes them in order. When a client
- * stops reading, its unsent frames grow. The connection closes with {@link #CLIENT_FELL_BEHIND} as
- * soon as they would exceed the configured capacity, whatever the frames are: results, refusals or
- * protocol messages.
+ * Bounds the frames a connection holds for its client (ADR 0042): it closes with {@link
+ * #CLIENT_FELL_BEHIND} as soon as unsent frames of any kind would exceed the capacity.
  */
 @Slf4j
 class SendBufferedWebSocketHandler extends WebSocketHandlerDecorator {

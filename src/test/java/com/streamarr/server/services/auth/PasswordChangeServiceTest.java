@@ -54,15 +54,7 @@ class PasswordChangeServiceTest {
   private final PasswordChangeCompletionService completionService =
       new PasswordChangeCompletionService(
           accountRepository, sessionRepository, tokenRepository, refreshTokenService, clock);
-  private final PasswordChangeService service =
-      new PasswordChangeService(
-          accountRepository,
-          completionService,
-          new AccountPasswordVerifier(
-              passwordEncoder,
-              new PasswordTimingEqualizer(passwordEncoder),
-              credentialAttempts.gate(clock)),
-          passwordEncoder);
+  private final PasswordChangeService service = serviceHashingWith(passwordEncoder);
 
   @Test
   @DisplayName("Should reject a password change when the identity is device-bound")
@@ -163,6 +155,29 @@ class PasswordChangeServiceTest {
   }
 
   @Test
+  @DisplayName("Should fail closed without changing the password when the encoder returns no hash")
+  void shouldFailClosedWithoutChangingThePasswordWhenTheEncoderReturnsNoHash() {
+    var currentPassword = UUID.randomUUID().toString();
+    var originalPasswordHash = passwordEncoder.encode(currentPassword);
+    var account =
+        accountRepository.save(
+            AccountFixture.defaultAccountBuilder().passwordHash(originalPasswordHash).build());
+    var caller =
+        sessionRepository.save(
+            AuthSession.builder().accountId(account.getId()).deviceName("caller").build());
+    var identity = identity(account.getId(), caller.getId());
+    var command = commandBuilder().currentPassword(currentPassword).build();
+    var hashlessService = serviceHashingWith(new HashlessPasswordEncoder());
+
+    assertThatThrownBy(() -> hashlessService.changePassword(identity, command))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("The password encoder returned no hash");
+    assertThat(accountRepository.findById(account.getId()).orElseThrow().getPasswordHash())
+        .isEqualTo(originalPasswordHash);
+    assertThat(tokenRepository.findAll()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should refuse the password change when the journal blocks the attempt")
   void shouldRefusePasswordChangeWhenJournalBlocksAttempt() {
     var currentPassword = UUID.randomUUID().toString();
@@ -243,6 +258,17 @@ class PasswordChangeServiceTest {
         .build();
   }
 
+  private PasswordChangeService serviceHashingWith(PasswordEncoder hashingEncoder) {
+    return new PasswordChangeService(
+        accountRepository,
+        completionService,
+        new AccountPasswordVerifier(
+            passwordEncoder,
+            new PasswordTimingEqualizer(passwordEncoder),
+            credentialAttempts.gate(clock)),
+        hashingEncoder);
+  }
+
   private static final class TestPasswordEncoder implements PasswordEncoder {
 
     @Override
@@ -253,6 +279,19 @@ class PasswordChangeServiceTest {
     @Override
     public boolean matches(CharSequence rawPassword, String encodedPassword) {
       return encode(rawPassword).equals(encodedPassword);
+    }
+  }
+
+  private static final class HashlessPasswordEncoder implements PasswordEncoder {
+
+    @Override
+    public String encode(CharSequence rawPassword) {
+      return null;
+    }
+
+    @Override
+    public boolean matches(CharSequence rawPassword, String encodedPassword) {
+      return false;
     }
   }
 

@@ -1040,10 +1040,9 @@ class SegmentDeliveryCoordinatorTest {
     var first = deliverAsync(sessionId, "segment0.m4s");
     var second = deliverAsync(sessionId, "segment0.m4s");
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
-    // Give the losing waiter its own recovery pass (superseded by the mutex predicate) before
-    // publishing, so the "exactly one start" assertion covers the second waiter's attempt. The
-    // winner looks at the producer twice, to find it dead and to confirm that before it replaces
-    // it; the loser looks once and finds the replacement running.
+    // Give the losing waiter its own recovery pass before publishing, so "exactly one start" covers
+    // its attempt too. The winner looks at the producer twice, finding it dead and confirming
+    // before replacing it; the loser looks once and finds the replacement running.
     transcodeExecutor.awaitLivenessCheckCount(looksBefore + 3);
     upload(sessionId, "segment0.m4s", new byte[] {1});
 
@@ -1564,10 +1563,9 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(forwardAgain.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
-  // The player seeks forward to segment 96 and back to segment 90, then plays on without another
-  // seek. The job attempt at segment 90 has stored segments 90 to 96 when the player, which takes
-  // segments 97 to 100 from the store, asks for segment 101. Segment 97, one relocation gap before
-  // that request, is still only a segment of the earlier job attempt at segment 96.
+  // The player seeks to segment 96, back to 90, and plays on: the attempt at 90 has stored 90 to 96
+  // when the player, taking 97 to 100 from the store, asks for 101. Segment 97, one relocation gap
+  // before that request, is still only the earlier attempt's.
   @Test
   @DisplayName(
       "Should relocate the variant to the requested media segment when playback after a seek back"

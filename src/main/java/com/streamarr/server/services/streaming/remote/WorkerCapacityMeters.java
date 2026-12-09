@@ -21,11 +21,9 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Reports each connected worker's playback slots and probe capacities, the work running against
- * them, how the worker sets its background probe capacity, how fast it produces media segments, and
- * each codec family that the server encodes and the worker has no worker-verified encoder for. A
- * worker session's meters replace those of the session it replaces, and leave when that session
- * leaves.
+ * Reports each connected worker's slots and probe capacities, the work using them, its background
+ * capacity setting, segment production rate and codec families it has no verified encoder for. A
+ * replacing session's meters replace the old ones and leave with that session.
  */
 @RequiredArgsConstructor
 final class WorkerCapacityMeters {

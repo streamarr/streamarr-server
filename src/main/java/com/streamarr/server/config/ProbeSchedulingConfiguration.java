@@ -203,11 +203,9 @@ public class ProbeSchedulingConfiguration {
       return Optional.of(SystemWork.newExecutorRunningAsSystemActor("scheduled-task-"));
     }
 
-    // The library's single-statement PostgreSQL claim nests its LIMIT inside the UPDATE's IN
-    // subquery. When the planner rescans that subquery per candidate row, rows the statement has
-    // already updated are skipped and the LIMIT bounds each rescan, so one claim can pick every
-    // due execution. The generic claim that ProbeCapacityJdbcCustomization extends selects the
-    // limited rows first and updates exactly them.
+    // The library's PostgreSQL claim nests its LIMIT in the UPDATE's IN subquery, and a per-row
+    // rescan of that subquery can claim every due execution. The generic claim that
+    // ProbeCapacityJdbcCustomization extends selects the limited rows first.
     @Override
     public Optional<JdbcCustomization> jdbcCustomization() {
       return Optional.of(jdbcCustomization);

@@ -22,10 +22,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Keeps library operations in memory beside the libraries of a {@link LibraryRepository}. Like the
- * PostgreSQL repository, it decides on the library's status, and a start, a stop or an end changes
- * the library's status together with the operation. Each method runs under one lock, which stands
- * in for the library's row lock.
+ * Like the PostgreSQL repository, decides on the library's status and changes it with the
+ * operation. Each method runs under one lock, which stands in for the library's row lock.
  */
 public class FakeLibraryOperationRepository implements LibraryOperationRepository {
 

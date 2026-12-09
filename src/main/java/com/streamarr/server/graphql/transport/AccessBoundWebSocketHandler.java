@@ -16,11 +16,9 @@ import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 import org.springframework.web.socket.handler.WebSocketSessionDecorator;
 
 /**
- * Bounds a WebSocket connection by the access token that opened it (ADR 0016, ADR 0042). At expiry
- * the server closes the socket with {@link #ACCESS_EXPIRED} and sends nothing else first: no data
- * and no {@code complete}, so clients restore their operations on a new socket. A message that
- * arrives after expiry is refused the same way, and a frame due after expiry is never sent, even
- * when the expiry timer runs late.
+ * At the opening access token's expiry (ADR 0042), closes the socket with {@link #ACCESS_EXPIRED}
+ * and sends nothing first, so clients restore their operations on a new socket. No frame due after
+ * expiry is sent, even when the expiry timer runs late.
  */
 @Slf4j
 class AccessBoundWebSocketHandler extends WebSocketHandlerDecorator {

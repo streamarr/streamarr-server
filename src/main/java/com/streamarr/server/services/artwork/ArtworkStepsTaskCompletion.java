@@ -22,10 +22,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Completes the scheduled task of a target's artwork steps in one transaction with the target's
- * artwork request, which it locks first. The task is removed only together with the request of the
- * attempted generation, or when no request remains. A newer generation, and a request that a
- * library operation took over during the attempt, run at once and start without failures.
+ * Completes a target's artwork task in one transaction with its locked request. The task is removed
+ * only with the attempted generation's request; a newer one runs at once without failures.
  */
 @Builder
 @RequiredArgsConstructor
@@ -41,10 +39,8 @@ public class ArtworkStepsTaskCompletion {
       ArtworkTarget target, Execution execution, ExecutionOperations<ArtworkTarget> operations) {}
 
   /**
-   * Returns how the attempt's execution completes. A finished generation removes the task. A step
-   * left to retry waits for the longer of the image host's {@code Retry-After} and the capped
-   * exponential backoff, and counts a failure. An interrupted attempt runs again at once without
-   * counting a failure.
+   * A step left to retry waits for the longer of the host's {@code Retry-After} and the capped
+   * backoff, counting a failure; an interrupted attempt runs again at once without one.
    */
   public CompletionHandler<ArtworkTarget> handlerFor(
       ArtworkTarget target, ArtworkStepsOutcome outcome) {

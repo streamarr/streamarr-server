@@ -9,15 +9,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The primary artwork requested by one scan, refresh, or file discovery. The run collects what it
- * requested until it is closed; {@link ArtworkRunWaiter#awaitResults} then waits for the recorded
- * results, so a result recorded after a restart counts as well. The run of a library operation
- * carries the operation's id, which each of its requests carries.
- *
- * <p>A task run collects what one admitted task of the operation requests. Everything it collects
- * or withdraws is also collected or withdrawn by the operation's run, so the operation still counts
- * all of its artwork, and {@link ArtworkRunWaiter#tryAwaitTaskResults} waits for the task's artwork
- * alone.
+ * The primary artwork one scan, refresh or file discovery requested; the waiter reads recorded
+ * results, so a result recorded after a restart counts. A task run's requests are also collected by
+ * its operation's run, so the operation still counts all of its artwork.
  */
 public final class ArtworkRun implements AutoCloseable {
 

@@ -14,10 +14,8 @@ import org.jooq.impl.DSL;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Overwrites audit columns that a test arranges, such as timestamps for ordering or the empty
- * actors of rows written before the System actor existed. The audit trigger owns these columns, so
- * each overwrite runs in its own transaction with triggers switched off for that transaction.
- * Switching triggers off also skips foreign key checks, so only audit columns change.
+ * Overwrites audit columns a test arranges. The audit trigger owns them, so each overwrite runs in
+ * its own transaction with triggers off, which also skips foreign key checks.
  */
 @RequiredArgsConstructor
 public class AuditColumnFixtures {

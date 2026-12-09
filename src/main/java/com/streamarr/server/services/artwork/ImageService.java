@@ -120,12 +120,9 @@ public class ImageService {
   }
 
   /**
-   * Inserts artwork that does not exist yet and records the attempt's success in the same
-   * transaction, so the stored image and its result commit or roll back together. When another
-   * attempt already stored artwork of the type, that artwork stays and the result names its key.
-   *
-   * @throws com.streamarr.server.exceptions.ObsoleteArtworkStepsAttemptException if a newer artwork
-   *     request replaced the attempt's generation or the target was deleted
+   * Inserts absent artwork with the attempt's success in one transaction; artwork another attempt
+   * stored stays. Throws ObsoleteArtworkStepsAttemptException when the generation was replaced or
+   * the target deleted.
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void saveImages(List<Image> images, ArtworkStepsAttempt attempt) {
@@ -149,11 +146,8 @@ public class ImageService {
   }
 
   /**
-   * Replaces one logical artwork and records its success in the same transaction. The last
-   * replacement to commit wins (ADR 0031), and its result is the one stored.
-   *
-   * @throws com.streamarr.server.exceptions.ObsoleteArtworkStepsAttemptException if a newer artwork
-   *     request replaced the attempt's generation or the target was deleted
+   * Replaces one logical artwork with its success in one transaction; the last commit wins (ADR
+   * 0031). Throws ObsoleteArtworkStepsAttemptException as {@link #saveImages} does.
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void replaceImages(ProcessedImage replacement, ArtworkStepsAttempt attempt) {

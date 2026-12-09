@@ -4,10 +4,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * An encoded variant before it is fitted to a capability entry: the codec profile it forces, the
- * displayed source picture whose aspect ratio it keeps, the largest picture it may take, the
- * source's output frame rate, the bitrate that the worker caps it at, and the range and bit depth
- * that it writes.
+ * An encoded variant before it is fitted to a capability entry. {@code source} is the displayed
+ * picture whose aspect ratio it keeps, and {@code bounds} the largest picture it may take.
  */
 @Builder(toBuilder = true)
 public record EncodedVariantRequest(

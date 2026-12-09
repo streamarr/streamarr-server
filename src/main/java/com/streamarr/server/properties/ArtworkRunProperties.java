@@ -5,11 +5,8 @@ import lombok.Builder;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * @param resultCheckInterval how often a scan or refresh that waits for primary artwork checks its
- *     recorded results
- * @param taskResultCheckInterval how often an admitted scan or refresh task that waits for the
- *     primary artwork it requested checks its recorded results; the task holds its admission while
- *     it waits
+ * @param resultCheckInterval how often a scan or refresh that waits for primary artwork checks
+ * @param taskResultCheckInterval the same for an admitted task, which keeps its admission meanwhile
  */
 @Builder
 @ConfigurationProperties(prefix = "artwork.runs")

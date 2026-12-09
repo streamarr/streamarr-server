@@ -12,10 +12,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The media segments that a stream copy's media playlist lists, with the EXTINF duration and the
- * EXT-X-TARGETDURATION that it writes for them, over which a measured copy's average and peak
- * bandwidth are counted (ADR 0054). Each segment also takes its audio from its exact start, in
- * ticks of {@code startTimeBase}, to the next segment's (ADR 0037, segment list).
+ * The segments a stream copy's media playlist lists, with the EXTINF and EXT-X-TARGETDURATION it
+ * writes, over which a measured copy's bandwidth is counted (ADR 0054). Each segment takes its
+ * audio from its exact start, in ticks of {@code startTimeBase}, to the next's (ADR 0093).
  */
 public record CopyMediaPlaylist(
     @NonNull List<Segment> segments, int targetDurationSeconds, @NonNull Fraction startTimeBase) {

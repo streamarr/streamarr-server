@@ -14,11 +14,9 @@ import java.util.UUID;
 public interface BitrateScanRepository {
 
   /**
-   * Reads what a bitrate scan of the file reads, while the file needs one: its stored outcome is a
-   * success with known keyframe positions, its chosen video stream is H.264, HEVC or AV1, it is not
-   * an MP4 or MOV file whose keyframe positions came from the container index, and it has neither a
-   * measurement nor an unavailable measurement for its snapshot, its keyframe positions and the
-   * current measurement version. Empty otherwise.
+   * Reads a bitrate scan's inputs while the file needs one (ADR 0054): a success with known
+   * keyframe positions, not taken from an MP4 or MOV index, and no current measurement or
+   * unavailability.
    */
   Optional<BitrateScanInputs> findBitrateScanInputs(UUID mediaFileId);
 

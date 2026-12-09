@@ -17,10 +17,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * A manager's proposal to add another eligible Account as a direct ProfileManager (ADR 0024
- * §ProfileManager). The row is retained for reporting: snapshot columns keep what it meant while
- * deleted targets go null. Only the SHA-256 digest of the code's secret is stored; the code itself
- * is returned once at issuance.
+ * A proposal to add an eligible Account as a direct ProfileManager (ADR 0024). Kept for reporting:
+ * snapshot columns keep its meaning after targets are deleted. Only the secret's SHA-256 is stored.
  */
 @Entity
 @Table(name = "profile_manager_invitation")

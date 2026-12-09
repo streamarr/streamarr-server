@@ -14,10 +14,8 @@ import org.springframework.web.socket.server.HandshakeHandler;
 import org.springframework.web.socket.server.support.WebSocketHttpRequestHandler;
 
 /**
- * The graphql-transport-ws handler on /graphql, bounded by the access token that opened each
- * connection and by the bytes it holds for its client. The handshake captures the token's expiry
- * and a redacted copy of the token, and {@link AccessBoundWebSocketHandler} closes the connection
- * at expiry. {@link SendBufferedWebSocketHandler} closes a connection whose client fell behind.
+ * The graphql-transport-ws handler on /graphql. The handshake captures the opening access token's
+ * expiry and a redacted copy of it for {@link AccessBoundWebSocketHandler}.
  */
 class AccessBoundGraphQlWebSocketHandler extends GraphQlWebSocketHandler {
 

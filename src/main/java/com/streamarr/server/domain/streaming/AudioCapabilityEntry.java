@@ -6,12 +6,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One audio capability entry (ADR 0049): an audio codec and the most channels that the player
- * accepts for it. {@code hls} tells whether the entry applies to HLS delivery, and {@code
- * directPlayContainers} lists the source containers from which the player opens such a stream by
- * direct play. {@code minBlockSize}, which only a FLAC entry gives, is the smallest STREAMINFO
- * minimum block size of a FLAC stream that the player plays (ADR 0049); empty, it accepts every
- * block size.
+ * One audio capability entry (ADR 0049). {@code minBlockSize}, given only by a FLAC entry, is the
+ * smallest STREAMINFO minimum block size the player plays; empty, it accepts every block size.
  */
 @Builder
 public record AudioCapabilityEntry(

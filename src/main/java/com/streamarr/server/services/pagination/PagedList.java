@@ -10,9 +10,6 @@ import java.util.Map;
 /**
  * A list the server orders and pages. An implementation reads rows past a position in its own
  * order; {@link Pager} turns those reads into pages, flags and cursor positions.
- *
- * @param <T> the listed item
- * @param <S> the scope the list is read in, such as a Profile
  */
 public interface PagedList<T, S> {
 

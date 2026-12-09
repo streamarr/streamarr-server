@@ -371,10 +371,9 @@ public class HlsStreamingService implements StreamingService {
     return Optional.empty();
   }
 
-  // An encode whose encoders all run on workers with no free slot is decided only once a slot is
-  // free. A left variant never keeps a new stream session out (ADR 0019), so the server stops one
-  // that frees a slot on such a worker and decides once more. An encode that no worker can run
-  // whatever slots are free stops nothing.
+  // An encode whose workers have no free slot is decided once one frees. A left variant never keeps
+  // a new stream session out (ADR 0019), so the server stops one on such a worker and decides
+  // again; an encode no worker can run stops nothing.
   private Optional<TranscodeDecision> decideAfterStoppingALeftVariant(
       UUID sessionId, TranscodeDecisionRequest request) {
     var excludedFamilies = new HashSet<>(request.excludedEncodeCodecFamilies());

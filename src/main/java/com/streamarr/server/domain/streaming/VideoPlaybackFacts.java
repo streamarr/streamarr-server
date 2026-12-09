@@ -6,17 +6,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The facts of the chosen video stream that probe version 4 and later report for playback. A
- * transcode decision reads them, and the job carries the stream index, codec family, dynamic range
- * and codec string to the worker as ADR 0036's source description. {@code codecFamily} is the
- * family of the codec that the probe stored, and is empty when the probe stored none. {@code
- * rotationDegrees} is the counterclockwise angle of the stream's display matrix. {@code
- * containerCropping} counts the pixels that the container removes from the picture before the
- * rotation. {@code videoProperties} is empty before probe version 5. {@code masteringDisplay} and
- * {@code contentLightLevel} are the static HDR metadata values that the probe stored, and are empty
- * when it stored none. {@code sampleEntry} is the sample entry that an MP4 or MOV file stores for
- * the stream, from probe version 7. {@code maximumFrameRate} is the stream's maximum frame rate,
- * from probe version 8, and is empty when the probe stored none ({@link StreamInfo}).
+ * The chosen video stream's playback facts; the job carries its index, codec family, dynamic range
+ * and codec string as ADR 0036's source description. {@code rotationDegrees} is counterclockwise,
+ * and {@code containerCropping} counts the pixels the container removes before the rotation.
  */
 @Builder
 public record VideoPlaybackFacts(
@@ -67,10 +59,9 @@ public record VideoPlaybackFacts(
   }
 
   /**
-   * The size that FFmpeg scales an encode from, and that a player shows. FFmpeg crops the coded
-   * picture first and then turns it a quarter turn for a rotation of 90 or -90 degrees. It applies
-   * no other rotation before scaling. Its crop filter rounds the size down to whole chroma samples.
-   * A crop that leaves no picture leaves the coded size.
+   * The size FFmpeg scales an encode from and a player shows: the coded picture cropped, rounded
+   * down to whole chroma samples, then turned only for a rotation of ±90 degrees. A crop that
+   * leaves no picture keeps the coded size.
    */
   public PictureSize displayedSize(@NonNull PictureSize coded) {
     var cropped = containerCropping.flatMap(crop -> cropped(coded, crop)).orElse(coded);

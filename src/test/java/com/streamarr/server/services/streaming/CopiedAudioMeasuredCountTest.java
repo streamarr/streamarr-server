@@ -52,14 +52,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * What a copied audio track counts once the server holds a measurement of it (ADR 0050, ADR 0054).
- *
- * <p>The source runs 2 hours and holds one 5.1 FLAC track that the client plays. The probe knows no
- * bitrate for the track, as in a Matroska file without statistics tags that the probe trusts, so
- * the decision plans it at the nominal 384 kb/s. The measurement holds 3,600,000,000 bytes.
- *
- * <p>The encoded variants' media playlist lists 1,200 media segments of 6 s, which is 7,200 s. Over
- * that playlist the track's bytes come to 3,600,000,000 × 8 / 7,200 s = 4,000,000 b/s.
+ * What a copied audio track counts once measured (ADR 0050, ADR 0054): a 2-hour 5.1 FLAC track
+ * planned at the nominal 384 kb/s measures 3,600,000,000 bytes, which over 1,200 6 s segments is
+ * 3,600,000,000 × 8 / 7,200 s = 4,000,000 b/s.
  */
 @Tag("UnitTest")
 @DisplayName("Copied Audio Measured Count Tests")
@@ -221,10 +216,9 @@ class CopiedAudioMeasuredCountTest {
         .containsExactly(AudioMode.TRANSCODE, "ac3", 640_000L);
   }
 
-  // ADR 0050: a step counts only when it is smaller than the steps before it. A 5.1 AC-3 track at
-  // 448 kb/s holds 403,200,000 bytes in 2 hours, which is 448,000 b/s, so an AC-3 5.1 encode at
-  // 448 kb/s is no step below it. 1,250 kb/s less 448 kb/s leaves 802 kb/s, which the 360p tier's
-  // 800 kb/s fits.
+  // ADR 0050: a step counts only when smaller than the steps before it. A 448 kb/s 5.1 AC-3 track
+  // measures 448,000 b/s, so an AC-3 5.1 encode at 448 kb/s is no step below it, and 1,250 less 448
+  // leaves 802 kb/s, which the 360p tier's 800 kb/s fits.
   @Test
   @DisplayName(
       "Should keep a copied track when the 360p tier fits beside it and its codec's encode at its"
@@ -247,10 +241,9 @@ class CopiedAudioMeasuredCountTest {
         .doesNotContain(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
   }
 
-  // ADR 0050: 5,000 kb/s less the track's 4,000 kb/s leaves 1,000 kb/s, which only the 360p tier's
-  // 800 kb/s fits. The server's AC-3 5.1 encode at 448 kb/s lets the 720p tier's 3,000 kb/s fit,
-  // and lower multichannel audio that lets a larger picture fit is taken. At the nominal 384 kb/s,
-  // the ladder would list the 720p tier beside a track that delivers 4,000 kb/s.
+  // ADR 0050: 5,000 kb/s less the track's 4,000 leaves room only for the 360p tier's 800 kb/s, and
+  // the AC-3 5.1 encode at 448 kb/s, which lets the 720p tier's 3,000 kb/s fit, is taken. At the
+  // nominal 384 kb/s, the ladder would list 720p beside a track that delivers 4,000 kb/s.
   @Test
   @DisplayName(
       "Should lower the audio for a larger picture when a copied track's measured bytes leave only"

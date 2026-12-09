@@ -12,10 +12,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
- * Applies the Account's attempt limit before password verification. Disabled Accounts and
- * unreadable hashes perform dummy hashing before returning invalid credentials. Call outside a
- * transaction: Argon2 must not hold a database connection, and journal reservation and completion
- * use separate transactions.
+ * Applies the Account's attempt limit before verification; disabled Accounts and unreadable hashes
+ * burn a dummy hash. Call outside a transaction, so Argon2 holds no database connection.
  */
 @Component
 @Slf4j

@@ -3,10 +3,8 @@ package com.streamarr.server.services.streaming;
 import java.math.BigInteger;
 
 /**
- * The bytes of a stream copy's delivered media segments outside their samples (ADR 0054). A media
- * segment is one moof and one mdat: the moof header, the mfhd and the mdat header; then for each
- * track a traf header, a tfhd, a version 1 tfdt and the trun header; and a trun entry for each
- * sample.
+ * The bytes of a stream copy's delivered media segments outside their samples (ADR 0054): one moof
+ * and one mdat, with a traf, tfhd, version 1 tfdt and trun per track and a trun entry per sample.
  */
 final class SegmentFraming {
 

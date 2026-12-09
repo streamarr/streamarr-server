@@ -14,11 +14,9 @@ import java.util.OptionalInt;
 import lombok.Builder;
 
 /**
- * The Dolby Vision facts of a stored probe outcome that a conformance row's hand-built source and
- * the constructed media behind its sample checks must share: the base, the record's presence,
- * profile and compatibility, whether RPUs were seen, where they sit, and the first RPU header's
- * profile. The level and compression stay out, since the constructed media are 128x72 and some
- * records name compression 3 to exercise its normalization.
+ * The Dolby Vision facts a row's hand-built source and its constructed media must share. Level and
+ * compression stay out: the constructed media are 128x72, and some records name compression 3 to
+ * exercise its normalization.
  */
 @Builder
 public record ProbeFacts(

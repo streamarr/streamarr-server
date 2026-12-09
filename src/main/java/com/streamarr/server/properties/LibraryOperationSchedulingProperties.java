@@ -5,11 +5,9 @@ import lombok.Builder;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * @param threads how many library operations run at once; further operations show their busy status
- *     and wait for a thread
- * @param shutdownDrainTimeout how long a shutdown lets the admitted tasks of running library
- *     operations finish before it interrupts them; the operations stay stored and run again at the
- *     next start
+ * @param threads how many library operations run at once; others show busy and wait for a thread
+ * @param shutdownDrainTimeout how long admitted tasks may finish at shutdown before interruption;
+ *     the operations stay stored and run again at the next start
  */
 @Builder
 @ConfigurationProperties(prefix = "library.operation-scheduling")

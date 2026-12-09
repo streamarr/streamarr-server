@@ -21,18 +21,15 @@ public interface TranscodeExecutor {
   int UNBOUNDED_SLOTS = Integer.MAX_VALUE;
 
   /**
-   * Starts on the first execution target that can run the request. A request with a pinned encoder
-   * starts only on a target that advertises the same worker-verified encoder: the same encoder
-   * backend with the same keyframe-verified flag. The handle carries the worker-verified encoder
-   * that the accepting target advertises for an encode.
+   * Starts on the first execution target that can run the request; a pinned encoder starts only
+   * where the same backend is advertised with the same keyframe-verified flag. The handle carries
+   * the accepting target's worker-verified encoder for an encode.
    */
   TranscodeHandle start(TranscodeRequest request);
 
   /**
-   * Starts on one specific execution target. Throws {@code TranscodeException} when the target
-   * refuses or cannot start the producer, or when the request has a pinned encoder that the target
-   * does not advertise. The handle carries the worker-verified encoder that the target advertises
-   * for an encode.
+   * Starts on one execution target. Throws {@code TranscodeException} when it refuses or cannot
+   * start the producer, or does not advertise the request's pinned encoder.
    */
   TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target);
 
@@ -131,10 +128,9 @@ public interface TranscodeExecutor {
   Set<String> hardwareEncodableVideoCodecFamilies();
 
   /**
-   * Each connected, source-accessible worker with the video codec families that it encodes with a
-   * worker-verified encoder, including busy workers, read from one view of the connected workers.
-   * Empty when no connected worker can access the source, so a disconnected moment never reads as
-   * connected workers without encoders.
+   * Each connected, source-accessible worker, busy or not, with the codec families it encodes with
+   * a worker-verified encoder, from one view of the connections; empty when no worker can access
+   * the source, so a disconnected moment never reads as workers without encoders.
    */
   List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker();
 

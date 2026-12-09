@@ -131,15 +131,9 @@ public final class WorkerSessionServer
   }
 
   /**
-   * Returns a refusal with its reason when no worker accepts the attempt. Each execution attempt
-   * requires a fresh, non-nil ID, a nonzero contract version, and a source.
-   *
-   * <p>Cancelling the future requests worker termination; its reservation remains until the
-   * attempt's report call ends or the session ends. The configured probe deadline fails the future
-   * and requests cancellation, unless the first message of the attempt's report call arrives first:
-   * the time that the worker takes to send the rest of its probe report does not count. A worker
-   * that sends no such message within the grace period after a cancel command is disconnected and
-   * fenced before more work can be assigned to that session.
+   * Returns a refusal with its reason when no worker accepts the attempt. Cancelling the future
+   * asks the worker to stop; the probe deadline counts until the report call's first message, and a
+   * worker silent through a cancel's grace period is disconnected and fenced.
    */
   public synchronized ProbeDispatch dispatchProbe(ProbeRequest request) {
     requireStarted();

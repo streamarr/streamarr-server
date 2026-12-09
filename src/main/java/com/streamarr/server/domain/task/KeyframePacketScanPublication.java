@@ -11,11 +11,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What a packet scan learned about a source's keyframes, about where its streams end and about its
- * streams' sizes, with the source snapshot and probe version of the stored outcome that asked for
- * the scan. {@code streamEnds} is empty when the scan read no stream's end. {@code
- * streamMeasurements} is empty when the scan measured no stream, and its keyframe intervals follow
- * {@code keyframes} otherwise (ADR 0054).
+ * What a packet scan learned about a source's keyframes, stream ends and stream sizes, with the
+ * snapshot and probe version of the outcome that asked for it (ADR 0054).
  */
 @Builder(toBuilder = true)
 public record KeyframePacketScanPublication(

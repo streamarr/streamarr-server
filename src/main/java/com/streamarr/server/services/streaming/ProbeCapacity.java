@@ -3,22 +3,9 @@ package com.streamarr.server.services.streaming;
 import lombok.Builder;
 
 /**
- * The probe capacities that connected workers grant, and the units of them that no running probe
- * uses. Each worker computes its own free units, since a playback probe beyond the playback probe
- * capacity uses one of that worker's background units.
- *
- * @param playbackProbeCapacity the playback probes that those workers run at once in their own
- *     units, in total
- * @param backgroundProbeCapacity the background probes that those workers run at once, in total
- * @param keyframePacketScanCapacity the keyframe packet scans that those workers run at once, in
- *     total
- * @param freePlaybackProbeUnits the units that only a playback probe may take
- * @param freeBackgroundProbeUnits the units that any probe other than a keyframe packet scan may
- *     take
- * @param freeKeyframePacketScanUnits the units that only a keyframe packet scan may take
- * @param runningProbes the probes other than keyframe packet scans that those workers run
- * @param runningPlaybackProbes the playback probes among the running probes
- * @param runningKeyframePacketScans the keyframe packet scans that those workers run
+ * Connected workers' total probe capacities and their units no running probe uses, which each
+ * worker counts itself, as a playback probe past its playback units takes a background one.
+ * Keyframe packet scans use only their own units, and {@code runningProbes} excludes them.
  */
 @Builder(toBuilder = true)
 public record ProbeCapacity(

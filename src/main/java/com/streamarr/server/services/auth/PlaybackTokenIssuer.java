@@ -18,12 +18,8 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 
 /**
- * Playback-URL tokens for playlist-driven players that cannot attach headers to segment requests.
- * Signed with the same key and validated by the same decoder as API tokens, carrying the identity
- * and stream-session binding. Scope is playback: these tokens authorize nothing but stream paths.
- * Validity covers one media traversal plus the configured retention window for pause and
- * slow-playback slack. This is a pure minter: the live playback decision is made by the identity
- * services through Cedar before a stream session exists and again on every stream request.
+ * Playback-URL tokens for players that cannot attach headers to segment requests; they authorize
+ * only stream paths. A pure minter: Cedar makes the live playback decision on every stream request.
  */
 @Service
 @RequiredArgsConstructor

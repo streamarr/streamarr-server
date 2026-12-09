@@ -6,19 +6,9 @@ import java.util.Set;
 import lombok.NonNull;
 
 /**
- * The layout that a FLAC encode writes for a track. FLAC's layouts are mono, stereo, {@code 3.0},
- * {@code quad}, {@code 5.0(side)}, {@code 5.1(side)}, {@code 6.1} and {@code 7.1}.
- *
- * <p>The encode writes the smallest of them that keeps every speaker in which FFmpeg decodes the
- * track (ADR 0043). A layout keeps a speaker that it names. A side pair and a back pair are one
- * surround pair, so it also keeps a surround speaker whose partner it names when the track lacks
- * that partner; the worker renames the pair. A larger layout pads the speakers it adds with
- * silence, so {@code 2.1} becomes {@code 5.1(side)} and {@code hexagonal} becomes {@code 6.1}.
- *
- * <p>When no FLAC layout keeps every speaker, or FFmpeg names none of the track's speakers, the
- * worker downmixes with ADR 0105's matrix, and the encode writes ADR 0105's layout for the track's
- * channel count: mono or stereo for 1 or 2 channels, stereo for 3 or 4, FLAC's layout for 5 to 8,
- * and {@code 7.1} for more. So {@code 7.1(wide)} becomes {@code 7.1}.
+ * The layout a FLAC encode writes: the smallest that keeps every speaker FFmpeg decodes, counting a
+ * side and a back pair as one pair the worker renames and padding with silence (ADR 0043, ADR
+ * 0105), or else ADR 0105's downmix layout for the track's channel count.
  */
 final class FlacLayouts {
 

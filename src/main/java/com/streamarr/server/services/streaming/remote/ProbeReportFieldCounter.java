@@ -10,17 +10,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Reads the fields of an encoded probe report while the messages of its report call arrive, and
- * names the first rule that the bytes so far break: a limit that the server states, the decoded
- * size limit, or the protobuf wire format. It reads every message that the probe report holds, the
- * result's included, by the same rules. It builds no message, so the server decodes only a probe
- * report whose fields keep every limit (ADR 0062). It counts every occurrence of a field, in any
- * order of the fields, and a tag, a varint or a length may continue in the next message.
- *
- * <p>The decoded size limit is {@value #DECODED_BYTES_PER_BYTE_OF_ROOM} times the probe report's
- * room in the memory budget: its length plus the result length limit. The counter adds up the heap
- * that the decoder would take for each message, list, number and text, and ends the probe report as
- * soon as that heap passes the limit, before the decoder allocates any of it.
+ * Names the first rule an encoded probe report's bytes break as its messages arrive: a stated
+ * limit, the decoded size limit or the wire format, building no message, so the server decodes only
+ * reports within every limit (ADR 0062). Fields, tags and lengths may span messages.
  */
 final class ProbeReportFieldCounter {
 
@@ -60,15 +52,13 @@ final class ProbeReportFieldCounter {
   // Every measured stream must also appear in the result, and a stream of the result takes at
   // least its tag and its length.
   private static final int FEWEST_BYTES_OF_A_STREAM_IN_THE_RESULT = 2;
-  // A probe report decodes to at most this many times its room in the memory budget, so the probe
-  // reports that the server reads at once decode to at most this many times the budget. A number
-  // of one byte in a list takes up to 20 bytes while the decoder grows the list. With the room of
-  // its own, a result that fills the result length limit may decode to 64 times its length.
+  // A probe report decodes to at most this many times its room in the memory budget, which bounds
+  // the reports read at once too. A one-byte number in a list takes up to 20 bytes as the list
+  // grows, and a result filling its length limit, with room of its own, may decode to 64 times it.
   private static final long DECODED_BYTES_PER_BYTE_OF_ROOM = 32;
-  // The most heap that protobuf-java's decoder takes, measured on the contract's messages, while it
-  // decodes and after: for a message, for each field that its type declares, and for each repeated
-  // field's list. Each bound is at least 1.4 times the heap measured on a 64-bit JVM, which also
-  // covers the builders of the messages that the decoder has not finished.
+  // The most heap protobuf-java's decoder takes per message, declared field and repeated list,
+  // measured on the contract's messages during and after decoding: at least 1.4 times a 64-bit
+  // JVM's measurement, which also covers unfinished builders.
   private static final long MESSAGE_BYTES = 64;
   private static final long FIELD_BYTES = 8;
   private static final long LIST_BYTES = 128;

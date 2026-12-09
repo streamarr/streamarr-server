@@ -243,11 +243,9 @@ public class AccountAdministrationService {
   }
 
   /**
-   * A disabled issuer leaves no unexpired codes or pending share offers behind. A ServerAdmin
-   * demotion invalidates codes and offers for which the issuer has no remaining authority (ADR 0024
-   * §Invitations: the system is the acting party). HouseholdAdmin demotion touches neither — that
-   * role issues no codes and offers no Profiles. A deleted issuer is handled by the V058 triggers
-   * in the same statement as the SET NULL.
+   * A disabled issuer leaves no unexpired codes or pending offers behind, and a ServerAdmin
+   * demotion invalidates those it no longer has authority for (ADR 0024 §Invitations). V058's
+   * triggers handle a deleted issuer.
    */
   private int invalidateIssuedCredentials(UUID issuerAccountId, IssuerAuthorityLoss authorityLoss) {
     var now = clock.instant();

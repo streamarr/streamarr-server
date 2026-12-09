@@ -924,10 +924,9 @@ class LiveWorkerConnectionRegistryTest {
         .containsExactly(new ExecutionTargetId(listingSessionId.toString()));
   }
 
-  // An older worker refuses an encode whose output is not 8-bit SDR, and an encoder that passed the
-  // 8-bit test encode can still fail a 10-bit one (streamarr/streamarr-transcode-worker#27), so
-  // the server sends a 10-bit or HDR encode only to a worker whose encoder of the codec family
-  // lists every feature the encode needs (#397).
+  // An older worker refuses an encode beyond 8-bit SDR, and an encoder passing the 8-bit test can
+  // fail a 10-bit one (streamarr/streamarr-transcode-worker#27), so such encodes go only to a
+  // worker whose encoder lists every needed feature (#397).
   @ParameterizedTest(name = "{0}")
   @MethodSource("encodesBeyond8BitSdr")
   @DisplayName(

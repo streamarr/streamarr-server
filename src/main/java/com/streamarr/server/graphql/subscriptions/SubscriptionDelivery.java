@@ -10,10 +10,9 @@ import reactor.core.publisher.FluxSink;
 import reactor.core.scheduler.Scheduler;
 
 /**
- * The delivery stage every broadcaster of one subscription field gives its registrations. Delivery
- * runs on the delivery scheduler, so GraphQL field resolution and serialization never run on the
- * thread that broadcasts. An operation that falls more than its buffer behind ends with {@link
- * SubscriptionOverflowException}.
+ * Delivers on the delivery scheduler, so field resolution and serialization never run on the
+ * broadcasting thread. An operation more than its buffer behind ends with {@link
+ * SubscriptionOverflowException}; the others keep receiving.
  */
 record SubscriptionDelivery(String field, Scheduler deliveryScheduler, int operationBuffer) {
 

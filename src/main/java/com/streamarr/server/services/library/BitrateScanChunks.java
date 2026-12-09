@@ -18,7 +18,7 @@ import lombok.NonNull;
 final class BitrateScanChunks {
 
   static final long TARGET_CHUNK_BYTES = 1L << 30;
-  // The worker contract bounds each keyframe list of one BitrateScanChunk at 4,096 entries.
+  // A worker runs only a chunk whose keyframe lists hold 1 to 4,096 entries.
   static final int MAXIMUM_KEYFRAME_INTERVALS = 4_096;
 
   private BitrateScanChunks() {}
@@ -42,12 +42,9 @@ final class BitrateScanChunks {
       int measuredKeyframeIntervalLimit) {}
 
   /**
-   * The chunk from {@code firstKeyframeInterval}. It holds at least one interval, at most {@link
-   * #MAXIMUM_KEYFRAME_INTERVALS}, and no more than keep the intervals of every measured stream
-   * within the file's measured keyframe interval limit. Within those bounds it grows interval by
-   * interval while its decode-time span stays below the file's duration share of {@link
-   * #TARGET_CHUNK_BYTES}. The last interval runs to the end of the file. When the container's
-   * duration is unknown, the last keyframe's decode time stands in for it.
+   * The chunk from {@code firstKeyframeInterval}: one to {@link #MAXIMUM_KEYFRAME_INTERVALS}
+   * intervals, within every measured stream's interval limit, grown while its span stays below the
+   * file's duration share of {@link #TARGET_CHUNK_BYTES}. The last interval runs to the file's end.
    */
   static PlannedChunk next(File file, int firstKeyframeInterval) {
     var keyframes = file.positions().keyframes();

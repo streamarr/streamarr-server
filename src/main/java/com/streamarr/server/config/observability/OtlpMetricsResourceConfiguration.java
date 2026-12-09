@@ -20,11 +20,8 @@ import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Exports metrics under the resource that the OpenTelemetry starter's SDK gives spans and logs: the
- * same service, instance, host, process and container attributes, so a backend can join the three
- * signals. Micrometer sends each attribute as a string, an array as a JSON array, and leaves out
- * {@code telemetry.*}, which names the SDK that sent an export. With the SDK disabled, metrics keep
- * Spring Boot's resource attributes.
+ * Exports metrics under the resource the OpenTelemetry SDK gives spans and logs, so a backend can
+ * join the three signals. With the SDK disabled, metrics keep Spring Boot's resource attributes.
  */
 @Configuration(proxyBeanMethods = false)
 class OtlpMetricsResourceConfiguration {

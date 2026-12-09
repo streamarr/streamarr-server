@@ -10,11 +10,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One playback session that plays or prepares a stream now, as a ServerAdmin sees it (#751). {@code
- * deviceName} is the name that the viewer's sign-in gave its device, empty when it gave none.
- * {@code media}, the movie or episode, is empty for a media file without a matched movie or
- * episode. {@code timeline} and {@code decision} are empty while the current format attempt
- * prepares. {@code workers} names the worker connection that runs each running job.
+ * A playback session playing or preparing a stream now, as a ServerAdmin sees it (#751). {@code
+ * media} is empty for a file without a matched movie or episode, and {@code timeline} and {@code
+ * decision} while the current format attempt prepares.
  */
 @Builder
 public record ActiveStream(

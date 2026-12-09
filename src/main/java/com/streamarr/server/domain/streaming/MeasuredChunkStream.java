@@ -5,10 +5,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * One stream's packets in one bitrate scan chunk (ADR 0054). {@code keyframeIntervalBytes} and
- * {@code keyframeIntervalPacketCounts} hold the stream's bytes and packets in each of the chunk's
- * keyframe intervals. {@code packetTimes} counts ticks of the stream's own time base and is empty
- * when the chunk holds no packet of the stream.
+ * One stream's packets in one bitrate scan chunk (ADR 0054), with its bytes and packets in each
+ * keyframe interval. {@code packetTimes} counts the stream's time-base ticks, empty without
+ * packets.
  */
 @Builder
 public record MeasuredChunkStream(

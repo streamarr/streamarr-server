@@ -20,14 +20,9 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Reads one report call: the metadata that names the probe attempt, then the bytes of the encoded
- * probe report, one message at a time. It counts the report's fields as each message arrives and
- * ends the call at the first message that breaks a limit. At the half-close it decodes the report,
- * checks it, completes the probe attempt and answers once.
- *
- * <p>The monitor orders gRPC's callbacks with an end of the probe attempt that the call did not
- * cause, the grant of room in the memory budget and the idle timeout, which arrive on other
- * threads. A method that holds the monitor never takes a monitor of the worker connections.
+ * Reads one report call, counting the report's fields per message and ending the call at the first
+ * that breaks a limit. The monitor orders gRPC's callbacks with attempt ends, budget grants and the
+ * idle timeout from other threads; its holder never takes a worker connections monitor.
  */
 @Slf4j
 final class ProbeReportObserver implements StreamObserver<ReportProbeAttemptRequest> {

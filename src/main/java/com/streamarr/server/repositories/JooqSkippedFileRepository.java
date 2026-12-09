@@ -64,13 +64,9 @@ public class JooqSkippedFileRepository implements SkippedFileRepository {
         .execute();
   }
 
-  // A write holds its library operation's row until it commits, so the transaction that ends the
-  // operation and deletes the row waits for the write. A write whose operation has ended finds no
-  // row and writes nothing: an execution that db-scheduler revived after its operation ended can
-  // neither delete nor overwrite the skipped files of the library's next scan. The end locks the
-  // library's row before the operation's row, and a new skipped file's foreign key locks the
-  // library's row, so a write takes the library's row first too; the operation's row joins it,
-  // which locks it only after the library's row.
+  // A write holds its operation's row until it commits, so the operation's end waits for it, and a
+  // write whose operation has ended writes nothing, even from a revived execution. Like the end, a
+  // write locks the library's row before the operation's row.
   private static CommonTableExpression<Record1<UUID>> heldLibrary(UUID libraryId) {
     return DSL.name("held_library")
         .asMaterialized(

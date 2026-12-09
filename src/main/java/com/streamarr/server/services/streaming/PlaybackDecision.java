@@ -28,10 +28,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * How one format attempt of a playback session delivers the media title: its video and audio source
- * and output, and the reasons that the output differs from the source (#751). {@code formatAttempt}
- * counts from 1 for the initial format. {@code audio} is empty for a source without audio. {@code
- * videoCapabilityEntryRefusals} is empty for direct play, which checks no entry for HLS (#396).
+ * How one format attempt of a playback session delivers the media title, and why its output differs
+ * from its source (#751). {@code formatAttempt} counts from 1, and direct play has no {@code
+ * videoCapabilityEntryRefusals}, as it checks no HLS entry (#396).
  */
 @Builder
 public record PlaybackDecision(

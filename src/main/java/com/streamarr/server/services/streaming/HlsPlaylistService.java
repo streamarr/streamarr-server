@@ -185,10 +185,9 @@ public class HlsPlaylistService {
   /** A variant's BANDWIDTH and AVERAGE-BANDWIDTH (RFC 8216 §4.3.4.2). */
   private record Bandwidth(long peak, long average) {
 
-    // RFC 8216 §4.3.4.2 defines BANDWIDTH as the peak segment bit rate and AVERAGE-BANDWIDTH as
-    // the average. An encoded variant and an unmeasured copy know only an average, so their
-    // BANDWIDTH adds headroom for container overhead and rate variation (ADR 0044). Encoded
-    // variants are capped with -maxrate. Probed source rates remain estimates.
+    // RFC 8216 §4.3.4.2: BANDWIDTH is the peak segment bit rate, AVERAGE-BANDWIDTH the average. An
+    // encoded variant or an unmeasured copy knows only an average, so BANDWIDTH adds headroom for
+    // container overhead and rate variation (ADR 0044).
     private static final int PEAK_HEADROOM_PERCENT = 20;
 
     static Bandwidth withHeadroom(long average) {
@@ -234,10 +233,9 @@ public class HlsPlaylistService {
                 RoundingMode.HALF_UP));
   }
 
-  // A copy writes the rate that the copy match checks against the entry: the maximum frame rate
-  // when the probe stored one, else the copied frame rate. A copy without either writes none, even
-  // when it announces PQ or HLG: no encode can replace it (#446), and players other than AVPlayer
-  // may play it (ADR 0013).
+  // A copy writes the rate its copy match checks: the stored maximum frame rate, else the copied
+  // rate. Without either it writes none, even for PQ or HLG: no encode can replace it (#446), and
+  // players other than AVPlayer may play it (ADR 0013).
   private static void appendCopiedFrameRate(StringBuilder sb, MediaProbe probe) {
     var frameRate =
         VideoStreamCopy.of(probe)
@@ -287,10 +285,8 @@ public class HlsPlaylistService {
   }
 
   /**
-   * The playlist always covers the full media duration on an absolute timeline that starts at zero,
-   * so player position and duration match real media time. An encoded segment {@code i} is media
-   * time {@code [i * targetSegmentDuration, (i + 1) * targetSegmentDuration)}; a stream copy's
-   * segment runs from its opening keyframe to the next one.
+   * The playlist covers the full media duration on an absolute timeline from zero, so player
+   * position and duration match real media time.
    */
   public String generateMediaPlaylist(StreamSession session, String variantLabel, String token) {
     var timeline = MediaSegmentTimelines.of(session, properties);

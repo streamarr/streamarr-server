@@ -24,10 +24,8 @@ class LiveSessions {
   }
 
   /**
-   * Missing, foreign, and revoked sessions all return unauthenticated to conceal their existence.
-   * The row is locked FOR UPDATE so a concurrent revoke cannot interleave between this read and the
-   * selection's write: the revoke has either already committed (revokedAt set — rejected here) or
-   * it blocks until this transaction commits and then applies on top.
+   * Missing, foreign and revoked sessions all read as unauthenticated, concealing their existence.
+   * The row is locked FOR UPDATE, so a concurrent revoke either committed first or applies after.
    */
   AuthSession lockLiveSession(UUID accountId, UUID sessionId) {
     return sessionRepository

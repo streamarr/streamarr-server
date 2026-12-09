@@ -11,12 +11,9 @@ import org.dataloader.DataLoader;
 import org.springframework.stereotype.Component;
 
 /**
- * Empties every DataLoader cache before each root mutation field and before each subscription
- * event. GraphQL runs the root fields of a mutation one after another in one request, and the
- * request shares one DataLoader cache. Without this reset, a payload field would read a value that
- * an earlier mutation field loaded before the current field changed the data. A subscription keeps
- * one DataLoader cache for as long as it stays open, so without the reset each event would repeat
- * the values the first event loaded. Queries keep their cache.
+ * Empties every DataLoader cache before each root mutation field and each subscription event, so a
+ * payload never reads a value loaded before an earlier field or event changed the data. Queries
+ * keep their cache.
  */
 @Component
 class DataLoaderCacheResetInstrumentation extends SimplePerformantInstrumentation {

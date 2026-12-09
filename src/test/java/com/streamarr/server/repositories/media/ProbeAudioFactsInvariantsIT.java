@@ -45,10 +45,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * PostgreSQL enforcement of the probe version 7 facts that V112 stores. Each case starts from a
- * published outcome whose video stream 0 has no audio fact, whose FLAC stream 1 holds every audio
- * fact, and whose subtitle stream 2 holds its commentary flag, and changes the facts of one stream
- * so that the row breaks one invariant.
+ * PostgreSQL enforcement of the probe version 7 facts V112 stores. Each case changes one stream of
+ * a valid published outcome so the row breaks one invariant.
  */
 @Tag("IntegrationTest")
 @DisplayName("Probe Audio Facts Invariants Integration Tests")

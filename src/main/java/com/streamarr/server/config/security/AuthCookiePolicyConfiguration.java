@@ -16,11 +16,8 @@ public class AuthCookiePolicyConfiguration {
   private static final Set<String> NON_PRODUCTION_PROFILES = Set.of("dev", "development", "test");
 
   /**
-   * Resolves cookie transport at startup from two independent gates: the opt-in flag and a
-   * development or test profile. Either alone leaves cookies secure and the CSRF nonce host-bound.
-   * The flag without a profile fails the application rather than being quietly ignored — an
-   * operator who set it would otherwise believe the relaxation was active, and a later profile
-   * change would arm it without anyone deciding so.
+   * Relaxes cookie security only when the opt-in flag and a development or test profile agree. The
+   * flag without such a profile fails startup, so no operator believes a relaxation is active.
    */
   @Bean
   AuthCookiePolicy authCookiePolicy(AuthCookieProperties properties, Environment environment) {

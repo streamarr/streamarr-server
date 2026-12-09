@@ -15,13 +15,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Runs the write of a mutation in one transaction and translates a constraint violation into a
- * typed rejection only after the transaction has rolled back (ADR 0026): a value returned from
- * inside the transaction would commit, so the write unit throws and the conversion happens here,
- * outside it. Events published inside the unit reach AFTER_COMMIT listeners only when the unit
- * commits. This module owns that transaction and refuses an ambient one rather than joining it and
- * returning before the caller's rollback completes. A bounded row-lock wait that runs out becomes
- * {@link ResourceBusyException} so the client is told to retry instead of receiving a 500.
+ * Translates a constraint violation into a typed rejection only after rollback (ADR 0026), because
+ * a value returned inside the transaction would commit. It refuses an ambient transaction, and a
+ * row-lock wait that runs out becomes {@link ResourceBusyException}.
  */
 @Slf4j
 @Component
@@ -38,9 +34,8 @@ public class MutationTransactions {
 
   /**
    * @param write the transactional unit; it must decide before it writes and throw to undo
-   * @param rejectionFor maps a violated constraint name to the rejection it means; an unmapped
-   *     constraint is a defect and the failure propagates
-   * @throws IllegalTransactionStateException when the caller already owns a transaction
+   * @param rejectionFor maps a violated constraint name to its rejection; an unmapped one
+   *     propagates
    */
   @SuppressWarnings("unchecked")
   public <T, R> Outcome<T, R> write(Supplier<T> write, Function<String, Optional<R>> rejectionFor) {

@@ -22,11 +22,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Ends a bitrate scan execution under the media file lock (ADR 0054). A probe publication requests
- * its scan under the same lock, so a scan that new inputs need is never removed: the execution runs
- * again with the new inputs. Between chunks the scan goes back to the scan table at once, so a
- * keyframe packet scan that waits there runs before the next chunk. {@code scanTasks} completes
- * executions in the scan scheduler's own table and keeps their priority.
+ * Ends a bitrate scan execution under the media file lock (ADR 0054), which a probe publication
+ * also takes, so a scan new inputs need is never removed. Between chunks the scan returns to the
+ * scan table, so a waiting keyframe packet scan runs first.
  */
 @Builder
 @RequiredArgsConstructor

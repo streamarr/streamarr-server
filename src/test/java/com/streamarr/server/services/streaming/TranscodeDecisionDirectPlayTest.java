@@ -403,11 +403,9 @@ class TranscodeDecisionDirectPlayTest {
         .isEqualTo(refused(DecisionReason.DIRECT_PLAY_AUDIO_NOT_DECLARED));
   }
 
-  // ADR 0045: a player that cannot select an audio track in a directly played Matroska file, such
-  // as Chromium's or Firefox's, starts on the file's first audio track whatever its default flags
-  // say. It direct-plays the file when the stream session's chosen audio track is the first, and
-  // plays over HLS from the start otherwise, naming why. The probe lists the chosen track first, so
-  // a later track listed first is a later choice.
+  // ADR 0045: Chromium and Firefox start a directly played Matroska file on its first audio track
+  // whatever its default flags say, so it direct-plays only when the session's track is first and
+  // plays over HLS otherwise, naming why. The probe lists the chosen track first.
   @ParameterizedTest(name = "{0}")
   @MethodSource("chosenAudioTracksForAPlayerThatCannotSelectOne")
   @DisplayName(
@@ -560,10 +558,9 @@ class TranscodeDecisionDirectPlayTest {
         .isEqualTo(refused(DecisionReason.DIRECT_PLAY_CONTAINER_NOT_DECLARED));
   }
 
-  // The stream session plays the first audio stream that the probe lists, over HLS and in direct
-  // play alike, and a choice of the session's audio track lists the chosen track first. The client
-  // finds that track by its position among the file's audio tracks in stream order, which is the
-  // order of a player's own track list.
+  // The session plays the probe's first-listed audio stream, over HLS and in direct play alike, and
+  // a chosen track is listed first. The client finds it by position among the file's audio tracks
+  // in stream order, the order of a player's own track list.
   @ParameterizedTest(name = "{0}")
   @MethodSource("namedAudioTracks")
   @DisplayName(

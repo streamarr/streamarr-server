@@ -468,11 +468,9 @@ class SchedulerProbeTaskRequestsIT extends AbstractIntegrationTest {
     assertThat(reader.find(file.getId())).isEmpty();
   }
 
-  // The application's claim takes no more executions than the scheduler's one thread, which
-  // db-scheduler's single-statement lock-and-fetch exceeds under some query plans. The scheduler
-  // polls when it starts, when an execution is scheduled or ends, and never on its timer during a
-  // test: a timed poll reads the time before it counts the executions in progress, so it can claim
-  // after a retry was rescheduled with a time that excludes the retry.
+  // One thread caps the claim, which db-scheduler's own lock-and-fetch can exceed. No timed poll
+  // runs: it reads the time before counting executions in progress, so it can claim a retry that
+  // was rescheduled after that time.
   private void startScheduler() {
     scheduler =
         ProbeSchedulerStarter.fromContext(applicationContext).toBuilder()

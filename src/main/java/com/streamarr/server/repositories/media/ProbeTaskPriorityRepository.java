@@ -6,10 +6,8 @@ import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 public interface ProbeTaskPriorityRepository {
 
   /**
-   * Raises the priority of a probe execution and keeps its execution time and failure history. A
-   * running execution keeps the raised priority when db-scheduler reschedules it after the attempt.
-   * Returns {@code false} without writing when the execution is missing or already has at least
-   * that priority. Requires the caller's transaction.
+   * Raises a probe execution's priority, which a running execution keeps when rescheduled. False
+   * without writing when it is missing or already that high. Requires the caller's transaction.
    */
   boolean tryRaisePendingPriority(TaskInstanceId instance, int priority);
 }

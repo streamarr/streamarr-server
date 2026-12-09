@@ -33,10 +33,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 /**
- * Device administration (ADR 0024 §Devices): revoking a registration ends its sessions with it, and
- * an ESN block first revokes every matching registration and device session in the same
- * transaction. A server-wide block is a fresh-reauthenticated ServerAdmin action; every operation
- * here writes one audit record.
+ * Device administration (ADR 0024 §Devices): an ESN block first revokes every matching registration
+ * and device session in the same transaction. Every operation writes an audit record.
  */
 @Service
 @RequiredArgsConstructor

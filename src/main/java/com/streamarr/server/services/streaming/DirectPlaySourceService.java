@@ -30,12 +30,9 @@ public class DirectPlaySourceService {
   private final DirectPlayMetrics metrics;
 
   /**
-   * Opens the source file of a direct-play stream session for one player request. The request
-   * passes the live playback-authority check and updates the session's last access, as each HLS
-   * request does (ADR 0018). The file opens below the configured media root one name at a time, and
-   * no name on the way may be a soft link. Empty when the session is missing or delivers HLS, when
-   * the authority no longer allows playback, or when the file is no longer a readable file below
-   * the media root that no soft link leads to.
+   * Opens a direct-play session's source file for one player request, checking playback authority
+   * and touching the session as each HLS request does (ADR 0018). The file opens below the media
+   * root one name at a time, never through a soft link; empty when any of this fails.
    */
   public Optional<DirectPlaySource> open(
       @NonNull UUID streamSessionId, @NonNull AuthenticatedIdentity identity) {

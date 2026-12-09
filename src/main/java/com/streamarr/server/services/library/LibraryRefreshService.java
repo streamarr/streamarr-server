@@ -48,13 +48,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Refreshes each movie or series from its provider and records the metadata result for that item.
- * The result carries the refresh's library operation id, so an execution after a restart skips the
- * items that an earlier execution of the operation refreshed. A series also saves a result for each
- * season it refreshes, so an execution after a restart resumes the series at its first season
- * without one. Each media title's task is admitted through the refresh's adaptive limit (ADR 0041).
- * An item failure does not stop the refresh; a result that cannot be recorded fails it and ends
- * admission.
+ * Refreshes each movie or series and records its metadata result with the operation's id, so an
+ * execution after a restart skips refreshed items and resumes a series at its first unrefreshed
+ * season. An item failure does not stop the refresh; an unrecorded result fails it.
  */
 @Slf4j
 @Service
@@ -76,14 +72,9 @@ public class LibraryRefreshService {
   private final TransactionTemplate transactionTemplate;
 
   /**
-   * Returns once every admitted item's metadata result is recorded and the primary artwork of the
-   * refresh's library operation has recorded results, including artwork that an earlier execution
-   * of the operation requested. The refresh admits no further item once the admission end is
-   * reached. Person and company artwork continues in the background.
-   *
-   * @throws LibraryRefreshFailedException if a result was not recorded
-   * @throws InterruptedException if the refresh is interrupted; the admitted tasks are interrupted
-   *     and joined first
+   * Returns once every admitted item's result and the operation's primary artwork results are
+   * recorded, earlier executions' included. Throws {@link LibraryRefreshFailedException} when a
+   * result was not recorded.
    */
   public void refreshLibrary(Library library, LibraryOperation operation, AdmissionEnd admissionEnd)
       throws InterruptedException {

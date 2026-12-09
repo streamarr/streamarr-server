@@ -22,10 +22,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Issues #60 ("Names") and #503 (audio names) and ADR 0043 (names) are the specification. The
-// user's decisions of 2026-12-07: a unique title is the name as written, with no language added;
-// "Unknown" is the language of a track without a known language; a commentary word marks a
-// subtitle as it marks audio; SDH renditions that collide among themselves take trailing numbers.
+// ADR 0114 is the specification, with issues #60 ("Names") and #503 (audio names).
 @Tag("UnitTest")
 @DisplayName("Rendition Names Tests")
 class RenditionNamesTest {

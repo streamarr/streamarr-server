@@ -34,13 +34,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * A FileSystem wrapper that throws a configurable RuntimeException during Files.walk() iteration.
- * Used to test error handling when file system traversal fails mid-stream, and to run a hook before
- * each access check or before each file opens by path.
- *
- * <p>Jimfs cannot simulate permission errors, so this wrapper intercepts directory stream iteration
- * and throws the configured exception after each directory stream returns a set number of entries.
- * The constructors set that number to one.
+ * Throws the configured exception after each directory stream returns one entry, because Jimfs
+ * cannot simulate permission errors, and runs a hook before each access check or open by path.
  */
 public class ThrowingFileSystemWrapper extends FileSystem {
 

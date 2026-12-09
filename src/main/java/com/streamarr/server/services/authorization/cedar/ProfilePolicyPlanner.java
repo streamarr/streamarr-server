@@ -11,10 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Plans a kind or ceiling change (ADR 0025): reads the Profile's current policy under the caller's
- * transaction lock, classifies the exact transition, chooses the Cedar action that classification
- * answers to, and returns the normalized target as the decision's value. A missing Profile plans
- * against the ordinary edit action with no facts, which policy denies.
+ * Plans a kind or ceiling change (ADR 0025) under the caller's lock, classifying the exact
+ * transition. A missing Profile plans the ordinary edit with no facts, which policy denies.
  */
 @Component
 @RequiredArgsConstructor

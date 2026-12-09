@@ -18,10 +18,9 @@ final class IntentPlanner {
 
   @NonNull private final ProfilePolicyPlanner profilePolicyPlanner;
 
-  // java:S6878: SelectProfile uses accessors, not a record pattern — the pattern's synthetic
-  // deconstruction branch can never be missed and would break the 100% JaCoCo branch gate.
-  // java:S1479: this switch IS the one intent-to-action contract; the sealed exhaustiveness
-  // check is worth more than a smaller method, and splitting it would forfeit that check.
+  // java:S6878: a record pattern's synthetic branch can never be missed and would break the 100%
+  // JaCoCo branch gate. java:S1479: this switch is the one intent-to-action contract, and splitting
+  // it would forfeit the sealed exhaustiveness check.
   @SuppressWarnings({"java:S6878", "java:S1479"})
   IntentPlan<AuthorizationUnit> plan(
       @NonNull AuthenticatedIdentity identity, @NonNull Intent.UnitIntent intent) {

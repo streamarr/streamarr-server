@@ -1,10 +1,8 @@
 package com.streamarr.server.services.authorization;
 
 /**
- * The outcome of evaluating an {@link Intent}. {@code Allowed} carries the intent's value; {@code
- * Denied} is a policy decision the caller turns into a typed domain rejection; {@code Failed} means
- * no decision could be made — the caller fails closed with a sanitized top-level error while the
- * diagnostics are logged and metered inside the authorization module.
+ * {@code Denied} is a policy decision the caller turns into a typed rejection; {@code Failed} means
+ * no decision was made, so the caller fails closed while the module logs and meters diagnostics.
  */
 // java:S2326: T is the value an allowed decision carries; result-family-specific decide()
 // overloads prevent callers from reading a value from the wrong family.

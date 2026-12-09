@@ -189,8 +189,8 @@ final class WorkerSessionGrpcService
       registered = true;
     }
 
-    // The contract allows one encoder for each codec family: the one that runs every job of it,
-    // and one software encoder beside it.
+    // Each encoder list names at most one encoder per codec family: video_encoders the one that
+    // runs the family's jobs, software_video_encoders its software encoder.
     private static boolean advertisesOneCodecFamilyTwice(WorkerRegistration registration) {
       var capabilities = registration.getCapabilities();
       return LiveWorkerConnectionRegistry.listsOneCodecFamilyTwice(

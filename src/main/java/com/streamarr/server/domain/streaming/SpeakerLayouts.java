@@ -10,10 +10,9 @@ import java.util.regex.Pattern;
 import lombok.NonNull;
 
 /**
- * The speakers in which FFmpeg decodes an audio track, read as the worker reads them (ADR 0105):
- * the speakers of the layout that ffprobe names, such as {@code 5.1(side)}, or that ffprobe lists
- * for a layout without a name, such as {@code 3 channels (FL+FR+TFL)}. A track whose layout the
- * probe did not store decodes in FFmpeg's default layout for its channel count.
+ * The speakers in which FFmpeg decodes an audio track, read from ffprobe's named or listed layout
+ * as the worker reads them (ADR 0105). A track whose layout the probe did not store decodes in
+ * FFmpeg's default layout for its channel count.
  */
 final class SpeakerLayouts {
 

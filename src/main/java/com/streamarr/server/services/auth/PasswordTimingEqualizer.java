@@ -5,10 +5,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
- * One shared full-cost Argon2 burn for every password rejection path that performs no real
- * comparison — unknown email, disabled Account, unreadable stored hash — so response timing cannot
- * disclose which of those happened. The equalizer hash is encoded once at startup with the live
- * encoder parameters, so a burn costs exactly what a real comparison costs.
+ * One full-cost Argon2 burn for every rejection without a real comparison, so timing cannot tell
+ * them apart. Its hash is encoded at startup with the live parameters, so a burn costs the same.
  */
 @Component
 public class PasswordTimingEqualizer {

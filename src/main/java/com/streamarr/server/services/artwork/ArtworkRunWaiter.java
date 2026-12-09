@@ -21,10 +21,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /**
- * Waits until the primary artwork that a library operation or one of its tasks requested has
- * recorded results. Artwork steps run in db-scheduler, so the wait reads recorded results rather
- * than waiting for an in-process signal, and a result recorded after a restart counts as well (ADR
- * 0027).
+ * Waits for recorded artwork results rather than an in-process signal, because artwork steps run in
+ * db-scheduler and a result recorded after a restart counts as well (ADR 0027).
  */
 @Slf4j
 @Service
@@ -39,13 +37,8 @@ public class ArtworkRunWaiter {
   private final ArtworkRunProperties properties;
 
   /**
-   * Waits until each primary artwork request that carries the run's library operation id has a
-   * result carrying that id for every image of the request's generation. The requests come from the
-   * database, so an execution after a restart also waits for artwork that an earlier execution of
-   * the operation requested. A failed result counts: its retry continues in the background. Counts
-   * follow each image's own recorded outcome, plus the stored images that this run kept.
-   *
-   * @throws IllegalArgumentException if the run belongs to no library operation
+   * Waits for a result carrying the operation's id for every image of its requests, earlier
+   * executions' included. A failed result counts, since its retry continues in the background.
    */
   public ArtworkRunSummary awaitLibraryOperationResults(ArtworkRun run)
       throws InterruptedException {
@@ -78,16 +71,9 @@ public class ArtworkRunWaiter {
   }
 
   /**
-   * Tries to wait until each image type that one closed task run awaits has a result of the awaited
-   * generation or a newer one, checking often, because an admitted task holds its admission while
-   * it waits. A task of a library operation counts only results that carry the operation's id. A
-   * target that was deleted, or whose newer request no longer asks for an awaited type, no longer
-   * holds the task. A task that awaits no artwork returns at once without reading any result.
-   *
-   * <p>A failed read stops the task's wait instead of failing the task. The operation waits for the
-   * same artwork through {@link #awaitLibraryOperationResults} when its walk ends.
-   *
-   * @return true when the task's artwork has results; false when a read of the results failed
+   * Waits often, because an admitted task holds its admission meanwhile, until each awaited image
+   * type has a result. A failed read returns false instead of failing the task; the operation waits
+   * for the same artwork when its walk ends.
    */
   public boolean tryAwaitTaskResults(ArtworkRun taskRun) throws InterruptedException {
     try {

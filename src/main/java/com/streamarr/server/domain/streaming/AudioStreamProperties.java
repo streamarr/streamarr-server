@@ -6,12 +6,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The audio stream facts that probe version 7 adds. {@code channelLayout} and {@code sampleFormat}
- * are ffprobe's {@code channel_layout} and {@code sample_fmt} text, unchanged, and are empty when
- * ffprobe names none. The six flags are ffprobe's final dispositions of the same names; {@code
- * StreamInfo.comment} holds the seventh, because subtitle streams report it too. {@code
- * flacMinimumBlockSizeSamples} is the first field of a FLAC stream's STREAMINFO block, and is empty
- * on any other stream and when the probe found no 34-byte STREAMINFO block.
+ * The audio stream facts probe version 7 adds, as ffprobe reports them. {@code StreamInfo.comment}
+ * holds the seventh disposition, because subtitle streams report it too.
  */
 @Builder
 public record AudioStreamProperties(

@@ -1929,11 +1929,8 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   }
 
   /**
-   * RFC 6749 §5.1 requires Cache-Control: no-store and Pragma: no-cache on every response carrying
-   * tokens. Both arrive from Spring Security's CacheControlHeadersWriter, which writes
-   * Cache-Control, Pragma and Expires as one group and skips all three the moment a handler has
-   * already set any of them. An explicit cacheControl(...) on an auth response therefore drops
-   * Pragma rather than adding to it — that is the regression these assertions catch.
+   * RFC 6749 §5.1. Spring's CacheControlHeadersWriter skips Cache-Control, Pragma and Expires once
+   * a handler sets any of them, so an explicit cacheControl(...) on an auth response drops Pragma.
    */
   private static void assertUncacheable(MockHttpServletResponse response) {
     assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");

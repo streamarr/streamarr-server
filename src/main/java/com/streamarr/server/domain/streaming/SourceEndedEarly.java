@@ -5,9 +5,8 @@ import lombok.NonNull;
 
 /**
  * A completed job attempt's report that the source ran out before the variant's last advertised
- * media segment (ADR 0037, early ends): the last media segment that holds a source sample, and the
- * chosen source streams that still have samples after that segment's interval, which no delivered
- * segment carries.
+ * segment (ADR 0094): the last segment holding a source sample, and the chosen source streams with
+ * samples after its interval, which no delivered segment carries.
  */
 public record SourceEndedEarly(
     int lastSegmentWithSourceMedia, @NonNull List<Integer> streamIndexesWithMediaAfter) {

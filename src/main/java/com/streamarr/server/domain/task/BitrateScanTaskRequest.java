@@ -6,10 +6,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The inputs of one bitrate scan task instance: which file, and the source snapshot, keyframe
- * positions digest and measurement version that its chunks follow. {@code failedAttempts} counts
- * the attempts without a result of the chunk that starts at {@code failedKeyframeInterval}, and
- * {@code failedAssemblies} counts the scans whose stored chunks could not be joined.
+ * {@code failedAttempts} counts the result-less attempts of the chunk at {@code
+ * failedKeyframeInterval}; {@code failedAssemblies}, the scans whose chunks could not be joined.
  */
 @Builder(toBuilder = true)
 public record BitrateScanTaskRequest(

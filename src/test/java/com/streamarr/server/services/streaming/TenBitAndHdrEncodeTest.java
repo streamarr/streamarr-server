@@ -81,14 +81,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * 10-bit and HDR encodes through the real transcode decision and playlist (#397). An HEVC or AV1
- * encode keeps a PQ or HLG source's range when the client declares that range, the playback choice
- * permits it and a worker's encoder of that codec family writes it. Dolby Vision profiles 5 and
- * 10.0 encode to HDR10 for a client that declares PQ. A PQ encode carries the source's static HDR
- * metadata, or a P3 D65 display of 1000 and 0.0001 cd/m² and a content light level of 0, which
- * means unknown. H.264 output stays 8-bit SDR in every case. A PQ or HLG encode on a software
- * encoder comes before an SDR encode of a codec family that a worker encodes in hardware, and a
- * 10-bit SDR encode on a software encoder does not.
+ * 10-bit and HDR encodes through the real transcode decision and playlist (#397). A PQ encode
+ * without the source's static metadata writes a P3 D65 display of 1000 and 0.0001 cd/m² and a
+ * content light level of 0, meaning unknown.
  */
 @Tag("UnitTest")
 @DisplayName("10-Bit And HDR Encode Tests")
@@ -733,10 +728,9 @@ class TenBitAndHdrEncodeTest {
             10));
   }
 
-  // Decision 179 and #397: at the same frame rate, a 10-bit SDR source keeps 10 bits in AV1 rather
-  // than 8-bit H.264, when the client declares 10-bit AV1 and a worker's AV1 encoder writes 10
-  // bits.
-  // Otherwise H.264 keeps its place in ADR 0009's codec preference.
+  // Decision 179 and #397: at one frame rate, a 10-bit SDR source keeps 10 bits in AV1 over 8-bit
+  // H.264 when the client declares 10-bit AV1 and a worker's AV1 encoder writes it; otherwise H.264
+  // keeps its place in ADR 0009's codec preference.
   @ParameterizedTest(name = "{0}")
   @MethodSource("tenBitSdrSourcesBesideH264")
   @DisplayName(
@@ -844,10 +838,9 @@ class TenBitAndHdrEncodeTest {
     assertThat(multivariantPlaylist(encode)).contains(",FRAME-RATE=60.000");
   }
 
-  // ADR 0009 and decision 179: a codec family that a worker encodes in hardware still comes before
-  // H.264 and before any software family, so a hardware AV1 encoder that writes only 8 bits
-  // encodes the 10-bit SDR source in 8-bit AV1, and a client that declares only 8-bit AV1 gets
-  // hardware AV1 too.
+  // ADR 0009 and decision 179: a hardware codec family still comes before H.264 and any software
+  // family, so an 8-bit-only hardware AV1 encoder encodes the 10-bit SDR source in 8-bit AV1, as it
+  // does for a client declaring only 8-bit AV1.
   @ParameterizedTest(name = "a client that declares {0}-bit AV1")
   @ValueSource(ints = {8, 10})
   @DisplayName(
@@ -870,10 +863,9 @@ class TenBitAndHdrEncodeTest {
     assertThat(plannedEncode().bitDepth()).isEqualTo(8);
   }
 
-  // ADR 0013: for an HDR source, a PQ or HLG encode comes before an SDR encode of a codec family
-  // that a worker encodes in hardware, even when only a software encoder writes the range, so a
-  // television stays in its HDR mode. ADR 0009's hardware-first codec preference orders the
-  // encodes of one range.
+  // ADR 0013: for an HDR source, a PQ or HLG encode precedes a hardware family's SDR encode, even
+  // on a software encoder, so a television stays in HDR mode; ADR 0009's hardware-first preference
+  // orders the encodes of one range.
   @ParameterizedTest(name = "{0}, a hardware encoder {1}")
   @MethodSource("hdrSourcesBesideEachHardwareSdrEncoder")
   @DisplayName(
@@ -1044,10 +1036,9 @@ class TenBitAndHdrEncodeTest {
     assertThat(multivariantPlaylist(encode)).contains(",VIDEO-RANGE=PQ");
   }
 
-  // A PQ or HLG encode moves ahead for its range, not for its 10 bits: a codec family that a worker
-  // encodes in hardware still comes before a 10-bit SDR encode of a software codec family (ADR 0009
-  // and decision 179), whether the 10-bit encode is AV1 or HEVC Main 10. 720p forces an encode,
-  // because the client's HEVC entry plays the 1080p 10-bit SDR source as it is.
+  // A PQ or HLG encode moves ahead for its range, not its 10 bits: a hardware family still precedes
+  // a software family's 10-bit SDR encode, AV1 or HEVC Main 10 (ADR 0009, decision 179). 720p
+  // forces an encode, as the client's HEVC entry plays the 1080p 10-bit SDR source as it is.
   @ParameterizedTest(name = "{0}")
   @MethodSource("hardware8BitSdrEncodersBesideASoftware10BitEncoderOfAnotherCodecFamily")
   @DisplayName(

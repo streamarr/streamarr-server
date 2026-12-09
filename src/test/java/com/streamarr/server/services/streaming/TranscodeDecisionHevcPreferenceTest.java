@@ -40,10 +40,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The HEVC preference of streamarr/streamarr-server#58 under the amended ADR 0009: among codec
- * families whose entries keep the same frame rate, hardware AV1 and HEVC come first, then H.264,
- * then software AV1 and HEVC, and each codec family needs both the client's declaration and a
- * worker-verified encoder.
+ * The HEVC preference of #58 under amended ADR 0009: at one frame rate, hardware AV1 and HEVC, then
+ * H.264, then software AV1 and HEVC, each needing the client's declaration and a verified encoder.
  */
 @Tag("UnitTest")
 @DisplayName("Transcode Decision HEVC Preference Tests")

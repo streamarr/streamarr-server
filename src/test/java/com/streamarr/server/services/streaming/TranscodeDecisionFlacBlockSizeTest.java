@@ -43,10 +43,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * How a FLAC capability entry's minimum block size binds an HLS copy and direct play of a FLAC
- * track (ADR 0043, ADR 0049). Each source's first audio track is a 24-bit 5.1 FLAC track at 48 kHz,
- * read by a client whose FLAC entry accepts 6 channels. A refused copy takes the server's FLAC
- * encode, whose frames hold 2,400 samples, when an entry accepts that encode.
+ * How a FLAC entry's minimum block size binds an HLS copy and direct play of a 24-bit 5.1 FLAC
+ * track at 48 kHz (ADR 0043, ADR 0049). A refused copy takes the server's FLAC encode, whose frames
+ * hold 2,400 samples, when an entry accepts it.
  */
 @Tag("UnitTest")
 @DisplayName("Transcode Decision FLAC Block Size Tests")

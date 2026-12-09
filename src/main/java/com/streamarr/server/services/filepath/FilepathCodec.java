@@ -69,11 +69,8 @@ public final class FilepathCodec {
   }
 
   /**
-   * Returns the '/'-separated path of {@code path} below {@code root}, decoded from each path's URI
-   * so filesystem bytes never pass through the platform charset.
-   *
-   * @throws IllegalArgumentException if {@code path} is not below {@code root} or either path is
-   *     not valid UTF-8
+   * Returns the '/'-separated path below {@code root}, decoded from each path's URI so filesystem
+   * bytes never pass through the platform charset. Throws IllegalArgumentException otherwise.
    */
   public static String relativePathOf(Path root, Path path) {
     var rootPrefix = withTrailingSeparator(pathOf(encode(root)));

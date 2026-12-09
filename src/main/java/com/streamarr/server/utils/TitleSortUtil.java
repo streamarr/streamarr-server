@@ -23,12 +23,9 @@ public class TitleSortUtil {
   private static final Pattern ASCII_LETTERS_OR_DIGITS = Pattern.compile("[A-Za-z0-9]+");
 
   /**
-   * Encodes a display title as its stored sort title. Leading punctuation, symbols other than
-   * currency signs and those that stand for letters or digits, and invisible characters are removed
-   * unless nothing else remains; a leading article moves to the end; a symbol that stands for
-   * letters or digits, such as "Ⓢ" or "①", becomes them; and Latin diacritics and compatibility
-   * characters fold to their base letters. An article is recognized as written, so a first word
-   * that only folds or spells out to one, such as the French preposition "À", stays in place.
+   * Encodes a display title as its stored sort title: strips leading decoration unless nothing else
+   * remains, moves a leading article as written to the end, spells out symbols that stand for
+   * letters or digits, and folds Latin diacritics and compatibility characters.
    */
   public static String computeTitleSort(String title) {
     if (title == null) {

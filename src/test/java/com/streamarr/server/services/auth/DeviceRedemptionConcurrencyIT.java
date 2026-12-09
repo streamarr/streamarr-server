@@ -434,10 +434,9 @@ class DeviceRedemptionConcurrencyIT extends AbstractIntegrationTest {
 
     var results = pollConcurrently(issued.deviceCode(), 4);
 
-    // Size first: a poller whose exception was swallowed would shorten the list, and a filtered
-    // assertion over an empty list passes vacuously. Whichever poller takes the row lock first is
-    // due at issuance; the other three land inside the interval it starts and each pays the
-    // cumulative five-second penalty exactly once.
+    // Size first, since a swallowed exception would shorten the list and a filtered assertion over
+    // an empty list passes. The first poller to lock the row is due; the other three each pay the
+    // penalty.
     assertThat(results).hasSize(4);
     assertThat(results).filteredOn(DevicePollResult.Pending.class::isInstance).hasSize(1);
     assertThat(results).filteredOn(DevicePollResult.SlowDown.class::isInstance).hasSize(3);

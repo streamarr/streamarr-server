@@ -13,11 +13,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
 /**
- * Starts a library-operation scheduler on the shared table, built as the application builds its own
- * scheduler. The test passes a listener and waits for the listener's signals. A shutdown interrupts
- * the scheduler's executions after the shutdown's maximum wait, 200 ms unless the test sets it. A
- * test that starts such a scheduler stops the context's scheduler first, so that the context's
- * scheduler does not pick the test's executions.
+ * Starts a library-operation scheduler on the shared table, built as the application builds its
+ * own. Stop the context's scheduler first, so it does not pick the test's executions.
  */
 @Builder(toBuilder = true)
 public record LibraryOperationSchedulerStarter(

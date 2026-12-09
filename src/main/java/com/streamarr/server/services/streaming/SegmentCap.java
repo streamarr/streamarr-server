@@ -20,10 +20,9 @@ public final class SegmentCap {
   private SegmentCap() {}
 
   /**
-   * Whether any interval's segments exceed the cap. The producer holds an interval's video segment
-   * and its audio segment together, so their bytes, with their framing, count together with the
-   * heap cost of their samples (ADR 0037). {@code audio} lists one size for each video segment, or
-   * none when the copy carries no audio that the server can bound.
+   * Whether any interval's segments exceed the cap (ADR 0037): the producer holds an interval's
+   * video and audio segments together, with framing and samples' heap cost. {@code audio} holds a
+   * size per video segment, or none when no copied audio can be bounded.
    */
   static boolean isExceededBy(List<SegmentSize> video, List<SegmentSize> audio) {
     var cap = BigDecimal.valueOf(BYTES);

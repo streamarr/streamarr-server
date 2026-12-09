@@ -9,10 +9,9 @@ import java.util.UUID;
 public interface DeviceAuthorizationRepositoryCustom {
 
   /**
-   * Loads the authorization for update, serializing every poller and the approving writer on one
-   * row. Classification and mutation then happen against state nothing else can change mid-decision
-   * — a chain of conditional updates would let an approval land between a claim and a cadence bump
-   * and report a live grant as expired.
+   * Loads the authorization for update, serializing every poller and the approver on one row; a
+   * chain of conditional updates would let an approval land mid-decision and report a live grant
+   * expired.
    */
   Optional<DeviceAuthorization> lockByDeviceCodeDigest(String deviceCodeDigest);
 
@@ -32,16 +31,9 @@ public interface DeviceAuthorizationRepositoryCustom {
   int countOutstanding(Instant now);
 
   /**
-   * Counts and inserts as one indivisible unit, so the outstanding cap is a hard limit rather than
-   * a suggestion. The result carries both the insertion decision and the outstanding count observed
-   * while holding the lock, so callers never need a racy post-transaction recount.
-   *
-   * <p>Counting in Java and then inserting is the check-then-act race AGENTS.md names: under READ
-   * COMMITTED every concurrent caller reads the same pre-commit count and every one of them
-   * inserts. A plain {@code INSERT ... SELECT WHERE (count) < cap} does not fix it either — the
-   * subquery takes its own snapshot and sees none of the in-flight inserts. Serializing issuance on
-   * a database advisory lock does, and issuance is a human pairing a TV, so the contention cost is
-   * nil.
+   * Counts and inserts under an advisory lock, so the outstanding cap is a hard limit: a count in
+   * Java, or an {@code INSERT ... SELECT} whose subquery sees no in-flight insert, lets every
+   * concurrent caller insert. The result carries the count observed under the lock.
    */
   DeviceAuthorizationInsertResult tryInsertWithinCap(DeviceAuthorizationInsertCommand command);
 

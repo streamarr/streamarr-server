@@ -36,12 +36,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Starts and stops scans and refreshes as stored library operations (ADR 0027). One transaction
- * decides on the library's row, gives the library its busy status, stores the operation and
- * schedules the operation's one scheduled task. A busy or missing library refuses the request, and
- * nothing is queued. A stop is stored with the running operation, and the library shows {@code
- * STOPPING} until the operation ends. Each status change is published after the transaction
- * commits.
+ * Starts and stops scans and refreshes as stored library operations (ADR 0027). Each status change
+ * is published after the transaction commits.
  */
 @Service
 @Builder
@@ -72,8 +68,6 @@ public class LibraryOperationService {
   }
 
   /**
-   * @return the library as the refresh left it, already {@code REFRESHING}, or why it refused the
-   *     refresh
    * @throws LibraryOperationNotStartedException when the transaction failed, so nothing started
    * @throws ResourceBusyException when the library's row stayed locked past the bounded wait
    */
@@ -91,11 +85,9 @@ public class LibraryOperationService {
   }
 
   /**
-   * Stores a stop with the running scan. The scan admits no further task, its admitted tasks finish
-   * their foreground steps, and the library then returns to the status it had before the scan. A
-   * repeated stop returns the library unchanged.
+   * Stores a stop with the running scan; the library then returns to its status from before the
+   * scan.
    *
-   * @return the library, already {@code STOPPING}, or why it refused the stop
    * @throws ResourceBusyException when the library's row stayed locked past the bounded wait
    */
   public Outcome<Library, LibraryOperationStopRejection> stopLibraryScan(

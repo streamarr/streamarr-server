@@ -160,10 +160,8 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
     jdbc.execute("ANALYZE base_collectable, movie");
   }
 
-  // The planner weighs an index against a sequential scan and a sort by estimated cost, which
-  // moves with table size and statistics. Ruling both out makes it use an index whenever one
-  // serves the page, so the bound tests the indexes alone. Without one, the page still sorts every
-  // item or filters out the items before the anchor, and either exceeds the bound.
+  // Ruling out sequential scans and sorts makes the planner use any index that serves the page,
+  // whatever the statistics, so the bound tests the indexes alone.
   private void preferAnyIndexThatServesTheOrder() {
     jdbc.execute("SET LOCAL enable_seqscan = off");
     jdbc.execute("SET LOCAL enable_sort = off");

@@ -37,10 +37,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Manages direct ProfileManagers through invitations or ServerAdmin overrides (ADR 0024). Overrides
- * require reauthentication. Removing a manager invalidates their outstanding invitations and share
- * offers. Code checks are journaled by invitation ID and return the same error for all invalid
- * codes.
+ * Manages direct ProfileManagers through invitations or reauthenticated ServerAdmin overrides (ADR
+ * 0024). Removing a manager invalidates their outstanding invitations and share offers.
  */
 @Service
 @RequiredArgsConstructor

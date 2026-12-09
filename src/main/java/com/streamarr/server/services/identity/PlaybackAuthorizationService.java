@@ -10,11 +10,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * ADR 0018's live playback gate, decided by Cedar (ADR 0025): it runs at stream creation and on
- * every playlist, initialization-segment, and media-segment request, and allows only while the
- * session is live, the Account enabled, the context Household still usable, and the selected
- * Profile actively shared into it. The authority the stream was created for must match the
- * request's identity; anything else, including a decision that could not be made, is denied.
+ * ADR 0018's live playback gate, decided by Cedar (ADR 0025) at stream creation and on every
+ * playlist and segment request. A decision that could not be made is a denial.
  */
 @Service
 @RequiredArgsConstructor

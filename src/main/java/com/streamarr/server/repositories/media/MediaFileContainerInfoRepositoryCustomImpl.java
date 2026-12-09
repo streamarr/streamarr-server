@@ -132,10 +132,8 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     return true;
   }
 
-  // Packet scans that all timed out or got no usable reply say nothing about the stream, and an
-  // earlier packet scan read the kept positions from the same bytes. They therefore stand as the
-  // outcome's known positions, and only the owed scan ends. False when the outcome keeps no
-  // positions.
+  // Failed packet scans say nothing about the stream, and an earlier scan read the kept positions
+  // from the same bytes, so they stand as known and only the owed scan ends.
   private boolean tryLetKeptPositionsStand(UUID mediaFileId) {
     return dsl.update(MEDIA_FILE_CONTAINER_INFO)
             .set(MEDIA_FILE_CONTAINER_INFO.KEYFRAME_STATUS, KeyframeStatus.KNOWN.name())
@@ -700,12 +698,9 @@ public class MediaFileContainerInfoRepositoryCustomImpl
                 mediaFileId, snapshotMatches(publication.snapshot()), measured));
   }
 
-  // A packet scan read its positions from the source's bytes. They therefore outlive a new probe
-  // of the unchanged source that requires a packet scan again, until that scan stores its own. They
-  // are dropped when the new probe chooses another video stream, when the stored outcome's probe
-  // version lies off the current keyframe timeline, and when they cannot be decoded. The
-  // publication's probe version is never below the stored one, so it lies on that timeline too.
-  // The caller holds the media file's row lock and deletes the stored outcome next.
+  // Scanned positions outlive a new probe of the unchanged source until its own scan stores new
+  // ones. They drop when the probe chooses another video stream, leaves the keyframe timeline, or
+  // cannot be decoded. The caller holds the media file's row lock.
   private Optional<KeyframePositions> scannedPositionsToKeep(ProbePublication publication) {
     if (!(publication.outcome() instanceof ProbeOutcome.Success success)
         || !success.needsKeyframePacketScan()

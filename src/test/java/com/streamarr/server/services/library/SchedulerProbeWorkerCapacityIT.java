@@ -907,10 +907,8 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     scheduler.triggerCheckForDueExecutions();
   }
 
-  // db-scheduler notifies listeners on the execution's thread after the completion handler's
-  // transaction commits, but before it stops counting the execution for its next claim. A claim in
-  // that gap counts the finished execution as one that still waits for a probe unit. Each execution
-  // runs on its own thread, which ends only after the count drops.
+  // db-scheduler notifies listeners after the completion commits but before it stops counting the
+  // execution, so a claim in that gap counts it; the execution's thread ends only after the count.
   private ExecutionComplete nextCompletion() throws InterruptedException {
     var finished = completions.poll(WORKER_WAIT.toSeconds(), TimeUnit.SECONDS);
     assertThat(finished).as("The scheduler must finish a probe execution").isNotNull();

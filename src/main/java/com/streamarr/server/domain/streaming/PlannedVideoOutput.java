@@ -7,11 +7,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The video that a transcode decision plans to deliver: a stream copy or an encode (ADR 0013). Its
- * dynamic range never holds an UNSPECIFIED compatible base, HDR10+ presence or Dolby Vision
- * presence (ADR 0036). A copy that keeps Dolby Vision keeps the source's Dolby Vision facts as the
- * probe stored them, including RPU observations that the probe could not make, because the copy
- * passes those RPUs through unchanged.
+ * The video a transcode decision plans: a stream copy or an encode (ADR 0013), never with an
+ * UNSPECIFIED base, HDR10+ or Dolby Vision presence (ADR 0036). A Dolby Vision copy keeps the
+ * probe's stored facts, RPU observations it could not make included, as it passes the RPUs through.
  */
 public sealed interface PlannedVideoOutput {
 
@@ -27,14 +25,9 @@ public sealed interface PlannedVideoOutput {
   }
 
   /**
-   * A stream copy of the chosen video stream. {@code codecProfile} and {@code codecLevel} are what
-   * probe version 5 and later report, and are empty for a probe version 4 outcome. {@code
-   * bitstreamRewrites} lists every change that the worker makes to the copied stream. {@code
-   * masteringDisplay} and {@code contentLightLevel} are the static HDR metadata that the worker
-   * writes into the copy's hvcC record. Only a copy with a PQ output holds them, and only the
-   * values that the probe stored (ADR 0036). {@code dolbyVisionOutput} is present only on a copy
-   * that keeps Dolby Vision and that the playlist describes as Dolby Vision (ADR 0013). {@code
-   * bitDepth} and {@code chromaSubsampling} are the source's, as the probe stored them.
+   * A stream copy of the chosen video stream. Only a PQ copy holds static HDR metadata, the values
+   * the probe stored, which the worker writes into the hvcC record (ADR 0036); {@code
+   * dolbyVisionOutput} is present only on a copy the playlist describes as Dolby Vision (ADR 0013).
    */
   @Builder(toBuilder = true)
   record StreamCopy(
@@ -128,11 +121,9 @@ public sealed interface PlannedVideoOutput {
   }
 
   /**
-   * An encode, in the codec profile that it forces, with the bit depth, 8 or 10, and the chroma
-   * subsampling that it writes. Every encode writes 4:2:0, and an H.264 encode is always 8-bit SDR,
-   * because almost no device decodes 10-bit H.264 (#397). {@code masteringDisplay} and {@code
-   * contentLightLevel} are the HDR10 static metadata that a PQ encode writes, and only a PQ encode
-   * holds them.
+   * An encode in the codec profile it forces, writing 4:2:0 at 8 or 10 bits; H.264 is always 8-bit
+   * SDR, since almost no device decodes 10-bit H.264 (#397). Only a PQ encode holds HDR10 static
+   * metadata.
    */
   @Builder
   record Encode(
@@ -189,10 +180,9 @@ public sealed interface PlannedVideoOutput {
     }
 
     /**
-     * The 4:2:0 encode in the format. A PQ encode takes each static HDR value that the probe stored
-     * for the source, then the content light level of the RPUs' level 6, and otherwise the fallback
-     * display and an unknown content light level, so every job attempt of a variant writes the same
-     * metadata (#397).
+     * The 4:2:0 encode in the format. A PQ encode writes the probe's static HDR values, else the
+     * RPUs' level 6 light level, else the fallback display and an unknown light level, so every job
+     * attempt of a variant writes the same metadata (#397).
      */
     public static Encode of(
         @NonNull Optional<EncodeCodecProfile> codecProfile,

@@ -83,19 +83,9 @@ public class LibraryFileWalk {
   }
 
   /**
-   * Walks the library and matches each of its files, then returns the closed discovery whose
-   * results the scan waits for. The walk never follows a soft link. It saves each soft link, each
-   * file with an unsupported extension that the ignore list does not ignore, and each entry whose
-   * attributes it cannot read as a skipped file of the scan, in place of the skipped files of the
-   * library's earlier scans. It writes skipped files only while the scan's library operation
-   * exists, and once a save finds that another execution has ended the operation, the walk admits
-   * no further task. Each file's task is admitted through the scan's adaptive limit before the walk
-   * pulls the next file. A task that throws ends admission, and so does the admission end: files
-   * that were not admitted yet are not processed in this scan.
-   *
-   * @throws LibraryScanFailedException if the library cannot be walked or a file's task fails
-   * @throws InterruptedException if the walk is interrupted; the admitted tasks are interrupted and
-   *     joined first
+   * Walks the library without following soft links (ADR 0101), saving skipped entries while the
+   * operation exists, and admits each file's task through the adaptive limit (ADR 0041). A failed
+   * walk or task throws {@link LibraryScanFailedException}.
    */
   public FileDiscovery discoverFiles(
       Library library, UUID libraryOperationId, AdmissionEnd admissionEnd)
@@ -129,10 +119,8 @@ public class LibraryFileWalk {
   }
 
   /**
-   * Matches a file that the file watcher discovered, and waits for nothing. A soft link, a file
-   * that the library folder reaches through a soft link, a file whose path cannot be read, a file
-   * with an unsupported extension, a file of another library and a file that was already matched
-   * are left as they are.
+   * Matches a file the file watcher discovered, and waits for nothing. Soft links, unreadable or
+   * unsupported paths, other libraries' files and matched files are left as they are.
    */
   public void processDiscoveredFile(Library library, Path path) {
     if (isSkippedByScans(library, path) || !keepSupportedOrWarn(path)) {
@@ -156,10 +144,8 @@ public class LibraryFileWalk {
     }
   }
 
-  // Reads the entry itself, never a soft link's target. A hard link is a regular file. Files.walk
-  // has read the same attributes once already and fails the scan when it cannot, so this read fails
-  // only when the entry changed after the walk listed it. An entry that has gone since then leaves
-  // nothing to skip.
+  // Reads the entry itself, never a soft link's target. Files.walk already read these attributes,
+  // so this fails only when the entry changed since; an entry that has gone leaves nothing to skip.
   private WalkEntry walkEntry(Path path) {
     BasicFileAttributes attributes;
     try {

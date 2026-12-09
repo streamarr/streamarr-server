@@ -25,11 +25,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The paging behavior every cursor-paginated list shares, proven against PostgreSQL. A list's IT
- * extends this and says how to add and remove its items; the contract derives the expected order
- * from the ranks it asks for.
- *
- * @param <T> the listed item
- * @param <S> the scope the list is read in
+ * says how to add and remove its items; the contract derives the expected order from the ranks.
  */
 public abstract class PagedListContract<T, S> extends AbstractIntegrationTest {
 

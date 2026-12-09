@@ -20,16 +20,9 @@ public class SegmentDeliveryCoordinator {
   @NonNull private final UnservedSegments unservedSegments;
 
   /**
-   * Answers one segment request. Before the wait, the request applies the on-demand rules of ADR
-   * 0019 once: a media-segment request stops the other video variants except the variant that the
-   * player plays, and a request for a variant without a job attempt starts that variant. Later
-   * passes never start the variant again, so a held request whose variant another request stopped
-   * ends instead of restarting it. A held request also ends instead of relocating or resuming its
-   * variant once a newer request has positioned the variant. A delivered media segment of the
-   * newest media-segment request's variant stops the variant that the player left. A request past a
-   * short copy's normal end waits until the stream session ends (ADR 0052). A request for a variant
-   * whose hardware encoder failed ends as unrecoverable and continues the playback session on the
-   * software encoder instead of starting or replacing the variant (ADR 0044).
+   * Answers one segment request, applying ADR 0089's on-demand rules once before the wait, so a
+   * held request never restarts a stopped variant or moves one a newer request positioned. Past a
+   * short copy's end it waits for the session's end (ADR 0052).
    */
   public SegmentDelivery deliver(UUID sessionId, String variantLabel, String segmentName) {
     var refusal = refusal(sessionId, segmentName);
@@ -158,10 +151,9 @@ public class SegmentDeliveryCoordinator {
     }
   }
 
-  // A stored segment, an ended job attempt or a destroyed session fires the wake. Only a stall has
-  // no event, so the wait ends at the stall deadline that recovery measures against. No job
-  // attempt makes a segment past a short copy's normal end, so only the stream session's end wakes
-  // that request (ADR 0052).
+  // A stored segment, an ended job attempt or a destroyed session fires the wake; only a stall has
+  // no event, so the wait ends at the stall deadline. No attempt makes a segment past a short
+  // copy's normal end, so only the session's end wakes that request (ADR 0052).
   private void awaitNextPass(HeldSegmentRequests.Wake wake, SegmentRequest request)
       throws InterruptedException {
     if (producerLifecycle.liesPastTheNormalEnd(request.sessionId(), request.segmentName())) {

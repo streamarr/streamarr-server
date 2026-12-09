@@ -36,10 +36,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Runs the Prometheus service of {@code docker-compose.yml} and the server with the server's
- * Compose settings, then reads what Prometheus stores. The settings reach the server as environment
- * variables, so the test applies them the same way, and only replaces the Compose address of
- * Prometheus with the container's.
+ * Runs the Prometheus service of {@code docker-compose.yml} and the server with its Compose
+ * settings, applied as environment variables, then reads what Prometheus stores.
  */
 @Tag("IntegrationTest")
 // Pull request CI runs this class only when one of its inputs changes. A file outside this package

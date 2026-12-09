@@ -20,17 +20,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The playback view of a probe outcome. {@code videoPlaybackFacts} is empty when the outcome's
- * probe version reports no playback facts, which every version before 4 does. {@code
- * streamMeasurements} is empty when the server holds no usable measurement of the file's streams.
- * {@code majorBrand} is empty unless the file is an MP4 or MOV file whose probe version 7 outcome
- * names one. {@code audioChannelLayout} is the first audio stream's channel layout as ffprobe names
- * it, and is empty when the probe stored none, which every version before 7 does. {@code
- * sourceSnapshot} names the source file that the stored outcome describes, and is empty for a probe
- * that playback did not read from a stored outcome. {@code scannedEndTimes} holds, by stream index,
- * each end time that a keyframe packet scan read from the stream's packets. {@code
- * streamsWithLearnedEnds} holds the index of each stream whose end time only a job attempt
- * reported.
+ * The playback view of a probe outcome; facts its probe version did not report are empty. {@code
+ * scannedEndTimes} holds the end times a keyframe packet scan read, by stream index, and {@code
+ * streamsWithLearnedEnds} the streams whose end time only a job attempt reported.
  */
 @Builder(toBuilder = true)
 public record MediaProbe(
@@ -55,12 +47,9 @@ public record MediaProbe(
     @NonNull Set<Integer> streamsWithLearnedEnds) {
 
   /**
-   * The least time by which a container's duration must run past the scanned media end before the
-   * server reads the file as cut short. A healthy file's packets can end a little before its last
-   * sample does: a Matroska file counts packet times in whole milliseconds, and a track's last
-   * packet can state less time than its frame decodes to. The differences measured with the pinned
-   * FFmpeg were 0.7 ms (FLAC) and 4.56 ms (AC-3), so 1 s is far more than any audio frame, and far
-   * less than the error that a cut file's header makes.
+   * How far a container's duration must run past the scanned media end to mark the file cut short.
+   * Healthy packets end a little early (0.7 ms FLAC, 4.56 ms AC-3 with the pinned FFmpeg), so 1 s
+   * is far above any audio frame and far below a cut file's header error (ADR 0094).
    */
   static final Duration LEAST_HEADER_OVERSTATEMENT = Duration.ofSeconds(1);
 
@@ -182,12 +171,9 @@ public record MediaProbe(
   }
 
   /**
-   * Whether every player that cannot select an audio track starts on the file's first audio track
-   * in stream order (ADR 0045). Chromium and Firefox start on the first audio track, whatever a
-   * Matroska track's default flag says. In an MP4 or MOV file, Chromium skips every audio track
-   * whose enabled flag, which the probe reports as the default flag, is clear, unless no audio or
-   * video track has the flag set; it plays no audio when only a video track has it. True when the
-   * file has no audio track.
+   * Whether players that cannot select an audio track start on the first (ADR 0045). Chromium skips
+   * each MP4 or MOV audio track whose enabled flag (the probe's default flag) is clear unless no
+   * track sets it, and plays no audio when only video sets it. True without audio.
    */
   public boolean startsOnTheFirstAudioTrack() {
     var inStreamOrder = audioStreamsInStreamOrder();
@@ -213,9 +199,7 @@ public record MediaProbe(
 
   /**
    * This probe with the audio track at {@code position}, counting from 0 among the file's audio
-   * tracks in stream order, as the session's audio track: it takes the first audio stream's place,
-   * and the probe's audio facts come from it. {@code position} must name one of the file's audio
-   * tracks.
+   * tracks in stream order, as the session's audio track and the source of its audio facts.
    */
   public MediaProbe withSessionAudioTrackAt(int position) {
     var inStreamOrder = audioStreamsInStreamOrder();
@@ -268,15 +252,9 @@ public record MediaProbe(
   }
 
   /**
-   * This probe with the audio stream that the session plays first among the streams, and the audio
-   * facts taken from it, so every decision about the session's audio reads that stream (ADR 0043).
-   * The stream is the first eligible stream in the first of {@code languages}, in order, that the
-   * file holds: one in exactly that language before one that shares its base language. A
-   * commentary, an audio description, a clean-effects stream and a dependent stream are never
-   * eligible, whether a disposition or the stream's name marks them. When no language matches, the
-   * file's own default plays: the first eligible stream whose default flag is set, else the first
-   * eligible stream. When no stream is eligible, the same rule picks among the streams that are not
-   * dependent, and a file of dependent streams alone keeps its first audio stream.
+   * This probe with the session's audio stream first and its audio facts taken from it: the first
+   * eligible stream in the first of {@code languages} the file holds, an exact language before a
+   * shared base language, else the file's default track (ADR 0043).
    */
   public MediaProbe withSessionAudio(@NonNull List<Language> languages) {
     var eligible = audioStreams().stream().filter(MediaProbe::isEligibleSessionAudio).toList();
@@ -352,19 +330,9 @@ public record MediaProbe(
   }
 
   /**
-   * Where the media that a stream session delivers ends: the later of the end times that a keyframe
-   * packet scan read from the packets of the chosen video stream and of the session's audio stream,
-   * or the video's alone in a file without audio (ADR 0037, early ends). Every variant's media
-   * playlist and every job attempt end there, so a stream that ends first is held or padded up to
-   * it, and no copy is advertised past it. While no scan has read the end time of one of those
-   * streams, the media ends at the container's duration. An end time that only the container header
-   * states for a stream never moves the media's end, and neither does one that a job attempt
-   * reported: an attempt's FFmpeg can stop at a read error and still complete, where a scan fails.
-   * The container's duration also stands while it runs less than {@link
-   * #LEAST_HEADER_OVERSTATEMENT} past the scanned end, so a healthy file is never advertised
-   * shorter than its header states. The end counts up to the next whole millisecond, the unit of
-   * the segment list, so the list never ends before the last sample does. A direct-play stream
-   * session reads {@link #directPlayMediaEnd} instead.
+   * Where the session's media ends, from the chosen video and session audio streams (ADR 0094),
+   * rounded up to the whole millisecond of the segment list so it never ends before the last
+   * sample. A direct-play session reads {@link #directPlayMediaEnd} instead.
    */
   public Duration mediaEnd() {
     var sessionAudio = sessionAudioStream().stream().toList();
@@ -372,11 +340,9 @@ public record MediaProbe(
   }
 
   /**
-   * Where the media that a direct-play stream session delivers ends: the media end, read from the
-   * chosen video stream and every audio stream of the file instead of the session's audio stream
-   * alone. Direct play sends the whole file, and a player that can select an audio track inside it
-   * switches tracks without telling the server (ADR 0045). While no scan has read the end time of
-   * one of those streams, the media ends at the container's duration.
+   * The {@link #mediaEnd} of a direct-play session, from every audio stream of the file: direct
+   * play sends the whole file, and a player may switch tracks without telling the server (ADR
+   * 0045).
    */
   public Duration directPlayMediaEnd() {
     return mediaEndWith(audioStreams());
@@ -430,18 +396,9 @@ public record MediaProbe(
   }
 
   /**
-   * Whether the chosen video stream's probed end time lies at least {@code margin} before both the
-   * {@link #mediaEnd}, to which every media playlist of the session runs, and the latest end time
-   * that the rule counts (ADR 0037, early ends). Where a keyframe packet scan read the ends of the
-   * two streams that the session delivers, the rule counts only those two ends, so no other stream
-   * of the file, such as an audio track that the session does not play, makes the video end early.
-   * That holds also while the container's duration stands as the media end, because it runs less
-   * than {@link #LEAST_HEADER_OVERSTATEMENT} past the later scanned end. Where no scan read them,
-   * the media end is the container's duration, and the rule counts the end that the probe states
-   * for every stream of the file, so the video ends early only when another stream's stated end
-   * also lies that far past it. A container's duration that runs past every stream's end therefore
-   * never makes a stream end early by itself. A stream whose end time the probe does not state
-   * never ends early.
+   * Whether the chosen video stream ends at least {@code margin} before both the {@link #mediaEnd}
+   * and the latest end the rule counts (ADR 0094): the two delivered streams once scans read them,
+   * else every stream's stated end. A stream whose end the probe does not state never ends early.
    */
   public boolean videoEndsEarly(@NonNull Duration margin) {
     return endsEarly(chosenVideoStream(), margin);
@@ -498,12 +455,9 @@ public record MediaProbe(
   }
 
   /**
-   * This probe with each learned end time as its stream's end time (ADR 0037, early ends). An end
-   * time that a keyframe packet scan read replaces the end time that the container header states,
-   * because the header of a truncated file states the length of the whole file. An end time that a
-   * job attempt learned only fills an end time that the header does not state, because the
-   * attempt's FFmpeg can stop at a read error and still complete. Only the end times that a
-   * keyframe packet scan read count toward {@link #mediaEnd}.
+   * This probe with each learned end time as its stream's end (ADR 0094). A scanned end replaces
+   * the header's, which a truncated file overstates; an attempt's end only fills a missing one,
+   * since its FFmpeg can stop at a read error and still complete. Only scanned ends move the end.
    */
   public MediaProbe withLearnedEndTimes(@NonNull List<LearnedStreamEnd> learned) {
     var learnedByIndex =

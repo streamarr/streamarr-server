@@ -36,10 +36,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * PostgreSQL enforcement of eligible administrators for hosted restricted Profiles, offer
- * invalidation details, and time-dependent share transitions. Account demotion and deletion tests
- * verify that the Household administrator constraint rejects the write before the hosting
- * supervision check can run.
+ * PostgreSQL enforcement of Profile sharing invariants. Demotion and deletion cases show the
+ * Household administrator constraint rejects the write before the hosting supervision check.
  */
 @Tag("IntegrationTest")
 @DisplayName("Profile Sharing Invariants Integration Tests")

@@ -35,13 +35,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
 /**
- * The top-level error contract (ADR 0026): every error raised while fetching data carries exactly
- * {@code errorType} (DGS's classification), {@code code} (Streamarr's stable refinement, repeating
- * {@code errorType} when nothing finer applies), {@code requestId} (correlates the sanitized
- * response with the server log), and {@code retryAfterSeconds} only for a throttled request.
- * Request gates and routine misses keep their own codes; anything unrecognized is delegated to the
- * DGS default, sanitized, and logged with the request id so the client never sees an internal
- * message. Expected domain rejections never come here — they are payload {@code userErrors}.
+ * The top-level error contract (ADR 0026): {@code errorType}, {@code code}, {@code requestId}, and
+ * {@code retryAfterSeconds} only when throttled. Anything unrecognized is sanitized and logged with
+ * the request id, so the client never sees an internal message.
  */
 @Slf4j
 @Component

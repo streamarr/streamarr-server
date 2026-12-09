@@ -32,19 +32,8 @@ public class SecurityConfig {
   private final AuthCookiePolicy cookiePolicy;
 
   /**
-   * The permit matrix: the container's error forward passes, so a failed request keeps its own
-   * status; pre-auth endpoints (shared with the bearer resolver, so the two lists cannot drift) and
-   * health stay open; non-health actuator endpoints are refused for everyone; streams demand
-   * SCOPE_PLAYBACK carried in the playback-URL token (outside the hierarchy); images demand
-   * SCOPE_PROFILE; everything else — GraphQL including introspection and future surfaces — demands
-   * SCOPE_ACCOUNT, which profile tokens satisfy through the scope hierarchy.
-   *
-   * <p>CSRF (single-page application flow: readable host-bound cookie, Xor rendering, header-only
-   * submission) protects unsafe requests from the Streamarr cookie-carrying browser population.
-   * Explicitly insecure development uses an unprefixed fallback. The filter is wired manually
-   * because the resource-server DSL exempts any request its bearer resolver finds a token on — and
-   * our resolver reads the access cookie, which is precisely the ambient credential CSRF must
-   * cover.
+   * The CSRF filter is wired by hand (ADR 0068): the resource-server DSL exempts every request its
+   * bearer resolver finds a token on, and our resolver also reads the access cookie.
    */
   @Bean
   SecurityFilterChain securityFilterChain(HttpSecurity http) {

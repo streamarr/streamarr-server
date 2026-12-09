@@ -5,16 +5,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.unit.DataSize;
 
 /**
- * Limits for GraphQL subscriptions. Every limit is required and positive.
- *
- * @param operationBuffer changes one operation may hold before the server resolves them; one more
- *     ends the operation with SUBSCRIPTION_OVERFLOW
- * @param maxOperationsPerConnection operations one WebSocket may run at once
- * @param connectionSendBuffer unsent bytes one WebSocket may hold for its client; more closes the
- *     socket with 4101
- * @param deliveryFetchTimeout how long one asynchronous field of a delivered change may take to
- *     resolve; a slower field resolves as an error on that change, so later changes of the
- *     operation do not wait for the slow field
+ * @param operationBuffer changes one operation may hold before SUBSCRIPTION_OVERFLOW ends it
+ * @param connectionSendBuffer unsent bytes one WebSocket may hold before it closes with 4101
+ * @param deliveryFetchTimeout a field that resolves slower becomes an error on its change only
  */
 @ConfigurationProperties(prefix = "graphql.subscriptions")
 public record SubscriptionProperties(

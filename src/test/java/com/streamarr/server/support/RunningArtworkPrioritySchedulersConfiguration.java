@@ -6,10 +6,8 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 
 /**
- * Runs the artwork schedulers in every integration test context, as production does. The test
- * profile turns db-scheduler off, which keeps the artwork schedulers from starting with the
- * context; scans and refreshes wait for recorded artwork results, so they need running schedulers.
- * A paused context stops the schedulers and a resumed one starts them again.
+ * Runs the artwork schedulers in every integration test context, as production does: the test
+ * profile turns db-scheduler off, and scans and refreshes wait for recorded artwork results.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class RunningArtworkPrioritySchedulersConfiguration {

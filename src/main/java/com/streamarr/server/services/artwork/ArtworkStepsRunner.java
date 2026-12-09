@@ -35,10 +35,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * Runs the artwork steps of one target for the current generation of its artwork request: fetch
- * each requested image, keep stored images that the refresh mode keeps, and report images that the
- * provider does not have. A step whose result of this generation is already final does not run
- * again, so repeating an attempt is safe.
+ * Runs one target's artwork steps for its request's current generation. A step whose result of this
+ * generation is already final does not run again, so repeating an attempt is safe.
  */
 @Slf4j
 @Component

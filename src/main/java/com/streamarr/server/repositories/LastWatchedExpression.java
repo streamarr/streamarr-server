@@ -19,12 +19,9 @@ import org.jooq.Condition;
 import org.jooq.Field;
 
 /**
- * The one last-watched expression. The {@code LAST_WATCHED} sort and its cursor values both read
- * this expression, so a cursor always matches the sort that produced the cursor.
- *
- * <p>An item was last watched at the later of two times: its latest completion or manual mark that
- * has not been dismissed, and its latest session progress with a position. Progress older than that
- * completion does not count, and the later of the two times already leaves such progress out.
+ * The one last-watched expression, read by the {@code LAST_WATCHED} sort and its cursor values
+ * alike, so a cursor always matches its sort: the later of the latest undismissed completion or
+ * manual mark and the latest session progress with a position.
  */
 public final class LastWatchedExpression {
 

@@ -23,13 +23,8 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Reproduces the locale-dependent filename corruption the shipped container hits, and pins the
- * decode that survives it.
- *
- * <p>The bug needs a Linux JVM whose {@code sun.jnu.encoding} resolves to ASCII. On macOS, {@code
- * -Dsun.jnu.encoding} is ignored and {@code LC_ALL=POSIX} leaves filesystem decoding as UTF-8; only
- * console output switches to US-ASCII. The scenario therefore runs inside a JDK 25 Linux container
- * and is tagged as an integration test because it launches and controls that external process.
+ * Reproduces the shipped container's locale-dependent filename corruption. It needs a Linux JVM
+ * whose {@code sun.jnu.encoding} is ASCII, which macOS cannot give, so it runs in a JDK container.
  */
 @Tag("IntegrationTest")
 @DisplayName("Non UTF-8 Locale Filename Integration Tests")

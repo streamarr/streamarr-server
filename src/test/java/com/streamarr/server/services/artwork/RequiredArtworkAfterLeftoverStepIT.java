@@ -16,10 +16,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Runs the required artwork tests after an earlier test class left a background artwork step that
- * became due after the context's artwork schedulers last checked for due executions. A step whose
- * download failed waits five seconds to retry, so the step of a class that ran shortly before can
- * become due while these tests run.
+ * Runs the required artwork tests after an earlier class left a background artwork step that became
+ * due after the schedulers last checked, as a failed download's five-second retry can.
  */
 @DisplayName("Required Artwork Integration Tests After A Leftover Background Artwork Step")
 class RequiredArtworkAfterLeftoverStepIT extends RequiredArtworkIT {

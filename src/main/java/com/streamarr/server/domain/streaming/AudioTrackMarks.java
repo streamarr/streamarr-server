@@ -3,10 +3,9 @@ package com.streamarr.server.domain.streaming;
 import lombok.NonNull;
 
 /**
- * The marks that an audio track's written name gives it when no disposition does (ADR 0043): a
- * whole word of the name, whatever its case, marks a commentary or an audio description. The
- * written name is the title, or the handler name when the title is blank, unless the handler name
- * is generic, such as "SoundHandler".
+ * The commentary and audio description marks that a track's written name gives by a whole word in
+ * any case, when no disposition does (ADR 0043). The written name is the title, or else a handler
+ * name that is not generic, such as "SoundHandler".
  */
 public final class AudioTrackMarks {
 

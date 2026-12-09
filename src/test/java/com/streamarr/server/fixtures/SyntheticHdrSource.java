@@ -17,38 +17,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A synthetic HEVC Main 10 source that the worker image's FFmpeg encodes with libx265 at test time,
- * so no media bytes live in the repository: {@value #SOURCE_SECONDS} s of 128x72 at 24 fps with a
- * keyframe every {@value #KEYFRAME_SECONDS} s, BT.2020 primaries and the PQ or HLG transfer, and an
- * access unit delimiter in front of each picture. An SDR base, as profile 8.2 has, takes BT.709
- * primaries, matrix and transfer instead, and no base, as profile 5 has, no colour description.
- * With static HDR metadata, libx265 writes the mastering display and content light level messages
- * into each keyframe's sample.
- *
- * <p>A Dolby Vision source gets an RPU, a NAL unit of type 62, behind each picture's slice as the
- * sample's last NAL unit, and the configuration record in its MP4 sample entry. With
- * enhancement-layer units, each sample also holds NAL units of type 63 on both sides of its slice,
- * as a single-track profile 7 stream does. No unit holds real RPU or enhancement-layer data: an RPU
- * here opens with rpu_nal_prefix 25 and rpu_type 0, which no player or probe reads as an RPU
- * header, or with an {@link RpuHeader} that the probe reads in place of a record, and then numbers
- * its picture in two bytes, so each of the source's pictures has an RPU of its own. The units check
- * a copy's plumbing, not a picture. With decodable RPUs, every picture instead carries the same
- * {@link RpuHeader#decodableRpu()}, which FFmpeg's decoder reads into Dolby Vision metadata on each
- * frame.
- *
- * <p>With in-band parameter sets, libx265 writes the VPS, SPS and PPS in front of each keyframe as
- * well, and an hev1 sample entry keeps them in its samples.
- *
- * <p>With HDR10+ messages, a prefix SEI NAL unit in front of each picture's slice carries one
- * HDR10+ message: an ITU-T T.35 message of country 0xB5, provider 0x003C, provider-oriented code
- * 0x0001 and application 4, whose SMPTE ST 2094-40 fields describe one window. The values are
- * invented and describe no picture, but average_maxrgb numbers the picture, so each picture's
- * message differs from every other's.
- *
- * <p>With numbered keyframe messages, a prefix SEI message of the user data unregistered type sits
- * in front of each keyframe's slice and carries the keyframe's number, so a record that a muxer
- * built from the first sample of a job attempt would differ between attempts that start at
- * different keyframes.
+ * An HEVC Main 10 source FFmpeg encodes at test time, so no media bytes live in the repository. Its
+ * RPUs, enhancement-layer units and HDR10+ messages number their picture rather than describe it:
+ * they check a copy's plumbing, not a picture.
  */
 @Builder(builderMethodName = "hevcSourceBuilder")
 public record SyntheticHdrSource(
@@ -108,10 +79,8 @@ public record SyntheticHdrSource(
   }
 
   /**
-   * An RPU header that the worker's probe reads without a configuration record (ETSI GS CCM 001
-   * 5.1): rpu_type 2, then vdr_rpu_profile 0 with a full-range base for profile 5, or 1 without a
-   * residual for profile 8. The header's fields name the profile; the bytes behind it describe no
-   * picture.
+   * An RPU header the worker's probe reads without a configuration record (ETSI GS CCM 001 5.1);
+   * its fields name the profile, and the bytes behind it describe no picture.
    */
   public enum RpuHeader {
     PROFILE_5(0, true),
@@ -135,10 +104,9 @@ public record SyntheticHdrSource(
     }
 
     /**
-     * A whole RPU behind its rpu_nal_prefix that FFmpeg's decoder parses into Dolby Vision metadata
-     * on the frame (ETSI GS CCM 001 5.1 and 5.2): this header, one mapping of each component that
-     * keeps the base layer's values, no display management data, the CRC and the terminator 0x80.
-     * It describes no picture.
+     * A whole RPU that FFmpeg's decoder parses into Dolby Vision metadata (ETSI GS CCM 001 5.1,
+     * 5.2): identity mappings, no display management data, the CRC and the terminator. It describes
+     * no picture.
      */
     public byte[] decodableRpu() {
       var rpu = new SyntheticBitstreams.BitWriter();

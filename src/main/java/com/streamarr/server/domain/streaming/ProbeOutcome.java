@@ -31,10 +31,9 @@ public sealed interface ProbeOutcome {
   record Failure(@NonNull ProbeError error) implements ProbeOutcome {}
 
   /**
-   * A successful probe. {@code chosenVideoStream} is empty for a probe version that names no chosen
-   * video stream, before version 4. {@code streamMeasurements} is empty when no step measured the
-   * file's streams. {@code scannedStreamEnds} holds where a keyframe packet scan read each stream's
-   * end, and is empty for every other probe.
+   * A successful probe. {@code chosenVideoStream} is empty before probe version 4, {@code
+   * streamMeasurements} when no step measured the streams, and {@code scannedStreamEnds} for every
+   * probe but a keyframe packet scan.
    */
   @Builder
   record Success(

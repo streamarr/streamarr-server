@@ -42,10 +42,9 @@ public class MediaFileProbeTaskScheduler {
   }
 
   /**
-   * Requests a probe of the media file unless its stored outcome already matches the source, and
-   * retries a failed attempt at once. A matching outcome that still needs a keyframe packet scan
-   * gets one, so a scan that ended while the source was missing runs again. Returns the inputs
-   * whose outcome the file needs, or nothing when its source no longer exists.
+   * Requests a probe unless the stored outcome matches the source, retrying a failed attempt at
+   * once, and a keyframe packet scan the matching outcome still needs. Empty when the source is
+   * gone.
    */
   public Optional<ProbeInputs> schedule(UUID mediaFileId) {
     return schedule(mediaFileId, probeTaskRequests::requestRetryingFailure);

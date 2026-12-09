@@ -75,11 +75,8 @@ abstract class AbstractObservabilityProfileIntegrationTest extends AbstractInteg
   abstract RecordingOtlpCollector collector();
 
   /**
-   * Waits until Micrometer has sent two exports of the server's meters after {@code position}, and
-   * returns the metric exports collected after it: every export received after the position but
-   * Micrometer's first. Micrometer may have collected that one before the position, since it
-   * collects its next export only after it has sent the previous one. The SDK exports only when a
-   * test flushes it, so each SDK export received after the position was collected after it.
+   * Returns the metric exports collected after {@code position}: every one received after it except
+   * Micrometer's first, which Micrometer may have collected before it.
    */
   List<ExportMetricsServiceRequest> exportsCollectedAfter(int position)
       throws InterruptedException {
@@ -103,11 +100,8 @@ abstract class AbstractObservabilityProfileIntegrationTest extends AbstractInteg
   }
 
   /**
-   * Waits for, and returns, the first export of the server's meters that Micrometer collected once
-   * the server was ready. It arrives within one step of that, so only a context's first test waits.
-   * The registry builds the resource of its exports when it is created, and {@code
-   * OtlpMetricsEndpointConfiguration} fixes the metrics URL and headers when the server starts, so
-   * this export carries the same ones as every later export.
+   * Returns the first export Micrometer collected once the server was ready. Its resource, URL and
+   * headers are fixed by then, so it carries the same ones as every later export.
    */
   ExportMetricsServiceRequest firstExportOfTheReadyServer() throws InterruptedException {
     var exports =

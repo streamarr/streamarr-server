@@ -38,10 +38,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Real-FFmpeg proof of ADR 0019's recovery contract: after a producer dies mid-stream, the next
- * request starts a replacement attempt at the requested segment's offset, and its timestamps
- * continue on media time. Input {@code -ss} with {@code -copyts} and {@code -start_at_zero} put
- * every job attempt's timestamps on media time.
+ * Real-FFmpeg proof of ADR 0019's recovery contract: after a producer dies mid-stream, a
+ * replacement starts at the requested segment and its timestamps, set by input {@code -ss} with
+ * {@code -copyts} and {@code -start_at_zero}, continue on media time.
  */
 @Tag("SmokeTest")
 @DisplayName("HLS Recovery Continuity Smoke Tests")
