@@ -9,6 +9,9 @@ public sealed interface SubtitleExtractionResult {
   /** Nothing is left to do for the request's snapshot: stored now, or moot. */
   record Completed() implements SubtitleExtractionResult {}
 
+  /** The media file no longer matches its stored probe outcome, so nothing was stored. */
+  record SourceChanged() implements SubtitleExtractionResult {}
+
   /**
    * The stored extraction already read the request's inputs. Its completion removes the execution
    * only while that extraction is still stored, and runs it again at once otherwise.

@@ -233,24 +233,27 @@ class SubtitleExtractionExecutionTest {
   }
 
   @Test
-  @DisplayName("Should complete without an attempt when the source changed after the request")
-  void shouldCompleteWithoutAnAttemptWhenTheSourceChangedAfterTheRequest() throws IOException {
+  @DisplayName(
+      "Should report the source changed without an attempt when the source changed after the"
+          + " request")
+  void shouldReportTheSourceChangedWithoutAnAttemptWhenTheSourceChangedAfterTheRequest()
+      throws IOException {
     Files.writeString(source, "media bytes that changed");
 
     var result = execution.execute(request);
 
-    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.SourceChanged());
     assertThat(extractor.attempts()).isEmpty();
   }
 
   @Test
-  @DisplayName("Should complete without an attempt when the source is gone")
-  void shouldCompleteWithoutAnAttemptWhenTheSourceIsGone() throws IOException {
+  @DisplayName("Should report the source changed without an attempt when the source is gone")
+  void shouldReportTheSourceChangedWithoutAnAttemptWhenTheSourceIsGone() throws IOException {
     Files.delete(source);
 
     var result = execution.execute(request);
 
-    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.SourceChanged());
     assertThat(extractor.attempts()).isEmpty();
   }
 
@@ -412,9 +415,10 @@ class SubtitleExtractionExecutionTest {
 
   @Test
   @DisplayName(
-      "Should complete without storing and delete the attempt's files when the source changes"
-          + " during the attempt")
-  void shouldCompleteWithoutStoringAndDeleteTheAttemptsFilesWhenTheSourceChangesDuringTheAttempt() {
+      "Should report the source changed without storing and delete the attempt's files when the"
+          + " source changes during the attempt")
+  void
+      shouldReportTheSourceChangedWithoutStoringAndDeleteTheAttemptsFilesWhenTheSourceChangesDuringTheAttempt() {
     extractor.answerWith(
         attempt -> {
           writeSource("media bytes that changed");
@@ -423,7 +427,7 @@ class SubtitleExtractionExecutionTest {
 
     var result = execution.execute(request);
 
-    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.SourceChanged());
     assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
     assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
   }

@@ -31,6 +31,7 @@ import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -41,6 +42,7 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
+import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
@@ -638,6 +640,42 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
     assertNothingRequestedSince(before);
     assertThat(extractor.attempts()).hasSize(3);
+  }
+
+  // A request after the removal would read the same stored probe outcome and run again at once.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("mediaFileChanges")
+  @DisplayName(
+      "Should remove the extraction without announcing it when the media file no longer matches"
+          + " its stored probe outcome")
+  void
+      shouldRemoveTheExtractionWithoutAnnouncingItWhenTheMediaFileNoLongerMatchesItsStoredProbeOutcome(
+          MediaFileChange change) throws Exception {
+    var file = probedFile();
+    change.apply(FilepathCodec.decode(file.filepathUri()));
+    var announcements = new CapturingEventPublisher();
+    scheduler = schedulerBuilder(Clock.systemUTC()).eventPublisher(announcements).build();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitCompletions(1);
+
+    assertThat(announcements.getEventsOfType(SubtitleExtractionFinishedEvent.class)).isEmpty();
+    assertThat(extractor.attempts()).isEmpty();
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  private static Stream<Arguments> mediaFileChanges() {
+    return Stream.of(
+        arguments(named("the media file is deleted", (MediaFileChange) Files::delete)),
+        arguments(
+            named(
+                "the media file is replaced by one of another size",
+                (MediaFileChange) source -> Files.writeString(source, "other media bytes"))));
+  }
+
+  private interface MediaFileChange {
+    void apply(Path source) throws IOException;
   }
 
   // The fake worker of the other tests writes no document, so a request after each removal would

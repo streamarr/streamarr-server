@@ -69,7 +69,7 @@ public class SubtitleExtractionExecution {
             .inputs(current)
             .build();
     if (!matchesSource(attempt)) {
-      return new SubtitleExtractionResult.Completed();
+      return new SubtitleExtractionResult.SourceChanged();
     }
 
     return take(attempt);
@@ -118,8 +118,11 @@ public class SubtitleExtractionExecution {
       SubtitleExtractionAttempt attempt,
       SubtitleExtractionOutcome.Extracted outcome,
       UnpublishedAttemptFiles files) {
-    if (matchesSource(attempt)
-        && repository.publish(extraction(attempt).outcome(outcome).build())) {
+    if (!matchesSource(attempt)) {
+      return new SubtitleExtractionResult.SourceChanged();
+    }
+
+    if (repository.publish(extraction(attempt).outcome(outcome).build())) {
       files.keep();
     }
 

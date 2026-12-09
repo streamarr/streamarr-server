@@ -75,6 +75,12 @@ public class SubtitleExtractionCompletion {
         operations.remove();
         yield true;
       }
+      // Announced, its request would read the same stored probe outcome and run again at once.
+      // The media file's next probe publication requests its extraction.
+      case SubtitleExtractionResult.SourceChanged _ -> {
+        operations.remove();
+        yield false;
+      }
       case SubtitleExtractionResult.AlreadyStored _ ->
           removeWhileStored(request, complete, operations);
       case SubtitleExtractionResult.Deferred _ ->
