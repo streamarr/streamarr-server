@@ -54,6 +54,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -1031,17 +1032,23 @@ public class TranscodeDecisionService {
         .orElseGet(() -> HlsAudioEncodes.forTrack(declaration, track));
   }
 
-  // A measurement holds the bytes that a copy delivers, so it comes before the probed bitrate and
-  // the codec's nominal one (ADR 0054). The audio steps and the encoded variants compare this
-  // bitrate with an encode's, which counts no segment framing, so it counts none either.
+  // The audio steps and the encoded variants compare this bitrate with an encode's, which counts
+  // no segment framing, so it counts none either.
   private long copiedTrackBitrate(MediaProbe source, int channels) {
+    return knownCopiedBitrate(source)
+        .orElse(AudioDecision.bitrateFor(source.audioCodec(), channels));
+  }
+
+  // A measurement holds the bytes that a copy delivers, so it comes before the probed bitrate
+  // (ADR 0054).
+  private OptionalLong knownCopiedBitrate(MediaProbe source) {
     var measured =
         VideoCopyBandwidth.copiedAudioBitrate(source, MediaSegmentTimelines.of(source, properties));
     if (measured.isPresent()) {
-      return measured.get();
+      return OptionalLong.of(measured.get());
     }
 
-    return source.audioBitrate().orElse(AudioDecision.bitrateFor(source.audioCodec(), channels));
+    return source.audioBitrate();
   }
 
   // A job's learned end can reflect a read error, so it keeps the existing padded recovery instead
