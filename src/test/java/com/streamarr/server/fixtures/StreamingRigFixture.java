@@ -5,6 +5,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SeekPriority;
@@ -39,6 +40,16 @@ public final class StreamingRigFixture {
     var meters = meterRegistry == null ? new SimpleMeterRegistry() : meterRegistry;
     var unservedSegments = UnservedSegmentsFixture.unservedSegmentsCountingInto(meters);
     var held = heldRequests == null ? new HeldSegmentRequests(meters) : heldRequests;
+    var seekPriority =
+        SeekPriority.builder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(runtimeRegistry)
+            .properties(properties)
+            .heldRequests(held)
+            .meterRegistry(meters)
+            .clock(seekPriorityClock == null ? Clock.systemUTC() : seekPriorityClock)
+            .build();
     var lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
@@ -52,16 +63,7 @@ public final class StreamingRigFixture {
                 serverSettings == null
                     ? ServerSettingsFixture.defaultServerSettings()
                     : serverSettings)
-            .seekPriority(
-                SeekPriority.builder()
-                    .transcodeExecutor(transcodeExecutor)
-                    .segmentStore(segmentStore)
-                    .runtimeRegistry(runtimeRegistry)
-                    .properties(properties)
-                    .heldRequests(held)
-                    .meterRegistry(meters)
-                    .clock(seekPriorityClock == null ? Clock.systemUTC() : seekPriorityClock)
-                    .build())
+            .seekPriority(seekPriority)
             .build();
     var coordinator =
         SegmentDeliveryCoordinator.builder()
@@ -71,15 +73,22 @@ public final class StreamingRigFixture {
             .eventPublisher(eventPublisher == null ? new CapturingEventPublisher() : eventPublisher)
             .unservedSegments(unservedSegments)
             .build();
-    return new StreamingRig(lifecycle, coordinator, unservedSegments);
+    return StreamingRig.builder()
+        .lifecycle(lifecycle)
+        .coordinator(coordinator)
+        .unservedSegments(unservedSegments)
+        .mediaSegmentPublications(new MediaSegmentPublicationListener(seekPriority))
+        .build();
   }
 
   /**
    * The lifecycle and the coordinator of one server. A streaming service built on the rig takes the
    * rig's unserved segments, so that it and the coordinator follow the same stream sessions.
    */
+  @Builder
   public record StreamingRig(
       ProducerLifecycleService lifecycle,
       SegmentDeliveryCoordinator coordinator,
-      UnservedSegments unservedSegments) {}
+      UnservedSegments unservedSegments,
+      MediaSegmentPublicationListener mediaSegmentPublications) {}
 }

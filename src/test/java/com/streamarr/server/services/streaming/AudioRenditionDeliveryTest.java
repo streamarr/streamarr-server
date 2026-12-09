@@ -55,6 +55,7 @@ class AudioRenditionDeliveryTest {
       new FakeRuntimeStreamSessionRegistry();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private ProducerLifecycleService lifecycle;
+  private MediaSegmentPublicationListener publications;
   private SegmentDeliveryCoordinator coordinator;
 
   @BeforeEach
@@ -76,6 +77,7 @@ class AudioRenditionDeliveryTest {
             .eventPublisher(events)
             .build();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
   }
 
@@ -195,7 +197,7 @@ class AudioRenditionDeliveryTest {
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(lifecycle::mediaSegmentPublished);
+        .ifPresent(publications::onMediaSegmentPublished);
     transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
   }
 

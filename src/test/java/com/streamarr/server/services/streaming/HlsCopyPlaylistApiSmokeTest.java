@@ -200,7 +200,7 @@ class HlsCopyPlaylistApiSmokeTest {
             .sessionMutex(new MutexFactory<>())
             .build();
     producerLifecycle = rig.lifecycle();
-    workerFixture.creditUploadsTo(producerLifecycle);
+    workerFixture.creditUploadsTo(rig.mediaSegmentPublications());
     streamingService =
         hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())

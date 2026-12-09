@@ -75,6 +75,7 @@ class SegmentDeliveryCoordinatorTest {
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private StreamingProperties properties;
   private ProducerLifecycleService lifecycle;
+  private MediaSegmentPublicationListener publications;
   private MutableClock clock;
   private MutexFactory<UUID> sessionMutex;
   private SegmentDeliveryCoordinator coordinator;
@@ -95,6 +96,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var rig = rigWith(transcodeExecutor, segmentStore);
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
   }
 
@@ -126,7 +128,7 @@ class SegmentDeliveryCoordinatorTest {
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(lifecycle::mediaSegmentPublished);
+        .ifPresent(publications::onMediaSegmentPublished);
     heldRequests().wakeVariant(sessionId, variantOf(segmentName));
   }
 
@@ -1073,6 +1075,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig =
         rigBuilder(gatingExecutor, segmentStore).sessionMutex(sessionMutex.mutexFactory()).build();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var sessionId = startedSession().getSessionId();
     gatingExecutor.markDead(sessionId);
@@ -1900,6 +1903,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var rig = rigWith(transcodeExecutor);
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var session = ladderSessionPlayingFirstListedVariant(3);
     var sessionId = session.getSessionId();
@@ -2041,6 +2045,7 @@ class SegmentDeliveryCoordinatorTest {
     segmentStore = store;
     var rig = rigWith(transcodeExecutor, store);
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var session = ladderSessionPlayingFirstListedVariant(3);
     var sessionId = session.getSessionId();
@@ -2073,6 +2078,7 @@ class SegmentDeliveryCoordinatorTest {
             () -> segmentStore.segmentExists(gatedSessionId.get(), "1080p/segment3.m4s"));
     var rig = rigBuilder(transcodeExecutor, segmentStore).sessionMutex(gate.mutexFactory()).build();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var session = ladderSessionPlayingFirstListedVariant(3);
     var sessionId = session.getSessionId();
@@ -2152,6 +2158,7 @@ class SegmentDeliveryCoordinatorTest {
     var gate = new SwitchGate(() -> transcodeExecutor.jobSlotRefusals() > 0);
     var rig = rigBuilder(transcodeExecutor, segmentStore).sessionMutex(gate.mutexFactory()).build();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var requesting = suspendedLadderSession();
     var requestingId = requesting.getSessionId();
@@ -2239,6 +2246,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var rig = rigWith(transcodeExecutor);
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     transcodeExecutor.limitJobSlots(3);
     var switching = ladderSessionPlayingFirstListedVariant(3);
@@ -2474,6 +2482,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor = holding;
     var rig = rigWith(holding);
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     holding.limitCopies(ExecutionTargetId.LOCAL, 2);
     var switching = switchingTo1080p(startedCopyLadderSession());
@@ -2573,6 +2582,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var rig = rigBuilder(transcodeExecutor, segmentStore).build();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
   }
 
@@ -2850,6 +2860,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor = failing;
     var rig = rigWith(failing);
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var sessionId = ladderSessionPlayingFirstListedVariant(3).getSessionId();
     var switched = heldDelivery(sessionId, "1080p", "1080p/segment3.m4s");

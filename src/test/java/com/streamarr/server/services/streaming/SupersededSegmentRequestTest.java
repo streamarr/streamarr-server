@@ -45,6 +45,7 @@ class SupersededSegmentRequestTest {
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private AdvanceableSystemClock clock;
   private ProducerLifecycleService lifecycle;
+  private MediaSegmentPublicationListener publications;
   private SegmentDeliveryCoordinator coordinator;
 
   @BeforeEach
@@ -86,6 +87,7 @@ class SupersededSegmentRequestTest {
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .build();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
   }
 
@@ -127,7 +129,7 @@ class SupersededSegmentRequestTest {
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(lifecycle::mediaSegmentPublished);
+        .ifPresent(publications::onMediaSegmentPublished);
     transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, VARIANT);
   }
 

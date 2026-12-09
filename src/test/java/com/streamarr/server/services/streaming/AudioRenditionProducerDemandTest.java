@@ -57,6 +57,7 @@ class AudioRenditionProducerDemandTest {
   private final AudioRenditionWakeListener renditionWakes =
       new AudioRenditionWakeListener(transcodeExecutor.heldSegmentRequests());
   private ProducerLifecycleService lifecycle;
+  private MediaSegmentPublicationListener publications;
   private SegmentDeliveryCoordinator coordinator;
 
   @BeforeEach
@@ -77,6 +78,7 @@ class AudioRenditionProducerDemandTest {
             .eventPublisher(this::publish)
             .build();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
   }
 
@@ -379,7 +381,7 @@ class AudioRenditionProducerDemandTest {
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(lifecycle::mediaSegmentPublished);
+        .ifPresent(publications::onMediaSegmentPublished);
     transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
   }
 

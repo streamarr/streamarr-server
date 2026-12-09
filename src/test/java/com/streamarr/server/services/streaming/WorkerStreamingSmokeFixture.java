@@ -56,8 +56,8 @@ final class WorkerStreamingSmokeFixture implements AutoCloseable {
   // As the application does, credit each media segment that a worker's upload stores to the job
   // attempt that uploaded it. The relocation rule counts only that credited output, so a rig
   // without the credit relocates where the application waits.
-  void creditUploadsTo(ProducerLifecycleService lifecycle) {
-    uploadCredits = new MediaSegmentPublicationListener(lifecycle);
+  void creditUploadsTo(MediaSegmentPublicationListener publications) {
+    uploadCredits = publications;
   }
 
   private void publish(Object event, ApplicationEventPublisher rigEvents) {

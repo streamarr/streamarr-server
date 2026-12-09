@@ -99,6 +99,13 @@ class EncoderPresetSmokeTest {
         new ServerSettingsService(
             new FakeAuthorizationService(accountScopedBuilder().build()),
             new FakeServerSettingsRepository());
+    var seekPriority =
+        seekPriorityBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(runtimeRegistry)
+            .properties(StreamingProperties.builder().build())
+            .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
@@ -113,15 +120,9 @@ class EncoderPresetSmokeTest {
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
             .serverSettings(serverSettings)
-            .seekPriority(
-                seekPriorityBuilder()
-                    .transcodeExecutor(transcodeExecutor)
-                    .segmentStore(segmentStore)
-                    .runtimeRegistry(runtimeRegistry)
-                    .properties(StreamingProperties.builder().build())
-                    .build())
+            .seekPriority(seekPriority)
             .build();
-    workerFixture.creditUploadsTo(lifecycle);
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
   }
 
   @AfterEach

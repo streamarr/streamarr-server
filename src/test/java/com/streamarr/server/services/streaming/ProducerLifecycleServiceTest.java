@@ -108,6 +108,7 @@ class ProducerLifecycleServiceTest {
   private FakeSegmentStore segmentStore;
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private ProducerLifecycleService lifecycle;
+  private MediaSegmentPublicationListener publications;
   private MutableClock clock;
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final AuthenticatedIdentity serverAdmin = accountScopedBuilder().build();
@@ -124,7 +125,7 @@ class ProducerLifecycleServiceTest {
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     meters = new SimpleMeterRegistry();
-    lifecycle =
+    var rig =
         StreamingRigFixture.streamingRigBuilder()
             .meterRegistry(meters)
             .transcodeExecutor(transcodeExecutor)
@@ -139,8 +140,9 @@ class ProducerLifecycleServiceTest {
             .runtimeRegistry(runtimeRegistry)
             .serverSettings(serverSettings)
             .eventPublisher(events)
-            .build()
-            .lifecycle();
+            .build();
+    lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
   }
 
   @ParameterizedTest
@@ -221,7 +223,7 @@ class ProducerLifecycleServiceTest {
     storeDefaultSegments(session, firstSegment, lastSegment);
     var attemptId = session.getHandle().orElseThrow().attemptId();
     for (var index = firstSegment; index <= lastSegment; index++) {
-      lifecycle.mediaSegmentPublished(published(session, attemptId, index));
+      publications.onMediaSegmentPublished(published(session, attemptId, index));
     }
   }
 
@@ -1054,7 +1056,7 @@ class ProducerLifecycleServiceTest {
     publishDefaultSegments(replaced, 20, 20);
     lifecycle.segmentDelivered(seek);
     storeDefaultSegments(replaced, 41, 41);
-    lifecycle.mediaSegmentPublished(published(replaced, earlierAttempt, 41));
+    publications.onMediaSegmentPublished(published(replaced, earlierAttempt, 41));
     var seeking = startedSession();
 
     lifecycle.ensurePositioned(
