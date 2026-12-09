@@ -43,12 +43,8 @@ public record LanguagePreference(
             .map(scope -> new ScopedOverride(scope.kind().source(), overrides.get(scope.titleId())))
             .toList();
 
-    var audioLanguages = new LinkedHashSet<Language>();
-    scoped.forEach(entry -> entry.override().audioLanguage().ifPresent(audioLanguages::add));
-    audioLanguages.addAll(profile.audioLanguages());
-
     return LanguagePreference.builder()
-        .audioLanguages(List.copyOf(audioLanguages))
+        .audioLanguages(inOrder(scoped, LanguageOverride::audioLanguage, profile.audioLanguages()))
         .audioSource(firstSourceWhere(scoped, override -> override.audioLanguage().isPresent()))
         .subtitleLanguage(
             firstSet(scoped, LanguageOverride::subtitleLanguage).or(profile::subtitleLanguage))
@@ -60,6 +56,16 @@ public record LanguagePreference(
   }
 
   private record ScopedOverride(PreferenceSource source, LanguageOverride override) {}
+
+  private static List<Language> inOrder(
+      List<ScopedOverride> scoped,
+      Function<LanguageOverride, Optional<Language>> field,
+      List<Language> profileLanguages) {
+    var languages = new LinkedHashSet<Language>();
+    scoped.forEach(entry -> field.apply(entry.override()).ifPresent(languages::add));
+    languages.addAll(profileLanguages);
+    return List.copyOf(languages);
+  }
 
   private static <T> Optional<T> firstSet(
       List<ScopedOverride> scoped, Function<LanguageOverride, Optional<T>> field) {
