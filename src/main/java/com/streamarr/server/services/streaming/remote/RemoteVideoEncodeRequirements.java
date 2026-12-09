@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.transcode.v1.CompatibleBase;
+import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoMode;
 import java.util.Optional;
@@ -14,11 +15,16 @@ final class RemoteVideoEncodeRequirements {
 
   private RemoteVideoEncodeRequirements() {}
 
-  static Set<VideoEncodeFeature> features(VideoDecision video) {
+  static Set<VideoEncodeFeature> features(TranscodeDecision decision) {
+    var video = decision.getVideo();
     if (video.getMode() != VideoMode.VIDEO_MODE_ENCODE) {
       return Set.of();
     }
 
+    return outputFeatures(video);
+  }
+
+  private static Set<VideoEncodeFeature> outputFeatures(VideoDecision video) {
     return switch (video.getOutputDynamicRange().getCompatibleBase()) {
       case COMPATIBLE_BASE_PQ -> pqFeaturesFrom(video.getSourceDynamicRange().getCompatibleBase());
       case COMPATIBLE_BASE_HLG -> Set.of(VideoEncodeFeature.HLG);

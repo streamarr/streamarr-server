@@ -1534,9 +1534,7 @@ final class LiveWorkerConnectionRegistry {
 
     private static boolean writesThePlannedOutput(
         WorkerVerifiedEncoder encoder, TranscodeDecision decision) {
-      return encoder
-          .encodeFeatures()
-          .containsAll(RemoteVideoEncodeRequirements.features(decision.getVideo()));
+      return encoder.encodeFeatures().containsAll(RemoteVideoEncodeRequirements.features(decision));
     }
 
     private Stream<WorkerVerifiedEncoder> countedEncoders() {
