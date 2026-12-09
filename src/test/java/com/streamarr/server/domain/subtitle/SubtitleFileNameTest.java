@@ -60,6 +60,18 @@ class SubtitleFileNameTest {
             "Movie.in-depth.Commentary.en.srt",
             SubtitleFileName.builder().language(ENGLISH).title(Optional.of("in-depth Commentary"))),
         nameCase(
+            "a language tag with a script that is a variant of the table",
+            "Movie.zh-Hant.srt",
+            SubtitleFileName.builder().language(Optional.of("zh-Hant"))),
+        nameCase(
+            "a hyphenated title word whose second part has the length of a script",
+            "Movie.in-full.Commentary.en.srt",
+            SubtitleFileName.builder().language(ENGLISH).title(Optional.of("in-full Commentary"))),
+        nameCase(
+            "a hyphenated title word whose second part has the length of a region",
+            "Movie.no-go.Scenes.en.srt",
+            SubtitleFileName.builder().language(ENGLISH).title(Optional.of("no-go Scenes"))),
+        nameCase(
             "a second language token, which sets nothing and joins no title",
             "Movie.en.French.forced.srt",
             SubtitleFileName.builder().language(ENGLISH).isForced(true)),

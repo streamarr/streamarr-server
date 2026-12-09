@@ -33,10 +33,11 @@ public record SubtitleFileName(
   private static final Set<String> FLAG_TOKENS =
       Set.of(FORCED_TOKEN, DEFAULT_TOKEN, "sdh", "cc", "hi");
 
-  // A language subtag, then an optional script and region subtag. A longer subtag, as in
-  // "in-depth", makes the token a title word.
   private static final Pattern LANGUAGE_TAG =
-      Pattern.compile("\\p{Alpha}{2,3}([-_]\\p{Alpha}{4})?([-_](\\p{Alpha}{2}|\\p{Digit}{3}))?");
+      Pattern.compile(
+          "\\p{Alpha}{2,3}(?:[-_](?<script>\\p{Alpha}{4}))?"
+              + "(?:[-_](?<region>\\p{Alpha}{2}|\\p{Digit}{3}))?");
+  private static final Set<String> REGIONS = Set.of(Locale.getISOCountries());
 
   private static final Map<String, String> TAGS_BY_ENGLISH_NAME =
       Arrays.stream(Language.values())
@@ -94,11 +95,45 @@ public record SubtitleFileName(
   }
 
   private static Optional<String> languageOf(String word) {
-    if (LANGUAGE_TAG.matcher(word).matches() && Language.ofFileCode(word).isPresent()) {
+    if (isLanguageCode(word)) {
       return Optional.of(word);
     }
 
     return Optional.ofNullable(TAGS_BY_ENGLISH_NAME.get(lowerCase(word)));
+  }
+
+  // A subtag that names no script or region, as in "in-full", makes the token a title word.
+  private static boolean isLanguageCode(String word) {
+    var tag = LANGUAGE_TAG.matcher(word);
+    if (!tag.matches() || Language.ofFileCode(word).isEmpty()) {
+      return false;
+    }
+
+    return isTableVariant(word)
+        || (namesScript(tag.group("script")) && namesRegion(tag.group("region")));
+  }
+
+  private static boolean isTableVariant(String word) {
+    return Language.ofFileCode(word).filter(language -> language.base() != language).isPresent();
+  }
+
+  private static boolean namesScript(String subtag) {
+    if (subtag == null) {
+      return true;
+    }
+
+    try {
+      Character.UnicodeScript.forName(subtag);
+      return true;
+    } catch (IllegalArgumentException _) {
+      return false;
+    }
+  }
+
+  private static boolean namesRegion(String subtag) {
+    return subtag == null
+        || REGIONS.contains(subtag.toUpperCase(Locale.ROOT))
+        || Character.isDigit(subtag.charAt(0));
   }
 
   private static String baseNameOf(String fileName) {
