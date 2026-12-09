@@ -11,6 +11,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -21,6 +22,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
@@ -197,6 +199,26 @@ class SubtitleLayerFilesTest {
         .contains(new ReadFont(Optional.empty(), hex(UNNAMED_FONT)));
   }
 
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should give each delivered font's file name and media type as the media file states them"
+          + " when a stream session started on the extraction")
+  void shouldGiveEachDeliveredFontsFileNameAndMediaTypeWhenASessionStartedOnTheExtraction(
+      StreamDelivery delivery) {
+    var file = probedFile();
+    storeExtraction(file);
+
+    var session = startSession(delivery, file);
+
+    assertThat(session.getSubtitles().fonts())
+        .extracting(SubtitleFont::streamIndex, SubtitleFont::fileName, SubtitleFont::mediaType)
+        .containsExactly(
+            tuple(
+                NAMED_FONT_STREAM, Optional.of("Example Serif Bold.otf"), Optional.of("font/otf")),
+            tuple(UNNAMED_FONT_STREAM, Optional.empty(), Optional.empty()));
+  }
+
   @ParameterizedTest(name = "{0}, {1}")
   @MethodSource("attachmentsWithoutAFont")
   @DisplayName("Should open no font when the stream session serves none at the attachment index")
@@ -229,6 +251,7 @@ class SubtitleLayerFilesTest {
     storeExtraction(file);
     var next = startSession(delivery, file);
 
+    assertThat(earlier.getSubtitles()).isEqualTo(StreamSessionSubtitles.none());
     assertThat(readOriginalDocument(earlier, ASS_TRACK)).isEmpty();
     assertThat(readFont(earlier, NAMED_FONT_STREAM)).isEmpty();
     assertThat(readOriginalDocument(next, ASS_TRACK)).isPresent();
