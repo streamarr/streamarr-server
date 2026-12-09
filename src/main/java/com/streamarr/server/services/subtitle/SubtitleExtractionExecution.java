@@ -5,7 +5,6 @@ import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
-import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -157,7 +156,7 @@ public class SubtitleExtractionExecution {
         .mediaFileId(mediaFileId)
         .attemptId(attemptId)
         .snapshot(inputs.snapshot())
-        .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+        .extractionVersion(inputs.extractionVersion())
         .inputsDigest(inputs.digest());
   }
 

@@ -12,4 +12,7 @@ public final class SubtitleExtractionVersion {
 
   /** The text subtitle tracks of a media file and its subtitle files (issue #60). */
   public static final int TEXT_SUBTITLES = 1;
+
+  /** Version 1's tracks and the captions that a video stream carries (issue #505). */
+  public static final int CAPTIONS = 2;
 }

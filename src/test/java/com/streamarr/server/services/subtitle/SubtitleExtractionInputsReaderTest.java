@@ -1,22 +1,28 @@
 package com.streamarr.server.services.subtitle;
 
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.captionTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.subtitleFileTrack;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.audioStream;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWithVideo;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.fixtures.SubtitleProbeFixture;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import java.io.IOException;
@@ -41,6 +47,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
@@ -114,6 +121,97 @@ class SubtitleExtractionInputsReaderTest {
             List.of(
                 inFileTrack(0, 3).languageTag(Optional.of("fr")).build(),
                 inFileTrack(1, 5).languageTag(Optional.of("en")).build()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the video stream's captions after the text streams and before the subtitle"
+          + " files at extraction version 2 when the probe found caption data")
+  void shouldListTheCaptionsBetweenTheTextStreamsAndTheSubtitleFilesWhenTheProbeFoundCaptionData()
+      throws IOException {
+    var mediaFile = write("Movie.mkv");
+    var french = write("Movie.fr.srt");
+    outcomes.publish(
+        probedWithVideo(
+                mediaFileId,
+                captionedVideo().language(Optional.of("eng")).build(),
+                audioStream(1, "fre").build(),
+                subtitleStream(2, "subrip", "ger"))
+            .build());
+
+    var inputs = reader.inputsOf(mediaFileId, FilepathCodec.encode(mediaFile));
+
+    assertThat(inputs)
+        .contains(
+            SubtitleExtractionInputs.builder()
+                .snapshot(SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.CAPTIONS)
+                .tracks(
+                    List.of(
+                        inFileTrack(0, 2).languageTag(Optional.of("de")).build(),
+                        captionTrack(1, 0).languageTag(Optional.of("en")).build(),
+                        subtitleFileTrack(2, french).languageTag(Optional.of("fr")).build()))
+                .subtitleFileSnapshots(Map.of(uriOf(french), snapshotOf(french)))
+                .build());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("untaggedCaptionLanguages")
+  @DisplayName(
+      "Should give a caption track the default or first audio language when the video stream has"
+          + " none")
+  void shouldGiveACaptionTrackTheDefaultOrFirstAudioLanguageWhenTheVideoStreamHasNone(
+      String description, List<StreamInfo> audioStreams, Optional<String> languageTag) {
+    outcomes.publish(
+        probedWithVideo(
+                mediaFileId, captionedVideo().build(), audioStreams.toArray(StreamInfo[]::new))
+            .build());
+
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
+
+    assertThat(inputs)
+        .map(SubtitleExtractionInputs::tracks)
+        .contains(List.of(captionTrack(0, 0).languageTag(languageTag).build()));
+  }
+
+  static Stream<Arguments> untaggedCaptionLanguages() {
+    return Stream.of(
+        Arguments.of(
+            "the default audio stream",
+            List.of(audioStream(1, "fre").build(), audioStream(2, "spa").isDefault(true).build()),
+            Optional.of("es")),
+        Arguments.of(
+            "the first audio stream when none is the default",
+            List.of(audioStream(2, "spa").build(), audioStream(1, "fre").build()),
+            Optional.of("fr")),
+        Arguments.of("no audio stream", List.of(), Optional.empty()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Presence.class,
+      names = {"ABSENT", "UNSPECIFIED"})
+  @DisplayName(
+      "Should keep extraction version 1 and list no caption track when the probe found no caption"
+          + " data")
+  void shouldKeepExtractionVersion1AndListNoCaptionTrackWhenTheProbeFoundNoCaptionData(
+      Presence captionData) {
+    outcomes.publish(
+        probedWithVideo(
+                mediaFileId,
+                captionedVideo().captionData(captionData).build(),
+                subtitleStream(2, "subrip", "eng"))
+            .build());
+
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
+
+    assertThat(inputs)
+        .contains(
+            SubtitleExtractionInputs.builder()
+                .snapshot(SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+                .tracks(List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build()))
+                .build());
   }
 
   @ParameterizedTest(name = "{0}")
@@ -367,5 +465,10 @@ class SubtitleExtractionInputsReaderTest {
   @FunctionalInterface
   private interface SubtitleFileChange {
     void applyTo(Path folder) throws IOException;
+  }
+
+  // The fixture's video stream at index 0, whose keyframes carry caption data.
+  private static StreamInfo.StreamInfoBuilder captionedVideo() {
+    return SubtitleProbeFixture.VIDEO.toBuilder().captionData(Presence.PRESENT);
   }
 }

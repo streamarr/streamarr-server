@@ -180,6 +180,22 @@ public class SubtitleExtractionTrackRecord extends UpdatableRecordImpl<SubtitleE
         return (String) get(10);
     }
 
+    /**
+     * Setter for
+     * <code>public.subtitle_extraction_track.caption_video_stream_index</code>.
+     */
+    public void setCaptionVideoStreamIndex(Integer value) {
+        set(11, value);
+    }
+
+    /**
+     * Getter for
+     * <code>public.subtitle_extraction_track.caption_video_stream_index</code>.
+     */
+    public Integer getCaptionVideoStreamIndex() {
+        return (Integer) get(11);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -203,7 +219,7 @@ public class SubtitleExtractionTrackRecord extends UpdatableRecordImpl<SubtitleE
     /**
      * Create a detached, initialised SubtitleExtractionTrackRecord
      */
-    public SubtitleExtractionTrackRecord(UUID mediaFileId, String extractionStatus, Integer trackNumber, Integer streamIndex, String subtitleFileUri, String languageTag, Boolean rightToLeft, String status, Long cueCount, String originalDocumentFormat, String failureReason) {
+    public SubtitleExtractionTrackRecord(UUID mediaFileId, String extractionStatus, Integer trackNumber, Integer streamIndex, String subtitleFileUri, String languageTag, Boolean rightToLeft, String status, Long cueCount, String originalDocumentFormat, String failureReason, Integer captionVideoStreamIndex) {
         super(SubtitleExtractionTrack.SUBTITLE_EXTRACTION_TRACK);
 
         setMediaFileId(mediaFileId);
@@ -217,6 +233,7 @@ public class SubtitleExtractionTrackRecord extends UpdatableRecordImpl<SubtitleE
         setCueCount(cueCount);
         setOriginalDocumentFormat(originalDocumentFormat);
         setFailureReason(failureReason);
+        setCaptionVideoStreamIndex(captionVideoStreamIndex);
         resetTouchedOnNotNull();
     }
 }

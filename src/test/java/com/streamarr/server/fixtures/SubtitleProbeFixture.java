@@ -29,19 +29,39 @@ public class SubtitleProbeFixture {
         .build();
   }
 
+  public static StreamInfo.StreamInfoBuilder audioStream(int index, String language) {
+    return StreamInfo.builder()
+        .index(index)
+        .codecType("audio")
+        .codec(Optional.of("aac"))
+        .language(Optional.ofNullable(language));
+  }
+
   /** A current, successful probe outcome of the snapshot that lists a video and these streams. */
   public static ProbePublication probedWith(
       UUID mediaFileId, SourceFileSnapshot snapshot, StreamInfo... streams) {
+    return probed(mediaFileId, Stream.concat(Stream.of(VIDEO), Stream.of(streams)))
+        .snapshot(snapshot)
+        .build();
+  }
+
+  /** A current, successful probe outcome of the shared snapshot that lists these streams. */
+  public static ProbePublication.ProbePublicationBuilder probedWithVideo(
+      UUID mediaFileId, StreamInfo video, StreamInfo... streams) {
+    return probed(mediaFileId, Stream.concat(Stream.of(video), Stream.of(streams)));
+  }
+
+  private static ProbePublication.ProbePublicationBuilder probed(
+      UUID mediaFileId, Stream<StreamInfo> streams) {
     return ProbePublication.builder()
         .mediaFileId(mediaFileId)
-        .snapshot(snapshot)
+        .snapshot(SubtitleExtractionFixture.SNAPSHOT)
         .probeVersion(ProbeVersion.CURRENT)
         .outcome(
             new ProbeOutcome.Success(
                 ProbeContainer.builder().build(),
-                Stream.concat(Stream.of(VIDEO), Stream.of(streams)).toList(),
-                new KeyframeKnowledge.Unavailable(KeyframesUnavailableReason.NO_KEYFRAMES)))
-        .build();
+                streams.toList(),
+                new KeyframeKnowledge.Unavailable(KeyframesUnavailableReason.NO_KEYFRAMES)));
   }
 
   /** A current probe outcome of the snapshot that failed. */

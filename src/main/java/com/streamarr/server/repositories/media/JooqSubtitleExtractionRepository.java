@@ -72,6 +72,7 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
                       SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER,
                       SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX,
                       SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI,
+                      SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX,
                       SUBTITLE_EXTRACTION_TRACK.LANGUAGE_TAG,
                       SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT,
                       SUBTITLE_EXTRACTION_TRACK.STATUS,
@@ -240,6 +241,8 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
     switch (track.source()) {
       case SubtitleTrackSource.InFileStream(var streamIndex) -> row.setStreamIndex(streamIndex);
       case SubtitleTrackSource.SubtitleFile(var uri) -> row.setSubtitleFileUri(uri.toString());
+      case SubtitleTrackSource.VideoStreamCaptions(var videoStreamIndex) ->
+          row.setCaptionVideoStreamIndex(videoStreamIndex);
     }
 
     row.setLanguageTag(track.languageTag().orElse(null));
@@ -352,10 +355,17 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
 
   private static SubtitleTrackSource sourceOf(Record row) {
     var streamIndex = row.get(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX);
-    return streamIndex == null
-        ? new SubtitleTrackSource.SubtitleFile(
-            URI.create(row.get(SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI)))
-        : new SubtitleTrackSource.InFileStream(streamIndex);
+    if (streamIndex != null) {
+      return new SubtitleTrackSource.InFileStream(streamIndex);
+    }
+
+    var captionVideoStreamIndex = row.get(SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX);
+    if (captionVideoStreamIndex != null) {
+      return new SubtitleTrackSource.VideoStreamCaptions(captionVideoStreamIndex);
+    }
+
+    return new SubtitleTrackSource.SubtitleFile(
+        URI.create(row.get(SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI)));
   }
 
   private static SubtitleTrackOutcome trackOutcome(Record row) {

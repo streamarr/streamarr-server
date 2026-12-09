@@ -2,6 +2,7 @@ package com.streamarr.server.services.subtitle;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.subtitle.RightToLeftScripts;
@@ -22,6 +23,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -29,7 +31,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -48,9 +49,9 @@ public class SubtitleExtractionInputsReader {
   private final FileSystem fileSystem;
 
   /**
-   * The stored outcome's source snapshot, the current extraction version, and a track for each text
-   * subtitle stream in stream order, then each subtitle file beside the media file in name order.
-   * Empty without a successful stored outcome. A subtitle file that is a soft link is left out.
+   * A track for each text subtitle stream in stream order, then for a video stream's captions at
+   * extraction version 2 (else version 1), then for each subtitle file beside the media file in
+   * name order, soft links left out. Empty without a successful stored outcome.
    */
   public Optional<SubtitleExtractionInputs> inputsOf(UUID mediaFileId, String filepathUri) {
     var stored = probes.find(mediaFileId);
@@ -63,20 +64,25 @@ public class SubtitleExtractionInputsReader {
       return Optional.empty();
     }
 
-    var textStreams = textStreamsOf(success.streams());
+    var streams = inStreamOrder(success.streams());
+    var tracks = new ArrayList<>(textTracksOf(streams));
+    var version = SubtitleExtractionVersion.TEXT_SUBTITLES;
+    var captionedVideo =
+        streams.stream().filter(SubtitleExtractionInputsReader::carriesCaptions).findFirst();
+    if (captionedVideo.isPresent()) {
+      tracks.add(captionTrackOf(tracks.size(), captionedVideo.get(), streams));
+      version = SubtitleExtractionVersion.CAPTIONS;
+    }
+
     var subtitleFiles = subtitleFilesBeside(filepathUri);
-    var tracks =
-        Stream.concat(
-                IntStream.range(0, textStreams.size())
-                    .mapToObj(trackNumber -> trackOf(trackNumber, textStreams.get(trackNumber))),
-                IntStream.range(0, subtitleFiles.size())
-                    .mapToObj(
-                        index -> trackOf(textStreams.size() + index, subtitleFiles.get(index))))
-            .toList();
+    for (var subtitleFile : subtitleFiles) {
+      tracks.add(trackOf(tracks.size(), subtitleFile));
+    }
+
     return Optional.of(
         SubtitleExtractionInputs.builder()
             .snapshot(stored.get().snapshot())
-            .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+            .extractionVersion(version)
             .tracks(tracks)
             .subtitleFileSnapshots(
                 subtitleFiles.stream()
@@ -86,11 +92,44 @@ public class SubtitleExtractionInputsReader {
             .build());
   }
 
-  private static List<StreamInfo> textStreamsOf(List<StreamInfo> streams) {
-    return streams.stream()
-        .filter(SubtitleExtractionInputsReader::isTextSubtitle)
-        .sorted(Comparator.comparingInt(StreamInfo::index))
+  private static List<StreamInfo> inStreamOrder(List<StreamInfo> streams) {
+    return streams.stream().sorted(Comparator.comparingInt(StreamInfo::index)).toList();
+  }
+
+  private static List<SubtitleExtractionTrack> textTracksOf(List<StreamInfo> streams) {
+    var textStreams =
+        streams.stream().filter(SubtitleExtractionInputsReader::isTextSubtitle).toList();
+    return IntStream.range(0, textStreams.size())
+        .mapToObj(trackNumber -> trackOf(trackNumber, textStreams.get(trackNumber)))
         .toList();
+  }
+
+  private static boolean carriesCaptions(StreamInfo stream) {
+    return stream.captionData() == Presence.PRESENT;
+  }
+
+  // CEA-608 states no language and writes left to right, so the video stream's language tag names
+  // the track, or else the language of the default audio stream, or of the first one.
+  private static SubtitleExtractionTrack captionTrackOf(
+      int trackNumber, StreamInfo video, List<StreamInfo> streams) {
+    var audio = streams.stream().filter(stream -> "audio".equals(stream.codecType())).toList();
+    var spoken =
+        audio.stream()
+            .filter(StreamInfo::isDefault)
+            .findFirst()
+            .or(() -> audio.stream().findFirst());
+    return SubtitleExtractionTrack.builder()
+        .trackNumber(trackNumber)
+        .source(new SubtitleTrackSource.VideoStreamCaptions(video.index()))
+        .languageTag(
+            languageTagOf(video)
+                .or(() -> spoken.flatMap(SubtitleExtractionInputsReader::languageTagOf)))
+        .rightToLeft(false)
+        .build();
+  }
+
+  private static Optional<String> languageTagOf(StreamInfo stream) {
+    return stream.language().flatMap(Language::ofFileCode).map(Language::tag);
   }
 
   private List<SubtitleFileBeside> subtitleFilesBeside(String mediaFileUri) {
@@ -142,7 +181,7 @@ public class SubtitleExtractionInputsReader {
     return SubtitleExtractionTrack.builder()
         .trackNumber(trackNumber)
         .source(new SubtitleTrackSource.InFileStream(stream.index()))
-        .languageTag(stream.language().flatMap(Language::ofFileCode).map(Language::tag))
+        .languageTag(languageTagOf(stream))
         .rightToLeft(stream.language().map(RightToLeftScripts::isRightToLeft).orElse(false))
         .build();
   }

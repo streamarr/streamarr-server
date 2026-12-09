@@ -62,36 +62,37 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     var kept = keptTracks(results, mediaFile, probe);
     var names = RenditionNames.forSubtitleTracks(kept.stream().map(KeptTrack::stream).toList());
     var inFileTracks = probe.subtitleTracksInStreamOrder();
-    var subtitleFiles = subtitleFileTracksOf(results);
+    var beyondTheProbe = tracksBeyondTheProbeOf(results);
     return IntStream.range(0, kept.size())
         .mapToObj(
             index ->
                 renditionOf(
                     kept.get(index),
                     names.get(index),
-                    positionOf(kept.get(index), inFileTracks, subtitleFiles)))
+                    positionOf(kept.get(index), inFileTracks, beyondTheProbe)))
         .toList();
   }
 
-  private static List<SubtitleExtractionTrack> subtitleFileTracksOf(
+  private static List<SubtitleExtractionTrack> tracksBeyondTheProbeOf(
       List<SubtitleTrackResult> results) {
     return results.stream()
         .map(SubtitleTrackResult::track)
-        .filter(track -> track.source() instanceof SubtitleTrackSource.SubtitleFile)
+        .filter(track -> !(track.source() instanceof SubtitleTrackSource.InFileStream))
         .toList();
   }
 
-  // Subtitle files beside the media file follow every track inside it, in the extraction's order.
+  // A video stream's captions and the subtitle files beside the media file follow every subtitle
+  // track that the probe lists, in the extraction's order.
   private static int positionOf(
-      KeptTrack kept, List<StreamInfo> inFileTracks, List<SubtitleExtractionTrack> subtitleFiles) {
+      KeptTrack kept, List<StreamInfo> inFileTracks, List<SubtitleExtractionTrack> beyondTheProbe) {
     return switch (kept.track().source()) {
       case SubtitleTrackSource.InFileStream _ -> inFileTracks.indexOf(kept.stream());
-      case SubtitleTrackSource.SubtitleFile _ ->
-          inFileTracks.size() + subtitleFiles.indexOf(kept.track());
+      case SubtitleTrackSource.VideoStreamCaptions _, SubtitleTrackSource.SubtitleFile _ ->
+          inFileTracks.size() + beyondTheProbe.indexOf(kept.track());
     };
   }
 
-  // A track keeps its rendition when it extracted.
+  // A track keeps its rendition when it extracted. A video stream's captions have none yet.
   private List<KeptTrack> keptTracks(
       List<SubtitleTrackResult> results, MediaFile mediaFile, MediaProbe probe) {
     return results.stream()
@@ -106,13 +107,14 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     }
 
     var track = result.track();
-    var stream =
-        switch (track.source()) {
-          case SubtitleTrackSource.InFileStream(var streamIndex) ->
-              probedStream(probe, streamIndex);
-          case SubtitleTrackSource.SubtitleFile(var uri) -> subtitleFileStream(mediaFile, uri);
-        };
-    return Optional.of(new KeptTrack(track, stream, extracted.originalDocument()));
+    var originalDocument = extracted.originalDocument();
+    return switch (track.source()) {
+      case SubtitleTrackSource.InFileStream(var streamIndex) ->
+          Optional.of(new KeptTrack(track, probedStream(probe, streamIndex), originalDocument));
+      case SubtitleTrackSource.SubtitleFile(var uri) ->
+          Optional.of(new KeptTrack(track, subtitleFileStream(mediaFile, uri), originalDocument));
+      case SubtitleTrackSource.VideoStreamCaptions _ -> Optional.empty();
+    };
   }
 
   // The extraction read the probe's source snapshot, so the probe holds every stream it names.
