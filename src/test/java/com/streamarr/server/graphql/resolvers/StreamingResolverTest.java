@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildEpisode;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -29,6 +30,8 @@ import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.media.LearnedStreamEnd;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -78,6 +81,7 @@ import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
@@ -98,6 +102,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.PreferredSubtitleTrack;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -747,6 +752,7 @@ class StreamingResolverTest {
           + " started without an extraction")
   void shouldListTheStoredExtractionsTextTracksForAReplacementWhenTheSessionStartedWithoutOne(
       StreamDelivery delivery) {
+    var file = MEDIA_FILES.save(MediaFile.builder().status(MediaFileStatus.MATCHED).build());
     STUB_SERVICE.setNextResult(sessionDelivering(delivery, StreamSessionSubtitles.none()));
     storedExtraction =
         StreamSessionSubtitles.of(
@@ -760,16 +766,19 @@ class StreamingResolverTest {
                     .build(),
                 subtitleTrack(3, "Signs").position(4).build()));
 
-    var created = startPlaybackReadingTheReplacementSubtitleTracks();
+    var created = startPlaybackReadingTheReplacementSubtitleTracks(file.getId());
 
     assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".replacementSubtitleTracks"))
         .isEqualTo(
             json(
                 """
                 [
-                  {"position": 0, "name": "English", "language": "en", "forced": false},
-                  {"position": 3, "name": "English Forced", "language": "en", "forced": true},
-                  {"position": 4, "name": "Signs", "language": null, "forced": false}
+                  {"position": 0, "name": "English", "language": "en", "forced": false,
+                   "preferred": true},
+                  {"position": 3, "name": "English Forced", "language": "en", "forced": true,
+                   "preferred": false},
+                  {"position": 4, "name": "Signs", "language": null, "forced": false,
+                   "preferred": false}
                 ]
                 """));
   }
@@ -788,24 +797,33 @@ class StreamingResolverTest {
   }
 
   private DocumentContext startPlaybackReadingTheReplacementSubtitleTracks() {
+    return startPlaybackReadingTheReplacementSubtitleTracks(UUID.randomUUID());
+  }
+
+  // The client asks for English subtitles, which makes an English full track the preferred one.
+  private DocumentContext startPlaybackReadingTheReplacementSubtitleTracks(UUID mediaFileId) {
     return dgsQueryExecutor.executeAndGetDocumentContext(
         """
         mutation {
           createPlaybackSession(
-            input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
+            input: {
+              mediaFileId: "%s"
+              options: {quality: ORIGINAL, subtitleLanguage: EN}
+              capabilities: %s
+            }
           ) {
             playbackSession {
               id
               currentFormatAttempt {
                 ... on ReadyPlaybackFormatAttempt {
-                  streamSession { id replacementSubtitleTracks { position name language forced } }
+                  streamSession { id replacementSubtitleTracks { position name language forced preferred } }
                 }
               }
             }
           }
         }
         """
-            .formatted(UUID.randomUUID(), CAPABILITIES));
+            .formatted(mediaFileId, CAPABILITIES));
   }
 
   @Test
@@ -2904,6 +2922,7 @@ class StreamingResolverTest {
   private static final ArrayDeque<Runnable> HELD_DELIVERIES = new ArrayDeque<>();
   private static boolean deliveriesHeld;
   private static final FakePlaybackAuthorityGate AUTHORITY_GATE = new FakePlaybackAuthorityGate();
+  private static final FakeMediaFileRepository MEDIA_FILES = new FakeMediaFileRepository();
   // The media file's stored subtitle extraction, which a replacement stream session would serve.
   private static volatile StreamSessionSubtitles storedExtraction = StreamSessionSubtitles.none();
   private static volatile boolean storedExtractionUnreadable;
@@ -2937,6 +2956,11 @@ class StreamingResolverTest {
     @Bean
     ReplacementSubtitleTracks replacementSubtitleTracks() {
       return new ReplacementSubtitleTracks((_, _) -> readStoredExtraction());
+    }
+
+    @Bean
+    PreferredSubtitleTrack preferredSubtitleTrack() {
+      return new PreferredSubtitleTrack(MEDIA_FILES, noLanguagePreferences());
     }
 
     @Bean
@@ -3018,6 +3042,7 @@ class StreamingResolverTest {
     AUTHORITY_GATE.allow();
     storedExtraction = StreamSessionSubtitles.none();
     storedExtractionUnreadable = false;
+    MEDIA_FILES.deleteAll();
     beforeTokenEncoding = _ -> {};
     STUB_SERVICE.reset();
     STUB_WATCH_STATUS.reset();

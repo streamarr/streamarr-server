@@ -140,6 +140,14 @@ type ReplacementSubtitleTrack {
     language: String
     "Whether the file marks the track forced."
     forced: Boolean!
+    """
+    Whether the Profile's language preferences would start a stream session on this track (ADR 0096): a full
+    track in the client's subtitle language, or under the subtitle mode ALWAYS in the Profile's subtitle
+    languages, else a forced track in the language of the stream session's audio unless the subtitle mode is
+    OFF. At most one track is preferred. A client switches to it after playbackSubtitleExtractionFinished
+    delivers.
+    """
+    preferred: Boolean!
 }
 
 """

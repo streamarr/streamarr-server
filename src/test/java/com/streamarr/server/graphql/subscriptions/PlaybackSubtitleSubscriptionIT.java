@@ -153,6 +153,7 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
               assertThat(track.path("name").asString()).isEqualTo("English");
               assertThat(track.path("language").asString()).isEqualTo("en");
               assertThat(track.path("forced").asBoolean()).isFalse();
+              assertThat(track.path("preferred").asBoolean()).isTrue();
             });
   }
 
@@ -244,7 +245,7 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
             id
             currentFormatAttempt {
               ... on ReadyPlaybackFormatAttempt {
-                streamSession { id replacementSubtitleTracks { position name language forced } }
+                streamSession { id replacementSubtitleTracks { position name language forced preferred } }
               }
             }
           }
@@ -285,7 +286,9 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
   private static String createMutation(UUID mediaFileId) {
     return """
         mutation {
-          createPlaybackSession(input: {mediaFileId: "%s", capabilities: %s}) {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {subtitleLanguage: EN}, capabilities: %s}
+          ) {
             playbackSession { id }
           }
         }

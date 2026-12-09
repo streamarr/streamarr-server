@@ -3,6 +3,7 @@ package com.streamarr.server.graphql.resolvers;
 import com.netflix.graphql.dgs.DgsComponent;
 import com.netflix.graphql.dgs.DgsData;
 import com.streamarr.server.graphql.dto.StreamSessionDto;
+import com.streamarr.server.services.streaming.PreferredSubtitleTrack;
 import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.List;
@@ -17,13 +18,17 @@ import lombok.RequiredArgsConstructor;
 public class StreamSessionFieldResolver {
 
   private final ReplacementSubtitleTracks replacementTracks;
+  private final PreferredSubtitleTrack preferredSubtitleTrack;
 
   @DgsData(parentType = "HlsStreamSession", field = "replacementSubtitleTracks")
   @DgsData(parentType = "DirectPlayStreamSession", field = "replacementSubtitleTracks")
   public List<StreamSessionDto.ReplacementSubtitleTrack> replacementSubtitleTracks(
       DataFetchingEnvironment environment) {
     StreamSessionDto streamSession = environment.getSource();
-    return replacementTracks.of(streamSession.session()).stream()
+    var session = streamSession.session();
+    var tracks = replacementTracks.of(session);
+    var preferred = preferredSubtitleTrack.positionAmong(session, tracks);
+    return tracks.stream()
         .map(
             track ->
                 StreamSessionDto.ReplacementSubtitleTrack.builder()
@@ -31,6 +36,7 @@ public class StreamSessionFieldResolver {
                     .name(track.name().name())
                     .language(track.languageTag().orElse(null))
                     .forced(track.forced())
+                    .preferred(preferred.isPresent() && track.position() == preferred.getAsInt())
                     .build())
         .toList();
   }
