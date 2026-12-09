@@ -562,12 +562,12 @@ class AudioRenditionUploadTest {
 
     @Override
     public void onError(Throwable throwable) {
-      // The worker session's end plays no part in these tests.
+      throw new AssertionError("The worker session should stay open", throwable);
     }
 
     @Override
     public void onCompleted() {
-      // The worker session's end plays no part in these tests.
+      throw new AssertionError("The worker session should stay open");
     }
   }
 }
