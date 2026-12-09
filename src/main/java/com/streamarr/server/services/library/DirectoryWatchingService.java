@@ -19,6 +19,7 @@ import java.util.concurrent.CompletableFuture;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -41,7 +42,8 @@ public class DirectoryWatchingService implements InitializingBean, LibraryWatchT
       FileStabilityChecker fileStabilityChecker,
       LibraryManagementService libraryManagementService,
       IgnoredFileValidator ignoredFileValidator,
-      Sleeper sleeper) {
+      Sleeper sleeper,
+      ApplicationEventPublisher eventPublisher) {
     this.libraryRepository = libraryRepository;
     this.fileEventProcessor =
         FileEventProcessor.builder()
@@ -50,6 +52,7 @@ public class DirectoryWatchingService implements InitializingBean, LibraryWatchT
             .ignoredFileValidator(ignoredFileValidator)
             .executors(() -> SystemWork.newExecutorRunningAsSystemActor("file-watcher-"))
             .sleeper(sleeper)
+            .eventPublisher(eventPublisher)
             .build();
   }
 

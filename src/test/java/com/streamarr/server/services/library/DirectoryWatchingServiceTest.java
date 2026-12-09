@@ -255,7 +255,8 @@ class DirectoryWatchingServiceTest {
         path -> true,
         null,
         new IgnoredFileValidator(new LibraryScanProperties(null, null, null)),
-        new CountingSleeper()) {
+        new CountingSleeper(),
+        _ -> {}) {
       @Override
       public void setup(List<Library> libraries) throws IOException {
         throw new IOException("simulated failure");
@@ -270,7 +271,8 @@ class DirectoryWatchingServiceTest {
         path -> true,
         null,
         new IgnoredFileValidator(new LibraryScanProperties(null, null, null)),
-        new CountingSleeper()) {
+        new CountingSleeper(),
+        _ -> {}) {
       @Override
       public void setup(List<Library> libraries) throws IOException {
         setupStarted.countDown();

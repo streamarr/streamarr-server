@@ -24,6 +24,7 @@ import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.util.backoff.ExponentialBackOff;
 
 @Slf4j
@@ -39,6 +40,7 @@ class FileEventProcessor {
   private final IgnoredFileValidator ignoredFileValidator;
   private final Supplier<ExecutorService> executors;
   private final Sleeper sleeper;
+  private final ApplicationEventPublisher eventPublisher;
 
   private final ConcurrentHashMap<Path, InFlightTask> inFlightChecks = new ConcurrentHashMap<>();
   private final ReentrantReadWriteLock stateLock = new ReentrantReadWriteLock();
@@ -53,12 +55,14 @@ class FileEventProcessor {
       LibraryManagementService libraryManagementService,
       IgnoredFileValidator ignoredFileValidator,
       Supplier<ExecutorService> executors,
-      @NonNull Sleeper sleeper) {
+      @NonNull Sleeper sleeper,
+      ApplicationEventPublisher eventPublisher) {
     this.fileStabilityChecker = fileStabilityChecker;
     this.libraryManagementService = libraryManagementService;
     this.ignoredFileValidator = ignoredFileValidator;
     this.executors = executors;
     this.sleeper = sleeper;
+    this.eventPublisher = eventPublisher;
     this.executor = executors.get();
   }
 
