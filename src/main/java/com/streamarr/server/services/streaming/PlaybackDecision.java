@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
-import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVision;
@@ -102,14 +101,13 @@ public record PlaybackDecision(
     return Optional.of(
         AudioFormat.builder()
             .codec(source.audioCodec())
-            .channels(sourceChannels(source))
+            .channels(knownChannels(source.audioChannels()))
             .bitrate(source.audioBitrate())
             .build());
   }
 
   // A probe that reports zero channels knows no more than one that reports none.
-  private static OptionalInt sourceChannels(MediaProbe source) {
-    var channels = source.audioChannels();
+  private static OptionalInt knownChannels(OptionalInt channels) {
     if (channels.isPresent() && channels.getAsInt() <= 0) {
       return OptionalInt.empty();
     }
@@ -213,27 +211,26 @@ public record PlaybackDecision(
 
   private static Optional<TrackDelivery<AudioFormat>> audio(
       MediaProbe source, AudioDecision decision) {
-    if (decision.mode() == AudioMode.NONE || source.audioCodec() == null) {
-      return Optional.empty();
-    }
+    return audioSource(source).flatMap(format -> audioDelivery(format, decision));
+  }
 
-    var sourceFormat =
-        AudioFormat.builder()
-            .codec(source.audioCodec())
-            .channels(sourceChannels(source))
-            .bitrate(source.audioBitrate())
-            .build();
-    // A copy delivers the source's audio as it is; the decision's channels and bitrate only plan.
-    if (decision.mode() == AudioMode.COPY) {
-      return Optional.of(new TrackDelivery<>(PlaybackDelivery.COPY, sourceFormat, sourceFormat));
-    }
+  // A copy delivers the source's audio as it is; the decision's channels and bitrate only plan.
+  private static Optional<TrackDelivery<AudioFormat>> audioDelivery(
+      AudioFormat source, AudioDecision decision) {
+    return switch (decision.mode()) {
+      case NONE -> Optional.empty();
+      case COPY -> Optional.of(new TrackDelivery<>(PlaybackDelivery.COPY, source, source));
+      case TRANSCODE ->
+          Optional.of(
+              new TrackDelivery<>(PlaybackDelivery.ENCODE, source, encodedOutput(decision)));
+    };
+  }
 
-    var output =
-        AudioFormat.builder()
-            .codec(decision.codec())
-            .channels(OptionalInt.of(decision.channels()))
-            .bitrate(OptionalLong.of(decision.bitrate()))
-            .build();
-    return Optional.of(new TrackDelivery<>(PlaybackDelivery.ENCODE, sourceFormat, output));
+  private static AudioFormat encodedOutput(AudioDecision decision) {
+    return AudioFormat.builder()
+        .codec(decision.codec())
+        .channels(OptionalInt.of(decision.channels()))
+        .bitrate(OptionalLong.of(decision.bitrate()))
+        .build();
   }
 }
