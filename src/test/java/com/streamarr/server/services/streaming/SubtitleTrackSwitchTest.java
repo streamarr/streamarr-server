@@ -412,8 +412,9 @@ class SubtitleTrackSwitchTest {
           streams.failNextDestroy(creations.getLast().streamSessionId());
         };
 
-    assertThatThrownBy(() -> switchTo(started, OptionalInt.of(0)))
-        .isInstanceOf(IllegalStateException.class);
+    var english = OptionalInt.of(0);
+
+    assertThatThrownBy(() -> switchTo(started, english)).isInstanceOf(IllegalStateException.class);
 
     assertThat(creations).hasSize(3);
     assertThat(creations.getLast().videoFormatConstraint())

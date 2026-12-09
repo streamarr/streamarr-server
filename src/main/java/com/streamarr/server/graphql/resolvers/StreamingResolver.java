@@ -358,7 +358,7 @@ public class StreamingResolver {
               "The subtitle track can't start at that point. Choose the subtitle track again.",
               InputPath.of("positionSeconds"));
       case SubtitleTrackSwitchRejection.StreamSessionRefused(
-              CreateStreamSessionRejection.MediaFileNotFound(var _)) ->
+              CreateStreamSessionRejection.MediaFileNotFound(_)) ->
           new CreateStreamSessionError.MediaFileNotFoundError(
               MEDIA_FILE_GONE, InputPath.of(PLAYBACK_SESSION_ID));
       case SubtitleTrackSwitchRejection.StreamSessionRefused(var refusal) ->
