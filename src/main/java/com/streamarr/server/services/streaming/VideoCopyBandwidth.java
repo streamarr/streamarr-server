@@ -85,6 +85,17 @@ final class VideoCopyBandwidth {
   }
 
   /**
+   * A copied rendition's share of the copy's cost: its own average minus the copy's average without
+   * audio (#503). Beside unmeasured video a track the probe cannot measure runs at up to the
+   * container's remainder, which the copy's average already counts.
+   */
+  static long copiedAudioShare(
+      @NonNull CountedAudioRendition rendition, @NonNull CopyMediaPlaylist playlist) {
+    return averageBandwidth(rendition, playlist)
+        - averageBandwidth(rendition.probe(), AudioDecision.none(), playlist);
+  }
+
+  /**
    * A measured copy's peak segment bit rate, video peak plus copied audio peak over the listed
    * segments (RFC 8216 §4.1, ADR 0054), never below its average. Empty without a measured average
    * or when the measured keyframe intervals do not follow the source's keyframe positions.

@@ -147,13 +147,14 @@ public class HlsPlaylistService {
       return new Bandwidth(peak.getAsLong(), average);
     }
 
-    var losslessPeak = largestPeakBesideLossless(renditions, () -> playlist);
-    if (losslessPeak.isEmpty()) {
+    if (!CountedAudioRendition.anyLossless(renditions)) {
       return Bandwidth.withHeadroom(average);
     }
 
+    var losslessPeak =
+        renditions.stream().mapToLong(rendition -> peakInCopy(rendition, playlist)).max();
     var withoutAudio = VideoCopyBandwidth.averageBandwidth(probe, AudioDecision.none(), playlist);
-    return Bandwidth.besideLossless(withoutAudio, losslessPeak.getAsLong(), average);
+    return Bandwidth.besideLossless(withoutAudio, losslessPeak.orElseThrow(), average);
   }
 
   // The largest rendition peak that a variant adds beside a FLAC or ALAC encode, empty without one
@@ -182,6 +183,23 @@ public class HlsPlaylistService {
     }
 
     return VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(withHeadroom);
+  }
+
+  // A copied track without a measured peak peaks at its share of the copy's average with headroom,
+  // never below its count, since that average counts the track at its share (#503).
+  private static long peakInCopy(CountedAudioRendition rendition, CopyMediaPlaylist playlist) {
+    if (rendition.decision().mode() != AudioMode.COPY) {
+      return peakOf(rendition, playlist);
+    }
+
+    return VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist)
+        .orElseGet(() -> copiedShareWithHeadroom(rendition, playlist));
+  }
+
+  private static long copiedShareWithHeadroom(
+      CountedAudioRendition rendition, CopyMediaPlaylist playlist) {
+    var share = VideoCopyBandwidth.copiedAudioShare(rendition, playlist);
+    return Bandwidth.withHeadroom(Math.max(rendition.count(), share)).peak();
   }
 
   private static String codecs(StreamSession session, String videoCodecString) {

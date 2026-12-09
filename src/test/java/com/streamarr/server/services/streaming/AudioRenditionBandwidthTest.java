@@ -240,6 +240,46 @@ class AudioRenditionBandwidthTest {
             .build());
   }
 
+  // The 10 Mb/s container holds the 5 Mb/s copied video and the copied FLAC track, whose bitrate
+  // the probe does not know, so the copy averages 10,000,000 b/s with the track at up to 5,000,000
+  // b/s. With headroom the track peaks at 6,000,000 b/s, above the FLAC encode's 1,603,739 b/s.
+  @Test
+  @DisplayName(
+      "Should peak a copied rendition at its share of the container bitrate with headroom when the"
+          + " probe does not know its bitrate beside a FLAC encode")
+  void
+      shouldPeakACopiedRenditionAtItsShareOfTheContainerBitrateWithHeadroomWhenTheProbeDoesNotKnowItsBitrateBesideAFlacEncode() {
+    var source =
+        StreamSessionFixture.defaultProbeBuilder()
+            .bitrate(10_000_000L)
+            .audioCodec("flac")
+            .audioChannels(OptionalInt.of(2))
+            .audioBitrate(OptionalLong.empty());
+    var video =
+        ProbeFixture.videoStreamBuilder(source.build())
+            .bitrate(OptionalLong.of(5_000_000L))
+            .build();
+    var copied =
+        ProbeFixture.audioStreamBuilder("flac")
+            .index(video.index() + 1)
+            .channels(OptionalInt.of(2))
+            .bitrate(OptionalLong.empty())
+            .build();
+    var encoded = ProbeFixture.audioStreamBuilder("pcm_s16le").index(video.index() + 2).build();
+    var probe = source.streams(List.of(video, copied, encoded)).build();
+
+    var playlist =
+        multivariantPlaylist(
+            copySession(
+                probe,
+                withRenditions(
+                    StreamSessionFixture.remuxDecisionBuilder().build(),
+                    new AudioRendition(copied.index(), copy("flac", 2, 384_000L)),
+                    new AudioRendition(encoded.index(), STEREO_16_BIT_FLAC))));
+
+    assertThat(playlist).contains("BANDWIDTH=12000000,AVERAGE-BANDWIDTH=10000000,");
+  }
+
   // Segment 0's video costs 133,003,552 bytes with its framing and heap. Each AC-3 track adds
   // 616,904: 601,000 bytes in 110 frames, as the segment's audio reaches a frame into interval 1.
   @ParameterizedTest(name = "audio renditions delivered: {0}")
