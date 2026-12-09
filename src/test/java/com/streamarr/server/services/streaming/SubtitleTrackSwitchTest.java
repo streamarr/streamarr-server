@@ -310,23 +310,51 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
   }
 
-  // The worker fails the replaced stream session's copy while its replacement starts. The
-  // replacement takes its place, so the failure starts no format attempt of its own.
+  // The replacement would copy the source as the replaced stream session does, and the worker
+  // fails that copy while the replacement starts. The failure's recovery takes the replacement's
+  // place and plays the chosen track.
   @Test
   @DisplayName(
-      "Should start no format attempt when the worker fails the replaced stream session while its"
-          + " replacement starts")
-  void shouldStartNoFormatAttemptWhenTheWorkerFailsTheReplacedStreamSessionWhileItIsReplaced() {
+      "Should encode with the chosen track in place of the replacement when the worker fails the"
+          + " replaced stream session's copy while the replacement starts")
+  void shouldEncodeWithTheChosenTrackInPlaceOfTheReplacementWhenTheReplacedCopyFails() {
+    command =
+        startPlaybackBuilder()
+            .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+            .build();
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts = () -> failTheCopyOf(started);
 
-    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+    var recovered = accepted(switchTo(started, OptionalInt.of(0)));
 
-    assertThat(switched.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
-    assertThat(switched.formatAttemptCount()).isEqualTo(1);
-    assertThat(creations).hasSize(2);
-    assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(creations.getLast().subtitleTrackNumber()).hasValue(0);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
+  }
+
+  // A direct-play stream session lists the tracks of the extraction that it started with (ADR
+  // 0112). A later extraction lost one of them, and the replacement reads the later one.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and keep the stream session when the replacement does not serve"
+          + " the chosen subtitle track")
+  void shouldRefuseTheSwitchAndKeepTheStreamSessionWhenTheReplacementDoesNotServeTheChosenTrack() {
+    storeExtraction(ENGLISH, FRENCH);
+    nextShape = AS_DIRECT_PLAY;
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
   }
 
   @Test
