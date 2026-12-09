@@ -61,6 +61,7 @@ message WorkerCapabilities {
   repeated WorkerVerifiedVideoEncoder software_video_encoders = 7;
   repeated uint32 subtitle_extraction_versions = 8;
   repeated AudioFeature audio_features = 9;
+  repeated ImageSubtitleFormat burn_in_subtitle_formats = 10;
 }
 
 message WorkerRegistration {
@@ -155,6 +156,18 @@ message SubtitleDecision {
   optional string codec = 2;
   optional uint32 stream_index = 3;
   optional string language = 4;
+}
+
+enum ImageSubtitleFormat {
+  IMAGE_SUBTITLE_FORMAT_UNSPECIFIED = 0;
+  IMAGE_SUBTITLE_FORMAT_PGS = 1;
+  IMAGE_SUBTITLE_FORMAT_VOBSUB = 2;
+  IMAGE_SUBTITLE_FORMAT_DVB = 3;
+}
+
+message BurnedInSubtitle {
+  optional uint32 stream_index = 1;
+  ImageSubtitleFormat format = 2;
 }
 
 enum VideoCodecFamily {
@@ -334,7 +347,10 @@ message TranscodeDecision {
     AudioDecision audio = 3;
     AudioRenditions audio_renditions = 8;
   }
-  SubtitleDecision subtitle = 4;
+  oneof subtitle_delivery {
+    SubtitleDecision subtitle = 4;
+    BurnedInSubtitle burned_in_subtitle = 9;
+  }
   ContainerFormat container = 5;
   reserved 6;
   reserved "align_keyframes_to_segments";
