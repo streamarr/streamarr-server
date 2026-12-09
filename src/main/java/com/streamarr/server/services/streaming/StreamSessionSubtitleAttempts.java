@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFoldersInUse;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -15,6 +16,14 @@ public class StreamSessionSubtitleAttempts implements SubtitleAttemptFoldersInUs
 
   @Override
   public Set<SubtitleAttemptFolder> attemptFoldersInUse() {
-    throw new UnsupportedOperationException("Not implemented yet");
+    return registry.findAll().stream()
+        .flatMap(
+            session ->
+                session.getSubtitleRenditions().stream()
+                    .map(
+                        rendition ->
+                            new SubtitleAttemptFolder(
+                                session.getMediaFileId(), rendition.attemptId())))
+        .collect(Collectors.toUnmodifiableSet());
   }
 }

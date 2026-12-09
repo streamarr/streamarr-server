@@ -3,8 +3,11 @@ package com.streamarr.server.services.subtitle;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,6 +21,9 @@ import org.springframework.stereotype.Component;
 @Builder
 public class SubtitleAttemptFolderSweeper {
 
+  // An attempt ends by its timeout at the latest; the margin covers its stop and its publication.
+  private static final Duration MARGIN = Duration.ofHours(1);
+
   @NonNull private final SubtitleDocumentStore store;
   @NonNull private final SubtitleExtractionRepository repository;
   @NonNull private final SubtitleAttemptFoldersInUse foldersInUse;
@@ -30,6 +36,21 @@ public class SubtitleAttemptFolderSweeper {
   // A short initial delay: an instance restarted more often than the delay would never sweep.
   @Scheduled(initialDelayString = "PT5M", fixedDelayString = "${subtitle.sweep-interval:1h}")
   public void sweep() {
-    throw new UnsupportedOperationException("Not implemented yet");
+    var cutoff = clock.instant().minus(extraction.timeout()).minus(MARGIN);
+    var deletable = deletableFolders(cutoff);
+    var deletableBefore = deletableAtLastSweep.getAndSet(deletable);
+    deletable.stream().filter(deletableBefore::contains).forEach(store::deleteAttempt);
+    store.deleteEmptyMediaFileFoldersWrittenBefore(cutoff);
+  }
+
+  private Set<SubtitleAttemptFolder> deletableFolders(Instant cutoff) {
+    var accepted = repository.acceptedAttemptIds();
+    var inUse = foldersInUse.attemptFoldersInUse();
+    return store.attemptFolders().stream()
+        .filter(stored -> stored.lastModified().isBefore(cutoff))
+        .map(StoredAttemptFolder::folder)
+        .filter(folder -> !folder.attemptId().equals(accepted.get(folder.mediaFileId())))
+        .filter(folder -> !inUse.contains(folder))
+        .collect(Collectors.toUnmodifiableSet());
   }
 }

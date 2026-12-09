@@ -145,7 +145,9 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
 
   @Override
   public Map<UUID, UUID> acceptedAttemptIds() {
-    throw new UnsupportedOperationException("Not implemented yet");
+    return dsl.select(SUBTITLE_EXTRACTION.MEDIA_FILE_ID, SUBTITLE_EXTRACTION.ATTEMPT_ID)
+        .from(SUBTITLE_EXTRACTION)
+        .fetchMap(SUBTITLE_EXTRACTION.MEDIA_FILE_ID, SUBTITLE_EXTRACTION.ATTEMPT_ID);
   }
 
   @Override
