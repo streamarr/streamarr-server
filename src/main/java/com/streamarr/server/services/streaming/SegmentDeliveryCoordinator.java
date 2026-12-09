@@ -42,7 +42,7 @@ public class SegmentDeliveryCoordinator {
    * will write the segment (ADR 0043). Its delivery completes no video variant switch.
    */
   public SegmentDelivery deliverAudioRendition(
-      UUID sessionId, int streamIndex, @NonNull String segmentName) {
+      @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
     var refusal = refusal(sessionId, segmentName);
     if (refusal.isPresent()) {
       return refusal.get();
@@ -50,10 +50,7 @@ public class SegmentDeliveryCoordinator {
 
     var request =
         producerLifecycle.prepareAudioRenditionRequest(sessionId, streamIndex, segmentName);
-    return deliverUntilStored(
-        request,
-        () -> heldRequests.nextAudioRenditionWake(sessionId, streamIndex),
-        this::completeAudioRendition);
+    return deliverAudioUntilStored(request, streamIndex);
   }
 
   private SegmentDelivery deliverUntilStored(
@@ -62,17 +59,57 @@ public class SegmentDeliveryCoordinator {
       Consumer<SegmentRequest> completion) {
     while (true) {
       try (var wake = wakeSource.get()) {
-        var outcome = deliverOnce(request);
+        var outcome = deliverPass(request, wake, completion);
         if (outcome != null) {
-          return completed(request, outcome, completion);
-        }
-
-        producerLifecycle.segmentRequestWaits(request);
-        if (!tryAwait(wake, request)) {
-          return new SegmentDelivery.Cancelled();
+          return outcome;
         }
       }
     }
+  }
+
+  // Every pass resolves the request to the variant the player requests now, which may have
+  // switched while the request waited: the requested variant's job attempt writes every rendition,
+  // and its demand keeps seek priority from holding back or yielding that attempt (ADR 0043).
+  private SegmentDelivery deliverAudioUntilStored(SegmentRequest request, int streamIndex) {
+    var demanded = request.variantLabel();
+    heldRequests.holdRenditionDemand(request.sessionId(), demanded);
+    try {
+      while (true) {
+        request = producerLifecycle.resolveAudioRenditionRequest(request);
+        if (!demanded.equals(request.variantLabel())) {
+          heldRequests.releaseRenditionDemand(request.sessionId(), demanded);
+          demanded = request.variantLabel();
+          heldRequests.holdRenditionDemand(request.sessionId(), demanded);
+        }
+
+        try (var wake = heldRequests.nextAudioRenditionWake(request.sessionId(), streamIndex)) {
+          var outcome = deliverPass(request, wake, this::completeAudioRendition);
+          if (outcome != null) {
+            return outcome;
+          }
+        }
+      }
+    } finally {
+      heldRequests.releaseRenditionDemand(request.sessionId(), demanded);
+    }
+  }
+
+  // One delivery pass: a stored segment ends the request; otherwise the request tells seek
+  // priority it waits and holds its wake until the next stored segment, ended job attempt or
+  // stall deadline.
+  private SegmentDelivery deliverPass(
+      SegmentRequest request, HeldSegmentRequests.Wake wake, Consumer<SegmentRequest> completion) {
+    var outcome = deliverOnce(request);
+    if (outcome != null) {
+      return completed(request, outcome, completion);
+    }
+
+    producerLifecycle.segmentRequestWaits(request);
+    if (!tryAwait(wake, request)) {
+      return new SegmentDelivery.Cancelled();
+    }
+
+    return null;
   }
 
   private void completeVideo(SegmentRequest request) {

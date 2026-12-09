@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ class HeldSegmentRequestsTest {
 
   private static final Duration NO_WAIT = Duration.ZERO;
   private static final Duration BOUNDED_WAIT = Duration.ofSeconds(5);
+  private static final int RACE_ROUNDS = 500;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final HeldSegmentRequests heldRequests = new HeldSegmentRequests(meterRegistry);
@@ -111,6 +115,81 @@ class HeldSegmentRequestsTest {
     closed.close();
 
     assertThat(heldRequestCount()).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName(
+      "Should reject a missing stream session when a request waits on or wakes an audio rendition")
+  void shouldRejectAMissingStreamSessionWhenARequestWaitsOnOrWakesAnAudioRendition() {
+    assertThatThrownBy(() -> heldRequests.nextAudioRenditionWake(null, 2))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("sessionId");
+    assertThatThrownBy(() -> heldRequests.wakeAudioRendition(null, 2))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("sessionId");
+  }
+
+  @Test
+  @DisplayName(
+      "Should fire a taken audio rendition's wake on the rendition's next wake when a variant of"
+          + " its stream session wakes while the wake is taken")
+  void shouldFireATakenAudioRenditionWakeWhenAVariantOfItsStreamSessionWakesWhileItIsTaken()
+      throws Exception {
+    for (var round = 0; round < RACE_ROUNDS; round++) {
+      var racing = UUID.randomUUID();
+      var stop = new AtomicBoolean();
+      var spinning = new CountDownLatch(1);
+      var waking =
+          Thread.ofVirtual()
+              .start(
+                  () -> {
+                    while (!stop.get()) {
+                      heldRequests.wakeVariant(racing, "720p");
+                      spinning.countDown();
+                    }
+                  });
+      assertThat(spinning.await(BOUNDED_WAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+
+      try (var wake = heldRequests.nextAudioRenditionWake(racing, 2)) {
+        stop.set(true);
+        waking.join();
+        heldRequests.wakeAudioRendition(racing, 2);
+
+        assertThat(wake.await(NO_WAIT)).isTrue();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep an audio rendition request's demand on a variant when another request's demand"
+          + " on the variant ends while it is counted")
+  void shouldKeepAnAudioRenditionsDemandOnAVariantWhenAnotherDemandOnItEndsWhileItIsCounted()
+      throws Exception {
+    for (var round = 0; round < RACE_ROUNDS; round++) {
+      var racing = UUID.randomUUID();
+      var stop = new AtomicBoolean();
+      var spinning = new CountDownLatch(1);
+      var other =
+          Thread.ofVirtual()
+              .start(
+                  () -> {
+                    while (!stop.get()) {
+                      heldRequests.holdRenditionDemand(racing, "720p");
+                      spinning.countDown();
+                      heldRequests.releaseRenditionDemand(racing, "720p");
+                    }
+                  });
+      assertThat(spinning.await(BOUNDED_WAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+
+      heldRequests.holdRenditionDemand(racing, "720p");
+      stop.set(true);
+      other.join();
+
+      assertThat(heldRequests.holdsRequestsOn(racing, "720p")).isTrue();
+      heldRequests.releaseRenditionDemand(racing, "720p");
+      assertThat(heldRequests.holdsRequestsOn(racing, "720p")).isFalse();
+    }
   }
 
   @Test

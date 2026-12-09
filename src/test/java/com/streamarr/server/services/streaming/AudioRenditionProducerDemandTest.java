@@ -1,0 +1,329 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.fakes.AdvanceableSystemClock;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.support.BoundedTask;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Audio Rendition Producer Demand Tests")
+class AudioRenditionProducerDemandTest {
+
+  private static final String FIRST_LISTED_VARIANT = "480p";
+  private static final String SWITCHED_VARIANT = "1080p";
+  private static final String COPY = StreamSession.defaultVariant();
+  private static final int DEFAULT_TRACK = 1;
+  private static final int OTHER_TRACK = 2;
+  private static final Duration STALL_THRESHOLD = Duration.ofMinutes(10);
+  private static final Duration BOUND = Duration.ofSeconds(5);
+
+  private final List<UUID> sessionIds = new ArrayList<>();
+  private final List<BoundedTask<SegmentDelivery>> requests = new ArrayList<>();
+  private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
+  private final FakeSegmentStore segmentStore = new FakeSegmentStore();
+  private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
+      new FakeRuntimeStreamSessionRegistry();
+  private ProducerLifecycleService lifecycle;
+  private SegmentDeliveryCoordinator coordinator;
+
+  @BeforeEach
+  void setUp() {
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .properties(
+                StreamingProperties.builder()
+                    .maxConcurrentTranscodes(10)
+                    .targetSegmentDuration(Duration.ofSeconds(6))
+                    .producerStallThreshold(STALL_THRESHOLD)
+                    .build())
+            .runtimeRegistry(runtimeRegistry)
+            .clock(new AdvanceableSystemClock())
+            .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .build();
+    lifecycle = rig.lifecycle();
+    coordinator = rig.coordinator();
+  }
+
+  // Destroying each session ends every request still held on it, so no request outlives its test.
+  @AfterEach
+  void tearDown() {
+    sessionIds.forEach(
+        sessionId -> {
+          runtimeRegistry.removeById(sessionId);
+          coordinator.forgetSession(sessionId);
+        });
+    requests.forEach(BoundedTask::close);
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave another stream session's left variant running when an audio rendition's"
+          + " request finds no free worker job slot to replace the requested variant's dead job"
+          + " attempt")
+  void shouldLeaveAnotherStreamSessionsLeftVariantRunningWhenAnAudioRequestFindsNoFreeJobSlot() {
+    transcodeExecutor.limitJobSlots(3);
+    var switching = switchingSession(fullTranscodeDecision("h264"));
+    var recovering = startedRenditionsLadderSession();
+    deliveredVideo(recovering, FIRST_LISTED_VARIANT, 0);
+    transcodeExecutor.markDead(recovering, FIRST_LISTED_VARIANT);
+    started(defaultLadderSessionBuilder().build());
+    assertThat(transcodeExecutor.availableSlots()).isZero();
+
+    awaitSettled(audio(recovering, "segment1.m4s"));
+
+    assertThat(transcodeExecutor.getStoppedVariants())
+        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
+    assertThat(starts(recovering)).containsExactly("480p@0");
+    assertThat(transcodeExecutor.jobSlotRefusals()).isPositive();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave another stream session's left copy running when an audio rendition's"
+          + " initialization segment request finds a copy that a worker refused before the player"
+          + " requests any video media segment")
+  void
+      shouldLeaveAnotherStreamSessionsLeftCopyRunningWhenAnAudioInitRequestPrecedesAnyVideoRequest() {
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
+    var switching = switchingSession(remuxDecision());
+    var refused = startedRenditionsCopySession();
+    assertThat(transcodeExecutor.refusedCopyStart(attemptOf(refused, COPY)))
+        .contains(ExecutionTargetId.LOCAL);
+
+    awaitSettled(audio(refused, "init.mp4"));
+
+    assertThat(transcodeExecutor.getStoppedVariants())
+        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
+    assertThat(starts(refused)).isEmpty();
+  }
+
+  // The worker's copy places are all taken when the audio request replaces the dead copy, so the
+  // worker refuses the replacement, and the request looks at the refused copy again.
+  @Test
+  @DisplayName(
+      "Should leave another stream session's left copy running when a worker refuses the copy that"
+          + " an audio rendition's request starts in place of the requested variant's dead job"
+          + " attempt")
+  void shouldLeaveAnotherStreamSessionsLeftCopyRunningWhenAWorkerRefusesAnAudioRequestsCopy() {
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingSession(remuxDecision());
+    var recovering = startedRenditionsCopySession();
+    deliveredVideo(recovering, COPY, 0);
+    transcodeExecutor.markDead(recovering, COPY);
+    started(defaultSessionBuilder().build());
+
+    awaitSettled(audio(recovering, "segment1.m4s"));
+
+    assertThat(transcodeExecutor.getStoppedVariants())
+        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
+    assertThat(starts(recovering)).containsExactly(COPY + "@0");
+  }
+
+  // Segments 1 to 11 lead the viewer, at segment 0, by 66 s: past the 60 s high-water mark.
+  @Test
+  @DisplayName(
+      "Should release the hold-back of the requested variant's job attempt when an audio"
+          + " rendition's request waits for a segment that the job attempt will write")
+  void shouldReleaseTheHoldBackOfTheRequestedVariantsJobAttemptWhenAnAudioRequestWaitsOnIt() {
+    var sessionId = startedRenditionsLadderSession();
+    var attemptId = attemptOf(sessionId, FIRST_LISTED_VARIANT);
+    deliveredVideo(sessionId, FIRST_LISTED_VARIANT, 0);
+    uploadVideoThrough(sessionId, 11);
+    assertThat(lastHoldBack()).containsKey(attemptId);
+
+    waiting(audio(sessionId, "segment12.m4s"));
+
+    assertThat(lastHoldBack()).doesNotContainKey(attemptId);
+  }
+
+  @Test
+  @DisplayName(
+      "Should name no job attempt that an audio rendition's request waits on when another stream"
+          + " session's seek makes their worker yield")
+  void
+      shouldNameNoJobAttemptThatAnAudioRequestWaitsOnWhenAnotherStreamSessionsSeekYieldsTheWorker() {
+    var waitedOn = leadingSession();
+    var leading = leadingSession();
+    waiting(audio(waitedOn, "segment10.m4s"));
+    var seeking = started(defaultLadderSessionBuilder().build());
+
+    waiting(video(seeking, 100));
+
+    assertThat(starts(seeking)).containsExactly("480p@0", "480p@100");
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
+        .containsExactly(attemptOf(leading, FIRST_LISTED_VARIANT));
+  }
+
+  // Segments 1 to 9 lead the viewer, at segment 0, by 54 s: enough to yield to a seek, short of
+  // the high-water mark that holds a job attempt back.
+  private UUID leadingSession() {
+    var sessionId = startedRenditionsLadderSession();
+    deliveredVideo(sessionId, FIRST_LISTED_VARIANT, 0);
+    uploadVideoThrough(sessionId, 9);
+    return sessionId;
+  }
+
+  // The player left the first-listed variant, which keeps running beside the switched variant.
+  private UUID switchingSession(TranscodeDecision decision) {
+    var sessionId = started(defaultLadderSessionBuilder().transcodeDecision(decision).build());
+    for (var index = 0; index < 3; index++) {
+      deliveredVideo(sessionId, FIRST_LISTED_VARIANT, index);
+    }
+
+    waiting(() -> coordinator.deliver(sessionId, SWITCHED_VARIANT, videoName(SWITCHED_VARIANT, 3)));
+    return sessionId;
+  }
+
+  private UUID startedRenditionsLadderSession() {
+    return started(
+        defaultLadderSessionBuilder()
+            .transcodeDecision(withRenditions(fullTranscodeDecision("h264")))
+            .build());
+  }
+
+  private UUID startedRenditionsCopySession() {
+    return started(
+        defaultSessionBuilder().transcodeDecision(withRenditions(remuxDecision())).build());
+  }
+
+  private UUID started(StreamSession session) {
+    runtimeRegistry.save(session);
+    sessionIds.add(session.getSessionId());
+    lifecycle.startFirstListedVariant(session);
+    return session.getSessionId();
+  }
+
+  private static TranscodeDecision withRenditions(TranscodeDecision decision) {
+    return decision.toBuilder()
+        .audioDelivery(
+            SessionAudioDelivery.Renditions.builder()
+                .defaultTrackStreamIndex(DEFAULT_TRACK)
+                .renditions(
+                    List.of(
+                        new AudioRendition(DEFAULT_TRACK, AudioDecision.stereoAac()),
+                        new AudioRendition(OTHER_TRACK, AudioDecision.stereoAac())))
+                .replacementAudioTrackStreamIndexes(List.of())
+                .build())
+        .build();
+  }
+
+  private Callable<SegmentDelivery> audio(UUID sessionId, String segmentName) {
+    return () -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, segmentName);
+  }
+
+  private Callable<SegmentDelivery> video(UUID sessionId, int segmentIndex) {
+    return () ->
+        coordinator.deliver(
+            sessionId, FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, segmentIndex));
+  }
+
+  private BoundedTask<SegmentDelivery> inFlight(Callable<SegmentDelivery> request) {
+    var task = BoundedTask.start(request);
+    requests.add(task);
+    return task;
+  }
+
+  // The request tells seek priority that it waits before it awaits its next wake.
+  private BoundedTask<SegmentDelivery> waiting(Callable<SegmentDelivery> request) {
+    var task = inFlight(request);
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(task::isAwaitingALatchWithDeadline);
+    return task;
+  }
+
+  // Recovery stops a left variant for a request before the request ends or awaits its next wake.
+  private void awaitSettled(Callable<SegmentDelivery> request) {
+    var task = inFlight(request);
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(() -> task.isDone() || task.isAwaitingALatchWithDeadline());
+  }
+
+  private void deliveredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
+    uploadVideo(sessionId, variantLabel, segmentIndex);
+    assertThat(coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex)))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  private void uploadVideoThrough(UUID sessionId, int lastSegmentIndex) {
+    for (var index = 1; index <= lastSegmentIndex; index++) {
+      uploadVideo(sessionId, FIRST_LISTED_VARIANT, index);
+    }
+  }
+
+  private void uploadVideo(UUID sessionId, String variantLabel, int segmentIndex) {
+    var segmentName = videoName(variantLabel, segmentIndex);
+    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    runtimeRegistry
+        .findById(sessionId)
+        .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
+        .ifPresent(lifecycle::mediaSegmentPublished);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+  }
+
+  private static String videoName(String variantLabel, int segmentIndex) {
+    return SegmentNames.storedSegmentName(
+        variantLabel, SegmentNames.mediaSegmentName(segmentIndex));
+  }
+
+  private UUID attemptOf(UUID sessionId, String variantLabel) {
+    return runtimeRegistry
+        .findById(sessionId)
+        .flatMap(session -> session.getVariantHandle(variantLabel))
+        .map(TranscodeHandle::attemptId)
+        .orElseThrow();
+  }
+
+  private Map<UUID, Duration> lastHoldBack() {
+    return transcodeExecutor.holdBacks().getLast().releaseAfterByJobAttempt();
+  }
+
+  private static String variantKey(UUID sessionId, String variantLabel) {
+    return sessionId + "/" + variantLabel;
+  }
+
+  private List<String> starts(UUID sessionId) {
+    return transcodeExecutor.getStartedRequests().stream()
+        .filter(request -> request.sessionId().equals(sessionId))
+        .map(AudioRenditionProducerDemandTest::variantAndStart)
+        .toList();
+  }
+
+  private static String variantAndStart(TranscodeRequest request) {
+    return request.variantLabel() + "@" + request.startSequenceNumber();
+  }
+}
