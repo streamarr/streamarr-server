@@ -390,6 +390,48 @@ class PlaybackSessionCapabilityDeclarationTest {
   }
 
   @ParameterizedTest
+  @EnumSource(
+      value = AudioCodec.class,
+      names = {"TRUEHD", "DTS"})
+  @DisplayName("Should refuse a minimum block size when a TrueHD or DTS entry gives one")
+  void shouldRefuseAMinimumBlockSizeWhenATrueHdOrDtsEntryGivesOne(AudioCodec codec) {
+    var declaration =
+        defaultDeclarationBuilder()
+            .audio(
+                List.of(
+                    aacEntryBuilder().build(),
+                    audioEntryBuilder(codec).minBlockSize(OptionalInt.of(192)).build()))
+            .build();
+
+    assertThat(start(declaration)).isEqualTo(Outcome.rejected(new MinBlockSizeNotApplicable(1)));
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = AudioCodec.class,
+      names = {"TRUEHD", "DTS"})
+  @DisplayName(
+      "Should start playback when the client declares TrueHD or DTS for HLS and Matroska direct"
+          + " play")
+  void shouldStartPlaybackWhenTheClientDeclaresTrueHdOrDtsForHlsAndMatroskaDirectPlay(
+      AudioCodec codec) {
+    var declaration =
+        defaultDeclarationBuilder()
+            .audio(
+                List.of(
+                    aacEntryBuilder().build(),
+                    audioEntryBuilder(codec)
+                        .maxChannels(8)
+                        .directPlayContainers(List.of(SourceContainer.MATROSKA))
+                        .build()))
+            .build();
+
+    assertThat(start(declaration)).isInstanceOf(Outcome.Accepted.class);
+    assertThat(streams.getAllSessions()).hasSize(1);
+  }
+
+  @ParameterizedTest
   @ValueSource(ints = {-192, 0, 15, 65_536})
   @DisplayName(
       "Should refuse a FLAC entry's minimum block size when FLAC allows no block of that size")

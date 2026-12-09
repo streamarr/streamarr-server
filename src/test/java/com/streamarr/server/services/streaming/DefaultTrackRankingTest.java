@@ -227,6 +227,87 @@ class DefaultTrackRankingTest {
     assertDefaultTrack(session, 1, Delivery.encoded("flac", 8));
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("ordersOfAacTrueHdAndAc3")
+  @DisplayName(
+      "Should copy the TrueHD 7.1 track as the default track in every stream order when the client"
+          + " declares TrueHD beside a flagged AAC stereo track and an AC-3 5.1 track")
+  void shouldCopyTheTrueHdTrackInEveryStreamOrderWhenTheClientDeclaresTrueHd(
+      List<OrderedTrack> order) {
+    var session =
+        rig.createSession(
+            sessionWith(order.stream().map(OrderedTrack::track).toList())
+                .declaration(
+                    declaring(
+                        upTo(AudioCodec.AC3, 6),
+                        upTo(AudioCodec.EAC3, 6),
+                        upTo(AudioCodec.TRUEHD, 8))));
+
+    assertDefaultTrack(
+        session, order.indexOf(OrderedTrack.TRUEHD_SEVEN_ONE) + 1, Delivery.copied("truehd", 8));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the TrueHD 5.1 default track when the client declares TrueHD beside a copyable"
+          + " AC-3 5.1 track")
+  void shouldCopyTheTrueHdDefaultTrackWhenTheClientDeclaresTrueHdBesideACopyableAc3Track() {
+    var session =
+        rig.createSession(
+            sessionWith(trueHd(SURROUND).isDefault(true), english("ac3", SURROUND))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.TRUEHD, 6))));
+
+    assertDefaultTrack(session, 1, Delivery.copied("truehd", 6));
+  }
+
+  // ADR 0043: the Atmos exception lets an E-AC-3 copy with Atmos outrank only a FLAC encode of
+  // TrueHD with Atmos, never a TrueHD copy, which keeps the objects too.
+  @Test
+  @DisplayName(
+      "Should copy the TrueHD track with Atmos as the default track when the client declares TrueHD"
+          + " beside an E-AC-3 track with Atmos")
+  void shouldCopyTheTrueHdTrackWithAtmosWhenTheClientDeclaresTrueHdBesideAnEac3TrackWithAtmos() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    trueHd(SEVEN_ONE).audioProfile(Optional.of(TRUEHD_ATMOS)).isDefault(true),
+                    english("eac3", SURROUND).audioProfile(Optional.of(EAC3_ATMOS)))
+                .declaration(
+                    declaring(
+                        upTo(AudioCodec.EAC3, 6),
+                        upTo(AudioCodec.FLAC, 8),
+                        upTo(AudioCodec.TRUEHD, 8))));
+
+    assertDefaultTrack(session, 1, Delivery.copied("truehd", 8));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the DTS-HD MA track as the default track when the client declares DTS beside a"
+          + " flagged AC-3 5.1 copy")
+  void shouldCopyTheDtsHdMaTrackWhenTheClientDeclaresDtsBesideAFlaggedAc3Copy() {
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", SURROUND).isDefault(true), dts(SURROUND, "DTS-HD MA"))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.DTS, 6))));
+
+    assertDefaultTrack(session, 2, Delivery.copied("dts", 6));
+  }
+
+  // A DTS core copy is a lossy copy, which ties with the AC-3 copy, so the file's default wins.
+  @Test
+  @DisplayName(
+      "Should keep the flagged AC-3 5.1 copy as the default track when the client declares DTS"
+          + " beside a DTS core 5.1 track")
+  void shouldKeepTheFlaggedAc3CopyWhenTheClientDeclaresDtsBesideADtsCoreTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", SURROUND).isDefault(true), dts(SURROUND, "DTS"))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.DTS, 6))));
+
+    assertDefaultTrack(session, 1, Delivery.copied("ac3", 6));
+  }
+
   @Test
   @DisplayName(
       "Should keep the flagged default track when another track of the same delivery has more"

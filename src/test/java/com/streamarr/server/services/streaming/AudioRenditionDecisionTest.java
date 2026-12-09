@@ -12,6 +12,7 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
+import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
@@ -232,6 +233,124 @@ class AudioRenditionDecisionTest {
 
     assertThat(plannedAudio(session).renditions())
         .containsExactly(Delivered.encoded(1, "eac3", 6), Delivered.encoded(2, "eac3", 2));
+  }
+
+  // ADR 0043: the server never encodes TrueHD or DTS, so in a TrueHD or DTS session only a covered
+  // copy in that codec gets a rendition, even beside a track that the declaration covers.
+  @Test
+  @DisplayName(
+      "Should copy the TrueHD default track and list the AC-3 track as a replacement audio track"
+          + " when the client declares TrueHD")
+  void
+      shouldCopyTheTrueHdDefaultTrackAndListTheAc3TrackAsAReplacementAudioTrackWhenTheClientDeclaresTrueHd() {
+    var session =
+        rig.createSession(
+            sessionWith(trueHd(SEVEN_ONE).isDefault(true), english("ac3", SURROUND))
+                .declaration(
+                    declaring(
+                        upTo(AudioCodec.TRUEHD, 8),
+                        upTo(AudioCodec.AC3, 6),
+                        upTo(AudioCodec.FLAC, 8))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "truehd", 8)))
+                .replacementAudioTracks(List.of(2))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the DTS core default track and list the AAC track as a replacement audio track"
+          + " when the client declares DTS")
+  void
+      shouldCopyTheDtsCoreDefaultTrackAndListTheAacTrackAsAReplacementAudioTrackWhenTheClientDeclaresDts() {
+    var session =
+        rig.createSession(
+            sessionWith(dtsCore().isDefault(true), track("fre", "aac", STEREO))
+                .declaration(declaring(upTo(AudioCodec.DTS, 6))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "dts", 6)))
+                .replacementAudioTracks(List.of(2))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy each TrueHD track that the TrueHD entry accepts and list a TrueHD track over its"
+          + " maximum as a replacement audio track")
+  void
+      shouldCopyEachTrueHdTrackThatTheTrueHdEntryAcceptsAndListATrueHdTrackOverItsMaximumAsAReplacementAudioTrack() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    trueHd(SURROUND).isDefault(true),
+                    trueHd(SURROUND).language(Optional.of("fre")),
+                    trueHd(SEVEN_ONE).language(Optional.of("ger")))
+                .declaration(declaring(upTo(AudioCodec.TRUEHD, 6), upTo(AudioCodec.FLAC, 8))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(
+                    List.of(Delivered.copied(1, "truehd", 6), Delivered.copied(2, "truehd", 6)))
+                .replacementAudioTracks(List.of(3))
+                .build());
+  }
+
+  // A copy cannot carry the silence after an early end.
+  @Test
+  @DisplayName(
+      "Should list a DTS track as a replacement audio track when it ends a segment or more before"
+          + " the media end of a DTS session")
+  void
+      shouldListADtsTrackAsAReplacementAudioTrackWhenItEndsASegmentOrMoreBeforeTheMediaEndOfADtsSession() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    dtsCore().isDefault(true).endTime(Optional.of(MEDIA_END)),
+                    dtsCore()
+                        .language(Optional.of("fre"))
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.DTS, 6))));
+
+    assertThat(plannedAudio(session))
+        .isEqualTo(
+            PlannedAudio.builder()
+                .defaultTrack(1)
+                .renditions(List.of(Delivered.copied(1, "dts", 6)))
+                .replacementAudioTracks(List.of(2))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should multiplex the TrueHD copy when the TrueHD default track ends a segment or more before"
+          + " the media end")
+  void shouldMultiplexTheTrueHdCopyWhenTheTrueHdDefaultTrackEndsASegmentOrMoreBeforeTheMediaEnd() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    trueHd(SURROUND)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(3_600))),
+                    trueHd(SURROUND).language(Optional.of("fre")).endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.TRUEHD, 6))));
+
+    var decision = session.getTranscodeDecision();
+    assertThat(decision.audioDecision())
+        .extracting(AudioDecision::mode, AudioDecision::codec)
+        .containsExactly(AudioMode.COPY, "truehd");
+    assertThat(decision.audioDelivery()).isInstanceOf(SessionAudioDelivery.Multiplexed.class);
   }
 
   @Test
@@ -1216,6 +1335,10 @@ class AudioRenditionDecisionTest {
 
   private static StreamInfo.StreamInfoBuilder dtsCore() {
     return english("dts", SURROUND).audioProfile(Optional.of("DTS"));
+  }
+
+  private static StreamInfo.StreamInfoBuilder trueHd(TrackLayout layout) {
+    return english("truehd", layout).bitDepth(OptionalInt.of(24));
   }
 
   private static StreamInfo.StreamInfoBuilder flacWithBlocksOf(int samples, TrackLayout layout) {

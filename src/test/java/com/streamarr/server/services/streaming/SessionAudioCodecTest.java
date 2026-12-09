@@ -465,6 +465,79 @@ class SessionAudioCodecTest {
         .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
   }
 
+  // #503: FFmpeg's MP4 muxer writes TrueHD in an mlpa entry and every DTS profile in an mp4a entry
+  // of object type 0xA9, which the worker's init reader names mp4a.A9.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copyableTrueHdAndDtsTracks")
+  @DisplayName(
+      "Should copy a TrueHD or DTS track with its sample entry's codec string when an entry for HLS"
+          + " of its codec covers it")
+  void shouldCopyATrueHdOrDtsTrackWithItsSampleEntrysCodecStringWhenAnEntryForHlsOfItsCodecCoversIt(
+      CopiedTrackCase copiedCase) {
+    createSession(sessionFor(copiedCase.track(), declaringEac3And(copiedCase.entryCodec(), 8)));
+
+    assertThat(jobAudio())
+        .extracting(
+            AudioDecision::mode,
+            AudioDecision::codec,
+            AudioDecision::channels,
+            AudioDecision::hlsCodecString)
+        .containsExactly(
+            AudioMode.COPY, copiedCase.codec(), copiedCase.channels(), copiedCase.codecString());
+  }
+
+  static Stream<CopiedTrackCase> copyableTrueHdAndDtsTracks() {
+    return Stream.of(
+        CopiedTrackCase.builder()
+            .scenario("a TrueHD 7.1 track")
+            .track(trueHd24Bit(new TrackLayout("7.1", 8)))
+            .entryCodec(AudioCodec.TRUEHD)
+            .codec("truehd")
+            .channels(8)
+            .codecString("mlpa")
+            .build(),
+        copiedDts()
+            .scenario("a DTS core 5.1 track")
+            .track(dts("DTS", new TrackLayout("5.1(side)", 6)))
+            .channels(6)
+            .build(),
+        copiedDts()
+            .scenario("a DTS-HD MA 7.1 track")
+            .track(dts("DTS-HD MA", new TrackLayout("7.1", 8)))
+            .channels(8)
+            .build(),
+        copiedDts()
+            .scenario("a DTS:X track")
+            .track(dts("DTS-HD MA + DTS:X", new TrackLayout("7.1", 8)))
+            .channels(8)
+            .build());
+  }
+
+  // ADR 0043: the server never encodes TrueHD or DTS, so a track that its codec's entry does not
+  // cover takes ADR 0050's encode.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("trueHdAndDts71Tracks")
+  @DisplayName(
+      "Should encode a TrueHD or DTS 7.1 track to E-AC-3 5.1 when its codec's entry accepts only 6"
+          + " channels")
+  void shouldEncodeATrueHdOrDts71TrackToEac351WhenItsCodecsEntryAcceptsOnly6Channels(
+      String scenario, AudioCodec entryCodec, StreamInfo.StreamInfoBuilder track) {
+    var session = createSession(sessionFor(track, declaringEac3And(entryCodec, 6)));
+
+    assertThat(jobAudio())
+        .extracting(AudioDecision::mode, AudioDecision::codec, AudioDecision::channels)
+        .containsExactly(AudioMode.TRANSCODE, "eac3", 6);
+    assertThat(session.getTranscodeDecision().reasons())
+        .contains(DecisionReason.AUDIO_CHANNELS_NOT_DECLARED);
+  }
+
+  static Stream<Arguments> trueHdAndDts71Tracks() {
+    var sevenOne = new TrackLayout("7.1", 8);
+    return Stream.of(
+        Arguments.of("a TrueHD 7.1 track", AudioCodec.TRUEHD, trueHd24Bit(sevenOne)),
+        Arguments.of("a DTS-HD MA 7.1 track", AudioCodec.DTS, dts("DTS-HD MA", sevenOne)));
+  }
+
   private StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
     var video = ProbeFixture.videoStreamBuilder(request.probe().build()).build();
@@ -557,6 +630,21 @@ class SessionAudioCodecTest {
   }
 
   @Builder
+  private record CopiedTrackCase(
+      @NonNull String scenario,
+      @NonNull StreamInfo.StreamInfoBuilder track,
+      @NonNull AudioCodec entryCodec,
+      @NonNull String codec,
+      int channels,
+      @NonNull String codecString) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
+  }
+
+  @Builder
   private record LossyFallbackCase(
       @NonNull TrackLayout track, int flacMaximum, @NonNull String codec, @NonNull String layout) {
 
@@ -572,6 +660,14 @@ class SessionAudioCodecTest {
 
   private static StreamInfo.StreamInfoBuilder trueHd24Bit(TrackLayout layout) {
     return track("truehd", layout.name(), layout.channels()).bitDepth(OptionalInt.of(24));
+  }
+
+  private static StreamInfo.StreamInfoBuilder dts(String profile, TrackLayout layout) {
+    return track("dts", layout.name(), layout.channels()).audioProfile(Optional.of(profile));
+  }
+
+  private static CopiedTrackCase.CopiedTrackCaseBuilder copiedDts() {
+    return CopiedTrackCase.builder().entryCodec(AudioCodec.DTS).codec("dts").codecString("mp4a.A9");
   }
 
   // A 48 kHz audio track, its layout as probe version 7 stores it.
@@ -606,6 +702,17 @@ class SessionAudioCodecTest {
                         audioEntryBuilder(AudioCodec.EAC3).maxChannels(6).build()),
                     flacEntries.stream())
                 .toList())
+        .build();
+  }
+
+  // AAC, E-AC-3 5.1 and an entry of the codec.
+  private static ClientCapabilityDeclaration declaringEac3And(AudioCodec codec, int maxChannels) {
+    return defaultDeclarationBuilder()
+        .audio(
+            List.of(
+                aacEntryBuilder().build(),
+                surround(AudioCodec.EAC3, 6),
+                surround(codec, maxChannels)))
         .build();
   }
 
