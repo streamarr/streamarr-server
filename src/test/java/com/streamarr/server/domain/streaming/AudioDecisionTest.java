@@ -26,9 +26,9 @@ class AudioDecisionTest {
         .isEqualTo(bitrate.expected());
   }
 
-  // AC-3 takes the 640 kb/s that FFmpeg's encoder stops at, and E-AC-3 the 768 kb/s that streamed
-  // 5.1 E-AC-3 commonly uses. A 5.0 encode announces its codec's 5.1 bitrate, and a 7.1 track
-  // never announces less.
+  // AC-3 takes FFmpeg's 640 kb/s ceiling and E-AC-3 streamed 5.1's common 768 kb/s; 5.0 announces
+  // its codec's 5.1 rate and 7.1 never less. Opus takes #503's constrained VBR rates, with 3.0,
+  // quad and 5.0 at its 5.1 rate.
   static Stream<BitrateCase> announcedBitrates() {
     return Stream.of(
         BitrateCase.builder().codec("aac").channels(1).expected(96_000L).build(),
@@ -40,7 +40,15 @@ class AudioDecisionTest {
         BitrateCase.builder().codec("aac").channels(10).expected(512_000L).build(),
         BitrateCase.builder().codec("ac3").channels(6).expected(640_000L).build(),
         BitrateCase.builder().codec("eac3").channels(6).expected(768_000L).build(),
-        BitrateCase.builder().codec("eac3").channels(8).expected(768_000L).build());
+        BitrateCase.builder().codec("eac3").channels(8).expected(768_000L).build(),
+        BitrateCase.builder().codec("opus").channels(1).expected(96_000L).build(),
+        BitrateCase.builder().codec("opus").channels(2).expected(160_000L).build(),
+        BitrateCase.builder().codec("opus").channels(3).expected(448_000L).build(),
+        BitrateCase.builder().codec("opus").channels(4).expected(448_000L).build(),
+        BitrateCase.builder().codec("opus").channels(5).expected(448_000L).build(),
+        BitrateCase.builder().codec("opus").channels(6).expected(448_000L).build(),
+        BitrateCase.builder().codec("opus").channels(7).expected(576_000L).build(),
+        BitrateCase.builder().codec("opus").channels(8).expected(640_000L).build());
   }
 
   @Builder
@@ -98,21 +106,28 @@ class AudioDecisionTest {
         .hasMessageContaining("layout");
   }
 
-  // A FLAC encode counts from the samples that it writes (#503).
-  @Test
-  @DisplayName("Should refuse a FLAC encode when it names no written samples")
-  void shouldRefuseAFlacEncodeWhenItNamesNoWrittenSamples() {
-    var decision = flacEncode().writtenSamples(Optional.empty());
+  // A FLAC or ALAC encode counts from the samples that it writes (#503).
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("losslessEncodes")
+  @DisplayName("Should refuse a FLAC or ALAC encode when it names no written samples")
+  void shouldRefuseAFlacOrAlacEncodeWhenItNamesNoWrittenSamples(
+      String scenario, AudioDecision.AudioDecisionBuilder encode) {
+    var decision = encode.writtenSamples(Optional.empty());
 
     assertThatThrownBy(decision::build)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("samples");
   }
 
+  static Stream<Arguments> losslessEncodes() {
+    return Stream.of(
+        Arguments.of("a FLAC encode", flacEncode()), Arguments.of("an ALAC encode", alacEncode()));
+  }
+
   @ParameterizedTest(name = "{0}")
-  @MethodSource("decisionsThatAreNotAFlacEncode")
-  @DisplayName("Should refuse written samples when the decision is not a FLAC encode")
-  void shouldRefuseWrittenSamplesWhenTheDecisionIsNotAFlacEncode(
+  @MethodSource("decisionsThatAreNotAFlacOrAlacEncode")
+  @DisplayName("Should refuse written samples when the decision is not a FLAC or ALAC encode")
+  void shouldRefuseWrittenSamplesWhenTheDecisionIsNotAFlacOrAlacEncode(
       String scenario, AudioDecision.AudioDecisionBuilder decision) {
     var withSamples = decision.writtenSamples(Optional.of(new WrittenSamples(48_000, 16)));
 
@@ -121,9 +136,25 @@ class AudioDecisionTest {
         .hasMessageContaining("samples");
   }
 
-  static Stream<Arguments> decisionsThatAreNotAFlacEncode() {
+  static Stream<Arguments> decisionsThatAreNotAFlacOrAlacEncode() {
     return Stream.of(
         Arguments.of("an AAC encode", AudioDecision.stereoAac().toBuilder()),
+        Arguments.of(
+            "an Opus encode",
+            AudioDecision.builder()
+                .mode(AudioMode.TRANSCODE)
+                .codec("opus")
+                .channels(2)
+                .bitrate(160_000L)
+                .channelLayout(Optional.of(ChannelLayout.STEREO))),
+        Arguments.of(
+            "an ALAC copy",
+            AudioDecision.builder()
+                .mode(AudioMode.COPY)
+                .codec("alac")
+                .channels(2)
+                .bitrate(1_000_000L)
+                .sourceCodecString(Optional.of("alac"))),
         Arguments.of(
             "a FLAC copy",
             AudioDecision.builder()
@@ -142,10 +173,18 @@ class AudioDecisionTest {
     assertThat(flacEncode().build().largestFlacFrameBytes()).hasValue(43_242L);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("decisionsThatAreNotAFlacEncode")
   @DisplayName("Should give no largest FLAC frame when the decision is not a FLAC encode")
-  void shouldGiveNoLargestFlacFrameWhenTheDecisionIsNotAFlacEncode() {
-    assertThat(AudioDecision.stereoAac().largestFlacFrameBytes()).isEmpty();
+  void shouldGiveNoLargestFlacFrameWhenTheDecisionIsNotAFlacEncode(
+      String scenario, AudioDecision decision) {
+    assertThat(decision.largestFlacFrameBytes()).isEmpty();
+  }
+
+  static Stream<Arguments> decisionsThatAreNotAFlacEncode() {
+    return Stream.of(
+        Arguments.of("an AAC encode", AudioDecision.stereoAac()),
+        Arguments.of("an ALAC encode", alacEncode().build()));
   }
 
   private static AudioDecision.AudioDecisionBuilder flacEncode() {
@@ -155,6 +194,16 @@ class AudioDecisionTest {
         .channels(6)
         .bitrate(4_492_800L)
         .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE))
+        .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)));
+  }
+
+  private static AudioDecision.AudioDecisionBuilder alacEncode() {
+    return AudioDecision.builder()
+        .mode(AudioMode.TRANSCODE)
+        .codec("alac")
+        .channels(6)
+        .bitrate(4_492_800L)
+        .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE))
         .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)));
   }
 

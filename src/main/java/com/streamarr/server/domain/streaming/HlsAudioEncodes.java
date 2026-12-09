@@ -56,6 +56,8 @@ public final class HlsAudioEncodes {
           AC3_THREE_AND_FOUR_CHANNEL_LAYOUTS);
   private static final String SEVEN_POINT_ZERO = "7.0";
   private static final String FLAC = "flac";
+  private static final String ALAC = "alac";
+  private static final String OPUS = "opus";
   private static final int MONO = 1;
   private static final int STEREO = 2;
   private static final int FOUR_CHANNELS = 4;
@@ -65,6 +67,33 @@ public final class HlsAudioEncodes {
   // A 7.0 track has no low-frequency channel, so AAC, AC-3 and E-AC-3 encode it in 5.0: its four
   // surrounds fold into one pair (ADR 0050).
   private static final int SEVEN_POINT_ZERO_ENCODE_CHANNELS = FIVE_POINT_ZERO;
+  // FFmpeg's ALAC and Opus encoders write one layout for each channel count they carry (ADR 0105).
+  // ALAC's 7.1(wide) holds front-of-centre channels, not a second surround pair (#503).
+  private static final SpeakerKeepingLayouts ALAC_LAYOUTS =
+      SpeakerKeepingLayouts.of(
+          List.of(
+              ChannelLayout.MONO,
+              ChannelLayout.STEREO,
+              ChannelLayout.THREE_POINT_ZERO,
+              ChannelLayout.FOUR_POINT_ZERO,
+              ChannelLayout.FIVE_POINT_ZERO,
+              ChannelLayout.FIVE_POINT_ONE,
+              ChannelLayout.SIX_POINT_ONE_BACK,
+              ChannelLayout.SEVEN_POINT_ONE_WIDE));
+  private static final List<ChannelLayout> OPUS_LAYOUTS =
+      List.of(
+          ChannelLayout.MONO,
+          ChannelLayout.STEREO,
+          ChannelLayout.THREE_POINT_ZERO,
+          ChannelLayout.QUAD,
+          ChannelLayout.FIVE_POINT_ZERO,
+          ChannelLayout.FIVE_POINT_ONE,
+          ChannelLayout.SIX_POINT_ONE,
+          ChannelLayout.SEVEN_POINT_ONE);
+  // The 3- and 4-channel layouts that FFmpeg's Opus encoder carries exactly (ADR 0105); a track of
+  // another 3- or 4-channel layout encodes in stereo.
+  private static final List<ChannelLayout> OPUS_THREE_AND_FOUR_CHANNEL_LAYOUTS =
+      List.of(ChannelLayout.THREE_POINT_ZERO, ChannelLayout.QUAD);
 
   private HlsAudioEncodes() {}
 
@@ -209,6 +238,90 @@ public final class HlsAudioEncodes {
         .writtenSamples(Optional.of(samples))
         .bitrate(samples.unmeasuredBitrate(layout.getChannels()))
         .build();
+  }
+
+  /**
+   * The ALAC rendition encode of the track (ADR 0043): the smallest ALAC layout that keeps every
+   * speaker of the track, or ADR 0105's downmix under the entry's maximum (#503). Empty when no
+   * audio capability entry for HLS names ALAC, or when the probe knows no usable sample rate.
+   */
+  public static Optional<AudioDecision> alacEncode(
+      @NonNull ClientCapabilityDeclaration declaration,
+      @NonNull AudioTrackChannels track,
+      @NonNull StreamInfo stream) {
+    var maximum = channelMaximum(declaration, ALAC);
+    var samples = writtenSamplesOf(stream);
+    if (maximum.isEmpty() || samples.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        losslessDecision(ALAC, alacLayoutFor(track, maximum.getAsInt()), samples.get()));
+  }
+
+  // The smallest ALAC layout that keeps every speaker of the track, or ADR 0105's downmix when no
+  // layout keeps them or the entry's maximum refuses it (#503).
+  private static ChannelLayout alacLayoutFor(AudioTrackChannels track, int maximum) {
+    var kept =
+        SpeakerLayouts.decodedSpeakers(track)
+            .flatMap(ALAC_LAYOUTS::keepingEverySpeaker)
+            .orElseGet(() -> ALAC_LAYOUTS.downmixLayout(channelsToEncode(track)));
+    if (kept.getChannels() <= maximum) {
+      return kept;
+    }
+
+    return ALAC_LAYOUTS.downmixLayout(Math.min(channelsToEncode(track), maximum));
+  }
+
+  /**
+   * The Opus rendition encode of the track (ADR 0043): FFmpeg's Opus layout for the track's
+   * channels, under ADR 0105's rules for a 7.0 track and the Opus entry's maximum (#503).
+   */
+  public static AudioDecision opusEncode(
+      @NonNull ClientCapabilityDeclaration declaration, @NonNull AudioTrackChannels track) {
+    var maximum = channelMaximum(declaration, OPUS).orElse(STEREO);
+    return transcode(OPUS, opusLayoutFor(track, maximum));
+  }
+
+  // FFmpeg's Opus layout for the track's channel count: its exact 3.0 and quad layouts for a
+  // 3- or 4-channel track of exactly that layout, ADR 0105's rules for a 7.0 track, and its
+  // downmix layout under the entry's maximum (#503).
+  private static ChannelLayout opusLayoutFor(AudioTrackChannels track, int maximum) {
+    if (track.count() <= FOUR_CHANNELS) {
+      return smallTrackOpusLayout(track, maximum);
+    }
+
+    if (track.layout().filter(SEVEN_POINT_ZERO::equals).isPresent()) {
+      return maximum >= ChannelLayout.SEVEN_POINT_ONE.getChannels()
+          ? ChannelLayout.SEVEN_POINT_ONE
+          : OPUS_LAYOUTS.get(channelsWithin(maximum, FIVE_POINT_ZERO) - 1);
+    }
+
+    var layout = OPUS_LAYOUTS.get(Math.min(track.count(), OPUS_LAYOUTS.size()) - 1);
+    if (layout.getChannels() <= maximum) {
+      return layout;
+    }
+
+    return OPUS_LAYOUTS.get(channelsWithin(maximum, channelsToEncode(track)) - 1);
+  }
+
+  // The Opus layout of a track of at most four channels: the encoder's layout for its count, never
+  // above the entry's maximum, and a 3- or 4-channel layout kept only when the track's layout is
+  // the encoder's exact 3.0 or quad (ADR 0105).
+  private static ChannelLayout smallTrackOpusLayout(AudioTrackChannels track, int maximum) {
+    if (track.count() <= STEREO) {
+      return OPUS_LAYOUTS.get(Math.min(track.count(), maximum) - 1);
+    }
+
+    return track
+        .layout()
+        .flatMap(
+            name ->
+                OPUS_THREE_AND_FOUR_CHANNEL_LAYOUTS.stream()
+                    .filter(layout -> layout.getFfmpegName().equals(name))
+                    .findFirst())
+        .filter(layout -> layout.getChannels() <= maximum)
+        .orElse(ChannelLayout.STEREO);
   }
 
   /**
