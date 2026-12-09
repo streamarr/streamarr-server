@@ -202,6 +202,8 @@ class StreamingResolverTest {
   private static final String REPORTED_PLAYBACK =
       "data.reportPlaybackFormatFailure.playbackSession";
   private static final String SWITCHED_PLAYBACK = "data.switchPlaybackAudioTrack.playbackSession";
+  private static final String AUDIO_SWITCH_ERROR = "data.switchPlaybackAudioTrack.userErrors[0]";
+  private static final String TO_THE_SECOND_TRACK = "audioTrackPosition: 1, positionSeconds: 12";
   private static final String SUBTITLE_SWITCH = "data.switchPlaybackSubtitleTrack";
   private static final String SUBTITLE_SWITCH_ERROR = SUBTITLE_SWITCH + ".userErrors[0]";
 
@@ -1346,7 +1348,7 @@ class StreamingResolverTest {
     STUB_SERVICE.setNextResult(
         buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
 
-    var switched = switchAudioTrack(playbackId, streamId, 1);
+    var switched = switchAudioTrack(playbackId, streamId, TO_THE_SECOND_TRACK);
 
     assertThat(switched.read(SWITCHED_PLAYBACK + ".currentFormatAttempt.__typename", String.class))
         .isEqualTo("ReadyPlaybackFormatAttempt");
@@ -1356,8 +1358,8 @@ class StreamingResolverTest {
         .isEqualTo("AUDIO_TRACK_SWITCHED");
   }
 
-  // The switch's stream session starts at the playback session's start position until playback
-  // moves from it, so a re-probe that shortens the file refuses that position too.
+  // The switch's stream session starts at the viewer's position, so a re-probe that shortens the
+  // file refuses that position.
   @ParameterizedTest(name = "{1}")
   @MethodSource("audioSwitchRejections")
   @DisplayName(
@@ -1373,7 +1375,7 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.read(CREATED_PLAYBACK + ".id", String.class),
             created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
-            1);
+            TO_THE_SECOND_TRACK);
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(
@@ -1392,6 +1394,45 @@ class StreamingResolverTest {
   }
 
   @Test
+  @DisplayName("Should start the stream session of an audio switch at the viewer's position")
+  void shouldStartTheStreamSessionOfAnAudioSwitchAtTheViewersPosition() {
+    STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
+    var created = startPlaybackReadingChoices(VideoQuality.ORIGINAL);
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+
+    var switched =
+        switchAudioTrack(
+            created.read(CREATED_PLAYBACK + ".id", String.class),
+            created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
+            "audioTrackPosition: 1, positionSeconds: 95.5");
+
+    assertThat(switched.<List<Object>>read("data.switchPlaybackAudioTrack.userErrors")).isEmpty();
+    assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(95_500));
+  }
+
+  // The switch's input names the position, so the error points at that field.
+  @Test
+  @DisplayName(
+      "Should point at the position when the stream session for an audio switch cannot start there")
+  void shouldPointAtThePositionWhenTheStreamSessionForAnAudioSwitchCannotStartThere() {
+    STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
+    var created = startPlaybackReadingChoices(VideoQuality.ORIGINAL);
+    STUB_SERVICE.setRejection(new CreateStreamSessionRejection.StartPositionOutOfRange());
+
+    var switched =
+        switchAudioTrack(
+            created.read(CREATED_PLAYBACK + ".id", String.class),
+            created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
+            "audioTrackPosition: 1, positionSeconds: 86400");
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("StartPositionOutOfRangeError");
+    assertThat(switched.<List<String>>read(AUDIO_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("positionSeconds");
+  }
+
+  @Test
   @DisplayName("Should return a typed input error when the file has no audio track at the position")
   void shouldReturnATypedInputErrorWhenTheFileHasNoAudioTrackAtThePosition() {
     STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
@@ -1401,7 +1442,7 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.read(CREATED_PLAYBACK + ".id", String.class),
             created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
-            2);
+            "audioTrackPosition: 2, positionSeconds: 12");
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(
@@ -1418,7 +1459,7 @@ class StreamingResolverTest {
     var playbackId = "playbackSessionId".equals(field) ? "invalid" : UUID.randomUUID().toString();
     var streamId = "streamSessionId".equals(field) ? "invalid" : UUID.randomUUID().toString();
 
-    var switched = switchAudioTrack(playbackId, streamId, 1);
+    var switched = switchAudioTrack(playbackId, streamId, TO_THE_SECOND_TRACK);
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(
@@ -1431,7 +1472,9 @@ class StreamingResolverTest {
   @Test
   @DisplayName("Should return a closed error when the viewer switches audio tracks after playback")
   void shouldReturnAClosedErrorWhenTheViewerSwitchesAudioTracksAfterPlayback() {
-    var switched = switchAudioTrack(UUID.randomUUID().toString(), UUID.randomUUID().toString(), 1);
+    var switched =
+        switchAudioTrack(
+            UUID.randomUUID().toString(), UUID.randomUUID().toString(), TO_THE_SECOND_TRACK);
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(
@@ -1729,12 +1772,13 @@ class StreamingResolverTest {
         .build();
   }
 
-  private DocumentContext switchAudioTrack(String playbackId, String streamId, int position) {
+  private DocumentContext switchAudioTrack(
+      String playbackId, String streamId, String trackAndPosition) {
     return dgsQueryExecutor.executeAndGetDocumentContext(
         """
         mutation {
           switchPlaybackAudioTrack(
-            input: {playbackSessionId: "%s", streamSessionId: "%s", audioTrackPosition: %d}
+            input: {playbackSessionId: "%s", streamSessionId: "%s", %s}
           ) {
             playbackSession {
               id playbackChoice formatChange
@@ -1744,7 +1788,7 @@ class StreamingResolverTest {
           }
         }
         """
-            .formatted(playbackId, streamId, position));
+            .formatted(playbackId, streamId, trackAndPosition));
   }
 
   // ADR 0052: the client ends playback at the real end of a copy that ran short after every source

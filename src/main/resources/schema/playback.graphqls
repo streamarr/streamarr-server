@@ -466,6 +466,11 @@ input SwitchPlaybackAudioTrackInput {
     stream order, as DirectPlayStreamSession.audioTrackPosition counts.
     """
     audioTrackPosition: Int!
+    """
+    Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+    A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
+    """
+    positionSeconds: Float!
 }
 
 type SwitchPlaybackAudioTrackPayload {

@@ -284,6 +284,7 @@ public class StreamingResolver {
                 .streamSessionId(streamId)
                 .identity(authorizationService.currentIdentity())
                 .audioTrackPosition(input.audioTrackPosition())
+                .position(toPosition(input.positionSeconds()))
                 .build());
     return MutationPayloads.payload(
         outcome.map(this::toPlaybackDto),
@@ -301,6 +302,11 @@ public class StreamingResolver {
       case AudioTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(
               "The audio track can't change now. Keep the current audio track, or try again later.");
+      case AudioTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.StartPositionOutOfRange()) ->
+          new CreateStreamSessionError.StartPositionOutOfRangeError(
+              "The audio track can't start at that point. Choose the audio track again.",
+              InputPath.of("positionSeconds"));
       case AudioTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           createSessionError(refusal);
     };

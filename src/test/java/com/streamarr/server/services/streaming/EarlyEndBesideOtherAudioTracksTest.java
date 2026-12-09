@@ -390,6 +390,7 @@ class EarlyEndBesideOtherAudioTracksTest {
         .streamSessionId(current.currentFormatAttempt().streamSessionId())
         .identity(start.identity())
         .audioTrackPosition(position)
+        .position(Duration.ZERO)
         .build();
   }
 

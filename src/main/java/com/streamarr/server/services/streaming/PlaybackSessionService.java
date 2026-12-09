@@ -276,12 +276,18 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Moves a direct-play session to HLS for the viewer's audio track (ADR 0045), as the attempt
-   * after a failed direct play but spending no format attempt (ADR 0043). Direct play stops only
-   * once HLS has started, so a switch that fails leaves it playing and the outcome says why.
+   * Moves a direct-play session to HLS for the viewer's audio track (ADR 0045) from the viewer's
+   * position, spending no format attempt (ADR 0043). Direct play stops only once HLS has started,
+   * so a switch that fails leaves it playing and the outcome says why.
    */
   public Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection> switchAudioTrack(
       @NonNull SwitchPlaybackAudioTrackCommand command) {
+    if (command.position().isNegative()) {
+      return Outcome.rejected(
+          new AudioTrackSwitchRejection.StreamSessionRefused(
+              new CreateStreamSessionRejection.StartPositionOutOfRange()));
+    }
+
     var accessible = accessibleSession(command.playbackSessionId(), command.identity());
     if (accessible.isEmpty()) {
       return Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed());
@@ -522,8 +528,11 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /** The track that the viewer chose, which a replacement and every later format attempt play. */
   private sealed interface ChosenTrack {
-    /** The audio track at {@code position} among the file's audio tracks, counting from 0. */
-    record Audio(int position) implements ChosenTrack {}
+    /**
+     * The audio track at {@code trackPosition} among the file's audio tracks, counting from 0. The
+     * replacement starts at the viewer's {@code position}.
+     */
+    record Audio(int trackPosition, Duration position) implements ChosenTrack {}
 
     /**
      * The subtitle track at {@code trackPosition}, counting from 0 among every subtitle track of
@@ -561,17 +570,18 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var session = directPlay.get();
-    var position = command.audioTrackPosition();
-    if (position < 0 || position >= session.getMediaProbe().audioStreams().size()) {
+    var trackPosition = command.audioTrackPosition();
+    if (trackPosition < 0 || trackPosition >= session.getMediaProbe().audioStreams().size()) {
       return new AudioTrackSwitch.Refused(new AudioTrackSwitchRejection.AudioTrackNotInFile());
     }
 
-    if (session.getDirectPlayAudioTrackPosition().equals(OptionalInt.of(position))) {
+    if (session.getDirectPlayAudioTrackPosition().equals(OptionalInt.of(trackPosition))) {
       return new AudioTrackSwitch.Unchanged();
     }
 
     return new AudioTrackSwitch.Reserved(
-        reserveReplacement(playback, session, new ChosenTrack.Audio(position)));
+        reserveReplacement(
+            playback, session, new ChosenTrack.Audio(trackPosition, command.position())));
   }
 
   // The replaced stream session stays the current format attempt until the replacement completes,
@@ -634,7 +644,10 @@ public class PlaybackSessionService implements AutoCloseable {
             .videoFormatConstraint(pending.videoFormatConstraint())
             .softwareEncodeCodecFamily(pending.softwareEncodeCodecFamily());
     return switch (pending.track()) {
-      case ChosenTrack.Audio(var position) -> command.audioTrackPosition(OptionalInt.of(position));
+      case ChosenTrack.Audio(var trackPosition, var position) ->
+          command
+              .audioTrackPosition(OptionalInt.of(trackPosition))
+              .startPosition(Optional.of(position));
       case ChosenTrack.Subtitle(var trackPosition, var position) ->
           command
               .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(trackPosition))
@@ -740,8 +753,10 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {
     switch (track) {
-      case ChosenTrack.Audio(var position) ->
-          playback.audioTrackPosition = OptionalInt.of(position);
+      case ChosenTrack.Audio(var trackPosition, var position) -> {
+        playback.audioTrackPosition = OptionalInt.of(trackPosition);
+        startLaterFormatAttemptsAt(playback, position);
+      }
       case ChosenTrack.Subtitle(var trackPosition, var position) -> {
         playback.subtitleTrackChoice = new SubtitleTrackChoice.AtPosition(trackPosition);
         startLaterFormatAttemptsAt(playback, position);

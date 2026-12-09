@@ -106,6 +106,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Playback Session Service Tests")
 class PlaybackSessionServiceTest {
   private static final Duration RETENTION = Duration.ofHours(24);
+  private static final Duration SWITCH_POSITION = Duration.ofSeconds(95);
   private final ChildStreams streams = new ChildStreams();
   private final FakePlaybackAuthorityGate authority = new FakePlaybackAuthorityGate();
   private final MutableClock clock = new MutableClock();
@@ -1714,6 +1715,67 @@ class PlaybackSessionServiceTest {
             });
   }
 
+  @Test
+  @DisplayName("Should start the stream session of an audio switch at the viewer's position")
+  void shouldStartTheStreamSessionOfAnAudioSwitchAtTheViewersPosition() {
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
+
+    accepted(
+        service.switchAudioTrack(
+            audioSwitchBuilder(directPlay, command)
+                .audioTrackPosition(1)
+                .position(SWITCH_POSITION)
+                .build()));
+
+    assertThat(streams.createdCommands.getLast().startPosition()).contains(SWITCH_POSITION);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the format attempt after a failed copy at the position of the audio switch")
+  void shouldStartTheFormatAttemptAfterAFailedCopyAtThePositionOfTheAudioSwitch() {
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(4).build();
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlayOfTwoAudioTracks(playback, command);
+    var copy =
+        accepted(
+            playback.switchAudioTrack(
+                audioSwitchBuilder(directPlay, command)
+                    .audioTrackPosition(1)
+                    .position(SWITCH_POSITION)
+                    .build()));
+
+    playback.reportFormatFailure(report(copy, command).build()).orElseThrow();
+
+    assertThat(streams.createdCommands).hasSize(3);
+    assertThat(streams.createdCommands.getLast().startPosition()).contains(SWITCH_POSITION);
+  }
+
+  // Position 0 is the track that direct play plays, so that switch would start nothing.
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1})
+  @DisplayName("Should refuse an audio switch at a negative position before it starts anything")
+  void shouldRefuseAnAudioSwitchAtANegativePositionBeforeItStartsAnything(int trackPosition) {
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
+
+    var outcome =
+        service.switchAudioTrack(
+            audioSwitchBuilder(directPlay, command)
+                .audioTrackPosition(trackPosition)
+                .position(Duration.ofNanos(-1))
+                .build());
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(
+                new AudioTrackSwitchRejection.StreamSessionRefused(
+                    new CreateStreamSessionRejection.StartPositionOutOfRange())));
+    assertThat(service.access(request(directPlay, command))).contains(directPlay);
+    assertThat(streams.createdCommands).hasSize(1);
+  }
+
   // The HLS format attempt names why it does not direct-play, as one after a failed direct play
   // names the failure, so a playback-data overlay shows why the viewer's switch moved to HLS.
   @Test
@@ -2199,13 +2261,17 @@ class PlaybackSessionServiceTest {
   }
 
   private SwitchPlaybackAudioTrackCommand audioSwitch(
-      PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command, int position) {
+      PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command, int trackPosition) {
+    return audioSwitchBuilder(snapshot, command).audioTrackPosition(trackPosition).build();
+  }
+
+  private SwitchPlaybackAudioTrackCommand.SwitchPlaybackAudioTrackCommandBuilder audioSwitchBuilder(
+      PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command) {
     return SwitchPlaybackAudioTrackCommand.builder()
         .playbackSessionId(snapshot.playbackSessionId())
         .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
         .identity(command.identity())
-        .audioTrackPosition(position)
-        .build();
+        .position(Duration.ZERO);
   }
 
   private PlaybackSessionSnapshot startDirectPlay(
