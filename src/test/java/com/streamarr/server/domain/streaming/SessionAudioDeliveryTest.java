@@ -47,4 +47,19 @@ class SessionAudioDeliveryTest {
         .isThrownBy(() -> renditions.audioGroupNames(null))
         .withMessageContaining("source");
   }
+
+  @Test
+  @DisplayName("Should refuse to list the replacement audio tracks when the source is missing")
+  void shouldRefuseToListTheReplacementAudioTracksWhenTheSourceIsMissing() {
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(1)
+            .renditions(List.of(new AudioRendition(1, AudioDecision.stereoAac())))
+            .replacementAudioTrackStreamIndexes(List.of(2))
+            .build();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> renditions.replacementAudioTracks(null))
+        .withMessageContaining("source");
+  }
 }

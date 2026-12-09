@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
@@ -17,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
@@ -40,6 +42,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -188,6 +191,35 @@ class AudioReplacementTrackTest {
     assertThat(session.getReplacementAudioTracks())
         .extracting(ReplacementAudioTrack::name)
         .containsExactly("English · AC-3 5.1 2");
+  }
+
+  // A dependent track keeps its position among the file's audio tracks but takes no name.
+  @Test
+  @DisplayName(
+      "Should count a dependent track in a replacement audio track's position but not in its name"
+          + " when the dependent track plays in no audio rendition")
+  void shouldCountADependentTrackInAReplacementAudioTracksPositionButNotInItsName() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+                    english("ac3", STEREO)
+                        .language(Optional.of("fre"))
+                        .endTime(Optional.of(VIDEO_END))
+                        .audioProperties(Optional.of(dependent())),
+                    track("fre").endTime(Optional.of(LATE_END)))
+                .videoEnd(Optional.of(VIDEO_END))
+                .probe(defaultProbeBuilder().duration(LATE_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(session.getReplacementAudioTracks())
+        .containsExactly(
+            ReplacementAudioTrack.builder()
+                .position(2)
+                .name("French")
+                .languageTag(Optional.of("fr"))
+                .mediaEnd(LATE_END)
+                .build());
   }
 
   @Test
@@ -360,6 +392,31 @@ class AudioReplacementTrackTest {
     assertThat(outcome)
         .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackNotInFile()));
     assertThat(creations).hasSize(1);
+  }
+
+  // The client read the id of a format attempt whose stream session is not ready yet.
+  @Test
+  @DisplayName(
+      "Should start no replacement audio track when the client names a format attempt that still"
+          + " starts")
+  void shouldStartNoReplacementAudioTrackWhenTheClientNamesAFormatAttemptThatStillStarts() {
+    var started = acceptedPlayback(playback.start(command));
+    var duringTheStart = new AtomicReference<PlaybackSessionSnapshot>();
+    whileTheNextStreamSessionStarts =
+        () ->
+            duringTheStart.set(
+                accepted(
+                    playback.switchAudioTrack(
+                        switchTo(started, FRENCH)
+                            .streamSessionId(creations.getLast().streamSessionId())
+                            .build())));
+
+    failTheCopyOf(started);
+
+    assertThat(duringTheStart.get().currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(creations).hasSize(2);
+    assertThat(creations.getLast().audioTrackPosition()).isEmpty();
   }
 
   // An HLS stream session plays any audio track it lists, so no direct-play reason applies.
@@ -754,6 +811,13 @@ class AudioReplacementTrackTest {
 
   private static StreamInfo.StreamInfoBuilder track(String language) {
     return english("ac3", SURROUND).language(Optional.of(language));
+  }
+
+  private static AudioStreamProperties dependent() {
+    return AudioStreamProperties.builder()
+        .channelLayout(Optional.of(STEREO.name()))
+        .dependent(true)
+        .build();
   }
 
   private static StreamInfo.StreamInfoBuilder untagged() {
