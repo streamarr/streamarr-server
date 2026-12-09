@@ -197,6 +197,10 @@ public class HlsPlaylistService {
     sb.append("\n");
   }
 
+  private static void appendLanguage(StringBuilder sb, Optional<String> languageTag) {
+    languageTag.ifPresent(tag -> sb.append(",LANGUAGE=\"").append(tag).append("\""));
+  }
+
   private static void appendSubtitleRenditions(
       StringBuilder sb, List<SubtitleRendition> renditions, String token) {
     for (var rendition : renditions) {
@@ -209,7 +213,7 @@ public class HlsPlaylistService {
     sb.append("#EXT-X-MEDIA:TYPE=SUBTITLES");
     sb.append(",GROUP-ID=\"").append(SUBTITLES_GROUP_ID).append("\"");
     sb.append(",NAME=\"").append(rendition.name().name()).append("\"");
-    rendition.languageTag().ifPresent(tag -> sb.append(",LANGUAGE=\"").append(tag).append("\""));
+    appendLanguage(sb, rendition.languageTag());
     if (rendition.forced()) {
       sb.append(",FORCED=YES");
       sb.append(",AUTOSELECT=YES");
