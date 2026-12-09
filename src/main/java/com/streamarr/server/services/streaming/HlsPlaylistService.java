@@ -39,6 +39,8 @@ public class HlsPlaylistService {
 
   private static final String AUDIO_GROUP_ID = "audio";
   private static final String SUBTITLES_GROUP_ID = "subs";
+  private static final String GROUP_ID_ATTRIBUTE = ",GROUP-ID=\"";
+  private static final String MEDIA_PLAYLIST_WITH_TOKEN = "/stream.m3u8?t=";
   private static final int FRAME_RATE_DIGITS = 3;
 
   private static final String HEADER_TAG = "#EXTM3U\n";
@@ -98,7 +100,7 @@ public class HlsPlaylistService {
       appendVideoRange(sb, session);
       appendSubtitleGroupReference(sb, session);
       sb.append("\n");
-      sb.append(variant.label()).append("/stream.m3u8?t=").append(token).append("\n");
+      sb.append(variant.label()).append(MEDIA_PLAYLIST_WITH_TOKEN).append(token).append("\n");
     }
 
     return sb.toString();
@@ -262,7 +264,7 @@ public class HlsPlaylistService {
     var channels = session.getTranscodeDecision().defaultTrackAudio().channels();
     sb.append("#EXT-X-MEDIA:");
     sb.append("TYPE=AUDIO");
-    sb.append(",GROUP-ID=\"").append(AUDIO_GROUP_ID).append("\"");
+    sb.append(GROUP_ID_ATTRIBUTE).append(AUDIO_GROUP_ID).append("\"");
     sb.append(",NAME=\"Audio\"");
     appendLanguage(
         sb,
@@ -285,7 +287,7 @@ public class HlsPlaylistService {
       StringBuilder sb, AudioRenditionTag tag, String token) {
     sb.append("#EXT-X-MEDIA:");
     sb.append("TYPE=AUDIO");
-    sb.append(",GROUP-ID=\"").append(AUDIO_GROUP_ID).append("\"");
+    sb.append(GROUP_ID_ATTRIBUTE).append(AUDIO_GROUP_ID).append("\"");
     sb.append(",NAME=\"").append(tag.name()).append("\"");
     appendLanguage(sb, tag.languageTag());
     if (tag.defaultTrack()) {
@@ -297,7 +299,7 @@ public class HlsPlaylistService {
     sb.append(",CHANNELS=\"").append(tag.channels()).append("\"");
     sb.append(",URI=\"audio/")
         .append(tag.streamIndex())
-        .append("/stream.m3u8?t=")
+        .append(MEDIA_PLAYLIST_WITH_TOKEN)
         .append(token)
         .append("\"");
     sb.append("\n");
@@ -315,7 +317,7 @@ public class HlsPlaylistService {
   private static void appendSubtitleRendition(
       StringBuilder sb, SubtitleRendition rendition, String token) {
     sb.append("#EXT-X-MEDIA:TYPE=SUBTITLES");
-    sb.append(",GROUP-ID=\"").append(SUBTITLES_GROUP_ID).append("\"");
+    sb.append(GROUP_ID_ATTRIBUTE).append(SUBTITLES_GROUP_ID).append("\"");
     sb.append(",NAME=\"").append(rendition.name().name()).append("\"");
     appendLanguage(sb, rendition.languageTag());
     if (rendition.forced()) {
@@ -328,7 +330,7 @@ public class HlsPlaylistService {
     appendCharacteristics(sb, rendition.name().characteristics());
     sb.append(",URI=\"subtitles/")
         .append(rendition.trackNumber())
-        .append("/stream.m3u8?t=")
+        .append(MEDIA_PLAYLIST_WITH_TOKEN)
         .append(token)
         .append("\"");
     sb.append("\n");
