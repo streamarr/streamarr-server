@@ -631,13 +631,14 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * The stream session {@code streamId} that the viewer's choice of {@code track} starts to replace
-   * {@code replacedId}. {@code failure} keeps it from completing, and {@code heldBackRecovery}
-   * reserves the recovery from a failure of the replaced stream session during the replacement.
+   * {@code replacedId}, which plays {@code replacedOutput}. {@code failure} keeps it from
+   * completing, and {@code heldBackRecovery} recovers from a failure of the replaced one meanwhile.
    */
   @Builder(toBuilder = true)
   private record PendingReplacement(
       UUID streamId,
       UUID replacedId,
+      FailedFormatAttempt.Output replacedOutput,
       ChosenTrack track,
       VideoFormatConstraint videoFormatConstraint,
       Optional<String> softwareEncodeCodecFamily,
@@ -748,6 +749,7 @@ public class PlaybackSessionService implements AutoCloseable {
         PendingReplacement.builder()
             .streamId(UUID.randomUUID())
             .replacedId(replaced.getSessionId())
+            .replacedOutput(outputOf(replaced))
             .track(track)
             .videoFormatConstraint(playback.videoFormatConstraint.withoutDirectPlay())
             .softwareEncodeCodecFamily(playback.softwareEncodeCodecFamily)
@@ -865,7 +867,8 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, StreamSession session) {
     var taken =
         takeReplacement(playback, session.getSessionId())
-            .map(replacement -> failedUnlessItServesItsTrack(replacement, session));
+            .map(replacement -> failedUnlessItServesItsTrack(replacement, session))
+            .map(replacement -> failedIfItRepeatsTheFailedOutput(replacement, session));
     if (taken.isEmpty()) {
       return Optional.empty();
     }
@@ -911,6 +914,19 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     return ended.failedWith(new ReplacementFailure.TrackNotServed());
+  }
+
+  // A failure of the replaced stream session that the replacement held back fails the replacement
+  // too only when it plays the same output: the same delivery, kind of copy, or encode.
+  private static PendingReplacement failedIfItRepeatsTheFailedOutput(
+      PendingReplacement ended, StreamSession replacement) {
+    if (ended.failure().isPresent()
+        || ended.heldBackRecovery().isEmpty()
+        || !outputOf(replacement).equals(ended.replacedOutput())) {
+      return ended;
+    }
+
+    return ended.failedWith(new ReplacementFailure.StreamSessionFailed());
   }
 
   private static boolean serves(StreamSession replacement, ChosenTrack track) {
@@ -1082,8 +1098,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // A format failure of the replaced stream session during a replacement waits for it, because
-  // the replacement's stream session already starts. A replacement of direct play leaves the
-  // failed output and completes. Any other repeats that output, so the failure fails it too.
+  // the replacement's stream session already starts and may leave the failed output.
   private boolean deferToReplacement(
       PlaybackSession playback,
       UUID failedId,
@@ -1093,12 +1108,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return false;
     }
 
-    var held = pending.get().holdingBack(recovery);
-    if (!playsTheSourceDirectly(playback)) {
-      held = held.failedWith(new ReplacementFailure.StreamSessionFailed());
-    }
-
-    playback.replacement = Optional.of(held);
+    playback.replacement = Optional.of(pending.get().holdingBack(recovery));
     return true;
   }
 
