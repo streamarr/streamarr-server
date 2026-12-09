@@ -17,10 +17,16 @@ import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Audio Rendition Playlist Tests")
@@ -91,7 +97,54 @@ class AudioRenditionPlaylistTest {
                 + "URI=\"audio/2/stream.m3u8?t=t\"");
   }
 
-  // RFC 8216 section 4.3.4.1: a rendition with DEFAULT=YES must carry AUTOSELECT=YES.
+  static Stream<Arguments> wordsThatMarkMusicAndEffects() {
+    return Stream.of(
+        Arguments.of(Named.of("a title", writtenName("Music and effects"))),
+        Arguments.of(Named.of("an abbreviated title", writtenName("M&E"))),
+        Arguments.of(Named.of("an ampersand title", writtenName("Music & effects"))),
+        Arguments.of(
+            Named.<UnaryOperator<StreamInfo.StreamInfoBuilder>>of(
+                "a handler name without a title",
+                track -> track.handlerName(Optional.of("Music and effects")))));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("wordsThatMarkMusicAndEffects")
+  @DisplayName(
+      "Should list a music-and-effects rendition without automatic selection when its written name"
+          + " marks it and another track plays as the default track")
+  void
+      shouldListAMusicAndEffectsRenditionWithoutAutomaticSelectionWhenItsWrittenNameMarksItAndAnotherTrackIsTheDefault(
+          UnaryOperator<StreamInfo.StreamInfoBuilder> mark) {
+    var session =
+        renditionsSession(
+            sessionDeclaringAac(
+                english("aac", STEREO).isDefault(true), mark.apply(english("aac", STEREO))));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(audioTags(playlist)).last().asString().contains(",AUTOSELECT=NO,");
+  }
+
+  @Test
+  @DisplayName(
+      "Should select a rendition automatically when a commentary disposition outranks the"
+          + " music-and-effects word in its title")
+  void
+      shouldSelectARenditionAutomaticallyWhenACommentaryDispositionOutranksTheMusicAndEffectsWordInItsTitle() {
+    var session =
+        renditionsSession(
+            sessionDeclaringAac(
+                english("aac", STEREO).isDefault(true),
+                english("aac", STEREO)
+                    .title(Optional.of("Music and effects"))
+                    .comment(Optional.of(true))));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(audioTags(playlist)).last().asString().contains(",AUTOSELECT=YES,");
+  }
+
   @Test
   @DisplayName(
       "Should select a music-and-effects rendition automatically when it plays as the default"
@@ -198,13 +251,12 @@ class AudioRenditionPlaylistTest {
                 + "AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio/1/stream.m3u8?t=t\"");
   }
 
-  // ADR 0043: audio renditions follow the stream session's segment list.
   @Test
   @DisplayName(
-      "Should list the video's media segments behind the rendition's initialization segment in an"
-          + " audio rendition's media playlist")
+      "Should list the video's media segments behind the rendition's initialization segment when it"
+          + " generates an audio rendition's media playlist")
   void
-      shouldListTheVideosMediaSegmentsBehindTheRenditionsInitializationSegmentInItsMediaPlaylist() {
+      shouldListTheVideosMediaSegmentsBehindTheRenditionsInitializationSegmentWhenItGeneratesAnAudioRenditionsMediaPlaylist() {
     var session =
         renditionsSession(
             sessionDeclaringAac(
@@ -233,6 +285,10 @@ class AudioRenditionPlaylistTest {
   private static AudioSessionRig.SessionRequest.SessionRequestBuilder sessionDeclaringAac(
       StreamInfo.StreamInfoBuilder... tracks) {
     return sessionWith(tracks).declaration(declaring());
+  }
+
+  private static UnaryOperator<StreamInfo.StreamInfoBuilder> writtenName(String title) {
+    return track -> track.title(Optional.of(title));
   }
 
   private static StreamInfo.StreamInfoBuilder musicAndEffects(StreamInfo.StreamInfoBuilder track) {
