@@ -96,7 +96,7 @@ public final class RenditionNames {
     var stream = rendition.stream();
     var written = WrittenNames.writtenName(stream);
     // Any disposition outranks the words of the written name.
-    var markingName = written.filter(_ -> !hasAnyDisposition(stream));
+    var markingName = written.filter(_ -> !AudioTrackMarks.hasMarkingDisposition(stream));
     var commentary =
         stream.comment().orElse(false)
             || markingName.filter(WrittenNames::isCommentary).isPresent();
@@ -128,12 +128,6 @@ public final class RenditionNames {
         .characteristics(characteristics)
         .formatAndLayout(AudioFormatAndLayout.of(rendition))
         .build();
-  }
-
-  private static boolean hasAnyDisposition(StreamInfo stream) {
-    return stream.comment().orElse(false)
-        || hasAudioDescriptionDisposition(stream)
-        || hasDisposition(stream, AudioStreamProperties::cleanEffects);
   }
 
   private static boolean hasAudioDescriptionDisposition(StreamInfo stream) {

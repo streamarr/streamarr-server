@@ -20,4 +20,17 @@ public final class AudioTrackMarks {
   public static boolean isNamedMusicAndEffects(@NonNull StreamInfo stream) {
     return WrittenNames.writtenName(stream).filter(WrittenNames::isMusicAndEffects).isPresent();
   }
+
+  /** Whether a disposition marks the track, so that no word of its written name does (ADR 0114). */
+  public static boolean hasMarkingDisposition(@NonNull StreamInfo stream) {
+    return stream.comment().orElse(false)
+        || stream
+            .audioProperties()
+            .filter(
+                properties ->
+                    properties.visualImpaired()
+                        || properties.descriptions()
+                        || properties.cleanEffects())
+            .isPresent();
+  }
 }
