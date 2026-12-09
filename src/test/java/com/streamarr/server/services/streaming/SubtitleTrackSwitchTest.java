@@ -28,12 +28,14 @@ import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEn
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -65,7 +67,9 @@ class SubtitleTrackSwitchTest {
   private StartPlaybackSessionCommand command = startPlaybackBuilder().build();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
-  private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
+  private Executor laterFormatAttempts = Runnable::run;
+  private final PlaybackSessionService playback =
+      playbackServiceBuilder(streams).executor(start -> laterFormatAttempts.execute(start)).build();
   private final SubtitleTrackSwitcher switcher =
       new SubtitleTrackSwitcher(playback, new ReplacementSubtitleTracks((_, _) -> readStored()));
   private UnaryOperator<StreamSession.StreamSessionBuilder> nextShape = session -> session;
@@ -347,6 +351,27 @@ class SubtitleTrackSwitchTest {
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
+  }
+
+  // The server starts a recovery on another thread, so the mutation answers while it starts.
+  @Test
+  @DisplayName(
+      "Should answer with the recovery that still starts when the worker fails the replaced"
+          + " stream session's copy while the replacement starts")
+  void shouldAnswerWithTheRecoveryThatStillStartsWhenTheReplacedCopyFails() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    var notYetStarted = new ArrayDeque<Runnable>();
+    laterFormatAttempts = notYetStarted::add;
+    whileTheNextStreamSessionStarts = () -> failTheCopyOf(started);
+
+    var answered = accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThat(answered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(answered.formatAttemptCount()).isEqualTo(2);
+    notYetStarted.remove().run();
+    assertThat(streamSessionOf(current(started)).getSubtitles().renditions())
+        .containsExactly(ENGLISH);
   }
 
   // The player reported its timeline in the replaced stream session, which lets an ordinary
