@@ -153,6 +153,28 @@ final class AudioSessionRig {
   Outcome<StreamSession, CreateStreamSessionRejection> requestSession(
       SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
+    var mediaFileId = storeFile(request);
+    return service.createSession(
+        createStreamSessionCommandBuilder(mediaFileId, UUID.randomUUID())
+            .options(request.options().build())
+            .capabilityDeclaration(request.declaration())
+            .videoFormatConstraint(request.videoFormatConstraint())
+            .audioTrackPosition(request.audioTrackPosition())
+            .subtitleTrackChoice(request.subtitleTrackChoice())
+            .subtitleTrackPosition(request.subtitleTrackPosition())
+            .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
+            .fixedMediaEnd(request.fixedMediaEnd())
+            .streamsEndingEarly(request.streamsEndingEarly())
+            .build());
+  }
+
+  /** The streaming service itself, for a playback session service that starts its sessions. */
+  StreamingService streamingService() {
+    return service;
+  }
+
+  /** Stores the probe of the request's file, and returns the file's id. */
+  UUID storeFile(SessionRequest request) {
     var probe = request.probe();
     var video =
         ProbeFixture.videoStreamBuilder(probe.build())
@@ -165,18 +187,7 @@ final class AudioSessionRig {
     }
 
     storeProbe(probe.streams(streams).build(), request);
-    return service.createSession(
-        createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-            .options(request.options().build())
-            .capabilityDeclaration(request.declaration())
-            .videoFormatConstraint(request.videoFormatConstraint())
-            .audioTrackPosition(request.audioTrackPosition())
-            .subtitleTrackChoice(request.subtitleTrackChoice())
-            .subtitleTrackPosition(request.subtitleTrackPosition())
-            .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
-            .fixedMediaEnd(request.fixedMediaEnd())
-            .streamsEndingEarly(request.streamsEndingEarly())
-            .build());
+    return file.getId();
   }
 
   private void storeProbe(MediaProbe probe, SessionRequest request) {
