@@ -86,13 +86,15 @@ final class VideoCopyBandwidth {
 
   /**
    * A copied rendition's share of the copy's cost: its own average minus the copy's average without
-   * audio (#503). Beside unmeasured video a track the probe cannot measure runs at up to the
-   * container's remainder, which the copy's average already counts.
+   * audio, never below zero (#503). Beside unmeasured video a track the probe cannot measure runs
+   * at up to the container's remainder, which the copy's average already counts.
    */
   static long copiedAudioShare(
       @NonNull CountedAudioRendition rendition, @NonNull CopyMediaPlaylist playlist) {
-    return averageBandwidth(rendition, playlist)
-        - averageBandwidth(rendition.probe(), AudioDecision.none(), playlist);
+    return Math.max(
+        0L,
+        averageBandwidth(rendition, playlist)
+            - averageBandwidth(rendition.probe(), AudioDecision.none(), playlist));
   }
 
   /**

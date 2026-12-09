@@ -185,21 +185,19 @@ public class HlsPlaylistService {
     return VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(withHeadroom);
   }
 
-  // A copied track without a measured peak peaks at its share of the copy's average with headroom,
-  // never below its count, since that average counts the track at its share (#503).
+  // A copied track peaks at no less than its share of the copy's average with headroom, because
+  // that average counts the track at its share, so the variant's peak never falls below its
+  // average (#503).
   private static long peakInCopy(CountedAudioRendition rendition, CopyMediaPlaylist playlist) {
     if (rendition.decision().mode() != AudioMode.COPY) {
       return peakOf(rendition, playlist);
     }
 
-    return VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist)
-        .orElseGet(() -> copiedShareWithHeadroom(rendition, playlist));
-  }
-
-  private static long copiedShareWithHeadroom(
-      CountedAudioRendition rendition, CopyMediaPlaylist playlist) {
-    var share = VideoCopyBandwidth.copiedAudioShare(rendition, playlist);
-    return Bandwidth.withHeadroom(Math.max(rendition.count(), share)).peak();
+    var counted = Bandwidth.withHeadroom(rendition.count()).peak();
+    var share =
+        Bandwidth.withHeadroom(VideoCopyBandwidth.copiedAudioShare(rendition, playlist)).peak();
+    return Math.max(
+        VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(counted), share);
   }
 
   private static String codecs(StreamSession session, String videoCodecString) {

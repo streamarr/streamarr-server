@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -278,6 +279,107 @@ class AudioRenditionBandwidthTest {
                     new AudioRendition(encoded.index(), STEREO_16_BIT_FLAC))));
 
     assertThat(playlist).contains("BANDWIDTH=12000000,AVERAGE-BANDWIDTH=10000000,");
+  }
+
+  // Only the copied FLAC track is measured, peaking at 808,107 b/s, so the copy's average still
+  // reads the 10 Mb/s container and counts the track at its 5,000,000 b/s share. With headroom the
+  // share peaks at 6,000,000 b/s, above the measured peak and the FLAC encode's 1,603,739 b/s.
+  @Test
+  @DisplayName(
+      "Should peak a copied rendition at no less than its share of the copy's average with headroom"
+          + " when only its audio is measured beside a FLAC encode")
+  void shouldPeakACopiedRenditionAtNoLessThanItsShareWhenOnlyItsAudioIsMeasuredBesideAFlacEncode() {
+    var measured =
+        StreamMeasurementFixture.CopySource.builder()
+            .duration(Duration.ofSeconds(12))
+            .keyframeMillis(List.of(0L, 6_000L))
+            .videoBytes(List.of(3_750_000L, 3_750_000L))
+            .audioCodec("flac")
+            .audioBytes(List.of(300_000L, 300_000L))
+            .audioPackets(List.of(188L, 188L))
+            .build()
+            .probeFrom(
+                StreamSessionFixture.defaultProbeBuilder()
+                    .bitrate(10_000_000L)
+                    .audioCodec("flac")
+                    .audioBitrate(OptionalLong.empty()));
+    var video =
+        measured.streams().getFirst().toBuilder().bitrate(OptionalLong.of(5_000_000L)).build();
+    var copied =
+        measured.audioStreams().getFirst().toBuilder().bitrate(OptionalLong.empty()).build();
+    var encoded = ProbeFixture.audioStreamBuilder("pcm_s16le").index(copied.index() + 1).build();
+    var measurements = measured.streamMeasurements().orElseThrow();
+    var probe =
+        measured.toBuilder()
+            .streams(List.of(video, copied, encoded))
+            .streamMeasurements(
+                Optional.of(
+                    new StreamMeasurements(
+                        measurements.source(),
+                        measurements.streams().stream()
+                            .filter(stream -> stream.streamIndex() == copied.index())
+                            .toList())))
+            .build();
+
+    var playlist =
+        multivariantPlaylist(
+            copySession(
+                probe,
+                withRenditions(
+                    StreamSessionFixture.remuxDecisionBuilder().build(),
+                    new AudioRendition(copied.index(), copy("flac", 2, 400_000L)),
+                    new AudioRendition(encoded.index(), STEREO_16_BIT_FLAC))));
+
+    assertThat(playlist).contains("BANDWIDTH=12000000,AVERAGE-BANDWIDTH=10000000,");
+  }
+
+  // Only the video is measured, at 6,000,640 b/s with its framing, so the copy without audio costs
+  // more than the copied rendition's own unmeasured 384,000 b/s. The rendition has no share left,
+  // and its peak stays at its count with headroom.
+  @Test
+  @DisplayName(
+      "Should give a copied rendition no share of the copy's average when the copy without audio"
+          + " costs more than the rendition")
+  void shouldGiveACopiedRenditionNoShareWhenTheCopyWithoutAudioCostsMoreThanTheRendition() {
+    var measured =
+        StreamMeasurementFixture.CopySource.builder()
+            .duration(Duration.ofSeconds(12))
+            .keyframeMillis(List.of(0L, 6_000L))
+            .videoBytes(List.of(4_500_000L, 4_500_000L))
+            .build()
+            .probeFrom(
+                StreamSessionFixture.defaultProbeBuilder()
+                    .bitrate(0L)
+                    .audioCodec("flac")
+                    .audioBitrate(OptionalLong.empty()));
+    var video = measured.streams().getFirst().toBuilder().bitrate(OptionalLong.empty()).build();
+    var copied =
+        ProbeFixture.audioStreamBuilder("flac").index(1).bitrate(OptionalLong.empty()).build();
+    var encoded = ProbeFixture.audioStreamBuilder("pcm_s16le").index(2).build();
+    var probe = measured.toBuilder().streams(List.of(video, copied, encoded)).build();
+    var copyDecision = copy("flac", 2, 384_000L);
+    var rendition = new CountedAudioRendition(probe, copyDecision, Duration.ofSeconds(6));
+
+    var share =
+        VideoCopyBandwidth.copiedAudioShare(
+            rendition,
+            CopyMediaPlaylist.of(
+                probe,
+                StreamingProperties.builder()
+                    .targetSegmentDuration(Duration.ofSeconds(6))
+                    .sessionTimeout(Duration.ofSeconds(60))
+                    .build()));
+    var playlist =
+        multivariantPlaylist(
+            copySession(
+                probe,
+                withRenditions(
+                    StreamSessionFixture.remuxDecisionBuilder().build(),
+                    new AudioRendition(copied.index(), copyDecision),
+                    new AudioRendition(encoded.index(), STEREO_16_BIT_FLAC))));
+
+    assertThat(share).isZero();
+    assertThat(playlist).contains("BANDWIDTH=8804507,AVERAGE-BANDWIDTH=7001686,");
   }
 
   // Segment 0's video costs 133,003,552 bytes with its framing and heap. Each AC-3 track adds
