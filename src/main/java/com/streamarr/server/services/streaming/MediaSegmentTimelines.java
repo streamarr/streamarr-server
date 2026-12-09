@@ -6,7 +6,6 @@ import com.streamarr.server.domain.streaming.ExactSegmentStarts;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
-import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamCopySegments;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -40,10 +39,11 @@ final class MediaSegmentTimelines {
     return of(session.getMediaProbe(), grid, session.getTranscodeDecision());
   }
 
-  // ADR 0064 covers only variants that multiplex the copy, not audio renditions (ADR 0043).
+  // A copied audio rendition gets no media segment after its last sample, so a copied default
+  // rendition ends the stream session as a multiplexed copy does (ADR 0064).
   static Optional<Duration> endOfCopiedAudioSegment(
       MediaProbe probe, TranscodeDecision decision, StreamingProperties properties) {
-    if (!multiplexesACopiedTrack(decision)) {
+    if (decision.defaultTrackAudio().mode() != AudioMode.COPY) {
       return Optional.empty();
     }
 
@@ -55,11 +55,6 @@ final class MediaSegmentTimelines {
               var timeline = of(probe, of(probe, properties), decision);
               return timeline.mediaSegmentEnd(timeline.mediaSegmentIndexAt(audioEnd.minusNanos(1)));
             });
-  }
-
-  private static boolean multiplexesACopiedTrack(TranscodeDecision decision) {
-    return decision.audioDelivery() instanceof SessionAudioDelivery.Multiplexed
-        && decision.audioDecision().mode() == AudioMode.COPY;
   }
 
   private static MediaSegmentTimeline of(

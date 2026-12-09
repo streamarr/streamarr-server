@@ -456,14 +456,14 @@ class AudioRenditionDecisionTest {
             Delivered.copied(2, codec.probedName(), 2));
   }
 
-  // ADR 0064's end at the copied audio's last segment covers only multiplexed variants. The last
-  // media segment starts at 7,200 s, so the copy ends in the media segment before it.
+  // The worker writes no audio rendition segment for an interval without samples, so a stream
+  // session that advertised the segment from 7,200 s would answer it as passed over with 404.
   @Test
   @DisplayName(
-      "Should end a stream session at the media end when its copied default track ends less than a"
-          + " segment before it and plays in a copied rendition")
+      "Should end a stream session at its copied default track's last media segment when the track"
+          + " ends less than a segment before the media end and plays in a copied rendition")
   void
-      shouldEndAStreamSessionAtTheMediaEndWhenItsCopiedDefaultTrackEndsLessThanASegmentBeforeItAndPlaysInACopiedRendition() {
+      shouldEndAStreamSessionAtItsCopiedDefaultTracksLastMediaSegmentWhenTheTrackEndsLessThanASegmentBeforeTheMediaEndAndPlaysInACopiedRendition() {
     var mediaEnd = MEDIA_END.plusSeconds(4);
     var session =
         rig.createSession(
@@ -476,9 +476,13 @@ class AudioRenditionDecisionTest {
                 .probe(endingAt(mediaEnd))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
+    var rendition = playlists.generateAudioRenditionPlaylist(session, "t");
+
     assertThat(plannedAudio(session).renditions())
         .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
-    assertThat(session.getMediaEnd()).isEqualTo(mediaEnd);
+    assertThat(session.getMediaEnd()).isEqualTo(MEDIA_END);
+    assertThat(rendition.lines().filter(line -> line.startsWith("segment")).count())
+        .isEqualTo(MEDIA_END.dividedBy(AudioSessionRig.SEGMENT_DURATION));
   }
 
   // The worker frames FLAC in a twentieth of a second, 2,400 samples at 48 kHz.
