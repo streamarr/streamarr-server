@@ -43,6 +43,7 @@ import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.mutation.Outcome;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -137,6 +138,11 @@ final class AudioSessionRig {
   }
 
   StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
+    return accepted(requestSession(requestBuilder));
+  }
+
+  Outcome<StreamSession, CreateStreamSessionRejection> requestSession(
+      SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
     var probe = request.probe();
     var video =
@@ -150,14 +156,13 @@ final class AudioSessionRig {
     }
 
     storeProbe(probe.streams(streams).build(), request.scannedEnds());
-    return accepted(
-        service.createSession(
-            createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-                .options(request.options().build())
-                .capabilityDeclaration(request.declaration())
-                .videoFormatConstraint(request.videoFormatConstraint())
-                .audioTrackPosition(request.audioTrackPosition())
-                .build()));
+    return service.createSession(
+        createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+            .options(request.options().build())
+            .capabilityDeclaration(request.declaration())
+            .videoFormatConstraint(request.videoFormatConstraint())
+            .audioTrackPosition(request.audioTrackPosition())
+            .build());
   }
 
   private void storeProbe(MediaProbe probe, boolean scannedEnds) {
