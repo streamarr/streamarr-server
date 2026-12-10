@@ -482,8 +482,8 @@ public class PlaybackSessionService implements AutoCloseable {
     changed(playback);
     startFormatAttempt(
         replacement,
-        (refusedId, rejection) ->
-            locked(playback, () -> refuse(playback, id, refusedId, rejection))
+        (_, rejection) ->
+            locked(playback, () -> refuse(playback, id, rejection))
                 .ifPresent(this::startFormatAttempt),
         failure -> {
           if (!(failure instanceof TranscodeException)) {
@@ -563,12 +563,10 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // The refusal decides the switch's answer even after a failure returned the earlier track.
   private Optional<FormatAttemptReservation> refuse(
-      PlaybackSession playback,
-      TrackSwitchId id,
-      UUID refusedId,
-      CreateStreamSessionRejection rejection) {
+      PlaybackSession playback, TrackSwitchId id, CreateStreamSessionRejection rejection) {
     var trackSwitch = playback.trackSwitches.find(id).orElseThrow();
     playback.trackSwitches.replace(trackSwitch.refused(rejection));
+    var refusedId = trackSwitch.planned().streamSessionId();
     if (!pending(playback, refusedId)) {
       return Optional.empty();
     }
