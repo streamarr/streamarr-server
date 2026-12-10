@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
-import lombok.NonNull;
 
 /**
  * The track switches of one playback session that a reader can still find: the call that waits for
@@ -14,12 +13,12 @@ import lombok.NonNull;
 final class OpenTrackSwitches {
   private final List<OpenTrackSwitch> switches = new ArrayList<>();
 
-  void open(@NonNull OpenTrackSwitch opened, @NonNull PlaybackFormatAttempt current) {
+  void open(OpenTrackSwitch opened, PlaybackFormatAttempt current) {
     forgetWhatNoReaderFinds(current);
     switches.add(opened);
   }
 
-  Optional<OpenTrackSwitch> find(@NonNull TrackSwitchId id) {
+  Optional<OpenTrackSwitch> find(TrackSwitchId id) {
     return first(trackSwitch -> trackSwitch.id().equals(id));
   }
 
@@ -28,32 +27,31 @@ final class OpenTrackSwitches {
     return first(trackSwitch -> trackSwitch.beside().isPresent());
   }
 
-  Optional<OpenTrackSwitch> besideOn(@NonNull UUID streamSessionId) {
+  Optional<OpenTrackSwitch> besideOn(UUID streamSessionId) {
     return first(
         trackSwitch -> trackSwitch.beside().isPresent() && trackSwitch.plans(streamSessionId));
   }
 
-  Optional<OpenTrackSwitch> startingOn(@NonNull UUID streamSessionId) {
+  Optional<OpenTrackSwitch> startingOn(UUID streamSessionId) {
     return first(trackSwitch -> trackSwitch.startsOn(streamSessionId));
   }
 
   /** The track of the switch whose return plays now (ADR 0106). */
-  Optional<SwitchedTrack> trackSwitchFailure(@NonNull PlaybackFormatAttempt current) {
+  Optional<SwitchedTrack> trackSwitchFailure(PlaybackFormatAttempt current) {
     return first(trackSwitch -> trackSwitch.namesItsReturnDuring(current))
         .map(OpenTrackSwitch::switchedTrack);
   }
 
-  void replace(@NonNull OpenTrackSwitch changed) {
+  void replace(OpenTrackSwitch changed) {
     switches.replaceAll(trackSwitch -> changedIfTheSame(trackSwitch, changed));
   }
 
-  void storedFirstMediaSegment(
-      @NonNull UUID streamSessionId, @NonNull PlaybackFormatAttempt current) {
+  void storedFirstMediaSegment(UUID streamSessionId, PlaybackFormatAttempt current) {
     switches.replaceAll(trackSwitch -> trackSwitch.afterTheFirstMediaSegmentOf(streamSessionId));
     forgetWhatNoReaderFinds(current);
   }
 
-  void answered(@NonNull TrackSwitchId id, @NonNull PlaybackFormatAttempt current) {
+  void answered(TrackSwitchId id, PlaybackFormatAttempt current) {
     find(id).ifPresent(trackSwitch -> replace(trackSwitch.answeredByItsCall()));
     forgetWhatNoReaderFinds(current);
   }
