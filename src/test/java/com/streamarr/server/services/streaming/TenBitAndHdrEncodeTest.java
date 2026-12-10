@@ -728,6 +728,47 @@ class TenBitAndHdrEncodeTest {
             10));
   }
 
+  // ADR 0100: after the software continuation of an HDR10 encode fails too, Auto gives HDR up, and
+  // the 8-bit SDR encode stays off the hardware encoder that failed.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("clientsAfterAFailedSoftwareContinuation")
+  @DisplayName(
+      "Should keep the codec family off hardware encoders when the software continuation of an HDR"
+          + " encode fails")
+  void shouldKeepTheCodecFamilyOffHardwareEncodersWhenTheSoftwareContinuationOfAnHdrEncodeFails(
+      ClientCapabilityDeclaration client, String expectedCodecFamily, boolean expectedSoftware) {
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL, List.of(av1Nvenc(EVERY_ENCODE_FEATURE), libx264(Set.of())));
+    workers.setTargetSoftwareEncoders(
+        ExecutionTargetId.LOCAL, List.of(svtAv1(EVERY_ENCODE_FEATURE), libx264(Set.of())));
+    probes.setDefaultProbe(
+        hdr10Source(Optional.of(SOURCE_DISPLAY), Optional.of(SOURCE_LIGHT_LEVEL)));
+    var command = start(options(VideoQuality.AUTO, null), client);
+    var hardware = accepted(playback.start(command));
+    playback.onRequestedVariantHardwareEncoderFailed(
+        RequestedVariantHardwareEncoderFailedEvent.builder()
+            .streamSessionId(hardware.currentFormatAttempt().streamSessionId())
+            .variantLabel("default")
+            .build());
+    var software = currentSnapshot(hardware, command);
+    assertThat(sessionOf(software).getVideoRange()).isEqualTo(VideoRange.PQ);
+
+    var sdr = rejectCurrentFormatAttempt(software, command);
+
+    var decision = workers.getStartedRequests().getLast().transcodeDecision();
+    assertThat(decision.videoCodecFamily()).isEqualTo(expectedCodecFamily);
+    assertThat(decision.softwareEncoder()).isEqualTo(expectedSoftware);
+    assertThatAn8BitSdrEncodePlays(sdr);
+  }
+
+  static Stream<Arguments> clientsAfterAFailedSoftwareContinuation() {
+    return Stream.of(
+        Arguments.of(
+            Named.of("a client that plays only AV1", clientWith(hdrAv1Entry())), "av1", true),
+        Arguments.of(
+            Named.of("a client that plays H.264 beside AV1", hdrAv1Client()), "h264", false));
+  }
+
   // Decision 179 and #397: at one frame rate, a 10-bit SDR source keeps 10 bits in AV1 over 8-bit
   // H.264 when the client declares 10-bit AV1 and a worker's AV1 encoder writes it; otherwise H.264
   // keeps its place in ADR 0009's codec preference.
@@ -1275,6 +1316,30 @@ class TenBitAndHdrEncodeTest {
     assertThat(planned.masteringDisplay()).isEmpty();
     assertThat(sessionOf(snapshot).getVideoRange()).isEqualTo(VideoRange.SDR);
     assertThat(multivariantPlaylist(snapshot)).doesNotContain("VIDEO-RANGE=");
+  }
+
+  private PlaybackSessionSnapshot currentSnapshot(
+      PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command) {
+    return playback
+        .access(
+            PlaybackSessionRequest.builder()
+                .playbackSessionId(snapshot.playbackSessionId())
+                .identity(command.identity())
+                .build())
+        .orElseThrow();
+  }
+
+  private PlaybackSessionSnapshot rejectCurrentFormatAttempt(
+      PlaybackSessionSnapshot snapshot, StartPlaybackSessionCommand command) {
+    return playback
+        .reportFormatFailure(
+            ReportPlaybackFormatFailureCommand.builder()
+                .playbackSessionId(snapshot.playbackSessionId())
+                .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+                .identity(command.identity())
+                .reason(PlaybackFormatFailure.DECODE_ERROR)
+                .build())
+        .orElseThrow();
   }
 
   private PlannedVideoOutput.Encode plannedEncode() {

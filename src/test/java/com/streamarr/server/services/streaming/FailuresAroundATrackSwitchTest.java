@@ -335,7 +335,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END),
         row(NONE_DURING_AN_ENCODE)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_FIRST, BEFORE_THE_SWITCH)
@@ -346,7 +349,12 @@ class FailuresAroundATrackSwitchTest {
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(1)
             .lastCommand(
-                ENCODE_ONLY, Learned.builder().excludedCodecFamily("h264").build(), THE_VIDEOS_END),
+                ENCODE_ONLY,
+                Learned.builder()
+                    .excludedCodecFamily("h264")
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
+                THE_VIDEOS_END),
         row(NONE_DURING_AN_HDR_ENCODE)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(NO_SWITCH)
@@ -356,7 +364,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("hevc")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("hevc"))
+                    .heldToSoftwareCodecFamily("hevc")
+                    .build(),
                 THE_VIDEOS_END),
         row(NONE_DURING_AN_HDR_ENCODE)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_FIRST, BEFORE_THE_SWITCH)
@@ -368,9 +379,11 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().excludedEncodeFormat(PQ_10_BIT).build(),
-                THE_VIDEOS_END)
-            .wrongUntilPullRequest(5, "the next stream session keeps hevc off hardware encoders"),
+                Learned.builder()
+                    .excludedEncodeFormat(PQ_10_BIT)
+                    .heldToSoftwareCodecFamily("hevc")
+                    .build(),
+                THE_VIDEOS_END),
         row(NONE_DURING_AN_HDR_ENCODE)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_FIRST, BEFORE_THE_SWITCH)
             .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_CURRENT, BEFORE_THE_SWITCH)
@@ -384,6 +397,7 @@ class FailuresAroundATrackSwitchTest {
                 Learned.builder()
                     .softwareOnlyCodecFamily(Optional.of("hevc"))
                     .streamEndingEarly(1)
+                    .heldToSoftwareCodecFamily("hevc")
                     .build(),
                 THE_VIDEOS_END)
             .wrongUntilPullRequest(6, "the command allows a copy or an encode"));
@@ -1102,7 +1116,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END)
             .wrongUntilPullRequest(6, "the command allows a copy or an encode"),
         row(TEXT_AFTER_AN_ENCODE)
@@ -1250,7 +1267,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
@@ -1261,7 +1281,12 @@ class FailuresAroundATrackSwitchTest {
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(1)
             .lastCommand(
-                ENCODE_ONLY, Learned.builder().excludedCodecFamily("h264").build(), THE_VIDEOS_END)
+                ENCODE_ONLY,
+                Learned.builder()
+                    .excludedCodecFamily("h264")
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
+                THE_VIDEOS_END)
             .wrongUntilPullRequest(11, "the earlier track returns"),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
@@ -1273,7 +1298,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(0)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END)
             .wrongUntilPullRequest(11, "the earlier track returns"),
         row(TEXT_AFTER_AN_ENCODE)
@@ -1326,7 +1354,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
@@ -1386,7 +1417,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("hevc")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("hevc"))
+                    .heldToSoftwareCodecFamily("hevc")
+                    .build(),
                 THE_VIDEOS_END)
             .wrongUntilPullRequest(6, "the command allows a copy or an encode"),
         row(TEXT_AFTER_AN_HDR_ENCODE)
@@ -1399,9 +1433,11 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().excludedEncodeFormat(PQ_10_BIT).build(),
-                THE_VIDEOS_END)
-            .wrongUntilPullRequest(5, "the next stream session keeps hevc off hardware encoders"));
+                Learned.builder()
+                    .excludedEncodeFormat(PQ_10_BIT)
+                    .heldToSoftwareCodecFamily("hevc")
+                    .build(),
+                THE_VIDEOS_END));
   }
 
   private static Stream<Row> imageSubtitleSwitches() {
@@ -1626,7 +1662,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
@@ -1695,7 +1734,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_COPY)
             .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
@@ -1839,7 +1881,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END)
             .wrongUntilPullRequest(6, "the command allows a copy or an encode"),
         row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
@@ -2679,7 +2724,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 NO_END)
             .wrongUntilPullRequest(6, "the command allows a copy or an encode"),
         row(AUDIO_AFTER_AN_ENCODE)
@@ -2818,7 +2866,12 @@ class FailuresAroundATrackSwitchTest {
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(1)
             .lastCommand(
-                ENCODE_ONLY, Learned.builder().excludedCodecFamily("h264").build(), THE_VIDEOS_END)
+                ENCODE_ONLY,
+                Learned.builder()
+                    .excludedCodecFamily("h264")
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
+                THE_VIDEOS_END)
             .wrongUntilPullRequest(11, "the earlier track returns"),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
@@ -2878,7 +2931,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
@@ -2915,7 +2971,10 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
-                Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
                 THE_VIDEOS_END),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
@@ -3316,6 +3375,7 @@ class FailuresAroundATrackSwitchTest {
                     .excludedCodecFamilies(last.excludedEncodeCodecFamilies())
                     .excludedEncodeFormats(last.excludedEncodeFormats())
                     .softwareOnlyCodecFamily(last.softwareEncodeCodecFamily())
+                    .heldToSoftwareCodecFamilies(last.excludedHardwareEncodeCodecFamilies())
                     .streamsEndingEarly(last.streamsEndingEarly())
                     .build(),
                 last.fixedMediaEnd()))
@@ -3682,6 +3742,7 @@ class FailuresAroundATrackSwitchTest {
       @Singular Set<String> excludedCodecFamilies,
       @Singular Set<EncodeFormat> excludedEncodeFormats,
       @NonNull Optional<String> softwareOnlyCodecFamily,
+      @Singular Set<String> heldToSoftwareCodecFamilies,
       @Singular("streamEndingEarly") Set<Integer> streamsEndingEarly) {
 
     // Lombok builder default — its generated setter assigns it

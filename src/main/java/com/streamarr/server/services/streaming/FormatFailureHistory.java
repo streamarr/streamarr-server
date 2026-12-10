@@ -17,6 +17,7 @@ import lombok.NonNull;
 final class FormatFailureHistory {
   private final List<FailedEntry> failedFormatAttempts = new ArrayList<>();
   private final Set<Integer> streamsEndingEarly = new HashSet<>();
+  private final Set<String> failedHardwareEncoderCodecFamilies = new HashSet<>();
   // The first format attempt counts against the budget.
   private int formatAttemptsSpent = 1;
 
@@ -34,6 +35,11 @@ final class FormatFailureHistory {
     streamsEndingEarly.addAll(streams);
   }
 
+  /** The hardware encoder of {@code codecFamily} failed or refused an encode (ADR 0100). */
+  void addFailedHardwareEncoder(@NonNull String codecFamily) {
+    failedHardwareEncoderCodecFamilies.add(codecFamily);
+  }
+
   /**
    * A format attempt that counts against the budget. A track switch's format attempt does not (ADR
    * 0043), nor does a software continuation after a hardware encoder failure (ADR 0044).
@@ -48,6 +54,11 @@ final class FormatFailureHistory {
 
   Set<Integer> streamsEndingEarly() {
     return Set.copyOf(streamsEndingEarly);
+  }
+
+  /** The codec families that no later format attempt encodes on a hardware encoder (ADR 0100). */
+  Set<String> excludedHardwareEncodeCodecFamilies() {
+    return Set.copyOf(failedHardwareEncoderCodecFamilies);
   }
 
   /** The codec family of each failed 8-bit SDR encode, which no later format attempt encodes. */

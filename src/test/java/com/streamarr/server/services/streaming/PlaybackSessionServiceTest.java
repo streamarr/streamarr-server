@@ -30,6 +30,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.FieldOrder;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.MediaProbe;
@@ -51,6 +52,7 @@ import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
@@ -1808,6 +1810,38 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands.getLast().excludedEncodeCodecFamilies())
         .containsExactly("h264");
     assertThat(streams.createdCommands.getLast().softwareEncodeCodecFamily()).isEmpty();
+  }
+
+  // ADR 0100: a failed HDR encode keeps only its format out of later format attempts, so the codec
+  // family could otherwise return to the failed hardware encoder in 8-bit SDR.
+  @Test
+  @DisplayName(
+      "Should keep the codec family off hardware encoders when the software continuation of an HDR"
+          + " encode fails")
+  void shouldKeepTheCodecFamilyOffHardwareEncodersWhenTheSoftwareContinuationOfAnHdrEncodeFails() {
+    streams.copiesTheSource = false;
+    streams.encodedCodecFamily = "hevc";
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(2).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    playback.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+    var continued = playback.access(request(initial, command)).orElseThrow();
+
+    playback.reportFormatFailure(report(continued, command).build()).orElseThrow();
+
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            third -> {
+              assertThat(third.excludedEncodeFormats())
+                  .containsExactly(EncodeFormat.hdr(VideoRange.PQ));
+              assertThat(third.excludedEncodeCodecFamilies()).isEmpty();
+              assertThat(third.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
+              assertThat(third.softwareEncodeCodecFamily()).isEmpty();
+            });
   }
 
   @Test
@@ -4668,6 +4702,8 @@ class PlaybackSessionServiceTest {
     // Whether a capability entry accepts a copy of the source, as the transcode decision finds.
     private boolean copiesTheSource = true;
     private boolean copiesTheAudioBesideAnEncode;
+    private String encodedCodecFamily = "h264";
+    private EncodeFormat encodeFormat = EncodeFormat.SDR_8_BIT;
     // Whether the declaration covers the source for direct play, as the transcode decision finds.
     private boolean coversTheSourceForDirectPlay;
     private List<DecisionReason> copyReasons = List.of();
@@ -4752,7 +4788,8 @@ class PlaybackSessionServiceTest {
     }
 
     private TranscodeDecision.TranscodeDecisionBuilder encodedVideo() {
-      var encode = fullTranscodeDecision("h264").toBuilder();
+      var encode =
+          fullTranscodeDecision(encodedCodecFamily).toBuilder().videoEncodeFormat(encodeFormat);
       if (!copiesTheAudioBesideAnEncode) {
         return encode;
       }

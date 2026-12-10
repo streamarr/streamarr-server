@@ -93,6 +93,7 @@ class FormatAttemptPlannerTest {
     history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Encode("h264", SDR)), ORIGINAL);
     history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Encode("hevc", PQ)), ORIGINAL);
     history.addStreamsEndingEarly(Set.of(2));
+    history.addFailedHardwareEncoder("av1");
     var state =
         stateBuilder()
             .playing(HIGH_720P)
@@ -114,6 +115,7 @@ class FormatAttemptPlannerTest {
                 .softwareEncodeCodecFamily(entryPoint.softwareEncodeCodecFamily())
                 .excludedEncodeCodecFamilies(Set.of("h264"))
                 .excludedEncodeFormats(Set.of(PQ))
+                .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
                 .streamsEndingEarly(Set.of(2))
                 .build());
   }
@@ -203,6 +205,24 @@ class FormatAttemptPlannerTest {
     public String toString() {
       return name;
     }
+  }
+
+  // ADR 0100: no later format attempt of the playback session, a track switch's included, encodes
+  // a codec family on a hardware encoder after that family's hardware encoder failed.
+  @Test
+  @DisplayName(
+      "Should hold the codec family to software encoders when a track switch starts beside the"
+          + " current stream session after the family's hardware encoder failed")
+  void shouldHoldTheCodecFamilyToSoftwareEncodersWhenATrackSwitchStartsAfterAHardwareFailure() {
+    var history = new FormatFailureHistory();
+    history.addFailedHardwareEncoder("hevc");
+    var state = stateBuilder().formatFailureHistory(history).build();
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, AN_AUDIO_TRACK);
+
+    var command = FormatAttemptPlanner.commandForATrackSwitchBeside(planned, state, AN_AUDIO_TRACK);
+
+    assertThat(command.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
   }
 
   @Test

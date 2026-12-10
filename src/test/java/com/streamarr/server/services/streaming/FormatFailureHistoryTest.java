@@ -24,7 +24,23 @@ class FormatFailureHistoryTest {
     assertThat(history.formatAttemptsSpent()).isEqualTo(1);
     assertThat(history.excludedEncodeCodecFamilies()).isEmpty();
     assertThat(history.excludedEncodeFormats()).isEmpty();
+    assertThat(history.excludedHardwareEncodeCodecFamilies()).isEmpty();
     assertThat(history.streamsEndingEarly()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold every codec family to software encoders when the hardware encoders of several"
+          + " codec families fail")
+  void shouldHoldEveryCodecFamilyToSoftwareEncodersWhenSeveralHardwareEncodersFail() {
+    history.addFailedHardwareEncoder("hevc");
+    history.addFailedHardwareEncoder("av1");
+    history.addFailedHardwareEncoder("hevc");
+
+    assertThat(history.excludedHardwareEncodeCodecFamilies())
+        .containsExactlyInAnyOrder("hevc", "av1");
+    assertThat(history.excludedEncodeCodecFamilies()).isEmpty();
+    assertThat(history.excludedEncodeFormats()).isEmpty();
   }
 
   @Test
