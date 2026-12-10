@@ -61,6 +61,32 @@ final class FormatFailureHistory {
     return Set.copyOf(failedHardwareEncoderCodecFamilies);
   }
 
+  /**
+   * What a stream session after the first may do to the video: each failed format attempt rules out
+   * the outputs that the recovery policy moves past, whether it failed now or long ago.
+   */
+  VideoFormatConstraint videoFormatConstraint() {
+    var constraint = VideoFormatConstraint.COPY_OR_ENCODE;
+    for (var entry : failedFormatAttempts) {
+      constraint =
+          constraint.narrowerOf(
+              constraintAfter(FormatRecoveryPolicy.nextAfter(entry.playing(), entry.failed())));
+    }
+
+    return constraint;
+  }
+
+  // A failure that ends playback leaves no format attempt to narrow.
+  private static VideoFormatConstraint constraintAfter(NextFormatAttempt next) {
+    return switch (next) {
+      case NextFormatAttempt.Encode _ -> VideoFormatConstraint.ENCODE_ONLY;
+      case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode _ ->
+          VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE;
+      case NextFormatAttempt.CopyOrEncode _, NextFormatAttempt.Fail _ ->
+          VideoFormatConstraint.COPY_OR_ENCODE;
+    };
+  }
+
   /** The codec family of each failed 8-bit SDR encode, which no later format attempt encodes. */
   Set<String> excludedEncodeCodecFamilies() {
     return failedEncodes()

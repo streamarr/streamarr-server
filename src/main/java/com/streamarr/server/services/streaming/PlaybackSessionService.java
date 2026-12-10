@@ -187,7 +187,6 @@ public class PlaybackSessionService implements AutoCloseable {
               .requestedChoice(requestedQuality(command))
               .choice(first.playsWhenCopying())
               .encodeChoice(first.playsWhenEncoding())
-              .videoFormatConstraint(first.videoFormatConstraint())
               .softwareEncodeCodecFamily(first.softwareEncodeCodecFamily())
               .current(new PlaybackFormatAttempt.Pending(childId))
               .viewerChoices(
@@ -803,7 +802,6 @@ public class PlaybackSessionService implements AutoCloseable {
     var track = replacement.track();
     keepChosenTrack(playback, track);
     playback.pendingAttemptCause = causeOf(playback, track);
-    playback.videoFormatConstraint = constraintAfter(replacement);
     playback.startedFormatAttempts++;
     playback.lastAccessedAt = clock.instant();
     streamOwners.remove(replacement.replacedId(), playback);
@@ -813,21 +811,6 @@ public class PlaybackSessionService implements AutoCloseable {
     return Optional.of(
         new EndedReplacement(
             replacement, continueAfterAHardwareFailureAsItStarted(playback, session)));
-  }
-
-  // A copy that failed while its replacement started plays in no later format attempt. A
-  // replacement never starts beside an encode, and never direct-plays.
-  private static VideoFormatConstraint constraintAfter(PendingReplacement completed) {
-    if (completed.heldBackFailure().isEmpty()) {
-      return completed.planned().videoFormatConstraint();
-    }
-
-    return switch (completed.replacedOutput()) {
-      case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
-          VideoFormatConstraint.ENCODE_ONLY;
-      case FailedFormatAttempt.DirectPlay _, FailedFormatAttempt.Encode _ ->
-          completed.planned().videoFormatConstraint();
-    };
   }
 
   private EndedReplacement withTheRecoveryItHeldBack(
@@ -990,11 +973,26 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveOrHoldBack(
       PlaybackSession playback, StreamSessionFailure failure) {
+    learnTheFailedFormatAttempt(playback, failure);
     if (deferToReplacement(playback, failure)) {
       return Optional.empty();
     }
 
     return reserveAfter(playback, failure);
+  }
+
+  // A failure enters the history as it arrives, also while a track switch replaces its stream
+  // session. A switch's stream session that returns to the earlier track changed no format (ADR
+  // 0106).
+  private void learnTheFailedFormatAttempt(PlaybackSession playback, StreamSessionFailure failure) {
+    if (isIgnored(playback, failure) || trackSwitchReturnedBy(playback, failure).isPresent()) {
+      return;
+    }
+
+    failedFormatAttemptOf(playback, failure)
+        .ifPresent(
+            failed ->
+                playback.formatFailureHistory.addFailedFormatAttempt(failed, playback.choice));
   }
 
   private void forgetStream(PlaybackSession playback, UUID streamId) {
@@ -1383,11 +1381,23 @@ public class PlaybackSessionService implements AutoCloseable {
           Optional.of(
               new FailedFormatAttempt(
                   new PlaybackSessionFailure.OutputMismatch(), new FailedFormatAttempt.Copy()));
-      case StreamSessionFailure.TranscodeFailedTerminally _,
-          StreamSessionFailure.CopiedStreamsWithoutSamples _,
+      // A terminal failure outlives playback only when a track switch held it back, and a track
+      // switch starts only beside a ready stream session.
+      case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
+          outputOfTheReadyAttempt(playback).map(output -> new FailedFormatAttempt(reason, output));
+      case StreamSessionFailure.CopiedStreamsWithoutSamples _,
           StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
           Optional.empty();
     };
+  }
+
+  private static Optional<FailedFormatAttempt.Output> outputOfTheReadyAttempt(
+      PlaybackSession playback) {
+    if (playback.current instanceof PlaybackFormatAttempt.Ready(var session)) {
+      return Optional.of(outputOf(session));
+    }
+
+    return Optional.empty();
   }
 
   private boolean isIgnored(PlaybackSession playback, StreamSessionFailure failure) {
@@ -1413,7 +1423,6 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveAfterFailedFormatAttempt(
       PlaybackSession playback, UUID failedId, FailedFormatAttempt failed) {
-    playback.formatFailureHistory.addFailedFormatAttempt(failed, playback.choice);
     var spent = playback.formatFailureHistory.formatAttemptsSpent();
     return switch (recoveryPolicy.after(playback.choice, failed, spent)) {
       case NextFormatAttempt.Fail(var reason) ->
@@ -1424,7 +1433,8 @@ public class PlaybackSessionService implements AutoCloseable {
             reserveNextFormatAttempt(
                 playback,
                 failedId,
-                FormatAttemptPlanner.planAnEncodeAfterAFailure(UUID.randomUUID(), encode)));
+                FormatAttemptPlanner.planAnEncodeAfterAFailure(
+                    UUID.randomUUID(), stateOf(playback), encode)));
       }
       case NextFormatAttempt.CopyOrEncode copyOrEncode -> {
         playback.pendingAttemptCause = Optional.of(causeOf(failed));
@@ -1433,7 +1443,7 @@ public class PlaybackSessionService implements AutoCloseable {
                 playback,
                 failedId,
                 FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
-                    UUID.randomUUID(), copyOrEncode)));
+                    UUID.randomUUID(), stateOf(playback), copyOrEncode)));
       }
       case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode stripped -> {
         playback.pendingAttemptCause = Optional.of(DecisionReason.DOLBY_VISION_COPY_FAILED);
@@ -1442,7 +1452,7 @@ public class PlaybackSessionService implements AutoCloseable {
                 playback,
                 failedId,
                 FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
-                    UUID.randomUUID(), stripped)));
+                    UUID.randomUUID(), stateOf(playback), stripped)));
       }
     };
   }
@@ -1549,7 +1559,6 @@ public class PlaybackSessionService implements AutoCloseable {
     return PlaybackSessionState.builder()
         .playing(playback.choice)
         .encodeChoice(playback.encodeChoice)
-        .videoFormatConstraint(playback.videoFormatConstraint)
         .softwareEncodeCodecFamily(playback.softwareEncodeCodecFamily)
         .command(playback.command)
         .viewerChoices(playback.viewerChoices)
@@ -1563,7 +1572,6 @@ public class PlaybackSessionService implements AutoCloseable {
     var childId = next.streamSessionId();
     playback.choice = next.playsWhenCopying();
     playback.encodeChoice = next.playsWhenEncoding();
-    playback.videoFormatConstraint = next.videoFormatConstraint();
     playback.softwareEncodeCodecFamily = next.softwareEncodeCodecFamily();
     playback.lastAccessedAt = clock.instant();
     playback.current = new PlaybackFormatAttempt.Pending(childId);

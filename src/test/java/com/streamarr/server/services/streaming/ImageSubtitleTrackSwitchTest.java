@@ -7,8 +7,10 @@ import static com.streamarr.server.services.streaming.ImageSubtitleSessions.EVER
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.declaringALayerThatDraws;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayDeclarationBuilder;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayableFileWith;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.dolbyVisionFileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.fileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.libx264;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.nvenc;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.subtitleTrack;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
@@ -19,6 +21,7 @@ import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
@@ -38,6 +41,7 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
 import java.util.List;
@@ -172,6 +176,82 @@ class ImageSubtitleTrackSwitchTest {
     assertThat(replacement.getTranscodeDecision().plannedVideoOutput())
         .isInstanceOf(PlannedVideoOutput.Encode.class);
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
+    assertThat(off.formatAttemptCount()).isEqualTo(1);
+  }
+
+  // ADR 0052 puts the copy with Dolby Vision stripped before the encode.
+  @Test
+  @DisplayName(
+      "Should copy with Dolby Vision stripped when the viewer turns subtitles off after the client"
+          + " rejected the Dolby Vision copy during a switch to a burned-in subtitle")
+  void
+      shouldCopyWithDolbyVisionStrippedWhenTheDolbyVisionCopyFailedDuringASwitchToABurnedInSubtitle() {
+    rig.transcodeExecutor()
+        .setVideoCopySupportByWorker(
+            List.of(
+                WorkerVideoCopySupport.builder()
+                    .plannedOutput(true)
+                    .bitstreamRewrites(Set.of(BitstreamRewrite.values()))
+                    .build()));
+    var dolbyVisionCopy = start(dolbyVisionFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    whileTheNextStreamSessionStarts = () -> reportADecodeErrorOf(dolbyVisionCopy);
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(dolbyVisionCopy, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(dolbyVisionCopy).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOfSatisfying(
+            PlannedVideoOutput.StreamCopy.class,
+            copy -> assertThat(copy.dolbyVisionOutput()).isPresent());
+    assertThat(readySession(burnedIn).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_2);
+    assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOfSatisfying(
+            PlannedVideoOutput.StreamCopy.class,
+            copy ->
+                assertThat(copy.bitstreamRewrites()).contains(BitstreamRewrite.STRIP_DOLBY_VISION));
+    assertThat(off.formatAttemptCount()).isEqualTo(1);
+  }
+
+  // The copy's hardware encoder failure names no output that failed, so the copy stays possible.
+  @Test
+  @DisplayName(
+      "Should copy the video again when the viewer turns subtitles off after a failure that the"
+          + " playback session ignores named the replaced copy")
+  void shouldCopyAgainWithSubtitlesOffWhenAnIgnoredFailureNamedTheReplacedCopy() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    whileTheNextStreamSessionStarts = () -> failTheHardwareEncoderOf(copy);
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+    assertThat(off.formatAttemptCount()).isEqualTo(1);
+  }
+
+  // ADR 0044: a failed hardware encoder narrows only where its codec family encodes, never the
+  // copy.
+  @Test
+  @DisplayName(
+      "Should copy the video again when the viewer turns subtitles off after the burn-in encode"
+          + " continued on a software encoder")
+  void shouldCopyAgainWithSubtitlesOffAfterTheBurnInEncodeContinuedOnASoftwareEncoder() {
+    rig.transcodeExecutor()
+        .setTargetEncoders(ExecutionTargetId.LOCAL, List.of(nvenc(EVERY_BURN_IN_FORMAT)));
+    rig.transcodeExecutor()
+        .setTargetSoftwareEncoders(ExecutionTargetId.LOCAL, List.of(libx264(EVERY_BURN_IN_FORMAT)));
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+    failTheHardwareEncoderOf(burnedIn);
+    var continued = current(burnedIn);
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(continued)));
+
+    assertThat(continued.decisions().getLast().reasons())
+        .contains(DecisionReason.HARDWARE_ENCODER_FAILED);
+    assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
     assertThat(off.formatAttemptCount()).isEqualTo(1);
   }
 
@@ -503,6 +583,21 @@ class ImageSubtitleTrackSwitchTest {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
             snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+  }
+
+  private void failTheHardwareEncoderOf(PlaybackSessionSnapshot snapshot) {
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(
+            snapshot.currentFormatAttempt().streamSessionId(), "default"));
+  }
+
+  private void reportADecodeErrorOf(PlaybackSessionSnapshot snapshot) {
+    playback.reportFormatFailure(
+        new ReportPlaybackFormatFailureCommand(
+            snapshot.playbackSessionId(),
+            snapshot.currentFormatAttempt().streamSessionId(),
+            viewer,
+            PlaybackFormatFailure.DECODE_ERROR));
   }
 
   private PlaybackSessionSnapshot start(SessionRequest.SessionRequestBuilder file) {

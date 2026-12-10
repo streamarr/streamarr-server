@@ -14,12 +14,12 @@ public enum VideoFormatConstraint {
   COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE,
   ENCODE_ONLY;
 
-  /** The operations that a stream session that replaces one with this constraint may use. */
-  VideoFormatConstraint withoutDirectPlay() {
-    if (this == DIRECT_PLAY_OR_COPY_OR_ENCODE) {
-      return COPY_OR_ENCODE;
+  /** The narrower of the two: each constraint permits a subset of what the one before it does. */
+  VideoFormatConstraint narrowerOf(VideoFormatConstraint other) {
+    if (compareTo(other) >= 0) {
+      return this;
     }
 
-    return this;
+    return other;
   }
 }

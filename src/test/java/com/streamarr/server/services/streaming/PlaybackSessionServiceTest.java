@@ -1447,7 +1447,8 @@ class PlaybackSessionServiceTest {
         .last()
         .satisfies(
             next -> {
-              assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+              assertThat(next.videoFormatConstraint())
+                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
               assertThat(next.softwareEncodeCodecFamily()).contains("h264");
               assertThat(next.streamsEndingEarly()).containsExactly(2);
             });

@@ -32,10 +32,6 @@ class PlaybackSession {
   @Builder.Default KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
   Instant lastAccessedAt;
 
-  // The video operations of the current format attempt, which its replacement keeps.
-  @Builder.Default
-  VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
-
   @Builder.Default Optional<String> softwareEncodeCodecFamily = Optional.empty();
   // The stream session that a track switch starts while the one it replaces stays current.
   @Builder.Default Optional<PendingReplacement> replacement = Optional.empty();

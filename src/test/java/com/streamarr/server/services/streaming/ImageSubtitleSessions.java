@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
@@ -10,18 +11,30 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVision;
+import com.streamarr.server.domain.streaming.DolbyVisionConfiguration;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
+import com.streamarr.server.domain.streaming.VideoCodecProfile;
+import com.streamarr.server.domain.streaming.VideoCodecTier;
+import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -59,6 +72,62 @@ final class ImageSubtitleSessions {
         .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL))
         .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
         .declaration(directPlayDeclarationBuilder().build());
+  }
+
+  // HEVC Main 10 with a Dolby Vision profile 8.1 record on a PQ base, for a client whose HEVC entry
+  // declares profile 8.1 and whose H.264 entry takes an encode.
+  static SessionRequest.SessionRequestBuilder dolbyVisionFileWith(
+      StreamInfo.StreamInfoBuilder... subtitleTracks) {
+    var dolbyVision =
+        DolbyVisionConfiguration.builder()
+            .profile(OptionalInt.of(8))
+            .level(OptionalInt.of(6))
+            .baseLayerCompatibilityId(OptionalInt.of(1))
+            .baseLayer(true)
+            .rpu(true)
+            .build();
+    var facts =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .streamIndex(0)
+            .codecFamily(Optional.of(ProbedCodecFamily.fromProbedName("hevc")))
+            .dynamicRange(
+                new VideoDynamicRange(
+                    CompatibleBase.PQ,
+                    Presence.ABSENT,
+                    new DolbyVision.Present(Optional.of(dolbyVision), Presence.PRESENT)))
+            .bitDepth(OptionalInt.of(10))
+            .codecString(Optional.of("hvc1.2.4.L150.90"))
+            .videoProperties(
+                Optional.of(
+                    VideoStreamProperties.builder()
+                        .codecProfile(Optional.of(VideoCodecProfile.HEVC_MAIN_10))
+                        .codecLevel(OptionalInt.of(40))
+                        .codecTier(Optional.of(VideoCodecTier.MAIN))
+                        .firstFramesRead(true)
+                        .build()))
+            .build();
+    var profile81 =
+        DolbyVisionProfileCapability.builder()
+            .profile(DolbyVisionProfile.PROFILE_8_1)
+            .maxLevel(13)
+            .build();
+    var client =
+        defaultDeclarationBuilder()
+            .video(
+                List.of(
+                    hevcEntryBuilder()
+                        .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                        .dolbyVisionProfiles(List.of(profile81))
+                        .build(),
+                    h264EntryBuilder().build()))
+            .build();
+    return fileWith(subtitleTracks)
+        .probe(
+            defaultProbeBuilder()
+                .containerFormat(Optional.of("matroska,webm"))
+                .videoCodec("hevc")
+                .videoPlaybackFacts(Optional.of(facts)))
+        .declaration(client);
   }
 
   // H.264 and AAC entries that direct-play Matroska, from a player that selects its audio track.
