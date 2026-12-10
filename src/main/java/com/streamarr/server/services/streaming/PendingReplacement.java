@@ -10,7 +10,7 @@ import lombok.With;
 /**
  * The {@code planned} stream session that the viewer's choice of {@code track} starts to replace
  * {@code replacedId}, which plays {@code replacedOutput}. {@code failure} keeps it from completing,
- * and {@code heldBackFailure} is a failure of the replaced one that waits for it.
+ * and {@code heldBackFailure} is the first failure of the replaced one, which waits for it.
  */
 @Builder
 record PendingReplacement(
@@ -29,7 +29,12 @@ record PendingReplacement(
     return withFailure(Optional.of(reason));
   }
 
+  // A later failure of the replaced stream session changes nothing, as it does without a switch.
   PendingReplacement holdingBack(StreamSessionFailure heldBack) {
+    if (heldBackFailure.isPresent()) {
+      return this;
+    }
+
     return withHeldBackFailure(Optional.of(heldBack));
   }
 }

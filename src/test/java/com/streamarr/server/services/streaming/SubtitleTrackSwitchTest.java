@@ -54,6 +54,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -703,6 +704,80 @@ class SubtitleTrackSwitchTest {
     return Stream.of(
         Arguments.of(Named.of("an extracted text track", OptionalInt.of(0))),
         Arguments.of(Named.of("subtitles off", OptionalInt.empty())));
+  }
+
+  @ParameterizedTest
+  @EnumSource(FailuresArrive.class)
+  @DisplayName(
+      "Should end playback when the first of two failures of the stream session ends playback")
+  void shouldEndPlaybackWhenTheFirstOfTwoFailuresOfTheStreamSessionEndsPlayback(
+      FailuresArrive arrival) {
+    var started = startCopyingOnOriginal();
+
+    arrive(
+        arrival,
+        started,
+        () -> {
+          playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+          failTheCopyOf(started);
+        });
+
+    assertThat(current(started).currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            failed ->
+                assertThat(failed.reason())
+                    .isEqualTo(new PlaybackSessionFailure.InvalidSpecification()));
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(FailuresArrive.class)
+  @DisplayName(
+      "Should encode when the first of two failures of the stream session is a failed copy")
+  void shouldEncodeWhenTheFirstOfTwoFailuresOfTheStreamSessionIsAFailedCopy(
+      FailuresArrive arrival) {
+    var started = startCopyingOnOriginal();
+
+    arrive(
+        arrival,
+        started,
+        () -> {
+          failTheCopyOf(started);
+          playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+        });
+
+    var recovered = current(started);
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
+    assertThat(creations.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
+  }
+
+  enum FailuresArrive {
+    WITHOUT_A_TRACK_SWITCH,
+    WHILE_A_TRACK_SWITCHS_STREAM_SESSION_STARTS
+  }
+
+  private PlaybackSessionSnapshot startCopyingOnOriginal() {
+    command =
+        startPlaybackBuilder()
+            .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+            .build();
+    return acceptedPlayback(playback.start(command));
+  }
+
+  private void arrive(FailuresArrive arrival, PlaybackSessionSnapshot started, Runnable failures) {
+    if (arrival == FailuresArrive.WITHOUT_A_TRACK_SWITCH) {
+      failures.run();
+      return;
+    }
+
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts = failures;
+    switchTo(started, OptionalInt.of(0));
   }
 
   // The player reported its timeline in the replaced stream session, which lets an ordinary
