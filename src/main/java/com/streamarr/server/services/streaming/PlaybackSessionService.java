@@ -1794,13 +1794,41 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void startFormatAttempt(FormatAttemptReservation work) {
+    var playback = work.playback();
+    var continuedSwitch =
+        locked(
+            playback,
+            () ->
+                work.next()
+                    .flatMap(next -> startingTrackSwitchOf(playback, next.streamSessionId())));
+    if (continuedSwitch.isPresent()) {
+      startTheSoftwareContinuation(work, continuedSwitch.get().id());
+      return;
+    }
+
+    startFormatAttempt(
+        work, (refusedId, rejection) -> failAsRefused(playback, refusedId, rejection));
+  }
+
+  // A switch's software continuation that cannot start returns the earlier choices, as the
+  // switch's first stream session does (ADR 0106).
+  private void startTheSoftwareContinuation(FormatAttemptReservation work, TrackSwitchId id) {
+    var playback = work.playback();
     startFormatAttempt(
         work,
-        (refusedId, rejection) ->
-            failCurrent(
-                work.playback(),
-                refusedId,
-                new PlaybackSessionFailure.CreationRejected(rejection)));
+        (refusedId, rejection) -> {
+          if (!tryToStartTheReturnToTheEarlierChoice(playback, id)) {
+            failAsRefused(playback, refusedId, rejection);
+          }
+        },
+        failure ->
+            failure instanceof TranscodeException
+                && tryToStartTheReturnToTheEarlierChoice(playback, id));
+  }
+
+  private void failAsRefused(
+      PlaybackSession playback, UUID refusedId, CreateStreamSessionRejection rejection) {
+    failCurrent(playback, refusedId, new PlaybackSessionFailure.CreationRejected(rejection));
   }
 
   private void startFormatAttempt(

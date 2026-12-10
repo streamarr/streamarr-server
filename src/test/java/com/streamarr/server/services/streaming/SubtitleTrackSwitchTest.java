@@ -1589,6 +1589,63 @@ class SubtitleTrackSwitchTest {
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
+  @Test
+  @DisplayName(
+      "Should start the earlier subtitle choice again in software when the worker refuses the"
+          + " replacement's software continuation")
+  void shouldStartTheEarlierSubtitleChoiceAgainWhenTheWorkerRefusesTheSoftwareContinuation() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the earlier subtitle choice again when no worker runs the replacement's"
+          + " software continuation")
+  void shouldStartTheEarlierSubtitleChoiceAgainWhenNoWorkerRunsTheSoftwareContinuation() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
+    whileTheNextStreamSessionStarts = SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
+
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch as failed when no worker runs the replacement's software"
+          + " continuation before the switch answers")
+  void shouldRefuseTheSwitchAsFailedWhenNoWorkerRunsTheSoftwareContinuationBeforeTheAnswer() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(
+            () -> {
+              whileTheNextStreamSessionStarts =
+                  SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
+              playback.onRequestedVariantHardwareEncoderFailed(
+                  new RequestedVariantHardwareEncoderFailedEvent(
+                      creations.getLast().streamSessionId(), "default"));
+            });
+
+    var outcome = switchTo(encoding, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+  }
+
   // The chosen track played once the continuation stored a media segment, so its failure is an
   // ordinary failure of the format attempt (ADR 0106).
   @Test
