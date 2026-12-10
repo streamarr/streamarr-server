@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -35,6 +36,7 @@ public record TranscodeDecisionRequest(
     @NonNull List<WorkerVerifiedEncoder> verifiedVideoEncoders,
     @NonNull List<DecisionReason> directPlayRefusals,
     @NonNull Optional<String> softwareEncodeCodecFamily,
+    @NonNull Optional<Duration> fixedMediaEnd,
     boolean audioRenditionsDeliverable,
     @NonNull Optional<StreamInfo> selectedSubtitle) {
 
@@ -69,6 +71,7 @@ public record TranscodeDecisionRequest(
     private List<DecisionReason> directPlayRefusals = List.of();
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     private Optional<StreamInfo> selectedSubtitle = Optional.empty();
+    private Optional<Duration> fixedMediaEnd = Optional.empty();
 
     public TranscodeDecisionRequest build() {
       return new TranscodeDecisionRequest(
@@ -86,6 +89,7 @@ public record TranscodeDecisionRequest(
           verifiedVideoEncoders,
           directPlayRefusals,
           softwareEncodeCodecFamily,
+          fixedMediaEnd,
           audioRenditionsDeliverable,
           selectedSubtitle);
     }

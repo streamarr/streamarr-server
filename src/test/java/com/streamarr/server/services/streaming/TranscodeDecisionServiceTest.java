@@ -44,6 +44,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PictureSize;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -63,6 +64,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -695,6 +697,73 @@ class TranscodeDecisionServiceTest {
                     .keyframes(List.of(new KeyframePosition(0, Long.MIN_VALUE / 1000)))
                     .build()),
             "decode_time_out_of_range"));
+  }
+
+  @ParameterizedTest(name = "{1}")
+  @MethodSource("keyframesThatRuleOutAStreamCopy")
+  @DisplayName(
+      "Should encode the video and count the refused stream copy by its reason when the keyframes"
+          + " rule out a copy with scanned audio renditions")
+  void
+      shouldEncodeTheVideoAndCountTheRefusedStreamCopyByItsReasonWhenTheKeyframesRuleOutACopyWithScannedAudioRenditions(
+          KeyframeKnowledge keyframes, String reason) {
+    var source = scannedToTwentySeconds(keyframes, List.of(aacTrack(1, 2).build()));
+
+    var decision =
+        service
+            .decide(renditionsRequest(source, VideoFormatConstraint.COPY_OR_ENCODE))
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode().copiesVideo()).isFalse();
+    assertThat(meterRegistry.get(STREAM_COPY_REFUSALS).counters())
+        .singleElement()
+        .satisfies(
+            counter -> {
+              assertThat(counter.getId().getTag("reason")).isEqualTo(reason);
+              assertThat(counter.count()).isEqualTo(1.0);
+            });
+  }
+
+  @ParameterizedTest(name = "{index}")
+  @MethodSource("keyframeKnowledgeThatRulesOutAStreamCopy")
+  @DisplayName(
+      "Should encode the video and count no refusal when an encode-only format attempt checks a"
+          + " copy that the keyframes rule out with scanned audio renditions")
+  void
+      shouldEncodeTheVideoAndCountNoRefusalWhenAnEncodeOnlyFormatAttemptChecksACopyThatTheKeyframesRuleOutWithScannedAudioRenditions(
+          KeyframeKnowledge keyframes) {
+    var source = scannedToTwentySeconds(keyframes, List.of(aacTrack(1, 2).build()));
+
+    var decision =
+        service.decide(renditionsRequest(source, VideoFormatConstraint.ENCODE_ONLY)).orElseThrow();
+
+    assertThat(decision.transcodeMode().copiesVideo()).isFalse();
+    assertThat(meterRegistry.find(STREAM_COPY_REFUSALS).counters()).isEmpty();
+  }
+
+  static Stream<KeyframeKnowledge> keyframeKnowledgeThatRulesOutAStreamCopy() {
+    return keyframesThatRuleOutAStreamCopy()
+        .map(arguments -> (KeyframeKnowledge) arguments.get()[0]);
+  }
+
+  @Test
+  @DisplayName(
+      "Should rank the file's default track first among copies when the keyframes rule out a copy"
+          + " with scanned audio renditions")
+  void
+      shouldRankTheFilesDefaultTrackFirstAmongCopiesWhenTheKeyframesRuleOutACopyWithScannedAudioRenditions() {
+    var source =
+        scannedToTwentySeconds(
+            millisecondKeyframes(0, 7_000, 6_500, 12_000, 18_000),
+            List.of(aacTrack(1, 2).build(), aacTrack(2, 6).isDefault(true).build()));
+    var request =
+        renditionsRequest(source, VideoFormatConstraint.COPY_OR_ENCODE).toBuilder()
+            .capabilityDeclaration(declaringAudio(audio(AAC, 6)))
+            .build();
+
+    var ranked = service.withBestDefaultTrack(request);
+
+    assertThat(ranked.audioStreams().getFirst().index()).isEqualTo(2);
   }
 
   @Test
@@ -1344,6 +1413,41 @@ class TranscodeDecisionServiceTest {
             .source(KeyframePositionSource.PACKET_SCAN)
             .keyframes(keyframes)
             .build());
+  }
+
+  private MediaProbe scannedToTwentySeconds(
+      KeyframeKnowledge keyframes, List<StreamInfo> audioTracks) {
+    var end = Duration.ofSeconds(20);
+    var base = probeBuilder("h264", "aac").duration(end).keyframes(keyframes).build();
+    var video = ProbeFixture.videoStreamBuilder(base).endTime(Optional.of(end)).build();
+    var streams =
+        Stream.concat(
+                Stream.of(video),
+                audioTracks.stream()
+                    .map(track -> track.toBuilder().endTime(Optional.of(end)).build()))
+            .toList();
+    var scannedEnds = new HashMap<Integer, Duration>();
+    streams.forEach(stream -> scannedEnds.put(stream.index(), end));
+    return base.toBuilder().streams(streams).scannedEndTimes(scannedEnds).build();
+  }
+
+  private static StreamInfo.StreamInfoBuilder aacTrack(int index, int channels) {
+    return ProbeFixture.audioStreamBuilder("aac")
+        .index(index)
+        .language(Optional.of("eng"))
+        .channels(OptionalInt.of(channels))
+        .sampleRate(OptionalInt.of(48_000));
+  }
+
+  private static TranscodeDecisionRequest renditionsRequest(
+      MediaProbe source, VideoFormatConstraint constraint) {
+    return TranscodeDecisionRequest.builder()
+        .source(source)
+        .capabilityDeclaration(declaring(H264))
+        .encodableVideoCodecFamilies(EVERY_VIDEO_CODEC_FAMILY)
+        .audioRenditionsDeliverable(true)
+        .videoFormatConstraint(constraint)
+        .build();
   }
 
   private MediaProbe h264Probe(KeyframeKnowledge keyframes, String audioCodec) {

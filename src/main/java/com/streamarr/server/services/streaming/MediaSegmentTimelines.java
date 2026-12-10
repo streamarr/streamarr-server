@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.StreamCopySegments;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.Optional;
@@ -36,7 +37,7 @@ final class MediaSegmentTimelines {
    */
   static MediaSegmentTimeline of(StreamSession session, StreamingProperties properties) {
     var grid = gridEndingAt(session.getMediaEnd(), properties);
-    return of(session.getMediaProbe(), grid, session.getTranscodeDecision());
+    return of(session.getMediaProbe(), grid, session.getTranscodeDecision().transcodeMode());
   }
 
   // A copied audio rendition gets no media segment after its last sample, so a copied default
@@ -47,19 +48,66 @@ final class MediaSegmentTimelines {
       return Optional.empty();
     }
 
+    return endOfAudioSegment(probe, decision.transcodeMode(), properties);
+  }
+
+  private static Optional<Duration> endOfAudioSegment(
+      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
     return probe
         .probedSessionAudioEnd()
         .filter(Duration::isPositive)
         .map(
             audioEnd -> {
-              var timeline = of(probe, of(probe, properties), decision);
+              var timeline = of(probe, of(probe, properties), mode);
               return timeline.mediaSegmentEnd(timeline.mediaSegmentIndexAt(audioEnd.minusNanos(1)));
             });
   }
 
+  /**
+   * Where the last media segment starts that a session advertises whose video and default track's
+   * audio take the mode: the latest start that a job attempt of it can have.
+   */
+  static Duration lastMediaSegmentStart(
+      TranscodeDecisionRequest request, TranscodeMode mode, StreamingProperties properties) {
+    var probe = request.source();
+    var planned = plannedMode(probe, mode, properties);
+    var mediaEnd =
+        request
+            .fixedMediaEnd()
+            .or(() -> endOfCopiedSessionAudioSegment(probe, planned, properties))
+            .orElseGet(probe::mediaEnd);
+    var timeline = of(probe, gridEndingAt(mediaEnd, properties), planned);
+    // The end of the segment before the last one, or zero when there is no such segment.
+    return timeline.mediaSegmentEnd(timeline.mediaSegmentCount() - 2);
+  }
+
+  // The keyframe check refuses a video copy that has no stream copy timeline, and the session
+  // encodes the video instead, so the plan takes the encode's segments.
+  private static TranscodeMode plannedMode(
+      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
+    if (streamCopyOf(probe, properties).isPresent()) {
+      return mode;
+    }
+
+    return switch (mode) {
+      case REMUX -> TranscodeMode.VIDEO_TRANSCODE;
+      case AUDIO_TRANSCODE -> TranscodeMode.FULL_TRANSCODE;
+      case VIDEO_TRANSCODE, FULL_TRANSCODE -> mode;
+    };
+  }
+
+  // A mode that passes audio through copies the default track, the session's audio track.
+  private static Optional<Duration> endOfCopiedSessionAudioSegment(
+      MediaProbe probe, TranscodeMode mode, StreamingProperties properties) {
+    return switch (mode) {
+      case REMUX, VIDEO_TRANSCODE -> endOfAudioSegment(probe, mode, properties);
+      case AUDIO_TRANSCODE, FULL_TRANSCODE -> Optional.empty();
+    };
+  }
+
   private static MediaSegmentTimeline of(
-      MediaProbe probe, MediaSegmentTimeline.PlainGrid grid, TranscodeDecision decision) {
-    if (!decision.transcodeMode().copiesVideo()) {
+      MediaProbe probe, MediaSegmentTimeline.PlainGrid grid, TranscodeMode mode) {
+    if (!mode.copiesVideo()) {
       return encodeIn(probe, grid);
     }
 
