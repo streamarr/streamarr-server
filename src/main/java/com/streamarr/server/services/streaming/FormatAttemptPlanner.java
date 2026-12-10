@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.Optional;
 import java.util.UUID;
-import lombok.NonNull;
 
 /** Plans each stream session of a playback session, with one entry point for each reason. */
 final class FormatAttemptPlanner {
@@ -14,7 +13,7 @@ final class FormatAttemptPlanner {
    * direct-play: picking Original again starts a new playback session (ADR 0045, ADR 0052).
    */
   static PlannedStreamSession planTheFirstFormatAttempt(
-      @NonNull UUID streamSessionId, @NonNull VideoQuality requested) {
+      UUID streamSessionId, VideoQuality requested) {
     var playing = PlayingChoice.requested(requested);
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
@@ -28,7 +27,7 @@ final class FormatAttemptPlanner {
 
   /** The command that starts {@code planned} on what the playback session holds as it starts. */
   static CreateStreamSessionCommand commandFor(
-      @NonNull PlannedStreamSession planned, @NonNull PlaybackSessionState state) {
+      PlannedStreamSession planned, PlaybackSessionState state) {
     var command = state.command();
     var viewerChoices = state.viewerChoices();
     var history = state.formatFailureHistory();
@@ -55,9 +54,7 @@ final class FormatAttemptPlanner {
    * choice of {@code track}, at the viewer's position. A new audio track fixes only the found end.
    */
   static CreateStreamSessionCommand commandForATrackSwitchBeside(
-      @NonNull PlannedStreamSession planned,
-      @NonNull PlaybackSessionState state,
-      @NonNull ChosenTrack track) {
+      PlannedStreamSession planned, PlaybackSessionState state, ChosenTrack track) {
     var switched =
         switch (track) {
           case ChosenTrack.Audio(var trackPosition, var position) ->
@@ -73,7 +70,7 @@ final class FormatAttemptPlanner {
 
   /** The encode that the recovery policy chose after a failed format attempt. */
   static PlannedStreamSession planAnEncodeAfterAFailure(
-      @NonNull UUID streamSessionId, @NonNull NextFormatAttempt.Encode next) {
+      UUID streamSessionId, NextFormatAttempt.Encode next) {
     return afterAFailure(streamSessionId, VideoFormatConstraint.ENCODE_ONLY)
         .playsWhenCopying(next.choice())
         .playsWhenEncoding(next.choice())
@@ -82,7 +79,7 @@ final class FormatAttemptPlanner {
 
   /** The copy or encode that the recovery policy chose after a failed direct play. */
   static PlannedStreamSession planACopyOrEncodeAfterAFailure(
-      @NonNull UUID streamSessionId, @NonNull NextFormatAttempt.CopyOrEncode next) {
+      UUID streamSessionId, NextFormatAttempt.CopyOrEncode next) {
     return afterAFailure(streamSessionId, VideoFormatConstraint.COPY_OR_ENCODE)
         .playsWhenCopying(next.whenCopying())
         .playsWhenEncoding(next.whenEncoding())
@@ -91,8 +88,7 @@ final class FormatAttemptPlanner {
 
   /** The copy with Dolby Vision stripped, or the encode, after a failed Dolby Vision copy. */
   static PlannedStreamSession planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
-      @NonNull UUID streamSessionId,
-      @NonNull NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode next) {
+      UUID streamSessionId, NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode next) {
     return afterAFailure(
             streamSessionId, VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE)
         .playsWhenCopying(next.whenCopying())
@@ -116,7 +112,7 @@ final class FormatAttemptPlanner {
    * current format attempt may do and plays, without direct play, and spends a format attempt.
    */
   static PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
-      @NonNull UUID streamSessionId, @NonNull PlaybackSessionState state) {
+      UUID streamSessionId, PlaybackSessionState state) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .videoFormatConstraint(state.videoFormatConstraint().withoutDirectPlay())
@@ -132,9 +128,7 @@ final class FormatAttemptPlanner {
    * the encode may do and plays, and spends no format attempt (ADR 0043).
    */
   static PlannedStreamSession planATrackSwitchAfterTheEncode(
-      @NonNull UUID streamSessionId,
-      @NonNull PlaybackSessionState state,
-      @NonNull ChosenTrack track) {
+      UUID streamSessionId, PlaybackSessionState state, ChosenTrack track) {
     return inPlaceOfTheCurrentStreamSession(streamSessionId, state, track);
   }
 
@@ -143,9 +137,7 @@ final class FormatAttemptPlanner {
    * failed as it started (ADR 0106). It keeps what the failed one may do, and spends none.
    */
   static PlannedStreamSession planTheReturnToTheEarlierTrack(
-      @NonNull UUID streamSessionId,
-      @NonNull PlaybackSessionState state,
-      @NonNull ChosenTrack track) {
+      UUID streamSessionId, PlaybackSessionState state, ChosenTrack track) {
     return inPlaceOfTheCurrentStreamSession(streamSessionId, state, track);
   }
 
@@ -166,9 +158,7 @@ final class FormatAttemptPlanner {
    * completes. It never direct-plays, and it spends no format attempt (ADR 0043).
    */
   static PlannedStreamSession planATrackSwitchBeside(
-      @NonNull UUID streamSessionId,
-      @NonNull PlaybackSessionState state,
-      @NonNull ChosenTrack track) {
+      UUID streamSessionId, PlaybackSessionState state, ChosenTrack track) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .videoFormatConstraint(state.videoFormatConstraint().withoutDirectPlay())
@@ -204,9 +194,7 @@ final class FormatAttemptPlanner {
    * hardware encoder failed. It spends no format attempt (ADR 0044).
    */
   static PlannedStreamSession planASoftwareContinuation(
-      @NonNull UUID streamSessionId,
-      @NonNull PlaybackSessionState state,
-      @NonNull FailedFormatAttempt.Encode failed) {
+      UUID streamSessionId, PlaybackSessionState state, FailedFormatAttempt.Encode failed) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
