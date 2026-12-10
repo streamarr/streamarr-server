@@ -72,6 +72,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.BeforeEach;
@@ -201,6 +202,14 @@ class TextSubtitleRenditionsTest {
                 entry("AUTOSELECT", "NO"),
                 entry("CHARACTERISTICS", SDH_CHARACTERISTICS))),
         attributeCase(
+            "a track whose title alone says SDH",
+            subtitle("eng").title(Optional.of("English SDH")),
+            attributes(
+                entry("NAME", "\"English · SRT\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("AUTOSELECT", "NO"),
+                entry("CHARACTERISTICS", SDH_CHARACTERISTICS))),
+        attributeCase(
             "a track without a language",
             subtitle("eng").language(Optional.empty()).title(Optional.of("Signs and Songs")),
             attributes(entry("NAME", "\"Signs and Songs · SRT\""), entry("AUTOSELECT", "NO"))),
@@ -211,6 +220,57 @@ class TextSubtitleRenditionsTest {
                 entry("NAME", "\"Filipino · SRT\""),
                 entry("LANGUAGE", "\"fil\""),
                 entry("AUTOSELECT", "NO"))));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("streamsAndTheirNames")
+  @DisplayName(
+      "Should name each subtitle rendition from its track's written name, language, flags and"
+          + " format when a session lists the file's text tracks")
+  void
+      shouldNameEachSubtitleRenditionFromItsTracksWrittenNameLanguageFlagsAndFormatWhenASessionListsTheFilesTextTracks(
+          NamesCase file) {
+    var probed = probedFileWith(file.streams().toArray(StreamInfo.StreamInfoBuilder[]::new));
+    storeExtraction(
+        probed,
+        IntStream.range(0, file.streams().size())
+            .mapToObj(TextSubtitleRenditionsTest::extracted)
+            .toArray(ExtractedTrack.ExtractedTrackBuilder[]::new));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(probed), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactlyElementsOf(file.names());
+  }
+
+  static Stream<Arguments> streamsAndTheirNames() {
+    return Stream.of(
+        namesCase(
+            "a unique title",
+            List.of(subtitle("eng").title(Optional.of("Signs and Songs")), subtitle("eng")),
+            List.of("Signs and Songs · SRT", "English · SRT")),
+        namesCase(
+            "a title that another track shares",
+            List.of(
+                subtitle("eng").title(Optional.of("Full")),
+                subtitle("fre").title(Optional.of("Full"))),
+            List.of("English · SRT", "French · SRT")),
+        namesCase(
+            "a handler name without a title",
+            List.of(subtitle("eng").handlerName(Optional.of("Signs and Songs"))),
+            List.of("Signs and Songs · SRT")),
+        namesCase(
+            "a generic handler name without a title",
+            List.of(subtitle("eng").handlerName(Optional.of("SubtitleHandler"))),
+            List.of("English · SRT")),
+        namesCase(
+            "an SDH track whose name without the token repeats a track's that is not SDH",
+            List.of(subtitle("eng"), subtitle("eng").hearingImpaired(Optional.of(true))),
+            List.of("English · SRT", "English SDH · SRT")),
+        namesCase(
+            "two tracks that share a language, flags and format",
+            List.of(subtitle("eng"), subtitle("eng")),
+            List.of("English · SRT", "English · SRT 2")));
   }
 
   @Test
@@ -705,6 +765,11 @@ class TextSubtitleRenditionsTest {
         Named.of(name, AttributeCase.builder().stream(stream).attributes(attributes).build()));
   }
 
+  private static Arguments namesCase(
+      String file, List<StreamInfo.StreamInfoBuilder> streams, List<String> names) {
+    return Arguments.of(Named.of(file, NamesCase.builder().streams(streams).names(names).build()));
+  }
+
   // The attributes that the rendition of track 0 always carries, then these.
   @SafeVarargs
   private static Map<String, String> attributes(Map.Entry<String, String>... these) {
@@ -993,6 +1058,10 @@ class TextSubtitleRenditionsTest {
   @Builder
   private record AttributeCase(
       StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {}
+
+  /** The text subtitle streams of a file, each extracted, and their renditions' names in order. */
+  @Builder
+  private record NamesCase(List<StreamInfo.StreamInfoBuilder> streams, List<String> names) {}
 
   /**
    * Track {@code trackNumber} of an extraction, which read a subtitle stream as text or PGS, the
