@@ -52,7 +52,7 @@ final class FormatAttemptPlanner {
         .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
         .streamsEndingEarly(history.streamsEndingEarly())
         .startPosition(viewerChoices.startPosition())
-        .fixedMediaEnd(state.knownMediaEnds().chosenEnd())
+        .fixedMediaEnd(state.knownMediaEnds().fixedMediaEnd())
         .audioTrackPosition(viewerChoices.audioTrackPosition())
         .subtitleTrackChoice(viewerChoices.subtitleTrackChoice())
         .build();

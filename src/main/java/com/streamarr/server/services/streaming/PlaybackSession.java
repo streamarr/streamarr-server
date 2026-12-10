@@ -1097,7 +1097,6 @@ class PlaybackSession {
       return new TrackSwitch.Unchanged();
     }
 
-    knownMediaEnds = knownMediaEnds.withTheNormalEndOf(session);
     return reserveTrackSwitch(session, track);
   }
 

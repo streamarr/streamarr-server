@@ -22,6 +22,7 @@ class KnownMediaEndsTest {
   private static final Duration OTHER_CHOSEN_END = Duration.ofSeconds(121);
   private static final Duration FOUND_END = Duration.ofSeconds(96);
   private static final Duration EARLIER_FOUND_END = Duration.ofSeconds(90);
+  private static final Duration EARLIER_CHOSEN_END = Duration.ofSeconds(84);
   private static final int ENGLISH = 0;
   private static final int FRENCH = 1;
   private static final MediaProbe ENGLISH_AND_FRENCH =
@@ -43,6 +44,40 @@ class KnownMediaEndsTest {
   void shouldKnowNoEndWhenAPlaybackSessionStarts() {
     assertThat(KnownMediaEnds.none())
         .isEqualTo(new KnownMediaEnds(Optional.empty(), Optional.empty()));
+  }
+
+  @Test
+  @DisplayName("Should fix the found end when the chosen end lies past it")
+  void shouldFixTheFoundEndWhenTheChosenEndLiesPastIt() {
+    assertThat(BOTH.fixedMediaEnd()).contains(EARLIER_FOUND_END);
+  }
+
+  @Test
+  @DisplayName("Should fix the chosen end when it lies before the found end")
+  void shouldFixTheChosenEndWhenItLiesBeforeTheFoundEnd() {
+    var ends = new KnownMediaEnds(Optional.of(EARLIER_CHOSEN_END), Optional.of(FOUND_END));
+
+    assertThat(ends.fixedMediaEnd()).contains(EARLIER_CHOSEN_END);
+  }
+
+  @Test
+  @DisplayName("Should fix the chosen end when no end was found")
+  void shouldFixTheChosenEndWhenNoEndWasFound() {
+    assertThat(CHOSEN_ONLY.fixedMediaEnd()).contains(CHOSEN_END);
+  }
+
+  @Test
+  @DisplayName("Should fix the found end when no end is chosen")
+  void shouldFixTheFoundEndWhenNoEndIsChosen() {
+    var ends = new KnownMediaEnds(Optional.empty(), Optional.of(FOUND_END));
+
+    assertThat(ends.fixedMediaEnd()).contains(FOUND_END);
+  }
+
+  @Test
+  @DisplayName("Should fix no end when no end is known")
+  void shouldFixNoEndWhenNoEndIsKnown() {
+    assertThat(KnownMediaEnds.none().fixedMediaEnd()).isEmpty();
   }
 
   @Test
@@ -102,31 +137,6 @@ class KnownMediaEndsTest {
   @DisplayName("Should find no end when the replaced stream session resumed past the media end")
   void shouldFindNoEndWhenTheReplacedStreamSessionResumedPastTheMediaEnd() {
     assertThat(CHOSEN_ONLY.withEndsFoundBy(finishedResume())).isEqualTo(CHOSEN_ONLY);
-  }
-
-  @Test
-  @DisplayName("Should end the audio track where playback ended normally when a subtitle switches")
-  void shouldEndTheAudioTrackWherePlaybackEndedNormallyWhenASubtitleSwitches() {
-    var replaced = copyThatRanShort(true);
-
-    assertThat(CHOSEN_ONLY.withTheNormalEndOf(replaced))
-        .isEqualTo(new KnownMediaEnds(Optional.of(FOUND_END), Optional.empty()));
-  }
-
-  @Test
-  @DisplayName(
-      "Should end the audio track at the media end when a subtitle switches after a finished resume")
-  void shouldEndTheAudioTrackAtTheMediaEndWhenASubtitleSwitchesAfterAFinishedResume() {
-    assertThat(KnownMediaEnds.none().withTheNormalEndOf(finishedResume()))
-        .isEqualTo(new KnownMediaEnds(Optional.of(OTHER_CHOSEN_END), Optional.empty()));
-  }
-
-  @Test
-  @DisplayName("Should keep the chosen end when a subtitle switches before playback ended")
-  void shouldKeepTheChosenEndWhenASubtitleSwitchesBeforePlaybackEnded() {
-    var replaced = copyThatRanShort(false);
-
-    assertThat(CHOSEN_ONLY.withTheNormalEndOf(replaced)).isEqualTo(CHOSEN_ONLY);
   }
 
   @Test

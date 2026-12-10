@@ -3,8 +3,10 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSession;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.stream.Stream;
 import lombok.NonNull;
 
 /**
@@ -16,6 +18,11 @@ record KnownMediaEnds(@NonNull Optional<Duration> chosenEnd, @NonNull Optional<D
 
   static KnownMediaEnds none() {
     return new KnownMediaEnds(Optional.empty(), Optional.empty());
+  }
+
+  /** The end that a new stream session fixes: the chosen end, never past the found end. */
+  Optional<Duration> fixedMediaEnd() {
+    return Stream.concat(chosenEnd.stream(), foundEnd.stream()).min(Comparator.naturalOrder());
   }
 
   /** The end that the stream session that became current fixed for its audio track. */
@@ -33,11 +40,6 @@ record KnownMediaEnds(@NonNull Optional<Duration> chosenEnd, @NonNull Optional<D
     var found =
         replaced.getShortCopy().filter(ShortCopy::everySourceStreamEnded).map(ShortCopy::mediaEnd);
     return new KnownMediaEnds(chosenEnd, found.or(() -> foundEnd));
-  }
-
-  /** A subtitle switch keeps the audio track, which ends where playback of it ended normally. */
-  KnownMediaEnds withTheNormalEndOf(@NonNull StreamSession replaced) {
-    return new KnownMediaEnds(replaced.getNormalEnd().or(() -> chosenEnd), foundEnd);
   }
 
   /** An audio switch's new track has no chosen end: the found end alone bounds it. */
