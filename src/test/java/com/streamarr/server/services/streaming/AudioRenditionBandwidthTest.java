@@ -543,6 +543,47 @@ class AudioRenditionBandwidthTest {
     assertThat(decision.reasons()).contains(DecisionReason.SEGMENT_EXCEEDS_CAP);
   }
 
+  // The Opus default ends a segment before the video, so its rendition is encoded to Opus at
+  // 160,000 b/s, which beside the container's 8,228,608 b/s reaches the 8,388,608 b/s cap rate
+  // exactly; the encode's 2 % margin takes it over.
+  @Test
+  @DisplayName(
+      "Should refuse the video copy when an early-ending Opus default track's encode margin takes"
+          + " an unmeasured segment over the cap")
+  void
+      shouldRefuseTheVideoCopyWhenAnEarlyEndingOpusDefaultTracksEncodeMarginTakesAnUnmeasuredSegmentOverTheCap() {
+    var base =
+        StreamSessionFixture.defaultProbeBuilder()
+            .duration(Duration.ofSeconds(74))
+            .keyframes(new KeyframeKnowledge.Known(StreamMeasurementFixture.positions(900_000)))
+            .audioCodec("opus")
+            .bitrate(8_388_608L - 160_000L);
+    var video =
+        ProbeFixture.videoStreamBuilder(base.build())
+            .endTime(Optional.of(Duration.ofSeconds(74)))
+            .build();
+    var opus =
+        english("opus", STEREO)
+            .index(video.index() + 1)
+            .isDefault(true)
+            .endTime(Optional.of(Duration.ofSeconds(68)))
+            .build();
+
+    var decision =
+        decisionService
+            .decide(
+                TranscodeDecisionRequest.builder()
+                    .source(base.streams(List.of(video, opus)).build())
+                    .capabilityDeclaration(declaring(upTo(AudioCodec.OPUS, 2)))
+                    .encodableVideoCodecFamilies(Set.of("h264"))
+                    .audioRenditionsDeliverable(true)
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode().copiesVideo()).isFalse();
+    assertThat(decision.reasons()).contains(DecisionReason.SEGMENT_EXCEEDS_CAP);
+  }
+
   // Both AC-3 tracks are copied at 640,000 b/s. Beside 7,747,608 b/s of video the second copy takes
   // the estimate from 8,387,608 to 9,027,608 b/s, over the cap; without the video's own bitrate,
   // the container's 8,387,608 b/s already holds both copies.
