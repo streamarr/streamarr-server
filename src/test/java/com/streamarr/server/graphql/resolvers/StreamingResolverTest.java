@@ -444,8 +444,8 @@ class StreamingResolverTest {
             track -> track.get("forced"),
             track -> track.get("hearingImpaired"))
         .containsExactly(
-            tuple(1, "English Forced", "PGS", "eng", true, false),
-            tuple(2, "Unknown", "VOBSUB", null, false, true));
+            tuple(1, "English Forced · PGS", "PGS", "eng", true, false),
+            tuple(2, "Unknown · VobSub", "VOBSUB", null, false, true));
   }
 
   @ParameterizedTest

@@ -114,8 +114,8 @@ class ImageSubtitleTrackSwitchTest {
         .extracting(
             ImageSubtitleTrack::position, ImageSubtitleTrack::name, ImageSubtitleTrack::format)
         .containsExactly(
-            tuple(1, "English", ImageSubtitleFormat.PGS),
-            tuple(2, "English 2", ImageSubtitleFormat.VOBSUB));
+            tuple(1, "English · PGS", ImageSubtitleFormat.PGS),
+            tuple(2, "English · VobSub", ImageSubtitleFormat.VOBSUB));
   }
 
   @Test

@@ -107,9 +107,10 @@ type ImageSubtitleTrack {
     """
     The name that a subtitle menu shows. It follows the naming rule of the subtitle renditions (ADR 0114) among
     the file's image tracks: the track's title when no other image track has it, else the English name of the
-    language with the track's flags, such as English Forced. A text subtitle rendition can have the same name,
-    and format tells the two apart. The name of a track for viewers who are deaf or hard of hearing leaves out
-    SDH, which hearingImpaired states, unless SDH alone tells the track from an image track that is not SDH.
+    language with the track's flags, and either one ends with the track's format, such as English Forced · PGS.
+    A text subtitle rendition in the same language ends with its own format, so the two names differ. The name of
+    a track for viewers who are deaf or hard of hearing leaves out SDH, which hearingImpaired states, unless SDH
+    alone tells the track from an image track that is not SDH.
     """
     name: String!
     format: ImageSubtitleFormat!
