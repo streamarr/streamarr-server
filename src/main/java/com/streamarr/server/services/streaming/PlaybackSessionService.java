@@ -221,8 +221,8 @@ public class PlaybackSessionService implements AutoCloseable {
             playback -> {
               recover(
                   playback,
-                  command.streamSessionId(),
-                  new PlaybackSessionFailure.FixedFormatFailed(command.reason()));
+                  new StreamSessionFailure.ClientReportedFormatError(
+                      command.streamSessionId(), command.reason()));
               return snapshot(playback);
             });
   }
@@ -673,7 +673,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .replacedOutput(outputOf(replaced))
             .track(track)
             .failure(Optional.empty())
-            .heldBackRecovery(Optional.empty())
+            .heldBackFailure(Optional.empty())
             .build();
     playback.replacement = Optional.of(pending);
     playback.streamIds.add(pending.streamId());
@@ -803,7 +803,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // A copy that failed while its replacement started plays in no later format attempt. A
   // replacement never starts beside an encode, and never direct-plays.
   private static VideoFormatConstraint constraintAfter(PendingReplacement completed) {
-    if (completed.heldBackRecovery().isEmpty()) {
+    if (completed.heldBackFailure().isEmpty()) {
       return completed.planned().videoFormatConstraint();
     }
 
@@ -815,9 +815,10 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  private static EndedReplacement withTheRecoveryItHeldBack(
+  private EndedReplacement withTheRecoveryItHeldBack(
       PlaybackSession playback, PendingReplacement replacement) {
-    var recovery = replacement.heldBackRecovery().flatMap(heldBack -> heldBack.apply(playback));
+    var recovery =
+        replacement.heldBackFailure().flatMap(heldBack -> reserveAfter(playback, heldBack));
     return new EndedReplacement(replacement, recovery);
   }
 
@@ -837,7 +838,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private static PendingReplacement failedIfItRepeatsTheFailedOutput(
       PendingReplacement ended, StreamSession replacement) {
     if (ended.failure().isPresent()
-        || ended.heldBackRecovery().isEmpty()
+        || ended.heldBackFailure().isEmpty()
         || !outputOf(replacement).equals(ended.replacedOutput())) {
       return ended;
     }
@@ -927,7 +928,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     playback.replacement = Optional.empty();
-    if (pending.get().heldBackRecovery().isPresent()) {
+    if (pending.get().heldBackFailure().isPresent()) {
       keepChosenTrack(playback, pending.get().track());
     }
 
@@ -965,7 +966,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // track, and the caller reads that recovery in place of the replacement's failure.
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> afterFailedReplacement(
       PlaybackSession playback, Optional<EndedReplacement> ended, ReplacementFailure failure) {
-    if (ended.flatMap(taken -> taken.replacement().heldBackRecovery()).isEmpty()) {
+    if (ended.flatMap(taken -> taken.replacement().heldBackFailure()).isEmpty()) {
       return Outcome.rejected(failure);
     }
 
@@ -973,14 +974,12 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private Optional<FormatAttemptReservation> reserveOrHoldBack(
-      PlaybackSession playback,
-      UUID failedId,
-      Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery) {
-    if (deferToReplacement(playback, failedId, recovery)) {
+      PlaybackSession playback, StreamSessionFailure failure) {
+    if (deferToReplacement(playback, failure)) {
       return Optional.empty();
     }
 
-    return recovery.apply(playback);
+    return reserveAfter(playback, failure);
   }
 
   private void forgetStream(PlaybackSession playback, UUID streamId) {
@@ -1003,16 +1002,13 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // A format failure of the replaced stream session during a replacement waits for it, because
   // the replacement's stream session already starts and may leave the failed output.
-  private boolean deferToReplacement(
-      PlaybackSession playback,
-      UUID failedId,
-      Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery) {
+  private boolean deferToReplacement(PlaybackSession playback, StreamSessionFailure failure) {
     var pending = playback.replacement;
-    if (pending.isEmpty() || !isCurrentAttempt(playback, failedId)) {
+    if (pending.isEmpty() || !isCurrentAttempt(playback, failure.streamSessionId())) {
       return false;
     }
 
-    playback.replacement = Optional.of(pending.get().holdingBack(recovery));
+    playback.replacement = Optional.of(pending.get().holdingBack(failure));
     return true;
   }
 
@@ -1103,13 +1099,17 @@ public class PlaybackSessionService implements AutoCloseable {
 
   @EventListener
   public void onVideoCopyOutputMismatch(@NonNull VideoCopyOutputMismatchEvent event) {
-    recoverFromFailedCopy(event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch());
+    handleJobFailure(
+        new StreamSessionFailure.CopyFailed(
+            event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch()));
   }
 
   /** A copy that ran short while a source stream still has media fails as a copy does. */
   @EventListener
   public void onCopiedVariantRanShort(@NonNull CopiedVariantRanShortEvent event) {
-    recoverFromFailedCopy(event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch());
+    handleJobFailure(
+        new StreamSessionFailure.CopyFailed(
+            event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch()));
   }
 
   /**
@@ -1119,35 +1119,36 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onCopiedStreamsWithoutSamples(@NonNull CopiedStreamsWithoutSamplesEvent event) {
     handleJobFailure(
-        event.streamSessionId(),
-        event.streamIndexes(),
-        playback -> reserveAfterCopiedStreamsWithoutSamples(playback, event));
+        new StreamSessionFailure.CopiedStreamsWithoutSamples(
+            event.streamSessionId(),
+            event.streamIndexes(),
+            event.namesCopiedVideoOrMultiplexedTrack()));
   }
 
   private Optional<FormatAttemptReservation> reserveAfterCopiedStreamsWithoutSamples(
-      PlaybackSession playback, CopiedStreamsWithoutSamplesEvent event) {
-    if (!isCurrentAttempt(playback, event.streamSessionId()) || endedNormally(playback)) {
+      PlaybackSession playback, StreamSessionFailure.CopiedStreamsWithoutSamples copied) {
+    if (!isCurrentAttempt(playback, copied.streamSessionId()) || endedNormally(playback)) {
       return Optional.empty();
     }
 
-    if (event.namesCopiedVideoOrMultiplexedTrack()) {
+    if (copied.namesCopiedVideoOrMultiplexedTrack()) {
       return reserveAfterFailedFormatAttempt(
           playback,
-          event.streamSessionId(),
+          copied.streamSessionId(),
           new FailedFormatAttempt(
               new PlaybackSessionFailure.OutputMismatch(), new FailedFormatAttempt.Copy()));
     }
 
     var exhausted = recoveryPolicy.exhaustedBy(playback.formatFailureHistory.formatAttemptsSpent());
     if (exhausted.isPresent()) {
-      return Optional.of(failPlayback(playback, event.streamSessionId(), exhausted.get()));
+      return Optional.of(failPlayback(playback, copied.streamSessionId(), exhausted.get()));
     }
 
     playback.pendingAttemptCause = Optional.of(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES);
     return Optional.of(
         reserveNextFormatAttempt(
             playback,
-            event.streamSessionId(),
+            copied.streamSessionId(),
             FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(
                 UUID.randomUUID(), stateOf(playback))));
   }
@@ -1159,18 +1160,9 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onDolbyVisionConversionFailed(@NonNull DolbyVisionConversionFailedEvent event) {
-    recoverFromFailedCopy(
-        event.streamSessionId(), new PlaybackSessionFailure.DolbyVisionConversionFailed());
-  }
-
-  // Every playback choice falls back from a failed copy to another format attempt, so the failure
-  // that this names ends playback only when none follows.
-  private void recoverFromFailedCopy(UUID failedId, PlaybackSessionFailure reason) {
     handleJobFailure(
-        failedId,
-        playback ->
-            returnToTheEarlierChoice(playback, failedId)
-                .or(() -> reserveFormatAttempt(playback, failedId, reason)));
+        new StreamSessionFailure.CopyFailed(
+            event.streamSessionId(), new PlaybackSessionFailure.DolbyVisionConversionFailed()));
   }
 
   /**
@@ -1180,39 +1172,32 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onTerminalTranscodeFailure(@NonNull TerminalTranscodeFailureEvent event) {
+    handleJobFailure(failureOf(event));
+  }
+
+  private static StreamSessionFailure failureOf(TerminalTranscodeFailureEvent event) {
     var failedId = event.streamSessionId();
-    switch (event.failure()) {
+    return switch (event.failure()) {
       case OUTPUT_MISMATCH ->
-          failWithoutFormatAttempt(failedId, new PlaybackSessionFailure.OutputMismatch());
+          new StreamSessionFailure.TranscodeFailedTerminally(
+              failedId, new PlaybackSessionFailure.OutputMismatch());
       case INVALID_SPECIFICATION ->
-          failWithoutFormatAttempt(failedId, new PlaybackSessionFailure.InvalidSpecification());
+          new StreamSessionFailure.TranscodeFailedTerminally(
+              failedId, new PlaybackSessionFailure.InvalidSpecification());
       case DOLBY_VISION_CONVERSION_FAILED ->
-          failWithoutFormatAttempt(
+          new StreamSessionFailure.TranscodeFailedTerminally(
               failedId, new PlaybackSessionFailure.DolbyVisionConversionFailed());
       case SEGMENT_CAP_EXCEEDED, COPIED_STREAMS_WITHOUT_SAMPLES ->
-          recoverFromFailedCopy(failedId, new PlaybackSessionFailure.OutputMismatch());
+          new StreamSessionFailure.CopyFailed(
+              failedId, new PlaybackSessionFailure.OutputMismatch());
       case FIRST_SEGMENT_OPENED_LATE ->
-          failWithoutFormatAttempt(failedId, new PlaybackSessionFailure.FirstSegmentOpenedLate());
-    }
+          new StreamSessionFailure.TranscodeFailedTerminally(
+              failedId, new PlaybackSessionFailure.FirstSegmentOpenedLate());
+    };
   }
 
-  private void failWithoutFormatAttempt(UUID failedId, PlaybackSessionFailure reason) {
-    handleJobFailure(
-        failedId,
-        playback ->
-            returnToTheEarlierChoice(playback, failedId)
-                .or(() -> reserveFailure(playback, failedId, reason)));
-  }
-
-  private void handleJobFailure(
-      UUID failedId, Function<PlaybackSession, Optional<FormatAttemptReservation>> reserve) {
-    handleJobFailure(failedId, Set.of(), reserve);
-  }
-
-  private void handleJobFailure(
-      UUID failedId,
-      Set<Integer> streamsWithoutSamples,
-      Function<PlaybackSession, Optional<FormatAttemptReservation>> reserve) {
+  private void handleJobFailure(StreamSessionFailure failure) {
+    var failedId = failure.streamSessionId();
     var playback = streamOwners.get(failedId);
     if (playback == null) {
       return;
@@ -1221,48 +1206,57 @@ public class PlaybackSessionService implements AutoCloseable {
     try {
       if (allowsRecovery(playback)) {
         var failedStreamSession = findFailedStreamSession(playback, failedId);
-        var jobFailure =
-            JobFailure.builder()
-                .streamSessionId(failedId)
-                .failedStreamSession(failedStreamSession)
-                .streamsWithoutSamples(streamsWithoutSamples)
-                .reserve(reserve)
-                .build();
-        locked(playback, () -> reserveAfterJobFailure(playback, jobFailure))
+        locked(playback, () -> reserveAfterJobFailure(playback, failure, failedStreamSession))
             .ifPresent(this::scheduleAfterChange);
       }
-    } catch (RuntimeException failure) {
-      discardAfterFailure(playback, failure);
-      log.warn("Playback recovery failed for session {}", playback.id, failure);
+    } catch (RuntimeException exception) {
+      discardAfterFailure(playback, exception);
+      log.warn("Playback recovery failed for session {}", playback.id, exception);
     }
   }
 
   private Optional<FormatAttemptReservation> reserveAfterJobFailure(
-      PlaybackSession playback, JobFailure jobFailure) {
-    keepTheChosenEndOfTheFailedStreamSession(playback, jobFailure);
-    if (endedNormally(jobFailure.streamSessionId())) {
+      PlaybackSession playback,
+      StreamSessionFailure failure,
+      Optional<StreamSession> failedStreamSession) {
+    var failedId = failure.streamSessionId();
+    keepTheChosenEndOfTheFailedStreamSession(playback, failedId, failedStreamSession);
+    if (endedNormally(failedId)) {
       return Optional.empty();
     }
 
-    nameStreamsEndingEarly(playback, jobFailure);
-    if (failPendingReplacement(playback, jobFailure.streamSessionId())) {
+    nameStreamsEndingEarly(playback, failure);
+    if (failPendingReplacement(playback, failedId)) {
       return Optional.empty();
     }
 
-    return reserveOrHoldBack(playback, jobFailure.streamSessionId(), jobFailure.reserve());
+    return reserveOrHoldBack(playback, failure);
   }
 
   // A copied stream without samples ends early in every later format attempt, including when the
   // failure only fails the stream session a pending replacement starts (ADR 0094).
-  private void nameStreamsEndingEarly(PlaybackSession playback, JobFailure jobFailure) {
-    if (jobFailure.streamsWithoutSamples().isEmpty()) {
+  private void nameStreamsEndingEarly(PlaybackSession playback, StreamSessionFailure failure) {
+    var streamsWithoutSamples = streamsWithoutSamplesOf(failure);
+    if (streamsWithoutSamples.isEmpty()) {
       return;
     }
 
-    if (failedCurrentAttempt(playback, jobFailure.streamSessionId())
-        || failsReplacementStarting(playback, jobFailure.streamSessionId())) {
-      playback.formatFailureHistory.addStreamsEndingEarly(jobFailure.streamsWithoutSamples());
+    var failedId = failure.streamSessionId();
+    if (failedCurrentAttempt(playback, failedId) || failsReplacementStarting(playback, failedId)) {
+      playback.formatFailureHistory.addStreamsEndingEarly(streamsWithoutSamples);
     }
+  }
+
+  private static Set<Integer> streamsWithoutSamplesOf(StreamSessionFailure failure) {
+    return switch (failure) {
+      case StreamSessionFailure.CopiedStreamsWithoutSamples(var _, var streamIndexes, var _) ->
+          streamIndexes;
+      case StreamSessionFailure.ClientReportedFormatError(var _, var _),
+          StreamSessionFailure.CopyFailed(var _, var _),
+          StreamSessionFailure.TranscodeFailedTerminally(var _, var _),
+          StreamSessionFailure.RequestedVariantHardwareEncoderFailed(var _) ->
+          Set.of();
+    };
   }
 
   private boolean failedCurrentAttempt(PlaybackSession playback, UUID failedId) {
@@ -1277,22 +1271,37 @@ public class PlaybackSessionService implements AutoCloseable {
             .isPresent();
   }
 
-  private void recover(
-      PlaybackSession playback, UUID failedId, PlaybackSessionFailure fixedFailure) {
-    var reservation = locked(playback, () -> reserveRecovery(playback, failedId, fixedFailure));
+  private void recover(PlaybackSession playback, StreamSessionFailure failure) {
+    var reservation = locked(playback, () -> reserveOrHoldBack(playback, failure));
     reservation.ifPresent(this::scheduleAfterChange);
   }
 
-  private Optional<FormatAttemptReservation> reserveRecovery(
-      PlaybackSession playback, UUID failedId, PlaybackSessionFailure fixedFailure) {
-    // The worker retries a job that FFmpeg fails, so a switch's stream session that never started
-    // can reach the playback session first as the client's report (ADR 0052).
-    return reserveOrHoldBack(
-        playback,
-        failedId,
-        failed ->
-            returnToTheEarlierChoice(failed, failedId)
-                .or(() -> reserveFormatAttempt(failed, failedId, fixedFailure)));
+  private Optional<FormatAttemptReservation> reserveAfter(
+      PlaybackSession playback, StreamSessionFailure failure) {
+    return switch (failure) {
+      // The worker retries a job that FFmpeg fails, so a switch's stream session that never started
+      // can reach the playback session first as the client's report (ADR 0052).
+      case StreamSessionFailure.ClientReportedFormatError(var failedId, var reason) ->
+          returnToTheEarlierChoiceOrReserveFormatAttempt(
+              playback, failedId, new PlaybackSessionFailure.FixedFormatFailed(reason));
+      // Every playback choice falls back from a failed copy to another format attempt, so the
+      // failure that this names ends playback only when none follows.
+      case StreamSessionFailure.CopyFailed(var failedId, var reason) ->
+          returnToTheEarlierChoiceOrReserveFormatAttempt(playback, failedId, reason);
+      case StreamSessionFailure.TranscodeFailedTerminally(var failedId, var reason) ->
+          returnToTheEarlierChoice(playback, failedId)
+              .or(() -> reserveFailure(playback, failedId, reason));
+      case StreamSessionFailure.CopiedStreamsWithoutSamples copied ->
+          reserveAfterCopiedStreamsWithoutSamples(playback, copied);
+      case StreamSessionFailure.RequestedVariantHardwareEncoderFailed(var failedId) ->
+          reserveSoftwareContinuation(playback, failedId);
+    };
+  }
+
+  private Optional<FormatAttemptReservation> returnToTheEarlierChoiceOrReserveFormatAttempt(
+      PlaybackSession playback, UUID failedId, PlaybackSessionFailure reason) {
+    return returnToTheEarlierChoice(playback, failedId)
+        .or(() -> reserveFormatAttempt(playback, failedId, reason));
   }
 
   private Optional<FormatAttemptReservation> reserveFailure(
@@ -1361,8 +1370,8 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onRequestedVariantHardwareEncoderFailed(
       @NonNull RequestedVariantHardwareEncoderFailedEvent event) {
-    var failedId = event.streamSessionId();
-    handleJobFailure(failedId, playback -> reserveSoftwareContinuation(playback, failedId));
+    handleJobFailure(
+        new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.streamSessionId()));
   }
 
   private Optional<FormatAttemptReservation> reserveSoftwareContinuation(
@@ -1652,13 +1661,12 @@ public class PlaybackSessionService implements AutoCloseable {
   // Keep the end before reserving recovery: creation can return and retire the old session while
   // the replacement still waits in the executor's queue.
   private void keepTheChosenEndOfTheFailedStreamSession(
-      PlaybackSession playback, JobFailure jobFailure) {
-    if (!isCurrentAttempt(playback, jobFailure.streamSessionId())) {
+      PlaybackSession playback, UUID failedId, Optional<StreamSession> failedStreamSession) {
+    if (!isCurrentAttempt(playback, failedId)) {
       return;
     }
 
-    jobFailure
-        .failedStreamSession()
+    failedStreamSession
         .filter(session -> playsTheChosenAudio(playback, session))
         .ifPresent(
             session -> playback.knownMediaEnds = playback.knownMediaEnds.orTheChosenEndOf(session));
