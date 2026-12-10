@@ -454,6 +454,8 @@ public class PlaybackSessionService implements AutoCloseable {
       return new TrackSwitch.Unchanged();
     }
 
+    // A copy that ran short after every source stream ended found where the media ends.
+    playback.fixedMediaEnd = session.getNormalEnd().or(() -> playback.fixedMediaEnd);
     return reserveTrackSwitch(playback, session, track);
   }
 

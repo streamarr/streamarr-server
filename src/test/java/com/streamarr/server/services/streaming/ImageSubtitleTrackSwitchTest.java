@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.Test;
 class ImageSubtitleTrackSwitchTest {
 
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(90);
+  private static final Duration END_AFTER_THE_VIEWER = Duration.ofSeconds(120);
   private static final BurnedInSubtitle PGS_AT_INDEX_2 =
       new BurnedInSubtitle(2, ImageSubtitleFormat.PGS);
   private static final SubtitleTrackSwitchRejection REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT =
@@ -168,6 +170,37 @@ class ImageSubtitleTrackSwitchTest {
         .isInstanceOf(PlannedVideoOutput.Encode.class);
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
     assertThat(off.formatAttemptCount()).isEqualTo(1);
+  }
+
+  // A worker copies far ahead of the viewer, so the end is known long before playback reaches it.
+  @Test
+  @DisplayName(
+      "Should burn in the chosen track at the viewer's position when the viewer switches to it"
+          + " before the end that the copy already found")
+  void shouldBurnInTheChosenTrackWhenTheViewerSwitchesToItBeforeTheEndThatTheCopyAlreadyFound() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_2);
+    assertThat(readySession(switched).getStartPosition()).contains(VIEWER_POSITION);
+  }
+
+  // Every source stream ended there, so the encode has nothing to draw the subtitle on after it.
+  @Test
+  @DisplayName(
+      "Should end the replacement where the copy ended when the viewer switches to an image track"
+          + " before that end")
+  void shouldEndTheReplacementWhereTheCopyEndedWhenTheViewerSwitchesToAnImageTrackBeforeThatEnd() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    assertThat(readySession(copy).getMediaEnd()).isGreaterThan(END_AFTER_THE_VIEWER);
+    assertThat(readySession(switched).getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
   }
 
   @Test
