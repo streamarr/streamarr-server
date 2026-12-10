@@ -974,7 +974,6 @@ class ForcedImageSubtitleTest {
     return englishBeside(french(), subtitleTracks);
   }
 
-  // French ends at FRENCH_END, before the end that a copy finds.
   private static SessionRequest.SessionRequestBuilder englishAndAShorterFrenchWith(
       StreamInfo.StreamInfoBuilder... subtitleTracks) {
     return englishBeside(french().endTime(Optional.of(FRENCH_END)), subtitleTracks);

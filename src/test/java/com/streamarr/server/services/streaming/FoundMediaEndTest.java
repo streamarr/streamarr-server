@@ -15,10 +15,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/**
- * ADR 0107: a copy found where every source stream ended, before the duration that the container
- * states. No later stream session ends past that found end.
- */
 @Tag("UnitTest")
 @DisplayName("Found Media End Tests")
 class FoundMediaEndTest {
