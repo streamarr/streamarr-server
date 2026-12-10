@@ -76,12 +76,14 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
 
   private static NextFormatAttempt afterAFixedQualitysFailure(
       PlayingChoice choice, FailedFormatAttempt failed) {
-    if (failed.output() instanceof FailedFormatAttempt.Encode
-        || failed.output() instanceof FailedFormatAttempt.EncodeWithoutSoftwareContinuation) {
-      return new NextFormatAttempt.Fail(failed.reason());
-    }
-
-    return new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
+    return switch (failed.output()) {
+      case FailedFormatAttempt.Encode _, FailedFormatAttempt.EncodeWithoutSoftwareContinuation _ ->
+          new NextFormatAttempt.Fail(failed.reason());
+      case FailedFormatAttempt.DirectPlay _,
+          FailedFormatAttempt.Copy _,
+          FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
+          new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
+    };
   }
 
   // Auto's recoveries are not announced. Original and a fixed quality stay selected.
