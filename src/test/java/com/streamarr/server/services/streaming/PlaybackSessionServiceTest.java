@@ -1536,6 +1536,28 @@ class PlaybackSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should play the next encode in Auto after a failed copy when a copied audio rendition"
+          + " delivers no sample before Original's first copy is ready")
+  void
+      shouldPlayTheNextEncodeInAutoAfterAFailedCopyWhenACopiedAudioRenditionDeliversNoSampleBeforeOriginalsFirstCopyIsReady() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    streams.duringNextCreation =
+        creation -> {
+          streams.copiesTheSource = false;
+          service.onCopiedStreamsWithoutSamples(
+              withoutSamples(creation.streamSessionId(), Set.of(2)));
+        };
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+
+    var started = accepted(service.start(command));
+
+    var recovered = service.access(request(started, command)).orElseThrow();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThatTheKeptEncodePlaysInAuto(recovered, PlaybackFormatChange.COPY_FAILED);
+  }
+
+  @Test
+  @DisplayName(
       "Should play the next encode in Auto and keep the format change when a copied audio rendition"
           + " delivers no sample before the encode that replaces Original's direct play is ready")
   void

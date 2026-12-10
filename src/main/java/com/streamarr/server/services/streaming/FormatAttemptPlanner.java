@@ -126,12 +126,23 @@ final class FormatAttemptPlanner {
         .build();
   }
 
-  /** The format attempt that replaces a copy with copied streams without samples. */
+  /**
+   * The format attempt that replaces a copy with copied streams without samples. Original that
+   * reaches an encode names the failed copy, as every recovery from a failed copy does (ADR 0052).
+   */
   static PlannedStreamSession planAfterCopiedStreamsWithoutSamplesInACopy(
       UUID streamSessionId, PlaybackSessionState state) {
     return afterCopiedStreamsWithoutSamples(streamSessionId, state)
-        .playsWhenEncoding(state.encodeChoice())
+        .playsWhenEncoding(encodeChoiceAfterAFailedCopy(state))
         .build();
+  }
+
+  private static PlayingChoice encodeChoiceAfterAFailedCopy(PlaybackSessionState state) {
+    if (state.playing().playbackChoice() != VideoQuality.ORIGINAL) {
+      return state.encodeChoice();
+    }
+
+    return new PlayingChoice(VideoQuality.AUTO, Optional.of(PlaybackFormatChange.COPY_FAILED));
   }
 
   private static PlannedStreamSession.PlannedStreamSessionBuilder afterCopiedStreamsWithoutSamples(

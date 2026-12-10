@@ -89,7 +89,9 @@ class OriginalReachesAnEncodeTest {
           .build();
 
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
-  private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
+  // A failed direct play, its copy and the encode spend three format attempts.
+  private final PlaybackSessionService playback =
+      playbackServiceBuilder(streams).maximumFormatAttempts(3).build();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private StreamSessionSubtitles stored = StreamSessionSubtitles.none();
   private final SubtitleTrackSwitcher switcher =
@@ -146,11 +148,17 @@ class OriginalReachesAnEncodeTest {
           test.switchTheSubtitleTrack();
           test.failTheSwitchsStreamSessionBeforeItsFirstSegment();
         }),
-    // The recovery repeats the encode choice of the format attempt that it replaces.
     COPIED_STREAMS_WITHOUT_SAMPLES(
         List.of(Output.COPY),
-        PlaybackFormatChange.STARTED_WITH_ENCODE,
-        OriginalReachesAnEncodeTest::reportCopiedAudioWithoutSamples);
+        PlaybackFormatChange.COPY_FAILED,
+        OriginalReachesAnEncodeTest::reportCopiedAudioWithoutSamples),
+    COPIED_STREAMS_WITHOUT_SAMPLES_AFTER_A_FAILED_DIRECT_PLAY(
+        List.of(Output.DIRECT_PLAY, Output.COPY),
+        PlaybackFormatChange.COPY_FAILED,
+        test -> {
+          test.reportAFormatError();
+          test.reportCopiedAudioWithoutSamples();
+        });
 
     private final List<Output> beforeTheEncode;
     private final PlaybackFormatChange formatChange;
