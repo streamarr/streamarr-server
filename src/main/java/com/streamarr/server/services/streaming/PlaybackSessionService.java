@@ -487,7 +487,9 @@ public class PlaybackSessionService implements AutoCloseable {
           return true;
         });
     if (refusal.get() != null) {
-      return Outcome.rejected(new ReplacementFailure.StreamSessionRefused(refusal.get()));
+      var refused = new ReplacementFailure.StreamSessionRefused(refusal.get());
+      return Outcome.rejected(
+          locked(playback, () -> failureThatEndedPlayback(playback).orElse(refused)));
     }
 
     return locked(

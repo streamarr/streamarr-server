@@ -991,11 +991,13 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(restarted));
   }
 
+  // Nothing plays once the earlier choice is refused too, so the refusal would tell the client
+  // that the earlier choice plays on.
   @Test
   @DisplayName(
-      "Should end playback with the refusal when the earlier subtitle choice cannot start again"
-          + " either")
-  void shouldEndPlaybackWithTheRefusalWhenTheEarlierSubtitleChoiceCannotStartAgainEither() {
+      "Should end playback and refuse the switch with that failure when the earlier subtitle"
+          + " choice cannot start again after the replacement was refused")
+  void shouldEndPlaybackAndRefuseTheSwitchWithThatFailureWhenTheEarlierChoiceIsRefusedToo() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
@@ -1004,14 +1006,13 @@ class SubtitleTrackSwitchTest {
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
+    var ended = new PlaybackSessionFailure.CreationRejected(noCapacity);
     assertThat(rejectionOf(outcome))
-        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionRefused(noCapacity));
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionFailed(ended));
     assertThat(current(encoding).currentFormatAttempt())
         .isInstanceOfSatisfying(
             PlaybackFormatAttempt.Failed.class,
-            failed ->
-                assertThat(failed.reason())
-                    .isEqualTo(new PlaybackSessionFailure.CreationRejected(noCapacity)));
+            failed -> assertThat(failed.reason()).isEqualTo(ended));
     assertThat(liveStreamSessions()).isEmpty();
   }
 

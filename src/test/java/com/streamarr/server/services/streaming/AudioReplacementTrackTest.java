@@ -721,6 +721,30 @@ class AudioReplacementTrackTest {
     assertThat(liveStreamSessions()).isEmpty();
   }
 
+  // No transcode slot is free after the encode ended, so the earlier track is refused as the
+  // replacement was, and the refusal no longer describes what plays.
+  @Test
+  @DisplayName(
+      "Should end playback with the earlier audio track's failure when the replacement of an"
+          + " encode is refused and the earlier track is refused too")
+  void shouldEndPlaybackWithTheEarlierTracksFailureWhenItIsRefusedAfterTheReplacementWasRefused() {
+    var encoding = startEncodingAfterAFailedCopy();
+    streams.limitEncodingStreamSessionsTo(0);
+
+    var outcome = playback.switchAudioTrack(switchTo(encoding, FRENCH).build());
+
+    var ended =
+        new PlaybackSessionFailure.CreationRejected(
+            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(0));
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionFailed(ended)));
+    assertThat(current(encoding).currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            failed -> assertThat(failed.reason()).isEqualTo(ended));
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
   private void assertThatTheEarlierAudioTrackPlaysAgain(PlaybackSessionSnapshot before) {
     var restarted = current(before);
     assertThat(restarted.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
