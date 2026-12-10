@@ -989,7 +989,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return;
     }
 
-    failedFormatAttemptOf(playback, failure)
+    failedFormatAttemptOf(failure, outputOfTheReadyAttempt(playback))
         .ifPresent(
             failed ->
                 playback.formatFailureHistory.addFailedFormatAttempt(failed, playback.choice));
@@ -1344,7 +1344,7 @@ public class PlaybackSessionService implements AutoCloseable {
       case StreamSessionFailure.ClientReportedFormatError _,
           StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
-          failedFormatAttemptOf(playback, failure)
+          failedFormatAttemptOf(failure, outputOfTheReadyAttempt(playback))
               .flatMap(failed -> reserveAfterFailedFormatAttempt(playback, failedId, failed));
     };
   }
@@ -1364,15 +1364,16 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  // The failed format attempt that a failure of the current stream session names, if any.
+  // The failed format attempt that a failure names, given the output of the failed stream session
+  // when it was ready.
   private static Optional<FailedFormatAttempt> failedFormatAttemptOf(
-      PlaybackSession playback, StreamSessionFailure failure) {
+      StreamSessionFailure failure, Optional<FailedFormatAttempt.Output> readyOutput) {
     return switch (failure) {
       case StreamSessionFailure.ClientReportedFormatError(var _, var reason) ->
           Optional.of(
-              failedAttempt(playback, new PlaybackSessionFailure.FixedFormatFailed(reason)));
+              failedAttempt(readyOutput, new PlaybackSessionFailure.FixedFormatFailed(reason)));
       case StreamSessionFailure.CopyFailed(var _, var reason) ->
-          Optional.of(failedAttempt(playback, reason));
+          Optional.of(failedAttempt(readyOutput, reason));
       case StreamSessionFailure.CopiedStreamsWithoutSamples(
               var _,
               var _,
@@ -1384,7 +1385,7 @@ public class PlaybackSessionService implements AutoCloseable {
       // A terminal failure outlives playback only when a track switch held it back, and a track
       // switch starts only beside a ready stream session.
       case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
-          outputOfTheReadyAttempt(playback).map(output -> new FailedFormatAttempt(reason, output));
+          readyOutput.map(output -> new FailedFormatAttempt(reason, output));
       case StreamSessionFailure.CopiedStreamsWithoutSamples _,
           StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
           Optional.empty();
@@ -1512,12 +1513,9 @@ public class PlaybackSessionService implements AutoCloseable {
   // Dolby Vision conversion failure only from a profile 7 copy on a PQ base (#651), so that report
   // names a Dolby Vision copy on an HDR base.
   private static FailedFormatAttempt failedAttempt(
-      PlaybackSession playback, PlaybackSessionFailure reason) {
-    if (playback.current instanceof PlaybackFormatAttempt.Ready(var session)) {
-      return new FailedFormatAttempt(reason, outputOf(session));
-    }
-
-    return new FailedFormatAttempt(reason, outputOfAPendingCopy(reason));
+      Optional<FailedFormatAttempt.Output> readyOutput, PlaybackSessionFailure reason) {
+    return new FailedFormatAttempt(
+        reason, readyOutput.orElseGet(() -> outputOfAPendingCopy(reason)));
   }
 
   private static FailedFormatAttempt.Output outputOfAPendingCopy(PlaybackSessionFailure reason) {
