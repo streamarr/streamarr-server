@@ -93,9 +93,9 @@ class OpenTrackSwitchesTest {
 
   @Test
   @DisplayName(
-      "Should keep an answered switch on its software continuation until the continuation stored"
-          + " its first segment")
-  void shouldKeepAnAnsweredSwitchOnItsSoftwareContinuationUntilItsFirstSegment() {
+      "Should keep an answered switch until its first segment when its stream session continued"
+          + " in software")
+  void shouldKeepAnAnsweredSwitchUntilItsFirstSegmentWhenItsStreamSessionContinuedInSoftware() {
     var starting = besideTheReplaced().completed();
     switches.open(starting, onTheSwitch);
     var continuation =
