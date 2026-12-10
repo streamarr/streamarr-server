@@ -4,13 +4,13 @@ package com.streamarr.server.services.streaming;
 sealed interface TrackSwitch {
   record Unchanged() implements TrackSwitch {}
 
-  /** The replacement starts beside the stream session that it replaces, which plays on. */
-  record StartsBeside(PendingReplacement pending) implements TrackSwitch {}
+  /** The switch's stream session starts beside the stream session that it replaces. */
+  record StartsBeside(TrackSwitchId id) implements TrackSwitch {}
 
   /**
-   * The replaced stream session ends, and the replacement starts as the next format attempt. The
-   * earlier choices of {@code trackSwitch} return when the replacement does not play the track.
+   * The replaced stream session ends, and {@code replacement} starts the switch's stream session as
+   * the next format attempt.
    */
-  record StartsAfter(FormatAttemptReservation replacement, StartingTrackSwitch trackSwitch)
+  record StartsAfter(TrackSwitchId id, FormatAttemptReservation replacement)
       implements TrackSwitch {}
 }
