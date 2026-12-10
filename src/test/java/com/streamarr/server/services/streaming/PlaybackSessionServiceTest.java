@@ -1973,6 +1973,33 @@ class PlaybackSessionServiceTest {
             });
   }
 
+  // ADR 0106 keeps only the failures that return to the earlier track out of the history.
+  @Test
+  @DisplayName(
+      "Should keep the codec family off hardware encoders when the hardware encoder of a switch's"
+          + " encode that a later switch replaced before its first media segment fails")
+  void shouldKeepTheCodecFamilyOffHardwareEncodersWhenTheEncodeOfASwitchThatNeverStartedFails() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var switched = accepted(service.switchAudioTrack(audioSwitch(encoding, command, 0)));
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(encoding.currentFormatAttempt().streamSessionId()));
+
+    accepted(service.switchAudioTrack(audioSwitch(switched, command, 1)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(
+            next -> assertThat(next.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
+  }
+
   // The client's report retires the encode, and the worker reports its hardware encoder failure
   // once the recovery started.
   @Test

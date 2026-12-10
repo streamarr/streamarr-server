@@ -826,17 +826,20 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // A stream session that a track switch or a recovery replaced can still report a failure, which
-  // enters the history, unless it found its normal end (ADR 0107) or was a switch's stream session
-  // that stored no media segment (ADR 0106).
+  // enters the history unless the stream session found its normal end (ADR 0107).
   private void retire(PlaybackSession playback, StreamSession replaced) {
-    var replacedId = replaced.getSessionId();
-    if (replaced.getNormalEnd().isPresent()
-        || playback.startingTrackSwitches.containsKey(replacedId)) {
+    if (replaced.getNormalEnd().isPresent()) {
       return;
     }
 
+    var replacedId = replaced.getSessionId();
     playback.retiredStreamSessions.put(
-        replacedId, new RetiredStreamSession(outputOf(replaced), playback.choice));
+        replacedId,
+        RetiredStreamSession.builder()
+            .output(outputOf(replaced))
+            .playing(playback.choice)
+            .startingTrackSwitch(playback.startingTrackSwitches.containsKey(replacedId))
+            .build());
     retiredStreamOwners.put(replacedId, playback);
   }
 
@@ -1029,7 +1032,8 @@ public class PlaybackSessionService implements AutoCloseable {
                 playback.formatFailureHistory.addFailedFormatAttempt(failed, playback.choice));
   }
 
-  // The failure of a retired stream session enters the history and starts no format attempt.
+  // The failure of a retired stream session enters the history and starts no format attempt. A
+  // failure that returns a switch's stream session before its first segment adds none (ADR 0106).
   private static void learnTheLateFailure(
       PlaybackSession playback, RetiredStreamSession retired, StreamSessionFailure failure) {
     var history = playback.formatFailureHistory;
@@ -1037,6 +1041,10 @@ public class PlaybackSessionService implements AutoCloseable {
     if (failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
         && retired.output() instanceof FailedFormatAttempt.Encode encode) {
       history.addFailedHardwareEncoder(encode.codecFamily());
+    }
+
+    if (retired.startingTrackSwitch() && returnsAStartingTrackSwitch(failure)) {
+      return;
     }
 
     failedFormatAttemptOf(failure, Optional.of(retired.output()))
