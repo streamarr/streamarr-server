@@ -106,8 +106,8 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public StreamSessionSubtitles subtitlesOf(UUID mediaFileId, MediaProbe probe) {
-      return byMediaFile.getOrDefault(mediaFileId, StreamSessionSubtitles.none());
+    public StreamSessionSubtitles subtitlesOf(MediaFile mediaFile, MediaProbe probe) {
+      return byMediaFile.getOrDefault(mediaFile.getId(), StreamSessionSubtitles.none());
     }
   }
 

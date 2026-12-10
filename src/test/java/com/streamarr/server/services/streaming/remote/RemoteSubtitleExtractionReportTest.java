@@ -1214,10 +1214,11 @@ class RemoteSubtitleExtractionReportTest {
               .mediaFileId(UUID.randomUUID())
               .filepathUri(FilepathCodec.encode(Files.createFile(sourceRoot.resolve("film.mkv"))))
               .inputs(
-                  new SubtitleExtractionInputs(
-                      SubtitleExtractionFixture.SNAPSHOT,
-                      SubtitleExtractionVersion.CURRENT,
-                      tracks))
+                  SubtitleExtractionInputs.builder()
+                      .snapshot(SubtitleExtractionFixture.SNAPSHOT)
+                      .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                      .tracks(tracks)
+                      .build())
               .build();
       extraction = BoundedTask.start(() -> extractor.extract(attempt));
       assertThat(worker.nextResponse().hasStartSubtitleExtraction()).isTrue();

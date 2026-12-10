@@ -553,10 +553,11 @@ class RemoteSubtitleExtractorTest {
         .mediaFileId(UUID.randomUUID())
         .filepathUri(FilepathCodec.encode(source))
         .inputs(
-            new SubtitleExtractionInputs(
-                SubtitleExtractionFixture.SNAPSHOT,
-                SubtitleExtractionVersion.CURRENT,
-                List.of(tracks)))
+            SubtitleExtractionInputs.builder()
+                .snapshot(SubtitleExtractionFixture.SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .tracks(List.of(tracks))
+                .build())
         .build();
   }
 

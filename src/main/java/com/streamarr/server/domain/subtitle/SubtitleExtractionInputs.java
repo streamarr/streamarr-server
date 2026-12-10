@@ -3,27 +3,37 @@ package com.streamarr.server.domain.subtitle;
 import com.google.common.hash.Hasher;
 import com.google.common.hash.Hashing;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * What a subtitle extraction is asked to read: the media file's source snapshot, the subtitle
- * extraction version and every text track, in track number order.
+ * extraction version, every text track in track number order, and each subtitle file's snapshot.
  */
 @Builder
 public record SubtitleExtractionInputs(
     @NonNull SourceFileSnapshot snapshot,
     int extractionVersion,
-    @NonNull List<SubtitleExtractionTrack> tracks) {
+    @NonNull List<SubtitleExtractionTrack> tracks,
+    @NonNull Map<URI, SourceFileSnapshot> subtitleFileSnapshots) {
 
   public SubtitleExtractionInputs {
     tracks =
         tracks.stream()
             .sorted(Comparator.comparingInt(SubtitleExtractionTrack::trackNumber))
             .toList();
+    subtitleFileSnapshots = Map.copyOf(subtitleFileSnapshots);
+  }
+
+  // Lombok skips its own builder() because this one exists.
+  public static SubtitleExtractionInputsBuilder builder() {
+    return new SubtitleExtractionInputsBuilder().subtitleFileSnapshots(Map.of());
   }
 
   /**
@@ -31,32 +41,40 @@ public record SubtitleExtractionInputs(
    * digest, and a change to any input gives another.
    */
   public String digest() {
-    var hasher =
-        Hashing.sha256()
-            .newHasher()
-            .putInt(extractionVersion)
-            .putLong(snapshot.size())
-            .putLong(snapshot.modifiedAt().getEpochSecond())
-            .putInt(snapshot.modifiedAt().getNano())
-            .putInt(tracks.size());
+    var hasher = Hashing.sha256().newHasher().putInt(extractionVersion);
+    putSnapshot(hasher, snapshot);
+    hasher.putInt(tracks.size());
     tracks.forEach(track -> putTrack(hasher, track));
     return hasher.hash().toString();
   }
 
   // Each variable-length value carries its length, so no two different inputs give the same
   // bytes.
-  private static void putTrack(Hasher hasher, SubtitleExtractionTrack track) {
+  private void putTrack(Hasher hasher, SubtitleExtractionTrack track) {
     hasher.putInt(track.trackNumber());
     switch (track.source()) {
       case SubtitleTrackSource.InFileStream(var streamIndex) ->
           hasher.putByte((byte) 0).putInt(streamIndex);
-      case SubtitleTrackSource.SubtitleFile(var uri) ->
-          putString(hasher.putByte((byte) 1), uri.toString());
+      case SubtitleTrackSource.SubtitleFile(var uri) -> putSubtitleFile(hasher, uri);
     }
 
     hasher.putBoolean(track.languageTag().isPresent());
     track.languageTag().ifPresent(tag -> putString(hasher, tag));
     hasher.putBoolean(track.rightToLeft());
+  }
+
+  private void putSubtitleFile(Hasher hasher, URI uri) {
+    putString(hasher.putByte((byte) 1), uri.toString());
+    var fileSnapshot = Optional.ofNullable(subtitleFileSnapshots.get(uri));
+    hasher.putBoolean(fileSnapshot.isPresent());
+    fileSnapshot.ifPresent(present -> putSnapshot(hasher, present));
+  }
+
+  private static void putSnapshot(Hasher hasher, SourceFileSnapshot fileSnapshot) {
+    hasher
+        .putLong(fileSnapshot.size())
+        .putLong(fileSnapshot.modifiedAt().getEpochSecond())
+        .putInt(fileSnapshot.modifiedAt().getNano());
   }
 
   private static void putString(Hasher hasher, String value) {

@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
@@ -25,9 +26,12 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.domain.task.SubtitleExtractionPriority;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionTaskRequest;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -38,6 +42,8 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.SubtitleExtractionRepository;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
+import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
@@ -92,6 +98,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
 
   private static final Duration COMPLETION_WAIT = Duration.ofSeconds(30);
+  private static final String CUE = "1\n00:00:01,000 --> 00:00:02,000\nA line\n";
 
   @Autowired private DbSchedulerCustomizer customizer;
   @Autowired private DataSource dataSource;
@@ -107,6 +114,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraries;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private MeterRegistry meterRegistry;
+  @Autowired private SubtitleDocumentStore documents;
 
   @TempDir private Path folder;
 
@@ -531,7 +539,160 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .containsExactly(played.mediaFileId(), backfilled.mediaFileId());
   }
 
+  // The execution parks at its publication, after its last read of the folder. The watcher's
+  // request for the deleted subtitle file then finds the execution's row and schedules nothing.
+  @Test
+  @DisplayName(
+      "Should extract again when a subtitle file is deleted after the execution's last read of the"
+          + " folder and its request comes before the execution is removed")
+  void shouldExtractAgainWhenASubtitleFileIsDeletedAfterTheExecutionsLastReadOfTheFolder()
+      throws Exception {
+    var file = probedFile();
+    var subtitleFile = Files.writeString(subtitleFileBeside(file), CUE);
+    extractor.answerWith(this::reportingEveryTrackWithItsDocument);
+    scheduler = schedulerAnnouncingRemovals();
+    scheduler.start();
+    var watcherRequests = requestsCounted("watcher", "requested");
+    var before = completionRequestCounts();
+
+    try (var requests = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection()) {
+      new TransactionTemplate(transactionManager)
+          .executeWithoutResult(
+              _ -> {
+                assertThat(extractions.lockStoredSnapshot(file.mediaFileId()))
+                    .contains(file.snapshot());
+                var holder =
+                    dsl.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+                assertThat(
+                        requests.submit(
+                            () -> scheduler.request(file, SubtitleExtractionPriority.PROBED)))
+                    .succeedsWithin(COMPLETION_WAIT);
+                await()
+                    .atMost(COMPLETION_WAIT)
+                    .until(() -> waitersBehind(observer, holder, "%media_file%") == 1);
+                deleteAndAnnounce(subtitleFile);
+                awaitRequestsCounted("watcher", "requested", watcherRequests + 1);
+              });
+    }
+
+    awaitCompletions(2);
+    awaitRequestsCounted("completion", "not_needed", before.notNeeded() + 1);
+    assertThat(requestsCounted("completion", "requested")).isEqualTo(before.requested() + 1);
+    assertThat(extractor.attempts().getLast().inputs().tracks())
+        .extracting(SubtitleExtractionTrack::source)
+        .containsExactly(new SubtitleTrackSource.InFileStream(2));
+    assertThat(extractions.findCurrent(file.mediaFileId(), file.snapshot()))
+        .map(SubtitleExtraction::attemptId)
+        .contains(extractor.attempts().getLast().attemptId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule nothing once an extraction finishes when its inputs have not changed since")
+  void shouldScheduleNothingOnceAnExtractionFinishesWhenItsInputsHaveNotChangedSince()
+      throws Exception {
+    var file = probedFile();
+    Files.writeString(subtitleFileBeside(file), CUE);
+    extractor.answerWith(this::reportingEveryTrackWithItsDocument);
+    var before = completionRequestCounts();
+    scheduler = schedulerAnnouncingRemovals();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitCompletions(1);
+
+    assertNothingRequestedSince(before);
+    assertThat(extractor.attempts()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule nothing once an execution that found its inputs' extraction stored is"
+          + " removed")
+  void shouldScheduleNothingOnceAnExecutionThatFoundItsInputsExtractionStoredIsRemoved()
+      throws Exception {
+    var file = probedFile();
+    extractor.answerWith(this::reportingEveryTrackWithItsDocument);
+    assertThat(execution.toBuilder().extractor(extractor).build().execute(file))
+        .isEqualTo(new SubtitleExtractionResult.Completed());
+    var before = completionRequestCounts();
+    scheduler = schedulerAnnouncingRemovals();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitCompletions(1);
+
+    assertNothingRequestedSince(before);
+    assertThat(extractor.attempts()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should schedule nothing once the third failed attempt is stored when its inputs have not"
+          + " changed since")
+  void shouldScheduleNothingOnceTheThirdFailedAttemptIsStoredWhenItsInputsHaveNotChangedSince()
+      throws Exception {
+    var file = probedFile();
+    var before = completionRequestCounts();
+    scheduler = schedulerAnnouncingRemovals();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitFailedAttempts(3);
+
+    assertNothingRequestedSince(before);
+    assertThat(extractor.attempts()).hasSize(3);
+  }
+
+  // A request after the removal would read the same stored probe outcome and run again at once.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("mediaFileChanges")
+  @DisplayName(
+      "Should remove the extraction without announcing it when the media file no longer matches"
+          + " its stored probe outcome")
+  void
+      shouldRemoveTheExtractionWithoutAnnouncingItWhenTheMediaFileNoLongerMatchesItsStoredProbeOutcome(
+          MediaFileChange change) throws Exception {
+    var file = probedFile();
+    change.apply(FilepathCodec.decode(file.filepathUri()));
+    var announcements = new CapturingEventPublisher();
+    scheduler = schedulerBuilder(Clock.systemUTC()).eventPublisher(announcements).build();
+    scheduler.request(file, SubtitleExtractionPriority.PROBED);
+
+    scheduler.start();
+    awaitCompletions(1);
+
+    assertThat(announcements.getEventsOfType(SubtitleExtractionFinishedEvent.class)).isEmpty();
+    assertThat(extractor.attempts()).isEmpty();
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  private static Stream<Arguments> mediaFileChanges() {
+    return Stream.of(
+        arguments(named("the media file is deleted", (MediaFileChange) Files::delete)),
+        arguments(
+            named(
+                "the media file is replaced by one of another size",
+                (MediaFileChange) source -> Files.writeString(source, "other media bytes"))));
+  }
+
+  private interface MediaFileChange {
+    void apply(Path source) throws IOException;
+  }
+
+  // The fake worker of the other tests writes no document, so a request after each removal would
+  // drop the stored extraction and extract again.
   private SubtitleExtractionScheduler newScheduler(Clock clock) {
+    return schedulerBuilder(clock).eventPublisher(_ -> {}).build();
+  }
+
+  private SubtitleExtractionScheduler schedulerAnnouncingRemovals() {
+    return schedulerBuilder(Clock.systemUTC()).eventPublisher(events).build();
+  }
+
+  private SubtitleExtractionScheduler.SubtitleExtractionSchedulerBuilder schedulerBuilder(
+      Clock clock) {
     return SubtitleExtractionScheduler.builder()
         .schedulerProperties(UnstartedSchedulerConfiguration.schedulerProperties(environment))
         .customizer(customizerWithFreeUnits())
@@ -542,9 +703,67 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
         .probeProperties(probeScheduling)
         .properties(SubtitleExtractionProperties.builder().schedulerThreads(1).build())
         .clock(clock)
-        .eventPublisher(events)
-        .listeners(List.of(recordingCompletions()))
-        .build();
+        .listeners(List.of(recordingCompletions()));
+  }
+
+  private Optional<SubtitleExtractionAttemptEnd> reportingEveryTrackWithItsDocument(
+      SubtitleExtractionAttempt attempt) {
+    attempt.inputs().tracks().forEach(track -> writeDocument(attempt, track.trackNumber()));
+    return Optional.of(reportingEveryTrackExtracted(attempt));
+  }
+
+  private void writeDocument(SubtitleExtractionAttempt attempt, int trackNumber) {
+    try (var output =
+        documents.create(attempt.folder(), new SubtitleAttemptFile.WebVttDocument(trackNumber))) {
+      output.write("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA line\n".getBytes(UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private void deleteAndAnnounce(Path subtitleFile) {
+    try {
+      Files.delete(subtitleFile);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+
+    events.publishEvent(new SubtitleFileChangedEvent(FilepathCodec.encode(subtitleFile)));
+  }
+
+  private static Path subtitleFileBeside(SubtitleExtractionTaskRequest file) {
+    var source = FilepathCodec.decode(file.filepathUri());
+    var baseName = source.getFileName().toString().replaceFirst("\\.mkv$", "");
+    return source.resolveSibling(baseName + ".en.srt");
+  }
+
+  private CompletionRequests completionRequestCounts() {
+    return new CompletionRequests(
+        requestsCounted("completion", "requested"), requestsCounted("completion", "not_needed"));
+  }
+
+  // The completion's request counts not_needed only once it has read the inputs again.
+  private void assertNothingRequestedSince(CompletionRequests before) {
+    awaitRequestsCounted("completion", "not_needed", before.notNeeded() + 1);
+    assertThat(requestsCounted("completion", "requested")).isEqualTo(before.requested());
+    assertThat(scheduledExtractions()).isZero();
+  }
+
+  private record CompletionRequests(double requested, double notNeeded) {}
+
+  private void awaitRequestsCounted(String trigger, String outcome, double requests) {
+    await().atMost(COMPLETION_WAIT).until(() -> requestsCounted(trigger, outcome) >= requests);
+  }
+
+  private double requestsCounted(String trigger, String outcome) {
+    return meterRegistry
+        .find(SubtitleExtractionQueue.REQUESTS_METRIC)
+        .tag("trigger", trigger)
+        .tag("outcome", outcome)
+        .counters()
+        .stream()
+        .mapToDouble(Counter::count)
+        .sum();
   }
 
   // The fake extractor stands in for the workers, so every claim finds a free unit.

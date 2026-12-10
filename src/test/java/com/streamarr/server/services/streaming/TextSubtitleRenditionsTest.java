@@ -366,19 +366,53 @@ class TextSubtitleRenditionsTest {
   }
 
   @Test
-  @DisplayName("Should list no rendition of a subtitle file when the extraction read one")
-  void shouldListNoRenditionOfASubtitleFileWhenTheExtractionReadOne() {
+  @DisplayName(
+      "Should list a subtitle file's rendition after the media file's own text track when the"
+          + " extraction read one")
+  void shouldListASubtitleFilesRenditionAfterTheMediaFilesOwnTextTrackWhenTheExtractionReadOne() {
     var file = probedFileWith(subtitle("eng"));
+    var subtitleFile = file.getFilepathUri().replaceFirst("\\.mkv$", ".srt");
+    storeExtraction(
+        file, extracted(0), extracted(1).subtitleFile(Optional.of(URI.create(subtitleFile))));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English", "Unknown");
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
+        .containsExactly(
+            "subtitles/0/stream.m3u8?t=" + TOKEN, "subtitles/1/stream.m3u8?t=" + TOKEN);
+  }
+
+  // The extraction numbers the English track 0, the failed French file 1 and the German file 2. The
+  // German file follows the three tracks inside the media file and the French file, at position 4.
+  @Test
+  @DisplayName(
+      "Should start a stream session on a subtitle file at its position when image tracks and a"
+          + " failed subtitle file come before it")
+  void shouldStartOnASubtitleFileAtItsPositionWhenImageTracksAndAFailedFileComeBeforeIt() {
+    var file = probedFileWith(subtitle("eng"), imageSubtitle("spa"), imageSubtitle("ita"));
     storeExtraction(
         file,
         extracted(0),
         extracted(1)
-            .subtitleFile(Optional.of(URI.create("file:///media/movies/subtitled.fr.srt"))));
+            .subtitleFile(Optional.of(subtitleFileBeside(file, ".fr.srt")))
+            .outcome(new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)),
+        extracted(2).subtitleFile(Optional.of(subtitleFileBeside(file, ".de.srt"))));
 
-    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+    var session =
+        accepted(
+            streaming.createSession(
+                createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+                    .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(4))
+                    .build()));
 
-    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
-        .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
+    assertThat(session.getSubtitles().renditions())
+        .extracting(SubtitleRendition::trackNumber, SubtitleRendition::position)
+        .containsExactly(tuple(0, 0), tuple(2, 4));
+    assertThat(session.getStartingSubtitleRendition())
+        .map(SubtitleRendition::trackNumber)
+        .contains(2);
   }
 
   @Test
@@ -390,7 +424,7 @@ class TextSubtitleRenditionsTest {
         new StoredSubtitleRenditions(
             new SubtitleExtractionReader(extractions, documents, new SimpleMeterRegistry()));
 
-    var subtitles = source.subtitlesOf(file.getId(), defaultProbeBuilder().build());
+    var subtitles = source.subtitlesOf(file, defaultProbeBuilder().build());
 
     assertThat(subtitles).isEqualTo(StreamSessionSubtitles.none());
   }
@@ -403,10 +437,9 @@ class TextSubtitleRenditionsTest {
     var source =
         new StoredSubtitleRenditions(
             new SubtitleExtractionReader(extractions, documents, new SimpleMeterRegistry()));
-    var mediaFileId = file.getId();
     var probeWithoutTheStream = defaultProbeBuilder().sourceSnapshot(Optional.of(SNAPSHOT)).build();
 
-    assertThatThrownBy(() -> source.subtitlesOf(mediaFileId, probeWithoutTheStream))
+    assertThatThrownBy(() -> source.subtitlesOf(file, probeWithoutTheStream))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("stream 2");
   }
@@ -467,6 +500,10 @@ class TextSubtitleRenditionsTest {
 
   private static StreamInfo.StreamInfoBuilder imageSubtitle(String language) {
     return subtitle(language).codec(Optional.of("hdmv_pgs_subtitle"));
+  }
+
+  private static URI subtitleFileBeside(MediaFile file, String tokensAndExtension) {
+    return URI.create(file.getFilepathUri().replaceFirst("\\.mkv$", tokensAndExtension));
   }
 
   private static ExtractedTrack.ExtractedTrackBuilder extracted(int trackNumber) {

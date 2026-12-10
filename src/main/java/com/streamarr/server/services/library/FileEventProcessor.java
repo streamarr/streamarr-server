@@ -1,8 +1,10 @@
 package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.subtitle.SubtitleFileName;
 import com.streamarr.server.exceptions.ProbeTaskSchedulingException;
 import com.streamarr.server.services.concurrency.Sleeper;
+import com.streamarr.server.services.events.subtitle.SubtitleFileChangedEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.validation.IgnoredFileValidator;
 import io.methvin.watcher.DirectoryChangeEvent;
@@ -24,6 +26,7 @@ import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.util.backoff.ExponentialBackOff;
 
 @Slf4j
@@ -39,6 +42,7 @@ class FileEventProcessor {
   private final IgnoredFileValidator ignoredFileValidator;
   private final Supplier<ExecutorService> executors;
   private final Sleeper sleeper;
+  private final ApplicationEventPublisher eventPublisher;
 
   private final ConcurrentHashMap<Path, InFlightTask> inFlightChecks = new ConcurrentHashMap<>();
   private final ReentrantReadWriteLock stateLock = new ReentrantReadWriteLock();
@@ -53,12 +57,14 @@ class FileEventProcessor {
       LibraryManagementService libraryManagementService,
       IgnoredFileValidator ignoredFileValidator,
       Supplier<ExecutorService> executors,
-      @NonNull Sleeper sleeper) {
+      @NonNull Sleeper sleeper,
+      ApplicationEventPublisher eventPublisher) {
     this.fileStabilityChecker = fileStabilityChecker;
     this.libraryManagementService = libraryManagementService;
     this.ignoredFileValidator = ignoredFileValidator;
     this.executors = executors;
     this.sleeper = sleeper;
+    this.eventPublisher = eventPublisher;
     this.executor = executors.get();
   }
 
@@ -100,7 +106,7 @@ class FileEventProcessor {
       return;
     }
 
-    if (ignoredFileValidator.shouldIgnore(path)) {
+    if (!isSubtitleFile(path) && ignoredFileValidator.shouldIgnore(path)) {
       log.debug("Ignoring file: {}", path);
       return;
     }
@@ -183,6 +189,11 @@ class FileEventProcessor {
       return;
     }
 
+    if (isSubtitleFile(path)) {
+      announceSubtitleFile(path);
+      return;
+    }
+
     libraryManagementService.processDiscoveredFile(libraryId, path);
   }
 
@@ -195,6 +206,17 @@ class FileEventProcessor {
     }
 
     log.info("Watcher event type: DELETE -- filepath: {}", path);
+    if (isSubtitleFile(path)) {
+      announceSubtitleFile(path);
+    }
+  }
+
+  private static boolean isSubtitleFile(Path path) {
+    return SubtitleFileName.isSubtitleFileName(path.getFileName().toString());
+  }
+
+  private void announceSubtitleFile(Path path) {
+    eventPublisher.publishEvent(new SubtitleFileChangedEvent(FilepathCodec.encode(path)));
   }
 
   private record LibraryWithPath(Library library, Path path) {}

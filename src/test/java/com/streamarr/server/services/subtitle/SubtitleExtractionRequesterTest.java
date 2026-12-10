@@ -23,6 +23,7 @@ import com.streamarr.server.services.probe.PersistedProbeReader;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -47,7 +48,8 @@ class SubtitleExtractionRequesterTest {
       new FakeSubtitleExtractionRepository();
   private final FakeSubtitleExtractionScheduler scheduler = new FakeSubtitleExtractionScheduler();
   private final SubtitleExtractionInputsReader inputs =
-      new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes));
+      new SubtitleExtractionInputsReader(
+          new PersistedProbeReader(outcomes), FileSystems.getDefault());
   private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
   @TempDir private Path storagePath;
   private SubtitleDocumentStore store;
@@ -100,7 +102,7 @@ class SubtitleExtractionRequesterTest {
   @DisplayName("Should schedule nothing when the stored extraction read the current inputs")
   void shouldScheduleNothingWhenTheStoredExtractionReadTheCurrentInputs() {
     storeOutcomeWithASubRipStream();
-    storeExtractionWithDigest(inputs.inputsOf(mediaFileId).orElseThrow().digest());
+    storeExtractionWithDigest(inputs.inputsOf(mediaFileId, FILEPATH_URI).orElseThrow().digest());
 
     var needed =
         requester.requestIfNeeded(
@@ -202,7 +204,7 @@ class SubtitleExtractionRequesterTest {
 
   // The stored outcome's one SubRip stream, extracted to a WebVTT document of one cue.
   private SubtitleExtraction extractionOfTheCurrentInputs() {
-    var current = inputs.inputsOf(mediaFileId).orElseThrow();
+    var current = inputs.inputsOf(mediaFileId, FILEPATH_URI).orElseThrow();
     var results =
         current.tracks().stream()
             .map(

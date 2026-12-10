@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMediaFile;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
@@ -23,6 +24,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
@@ -86,8 +88,10 @@ class SubtitleTrackSwitchTest {
           .eventPublisher(this::afterThePlaybackSessionChanges)
           .executor(start -> laterFormatAttempts.execute(start))
           .build();
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final SubtitleTrackSwitcher switcher =
-      new SubtitleTrackSwitcher(playback, new ReplacementSubtitleTracks((_, _) -> readStored()));
+      new SubtitleTrackSwitcher(
+          playback, new ReplacementSubtitleTracks((_, _) -> readStored(), mediaFiles));
   private UnaryOperator<StreamSession.StreamSessionBuilder> nextShape = session -> session;
   private Runnable whileTheNextStreamSessionStarts = () -> {};
   private Runnable whileTheStoredExtractionIsRead = () -> {};
@@ -97,6 +101,9 @@ class SubtitleTrackSwitchTest {
     streams.shapeSessionsByCommand(
         (creation, session) -> {
           creations.add(creation);
+          var mediaFile = buildMatchedMediaFile(UUID.randomUUID());
+          mediaFile.setId(creation.mediaFileId());
+          mediaFiles.save(mediaFile);
           var interleaved = whileTheNextStreamSessionStarts;
           whileTheNextStreamSessionStarts = () -> {};
           interleaved.run();

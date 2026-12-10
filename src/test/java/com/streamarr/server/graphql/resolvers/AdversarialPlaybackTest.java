@@ -308,7 +308,8 @@ class AdversarialPlaybackTest {
     @Bean
     SubtitleTrackSwitcher subtitleTrackSwitcher(PlaybackSessionService playbackSessions) {
       return new SubtitleTrackSwitcher(
-          playbackSessions, new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none()));
+          playbackSessions,
+          new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none(), files));
     }
 
     @Bean

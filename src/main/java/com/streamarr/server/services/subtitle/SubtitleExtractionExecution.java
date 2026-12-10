@@ -38,7 +38,7 @@ public class SubtitleExtractionExecution {
   private final FileSystem fileSystem;
 
   public SubtitleExtractionResult execute(SubtitleExtractionTaskRequest request) {
-    var stored = inputs.inputsOf(request.mediaFileId());
+    var stored = inputs.inputsOf(request.mediaFileId(), request.filepathUri());
     if (stored.isEmpty()) {
       return new SubtitleExtractionResult.Completed();
     }
@@ -69,7 +69,7 @@ public class SubtitleExtractionExecution {
             .inputs(current)
             .build();
     if (!matchesSource(attempt)) {
-      return new SubtitleExtractionResult.Completed();
+      return new SubtitleExtractionResult.SourceChanged();
     }
 
     return take(attempt);
@@ -82,7 +82,7 @@ public class SubtitleExtractionExecution {
         return new SubtitleExtractionResult.Deferred();
       }
 
-      var current = inputs.inputsOf(attempt.mediaFileId());
+      var current = inputs.inputsOf(attempt.mediaFileId(), attempt.filepathUri());
       if (current.isEmpty()) {
         return new SubtitleExtractionResult.Completed();
       }
@@ -118,8 +118,11 @@ public class SubtitleExtractionExecution {
       SubtitleExtractionAttempt attempt,
       SubtitleExtractionOutcome.Extracted outcome,
       UnpublishedAttemptFiles files) {
-    if (matchesSource(attempt)
-        && repository.publish(extraction(attempt).outcome(outcome).build())) {
+    if (!matchesSource(attempt)) {
+      return new SubtitleExtractionResult.SourceChanged();
+    }
+
+    if (repository.publish(extraction(attempt).outcome(outcome).build())) {
       files.keep();
     }
 

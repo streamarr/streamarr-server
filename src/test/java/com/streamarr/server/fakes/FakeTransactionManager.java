@@ -1,6 +1,7 @@
 package com.streamarr.server.fakes;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -14,6 +15,7 @@ public final class FakeTransactionManager extends AbstractPlatformTransactionMan
 
   private final AtomicInteger commits = new AtomicInteger();
   private final AtomicInteger rollbacks = new AtomicInteger();
+  private final AtomicReference<RuntimeException> nextCommitFailure = new AtomicReference<>();
   private final ThreadLocal<TransactionState> transaction =
       ThreadLocal.withInitial(TransactionState::new);
 
@@ -23,6 +25,11 @@ public final class FakeTransactionManager extends AbstractPlatformTransactionMan
 
   public int rollbacks() {
     return rollbacks.get();
+  }
+
+  /** Fails the next commit with the failure, as a database that refuses the commit does. */
+  public void failNextCommitWith(RuntimeException failure) {
+    nextCommitFailure.set(failure);
   }
 
   @Override
@@ -44,6 +51,11 @@ public final class FakeTransactionManager extends AbstractPlatformTransactionMan
 
   @Override
   protected void doCommit(DefaultTransactionStatus status) {
+    var failure = nextCommitFailure.getAndSet(null);
+    if (failure != null) {
+      throw failure;
+    }
+
     ((TransactionState) status.getTransaction()).active = false;
     transaction.remove();
     commits.incrementAndGet();

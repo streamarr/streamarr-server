@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildEpisode;
+import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMediaFile;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
@@ -802,7 +803,8 @@ class StreamingResolverTest {
   }
 
   private DocumentContext startPlaybackReadingTheReplacementSubtitleTracks() {
-    return startPlaybackReadingTheReplacementSubtitleTracks(UUID.randomUUID());
+    var mediaFile = MEDIA_FILES.save(buildMatchedMediaFile(UUID.randomUUID()));
+    return startPlaybackReadingTheReplacementSubtitleTracks(mediaFile.getId());
   }
 
   // The client asks for English subtitles, which makes an English full track the preferred one.
@@ -3254,7 +3256,7 @@ class StreamingResolverTest {
 
     @Bean
     ReplacementSubtitleTracks replacementSubtitleTracks() {
-      return new ReplacementSubtitleTracks((_, _) -> readStoredExtraction());
+      return new ReplacementSubtitleTracks((_, _) -> readStoredExtraction(), MEDIA_FILES);
     }
 
     @Bean

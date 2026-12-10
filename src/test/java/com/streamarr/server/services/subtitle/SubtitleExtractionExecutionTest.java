@@ -80,7 +80,9 @@ class SubtitleExtractionExecutionTest {
             new FakeServerSettingsRepository());
     execution =
         SubtitleExtractionExecution.builder()
-            .inputs(new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes)))
+            .inputs(
+                new SubtitleExtractionInputsReader(
+                    new PersistedProbeReader(outcomes), FileSystems.getDefault()))
             .extractor(extractor)
             .store(store)
             .repository(extractions)
@@ -107,10 +109,11 @@ class SubtitleExtractionExecutionTest {
     assertThat(attempt.filepathUri()).isEqualTo(request.filepathUri());
     assertThat(attempt.inputs())
         .isEqualTo(
-            new SubtitleExtractionInputs(
-                request.snapshot(),
-                SubtitleExtractionVersion.CURRENT,
-                List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build())));
+            SubtitleExtractionInputs.builder()
+                .snapshot(request.snapshot())
+                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .tracks(List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build()))
+                .build());
     assertThat(extractions.findCurrent(mediaFileId, request.snapshot()))
         .contains(extractionOf(attempt).outcome(everyTrackExtracted(attempt)).build());
   }
@@ -170,8 +173,11 @@ class SubtitleExtractionExecutionTest {
               assertThat(stored.extractionVersion()).isEqualTo(SubtitleExtractionVersion.CURRENT);
               assertThat(stored.inputsDigest())
                   .isEqualTo(
-                      new SubtitleExtractionInputs(
-                              request.snapshot(), SubtitleExtractionVersion.CURRENT, List.of())
+                      SubtitleExtractionInputs.builder()
+                          .snapshot(request.snapshot())
+                          .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                          .tracks(List.of())
+                          .build()
                           .digest());
             });
   }
@@ -227,24 +233,27 @@ class SubtitleExtractionExecutionTest {
   }
 
   @Test
-  @DisplayName("Should complete without an attempt when the source changed after the request")
-  void shouldCompleteWithoutAnAttemptWhenTheSourceChangedAfterTheRequest() throws IOException {
+  @DisplayName(
+      "Should report the source changed without an attempt when the source changed after the"
+          + " request")
+  void shouldReportTheSourceChangedWithoutAnAttemptWhenTheSourceChangedAfterTheRequest()
+      throws IOException {
     Files.writeString(source, "media bytes that changed");
 
     var result = execution.execute(request);
 
-    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.SourceChanged());
     assertThat(extractor.attempts()).isEmpty();
   }
 
   @Test
-  @DisplayName("Should complete without an attempt when the source is gone")
-  void shouldCompleteWithoutAnAttemptWhenTheSourceIsGone() throws IOException {
+  @DisplayName("Should report the source changed without an attempt when the source is gone")
+  void shouldReportTheSourceChangedWithoutAnAttemptWhenTheSourceIsGone() throws IOException {
     Files.delete(source);
 
     var result = execution.execute(request);
 
-    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.SourceChanged());
     assertThat(extractor.attempts()).isEmpty();
   }
 
@@ -385,9 +394,31 @@ class SubtitleExtractionExecutionTest {
 
   @Test
   @DisplayName(
-      "Should complete without storing and delete the attempt's files when the source changes"
-          + " during the attempt")
-  void shouldCompleteWithoutStoringAndDeleteTheAttemptsFilesWhenTheSourceChangesDuringTheAttempt() {
+      "Should store nothing and report the inputs changed when a subtitle file beside the media"
+          + " file changes during the attempt")
+  void shouldStoreNothingAndReportTheInputsChangedWhenASubtitleFileChangesDuringTheAttempt()
+      throws IOException {
+    var subtitleFile = folder.resolve("movie.en.srt");
+    Files.writeString(subtitleFile, "1\n00:00:01,000 --> 00:00:02,000\nA line\n");
+    extractor.answerWith(
+        attempt -> {
+          writeFile(subtitleFile, "1\n00:00:01,000 --> 00:00:02,000\nA line that changed\n");
+          return reportExtracted(attempt);
+        });
+
+    var result = execution.execute(request);
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.InputsChanged());
+    assertThat(extractor.attempts().getFirst().inputs().tracks()).hasSize(2);
+    assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should report the source changed without storing and delete the attempt's files when the"
+          + " source changes during the attempt")
+  void
+      shouldReportTheSourceChangedWithoutStoringAndDeleteTheAttemptsFilesWhenTheSourceChangesDuringTheAttempt() {
     extractor.answerWith(
         attempt -> {
           writeSource("media bytes that changed");
@@ -396,7 +427,7 @@ class SubtitleExtractionExecutionTest {
 
     var result = execution.execute(request);
 
-    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.SourceChanged());
     assertThat(store.open(extractor.attempts().getFirst().folder(), DOCUMENT)).isEmpty();
     assertThat(extractions.findCurrent(mediaFileId, request.snapshot())).isEmpty();
   }
@@ -506,8 +537,12 @@ class SubtitleExtractionExecutionTest {
   }
 
   private void writeSource(String content) {
+    writeFile(source, content);
+  }
+
+  private static void writeFile(Path file, String content) {
     try {
-      Files.writeString(source, content);
+      Files.writeString(file, content);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

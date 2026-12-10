@@ -799,7 +799,9 @@ class SubtitleExtractionAttemptsTest {
         .isTrue();
     var execution =
         SubtitleExtractionExecution.builder()
-            .inputs(new SubtitleExtractionInputsReader(new PersistedProbeReader(outcomes)))
+            .inputs(
+                new SubtitleExtractionInputsReader(
+                    new PersistedProbeReader(outcomes), FileSystems.getDefault()))
             .extractor(extractor)
             .store(store)
             .repository(new FakeSubtitleExtractionRepository())
