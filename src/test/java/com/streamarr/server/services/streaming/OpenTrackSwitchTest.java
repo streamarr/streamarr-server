@@ -9,9 +9,12 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Open Track Switch Tests")
@@ -25,13 +28,15 @@ class OpenTrackSwitchTest {
       new KnownMediaEnds(Optional.of(Duration.ofSeconds(118)), Optional.empty());
   private static final KnownMediaEnds LATER_ENDS =
       new KnownMediaEnds(Optional.of(Duration.ofSeconds(121)), Optional.of(Duration.ofSeconds(98)));
+  private static final UUID RETURN_ID = UUID.randomUUID();
+  private static final CreateStreamSessionRejection NO_CAPACITY =
+      new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
   private static final StreamSessionFailure REPLACED_COPY_FAILED =
       new StreamSessionFailure.CopyFailed(
           UUID.randomUUID(), new PlaybackSessionFailure.OutputMismatch());
 
   private final UUID replacedId = UUID.randomUUID();
   private final UUID switchStreamId = UUID.randomUUID();
-  private final UUID returnId = UUID.randomUUID();
 
   @Test
   @DisplayName("Should hold back a failure of the replaced stream session when it starts beside it")
@@ -109,7 +114,7 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should complete only from beside the replaced stream session")
   void shouldCompleteOnlyFromBesideTheReplacedStreamSession() {
-    var returned = starting().returnedTo(returnId);
+    var returned = starting().returnedTo(RETURN_ID);
 
     assertThat(returned.completed()).isEqualTo(returned);
     assertThat(returned.formatAttemptStreamSessionId()).isEmpty();
@@ -140,14 +145,15 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should name its return while the return is the current format attempt")
   void shouldNameItsReturnWhileTheReturnIsTheCurrentFormatAttempt() {
-    var returned = starting().returnedTo(returnId);
+    var returned = starting().returnedTo(RETURN_ID);
 
-    assertThat(returned.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(returnId))).isTrue();
-    assertThat(returned.namesItsReturnDuring(ready(returnId))).isTrue();
+    assertThat(returned.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(RETURN_ID)))
+        .isTrue();
+    assertThat(returned.namesItsReturnDuring(ready(RETURN_ID))).isTrue();
     assertThat(
             returned.namesItsReturnDuring(
                 new PlaybackFormatAttempt.Failed(
-                    returnId, new PlaybackSessionFailure.InvalidSpecification())))
+                    RETURN_ID, new PlaybackSessionFailure.InvalidSpecification())))
         .isFalse();
     assertThat(returned.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(replacedId)))
         .isFalse();
@@ -156,14 +162,13 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should keep naming its return when the streaming service refuses it afterwards")
   void shouldKeepNamingItsReturnWhenTheStreamingServiceRefusesItAfterwards() {
-    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
-
-    var refused = starting().returnedTo(returnId).refused(noCapacity);
+    var refused = starting().returnedTo(RETURN_ID).refused(NO_CAPACITY);
 
     assertThat(refused.stage())
-        .isEqualTo(new OpenTrackSwitch.Refused(noCapacity, Optional.of(returnId)));
-    assertThat(refused.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(returnId))).isTrue();
-    assertThat(starting().refused(noCapacity).returnStreamSessionId()).isEmpty();
+        .isEqualTo(new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RETURN_ID)));
+    assertThat(refused.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(RETURN_ID))).isTrue();
+    assertThat(refused.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(RETURN_ID))).isTrue();
+    assertThat(starting().refused(NO_CAPACITY).returnStreamSessionId()).isEmpty();
   }
 
   @Test
@@ -173,7 +178,7 @@ class OpenTrackSwitchTest {
 
     assertThat(besideTheReplacedCopy().staysAfterItsAnswer(onTheSwitch)).isTrue();
     assertThat(starting().staysAfterItsAnswer(onTheSwitch)).isTrue();
-    assertThat(starting().staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(returnId)))
+    assertThat(starting().staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(RETURN_ID)))
         .isFalse();
     assertThat(
             starting().afterTheFirstMediaSegmentOf(switchStreamId).staysAfterItsAnswer(onTheSwitch))
@@ -183,9 +188,9 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should stay after its answer while its return is the current format attempt")
   void shouldStayAfterItsAnswerWhileItsReturnIsTheCurrentFormatAttempt() {
-    var returned = starting().returnedTo(returnId);
+    var returned = starting().returnedTo(RETURN_ID);
 
-    assertThat(returned.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(returnId))).isTrue();
+    assertThat(returned.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(RETURN_ID))).isTrue();
     assertThat(returned.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(switchStreamId)))
         .isFalse();
   }
@@ -243,13 +248,87 @@ class OpenTrackSwitchTest {
     assertThat(subtitleSwitch.switchedTrack()).isEqualTo(SwitchedTrack.SUBTITLE);
   }
 
+  @ParameterizedTest
+  @MethodSource("stagesWhileItsStreamSessionIsAFormatAttempt")
+  @DisplayName("Should name its stream session as a format attempt when it starts or started")
+  void shouldNameItsStreamSessionAsAFormatAttemptWhenItStartsOrStarted(
+      OpenTrackSwitch.Stage stage) {
+    var trackSwitch = audioSwitch().stage(stage).build();
+
+    assertThat(trackSwitch.formatAttemptStreamSessionId()).contains(switchStreamId);
+  }
+
+  @ParameterizedTest
+  @MethodSource("stagesWithoutItsStreamSessionAsAFormatAttempt")
+  @DisplayName("Should name no format attempt when its stream session is not the current one")
+  void shouldNameNoFormatAttemptWhenItsStreamSessionIsNotTheCurrentOne(
+      OpenTrackSwitch.Stage stage) {
+    var trackSwitch = audioSwitch().stage(stage).build();
+
+    assertThat(trackSwitch.formatAttemptStreamSessionId()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @MethodSource("stagesAfterItsStreamSessionStarted")
+  @DisplayName("Should keep its stage when its stream session stores a segment after it started")
+  void shouldKeepItsStageWhenItsStreamSessionStoresASegmentAfterItStarted(
+      OpenTrackSwitch.Stage stage) {
+    var trackSwitch = audioSwitch().stage(stage).build();
+
+    assertThat(trackSwitch.afterTheFirstMediaSegmentOf(switchStreamId)).isEqualTo(trackSwitch);
+  }
+
+  @ParameterizedTest
+  @MethodSource("stagesWithoutAReturn")
+  @DisplayName("Should name no return when it did not return to the earlier track")
+  void shouldNameNoReturnWhenItDidNotReturnToTheEarlierTrack(OpenTrackSwitch.Stage stage) {
+    var trackSwitch = audioSwitch().stage(stage).build();
+
+    assertThat(trackSwitch.returnStreamSessionId()).isEmpty();
+    assertThat(trackSwitch.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(RETURN_ID)))
+        .isFalse();
+  }
+
+  private static Stream<OpenTrackSwitch.Stage> stagesWhileItsStreamSessionIsAFormatAttempt() {
+    return Stream.of(new OpenTrackSwitch.Starting(), new OpenTrackSwitch.Started());
+  }
+
+  private static Stream<OpenTrackSwitch.Stage> stagesWithoutItsStreamSessionAsAFormatAttempt() {
+    return Stream.of(
+        besideACopy(),
+        new OpenTrackSwitch.Returned(RETURN_ID),
+        new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
+        new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
+        new OpenTrackSwitch.GaveWayToTheRecovery());
+  }
+
+  private static Stream<OpenTrackSwitch.Stage> stagesAfterItsStreamSessionStarted() {
+    return Stream.of(
+        new OpenTrackSwitch.Started(),
+        new OpenTrackSwitch.Returned(RETURN_ID),
+        new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RETURN_ID)),
+        new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
+        new OpenTrackSwitch.GaveWayToTheRecovery());
+  }
+
+  private static Stream<OpenTrackSwitch.Stage> stagesWithoutAReturn() {
+    return Stream.of(
+        besideACopy(),
+        new OpenTrackSwitch.Starting(),
+        new OpenTrackSwitch.Started(),
+        new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
+        new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
+        new OpenTrackSwitch.GaveWayToTheRecovery());
+  }
+
   private OpenTrackSwitch besideTheReplacedCopy() {
-    return audioSwitch()
-        .stage(
-            OpenTrackSwitch.StartingBeside.builder()
-                .replacedOutput(new FailedFormatAttempt.Copy())
-                .heldBackFailure(Optional.empty())
-                .build())
+    return audioSwitch().stage(besideACopy()).build();
+  }
+
+  private static OpenTrackSwitch.StartingBeside besideACopy() {
+    return OpenTrackSwitch.StartingBeside.builder()
+        .replacedOutput(new FailedFormatAttempt.Copy())
+        .heldBackFailure(Optional.empty())
         .build();
   }
 
