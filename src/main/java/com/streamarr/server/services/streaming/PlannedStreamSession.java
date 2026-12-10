@@ -6,13 +6,14 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A stream session that a playback session reserved: what it may do to the video, and what the
- * playback session plays once it direct-plays or copies, or once it encodes.
+ * A stream session that a playback session reserved: the most it may do to the video, which the
+ * format-failure history narrows as its command is built, and what the playback session plays once
+ * it direct-plays or copies, or once it encodes.
  */
 @Builder
 record PlannedStreamSession(
     @NonNull UUID streamSessionId,
-    @NonNull VideoFormatConstraint videoFormatConstraint,
+    @NonNull VideoFormatConstraint widestVideoFormatConstraint,
     @NonNull Optional<String> softwareEncodeCodecFamily,
     @NonNull PlayingChoice playsWhenCopying,
     @NonNull PlayingChoice playsWhenEncoding,

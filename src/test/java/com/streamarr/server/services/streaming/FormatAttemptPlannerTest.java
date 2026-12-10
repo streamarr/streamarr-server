@@ -73,7 +73,7 @@ class FormatAttemptPlannerTest {
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+                .widestVideoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
@@ -146,28 +146,27 @@ class FormatAttemptPlannerTest {
         EntryPoint.builder()
             .name("an encode after a failure")
             .plan(
-                (id, state) ->
+                (id, _) ->
                     FormatAttemptPlanner.planAnEncodeAfterAFailure(
-                        id, state, new NextFormatAttempt.Encode(HIGH_720P)))
+                        id, new NextFormatAttempt.Encode(HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
             .softwareEncodeCodecFamily(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("a copy or an encode after a failure")
             .plan(
-                (id, state) ->
+                (id, _) ->
                     FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
-                        id, state, new NextFormatAttempt.CopyOrEncode(HIGH_720P, HIGH_720P)))
+                        id, new NextFormatAttempt.CopyOrEncode(HIGH_720P, HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
             .softwareEncodeCodecFamily(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("a copy without Dolby Vision or an encode after a failure")
             .plan(
-                (id, state) ->
+                (id, _) ->
                     FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
                         id,
-                        state,
                         new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
                             HIGH_720P, HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
@@ -290,13 +289,15 @@ class FormatAttemptPlannerTest {
 
     var planned =
         FormatAttemptPlanner.planAnEncodeAfterAFailure(
-            streamSessionId, state, new NextFormatAttempt.Encode(AUTO_AFTER_A_FAILED_COPY));
+            streamSessionId, new NextFormatAttempt.Encode(AUTO_AFTER_A_FAILED_COPY));
 
+    assertThat(FormatAttemptPlanner.commandFor(planned, state).videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
     assertThat(planned)
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.empty())
                 .playsWhenCopying(AUTO_AFTER_A_FAILED_COPY)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
@@ -315,15 +316,16 @@ class FormatAttemptPlannerTest {
 
     var planned =
         FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
-            streamSessionId,
-            state,
-            new NextFormatAttempt.CopyOrEncode(ORIGINAL, autoAfterADirectPlay));
+            streamSessionId, new NextFormatAttempt.CopyOrEncode(ORIGINAL, autoAfterADirectPlay));
+
+    assertThat(FormatAttemptPlanner.commandFor(planned, state).videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
 
     assertThat(planned)
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(autoAfterADirectPlay)
@@ -341,16 +343,16 @@ class FormatAttemptPlannerTest {
     var planned =
         FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
             streamSessionId,
-            state,
             new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
                 ORIGINAL_WITHOUT_DOLBY_VISION, AUTO_AFTER_A_FAILED_COPY));
 
+    assertThat(FormatAttemptPlanner.commandFor(planned, state).videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
     assertThat(planned)
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(
-                    VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.empty())
                 .playsWhenCopying(ORIGINAL_WITHOUT_DOLBY_VISION)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
@@ -371,7 +373,7 @@ class FormatAttemptPlannerTest {
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.of("h264"))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
@@ -386,7 +388,8 @@ class FormatAttemptPlannerTest {
 
     var planned = FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(streamSessionId, state);
 
-    assertThat(planned.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(FormatAttemptPlanner.commandFor(planned, state).videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
   }
 
   @Test
@@ -403,7 +406,7 @@ class FormatAttemptPlannerTest {
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
                 .softwareEncodeCodecFamily(Optional.of("hevc"))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
@@ -421,11 +424,13 @@ class FormatAttemptPlannerTest {
     var planned =
         FormatAttemptPlanner.planATrackSwitchAfterTheEncode(streamSessionId, state, AN_AUDIO_TRACK);
 
+    assertThat(FormatAttemptPlanner.commandFor(planned, state).videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
     assertThat(planned)
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.of("h264"))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
@@ -443,7 +448,8 @@ class FormatAttemptPlannerTest {
     var planned =
         FormatAttemptPlanner.planATrackSwitchAfterTheEncode(streamSessionId, state, AN_AUDIO_TRACK);
 
-    assertThat(planned.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+    assertThat(FormatAttemptPlanner.commandFor(planned, state).videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
   }
 
   @Test
@@ -457,11 +463,13 @@ class FormatAttemptPlannerTest {
         FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
             streamSessionId, state, A_SUBTITLE_TRACK);
 
+    assertThat(FormatAttemptPlanner.commandFor(planned, state).videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
     assertThat(planned)
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.of("h264"))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
@@ -499,7 +507,7 @@ class FormatAttemptPlannerTest {
         .isEqualTo(
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
-                .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareEncodeCodecFamily(Optional.of("h264"))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(

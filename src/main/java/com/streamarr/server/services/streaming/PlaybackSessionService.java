@@ -1488,8 +1488,7 @@ public class PlaybackSessionService implements AutoCloseable {
             reserveNextFormatAttempt(
                 playback,
                 failedId,
-                FormatAttemptPlanner.planAnEncodeAfterAFailure(
-                    UUID.randomUUID(), stateOf(playback), encode)));
+                FormatAttemptPlanner.planAnEncodeAfterAFailure(UUID.randomUUID(), encode)));
       }
       case NextFormatAttempt.CopyOrEncode copyOrEncode -> {
         playback.pendingAttemptCause = Optional.of(causeOf(failed));
@@ -1498,7 +1497,7 @@ public class PlaybackSessionService implements AutoCloseable {
                 playback,
                 failedId,
                 FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
-                    UUID.randomUUID(), stateOf(playback), copyOrEncode)));
+                    UUID.randomUUID(), copyOrEncode)));
       }
       case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode stripped -> {
         playback.pendingAttemptCause = Optional.of(DecisionReason.DOLBY_VISION_COPY_FAILED);
@@ -1507,7 +1506,7 @@ public class PlaybackSessionService implements AutoCloseable {
                 playback,
                 failedId,
                 FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
-                    UUID.randomUUID(), stateOf(playback), stripped)));
+                    UUID.randomUUID(), stripped)));
       }
     };
   }
