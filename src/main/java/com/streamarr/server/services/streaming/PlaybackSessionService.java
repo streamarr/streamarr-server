@@ -994,11 +994,12 @@ public class PlaybackSessionService implements AutoCloseable {
   // track, and the caller reads that recovery in place of the replacement's failure.
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> afterFailedReplacement(
       PlaybackSession playback, Optional<EndedReplacement> ended, ReplacementFailure failure) {
-    if (ended.flatMap(taken -> taken.replacement().heldBackFailure()).isEmpty()) {
-      return Outcome.rejected(failure);
+    if (ended.flatMap(EndedReplacement::recovery).isPresent()) {
+      return currentSnapshot(playback);
     }
 
-    return currentSnapshot(playback);
+    return Outcome.rejected(
+        locked(playback, () -> failureThatEndedPlayback(playback).orElse(failure)));
   }
 
   // A failure that the playback session ignores outside a replacement changes nothing during one,
@@ -1105,9 +1106,27 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> currentSnapshot(
       PlaybackSession playback) {
-    return snapshot(playback)
-        .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::accepted)
-        .orElseGet(() -> Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed()));
+    return locked(
+        playback,
+        () -> {
+          var ended = failureThatEndedPlayback(playback);
+          if (ended.isPresent()) {
+            return Outcome.rejected(ended.get());
+          }
+
+          return snapshot(playback)
+              .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::accepted)
+              .orElseGet(() -> Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed()));
+        });
+  }
+
+  private Optional<ReplacementFailure> failureThatEndedPlayback(PlaybackSession playback) {
+    if (owns(playback)
+        && playback.current instanceof PlaybackFormatAttempt.Failed(var _, var reason)) {
+      return Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason));
+    }
+
+    return Optional.empty();
   }
 
   public void close(@NonNull PlaybackSessionRequest request) {

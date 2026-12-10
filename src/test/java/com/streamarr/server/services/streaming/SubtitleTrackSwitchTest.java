@@ -634,6 +634,77 @@ class SubtitleTrackSwitchTest {
     assertThatTheReplacementPlaysEnglish(switched);
   }
 
+  // The copy found its normal end after the worker failed it, so that failure recovers nothing
+  // (ADR 0052), and the copy plays on without the chosen track.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and keep the replaced copy when the copy finds its normal end"
+          + " after the worker failed it while the replacement starts")
+  void shouldRefuseTheSwitchWhenTheReplacedCopyFindsItsNormalEndAfterTheWorkerFailedIt() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          failTheCopyOf(started);
+          findTheNormalEndOf(started);
+        };
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
+  }
+
+  // The replacement would copy the source as the replaced copy does, so the failure that ends
+  // playback for the replaced copy ends it for the replacement too.
+  @Test
+  @DisplayName(
+      "Should refuse the switch with the failure that ended playback when the worker fails the"
+          + " replaced copy terminally while the replacement starts")
+  void shouldRefuseTheSwitchWithTheFailureThatEndedPlaybackWhenTheReplacedCopyFailsTerminally() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts =
+        () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(
+            new SubtitleTrackSwitchRejection.PlaybackSessionFailed(
+                new PlaybackSessionFailure.InvalidSpecification()));
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
+  // No stream session plays once playback ended, so no switch can play the chosen track.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("subtitleChoices")
+  @DisplayName(
+      "Should refuse the switch with the failure that ended playback when the viewer switches"
+          + " subtitle tracks after playback ended")
+  void shouldRefuseTheSwitchWithTheFailureThatEndedPlaybackWhenTheViewerSwitchesAfterItEnded(
+      OptionalInt subtitleTrackPosition) {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+
+    var outcome = switchTo(started, subtitleTrackPosition);
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(
+            new SubtitleTrackSwitchRejection.PlaybackSessionFailed(
+                new PlaybackSessionFailure.InvalidSpecification()));
+    assertThat(creations).hasSize(1);
+  }
+
+  private static Stream<Arguments> subtitleChoices() {
+    return Stream.of(
+        Arguments.of(Named.of("an extracted text track", OptionalInt.of(0))),
+        Arguments.of(Named.of("subtitles off", OptionalInt.empty())));
+  }
+
   // The player reported its timeline in the replaced stream session, which lets an ordinary
   // format attempt start at the beginning. This one completes the switch where the viewer is.
   @Test
@@ -1435,9 +1506,10 @@ class SubtitleTrackSwitchTest {
 
   @Test
   @DisplayName(
-      "Should end playback when the replacement of an encoding stream session throws while it"
-          + " starts")
-  void shouldEndPlaybackWhenTheReplacementOfAnEncodeThrowsWhileItStarts() {
+      "Should end playback and refuse the switch with that failure when the replacement of an"
+          + " encoding stream session throws while it starts")
+  void
+      shouldEndPlaybackAndRefuseTheSwitchWithThatFailureWhenTheReplacementOfAnEncodeThrowsWhileItStarts() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts =
@@ -1445,13 +1517,15 @@ class SubtitleTrackSwitchTest {
           throw new IllegalStateException("The worker connection dropped");
         };
 
-    var ended = accepted(switchTo(encoding, OptionalInt.of(0)));
+    var outcome = switchTo(encoding, OptionalInt.of(0));
 
-    assertThat(ended.currentFormatAttempt())
+    var ended = new PlaybackSessionFailure.StartupFailed();
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionFailed(ended));
+    assertThat(current(encoding).currentFormatAttempt())
         .isInstanceOfSatisfying(
             PlaybackFormatAttempt.Failed.class,
-            failed ->
-                assertThat(failed.reason()).isEqualTo(new PlaybackSessionFailure.StartupFailed()));
+            failed -> assertThat(failed.reason()).isEqualTo(ended));
     assertThat(liveStreamSessions()).isEmpty();
   }
 

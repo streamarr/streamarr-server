@@ -13,6 +13,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDe
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.ACCEPTED;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.NO_SWITCH;
+import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.PLAYBACK_SESSION_FAILED;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.STREAM_SESSION_FAILED;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.STREAM_SESSION_REFUSED;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.THROWS;
@@ -455,13 +456,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
-            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -498,13 +498,12 @@ class FailuresAroundATrackSwitchTest {
                 ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -590,7 +589,7 @@ class FailuresAroundATrackSwitchTest {
         row(TEXT_BESIDE_A_COPY)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(ORIGINAL)
@@ -1127,13 +1126,12 @@ class FailuresAroundATrackSwitchTest {
                 COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(AN_INVALID_SPECIFICATION, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
-            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -1168,13 +1166,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(A_CREATION_THAT_THROWS, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.StartupFailed())
             .spends(1)
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -1472,13 +1469,12 @@ class FailuresAroundATrackSwitchTest {
                 COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
-            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(IMAGE_BESIDE_A_COPY)
             .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(ACCEPTED)
@@ -1893,13 +1889,12 @@ class FailuresAroundATrackSwitchTest {
                 COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END),
         row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
             .fails(AN_INVALID_SPECIFICATION, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
-            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
             .fails(A_REFUSED_CREATION, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(STREAM_SESSION_REFUSED)
@@ -1975,13 +1970,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
             .fails(A_CREATION_THAT_THROWS, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.StartupFailed())
             .spends(1)
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
             .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -2363,13 +2357,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
-            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(ACCEPTED)
@@ -2412,13 +2405,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -2496,7 +2488,7 @@ class FailuresAroundATrackSwitchTest {
         row(AUDIO_BESIDE_A_COPY)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(ORIGINAL)
@@ -2739,13 +2731,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), NO_END),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(AN_INVALID_SPECIFICATION, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.InvalidSpecification())
             .spends(1)
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
-            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(A_REFUSED_CREATION, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(STREAM_SESSION_REFUSED)
@@ -2827,13 +2818,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(A_CREATION_THAT_THROWS, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
+            .answers(PLAYBACK_SESSION_FAILED)
             .endsWith(new PlaybackSessionFailure.StartupFailed())
             .spends(1)
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(STREAM_SESSION_FAILED)

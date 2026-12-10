@@ -518,6 +518,25 @@ class AudioReplacementTrackTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
   }
 
+  // No stream session plays once playback ended, so no switch can play the chosen track.
+  @Test
+  @DisplayName(
+      "Should refuse the switch with the failure that ended playback when the viewer switches"
+          + " audio tracks after playback ended")
+  void shouldRefuseTheSwitchWithTheFailureThatEndedPlaybackWhenTheViewerSwitchesAfterItEnded() {
+    var started = acceptedPlayback(playback.start(command));
+    failTheSpecificationOf(started);
+
+    var outcome = playback.switchAudioTrack(switchTo(started, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(
+                new AudioTrackSwitchRejection.PlaybackSessionFailed(
+                    new PlaybackSessionFailure.InvalidSpecification())));
+    assertThat(creations).hasSize(1);
+  }
+
   // A replacement counts as starting until it stores its first media segment, so a job failure
   // before then returns to the earlier audio track (ADR 0106).
   @Test

@@ -46,12 +46,12 @@ public class SubtitleTrackSwitcher {
       return Outcome.rejected(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
     }
 
-    if (!(snapshot.get().currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session))
-        || !session.getSessionId().equals(command.streamSessionId())) {
-      return Outcome.accepted(snapshot.get());
+    if (snapshot.get().currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
+        && session.getSessionId().equals(command.streamSessionId())) {
+      return switchToTrackAt(command, session);
     }
 
-    return switchToTrackAt(command, session);
+    return playbackSessions.switchSubtitleTrack(command);
   }
 
   private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchToTrackAt(
