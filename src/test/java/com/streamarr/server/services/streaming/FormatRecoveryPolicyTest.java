@@ -18,6 +18,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 @Tag("UnitTest")
 @DisplayName("Format Recovery Policy Tests")
 class FormatRecoveryPolicyTest {
+  private static final PlayingChoice HIGH_720P = PlayingChoice.requested(VideoQuality.HIGH_720P);
+  private static final PlaybackSessionFailure CONTINUATION_REFUSED =
+      new PlaybackSessionFailure.CreationRejected(
+          new CreateStreamSessionRejection.NoEligibleVideoFormat());
+  private static final PlaybackSessionFailure DECODE_ERROR =
+      new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR);
+
   private final FormatRecoveryPolicy policy = new FormatRecoveryPolicy(4);
 
   @Test
@@ -88,5 +95,83 @@ class FormatRecoveryPolicyTest {
                 new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR)),
             spentBudget),
         Arguments.of(Named.of("a spent budget", spentBudget), spentBudget));
+  }
+
+  // ADR 0100: only a PQ or HLG encode that software could not continue encodes again in a fixed
+  // quality. A 10-bit SDR encode, or an encode that the player rejected, ends playback.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failedEncodesOfAFixedQuality")
+  @DisplayName(
+      "Should encode a fixed quality again only when software cannot continue its HDR encode")
+  void shouldEncodeAFixedQualityAgainOnlyWhenSoftwareCannotContinueItsHdrEncode(
+      FailedFormatAttempt failed, NextFormatAttempt expected) {
+    var next = policy.after(HIGH_720P, failed, 1);
+
+    assertThat(next).isEqualTo(expected);
+  }
+
+  static Stream<Arguments> failedEncodesOfAFixedQuality() {
+    var encodeAgain = new NextFormatAttempt.Encode(HIGH_720P);
+    return Stream.of(
+        Arguments.of(
+            Named.of(
+                "a refused continuation of a PQ encode",
+                continuationRefused(EncodeFormat.hdr(VideoRange.PQ))),
+            encodeAgain),
+        Arguments.of(
+            Named.of(
+                "a refused continuation of an HLG encode",
+                continuationRefused(EncodeFormat.hdr(VideoRange.HLG))),
+            encodeAgain),
+        Arguments.of(
+            Named.of(
+                "a refused continuation of a 10-bit SDR encode",
+                continuationRefused(EncodeFormat.SDR_10_BIT)),
+            new NextFormatAttempt.Fail(CONTINUATION_REFUSED)),
+        Arguments.of(
+            Named.of(
+                "a continuation of an HLG encode that failed to start",
+                continuationFailedToStart(EncodeFormat.hdr(VideoRange.HLG))),
+            encodeAgain),
+        Arguments.of(
+            Named.of(
+                "a continuation of a 10-bit SDR encode that failed to start",
+                continuationFailedToStart(EncodeFormat.SDR_10_BIT)),
+            new NextFormatAttempt.Fail(new PlaybackSessionFailure.StartupFailed())),
+        Arguments.of(
+            Named.of(
+                "a PQ encode that the player rejected",
+                new FailedFormatAttempt(
+                    DECODE_ERROR,
+                    new FailedFormatAttempt.Encode("av1", EncodeFormat.hdr(VideoRange.PQ)))),
+            new NextFormatAttempt.Fail(DECODE_ERROR)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a fixed quality's playback for its spent budget when the software continuation of"
+          + " its PQ encode is refused")
+  void shouldEndAFixedQualitysPlaybackForItsSpentBudgetWhenItsPqContinuationIsRefused() {
+    var failed = continuationRefused(EncodeFormat.hdr(VideoRange.PQ));
+
+    var next = policy.after(HIGH_720P, failed, 4);
+
+    assertThat(next)
+        .isEqualTo(new NextFormatAttempt.Fail(new PlaybackSessionFailure.AttemptsExhausted()));
+  }
+
+  private static FailedFormatAttempt continuationRefused(EncodeFormat format) {
+    return new FailedFormatAttempt(CONTINUATION_REFUSED, withoutSoftwareContinuation(format));
+  }
+
+  private static FailedFormatAttempt continuationFailedToStart(EncodeFormat format) {
+    return new FailedFormatAttempt(
+        new PlaybackSessionFailure.StartupFailed(), withoutSoftwareContinuation(format));
+  }
+
+  private static FailedFormatAttempt.EncodeWithoutSoftwareContinuation withoutSoftwareContinuation(
+      EncodeFormat format) {
+    return new FailedFormatAttempt.EncodeWithoutSoftwareContinuation(
+        new FailedFormatAttempt.Encode("av1", format));
   }
 }

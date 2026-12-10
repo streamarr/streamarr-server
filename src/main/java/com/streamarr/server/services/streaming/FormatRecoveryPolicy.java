@@ -77,6 +77,11 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
   private static NextFormatAttempt afterAFixedQualitysFailure(
       PlayingChoice choice, FailedFormatAttempt failed) {
     return switch (failed.output()) {
+      // SDR is better than no video, so a PQ or HLG encode that software could not continue
+      // encodes again without its range. A 10-bit SDR one ends playback (ADR 0100).
+      case FailedFormatAttempt.EncodeWithoutSoftwareContinuation(var encode)
+          when encode.format().isHdr() ->
+          new NextFormatAttempt.Encode(choice);
       case FailedFormatAttempt.Encode _, FailedFormatAttempt.EncodeWithoutSoftwareContinuation _ ->
           new NextFormatAttempt.Fail(failed.reason());
       case FailedFormatAttempt.DirectPlay _,

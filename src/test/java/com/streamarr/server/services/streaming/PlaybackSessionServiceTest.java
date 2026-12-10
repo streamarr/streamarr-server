@@ -1994,35 +1994,37 @@ class PlaybackSessionServiceTest {
         .build();
   }
 
-  // A fixed quality's failed encode ends playback (ADR 0052). The refused continuation fails the
-  // PQ encode, so playback ends, and the playback session's listeners hear of that end.
+  // ADR 0100: a fixed quality whose PQ encode cannot continue in software plays SDR in a new format
+  // attempt, and the playback session's listeners hear of that change before the SDR encode starts.
   @Test
   @DisplayName(
-      "Should announce the end of playback when no stream session can continue a fixed quality's"
-          + " PQ encode in software")
-  void shouldAnnounceTheEndOfPlaybackWhenNoStreamSessionCanContinueAFixedQualitysPqEncode() {
+      "Should announce the SDR encode before it starts when no stream session can continue a fixed"
+          + " quality's PQ encode in software")
+  void shouldAnnounceTheSdrEncodeBeforeItStartsWhenNoStreamSessionCanContinueAPqEncode() {
     streams.copiesTheSource = false;
     streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    streams.sourceProbe = pqSource();
     var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
     var initial = accepted(service.start(command));
-    var rejection = new CreateStreamSessionRejection.NoEligibleVideoFormat();
-    streams.rejection = rejection;
+    streams.nextRejections.add(new CreateStreamSessionRejection.NoEligibleVideoFormat());
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
     var changesWhenTheContinuationStarted = new AtomicLong();
+    var changesWhenTheSdrEncodeStarted = new AtomicLong();
     streams.beforeNextCreation = _ -> changesWhenTheContinuationStarted.set(changesOf(initial));
+    streams.duringNextCreation = _ -> changesWhenTheSdrEncodeStarted.set(changesOf(initial));
 
     service.onRequestedVariantHardwareEncoderFailed(
         hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
 
-    var changesAfterTheRefusal = changesOf(initial);
-    var failed = service.access(request(initial, command)).orElseThrow();
-    assertThat(failed.currentFormatAttempt())
-        .isInstanceOfSatisfying(
-            PlaybackFormatAttempt.Failed.class,
-            attempt ->
-                assertThat(attempt.reason())
-                    .isEqualTo(new PlaybackSessionFailure.CreationRejected(rejection)));
-    assertThat(changesAfterTheRefusal).isEqualTo(changesWhenTheContinuationStarted.get() + 1);
-    assertThat(streams.createdCommands).hasSize(2);
+    var sdr = service.access(request(initial, command)).orElseThrow();
+    assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(sdr.decisions().getLast().video().output().videoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(sdr.formatAttemptCount()).isEqualTo(2);
+    assertThat(sdr.playbackChoice()).isEqualTo(VideoQuality.HIGH_720P);
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(changesWhenTheSdrEncodeStarted.get())
+        .isEqualTo(changesWhenTheContinuationStarted.get() + 1);
+    assertThat(streams.createdCommands).hasSize(3);
   }
 
   @Test
@@ -2429,6 +2431,69 @@ class PlaybackSessionServiceTest {
         Arguments.of(
             Named.of("a PQ encode in Auto's last format attempt", EncodeFormat.hdr(VideoRange.PQ)),
             1));
+  }
+
+  // ADR 0100: a fixed quality's PQ encode whose continuation fails to start plays SDR at the same
+  // fixed quality, as after a refused continuation.
+  @Test
+  @DisplayName(
+      "Should play 8-bit SDR at the same fixed quality and name HDR_NOT_KEPT when the job of the"
+          + " software continuation of its PQ encode fails to start")
+  void shouldPlay8BitSdrAndNameHdrNotKeptWhenTheJobOfAFixedQualitysPqContinuationFailsToStart() {
+    var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
+    var initial = startAFixedQualitysEncode(command, EncodeFormat.hdr(VideoRange.PQ));
+    streams.beforeNextCreation =
+        _ -> {
+          throw noWorkerRunsTheSoftwareEncode();
+        };
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+
+    var sdr = service.access(request(initial, command)).orElseThrow();
+    assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(sdr.decisions().getLast().video().output().videoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(sdr.formatAttemptCount()).isEqualTo(2);
+    assertThat(sdr.playbackChoice()).isEqualTo(VideoQuality.HIGH_720P);
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(streams.createdCommands.getLast().excludedEncodeFormats())
+        .containsExactly(EncodeFormat.hdr(VideoRange.PQ));
+  }
+
+  // A fixed quality never plays a lower bit depth than its 10-bit SDR encode (ADR 0100).
+  @Test
+  @DisplayName(
+      "Should end a fixed quality's playback as a failed start when the job of the software"
+          + " continuation of its 10-bit SDR encode fails to start")
+  void shouldEndAFixedQualitysPlaybackAsAFailedStartWhenIts10BitSdrContinuationFailsToStart() {
+    var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
+    var initial = startAFixedQualitysEncode(command, EncodeFormat.SDR_10_BIT);
+    streams.beforeNextCreation =
+        _ -> {
+          throw noWorkerRunsTheSoftwareEncode();
+        };
+
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+
+    var failed = service.access(request(initial, command)).orElseThrow();
+    assertThat(failed.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            attempt ->
+                assertThat(attempt.reason()).isEqualTo(new PlaybackSessionFailure.StartupFailed()));
+    assertThat(streams.createdCommands).hasSize(2);
+  }
+
+  // The command's fixed quality encodes a PQ source in this format on a hardware HEVC encoder.
+  private PlaybackSessionSnapshot startAFixedQualitysEncode(
+      StartPlaybackSessionCommand command, EncodeFormat format) {
+    streams.copiesTheSource = false;
+    streams.encodedCodecFamily = "hevc";
+    streams.encodeFormat = format;
+    streams.sourceProbe = pqSource();
+    return accepted(service.start(command));
   }
 
   @Test
