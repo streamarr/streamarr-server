@@ -16,4 +16,4 @@ record PlannedStreamSession(
     @NonNull Optional<String> softwareEncodeCodecFamily,
     @NonNull PlayingChoice playsWhenCopying,
     @NonNull PlayingChoice playsWhenEncoding,
-    boolean spendsAFormatAttempt) {}
+    @NonNull Boolean spendsAFormatAttempt) {}

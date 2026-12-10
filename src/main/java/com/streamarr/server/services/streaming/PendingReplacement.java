@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import lombok.Builder;
+import lombok.NonNull;
 
 /**
  * The {@code planned} stream session that the viewer's choice of {@code track} starts to replace
@@ -12,7 +13,7 @@ import lombok.Builder;
  */
 @Builder(toBuilder = true)
 record PendingReplacement(
-    PlannedStreamSession planned,
+    @NonNull PlannedStreamSession planned,
     UUID replacedId,
     FailedFormatAttempt.Output replacedOutput,
     ChosenTrack track,

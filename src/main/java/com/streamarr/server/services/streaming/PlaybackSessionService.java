@@ -1470,7 +1470,7 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.softwareEncodeCodecFamily = next.softwareEncodeCodecFamily();
     playback.lastAccessedAt = clock.instant();
     playback.current = new PlaybackFormatAttempt.Pending(childId);
-    if (next.spendsAFormatAttempt()) {
+    if (Boolean.TRUE.equals(next.spendsAFormatAttempt())) {
       playback.formatFailureHistory.spendFormatAttempt();
     }
 

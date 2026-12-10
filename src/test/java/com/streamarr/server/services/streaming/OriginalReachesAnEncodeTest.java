@@ -108,7 +108,9 @@ class OriginalReachesAnEncodeTest {
     way.reach.accept(this);
 
     var snapshot = playback.access(playbackRequest(started, start)).orElseThrow();
-    assertThat(encodes(snapshot.currentFormatAttempt())).isTrue();
+    assertThat(encodes(snapshot.currentFormatAttempt()))
+        .as("the current stream session encodes")
+        .isTrue();
     assertThat(snapshot.playbackChoice()).isEqualTo(VideoQuality.AUTO);
     assertThat(snapshot.formatChange()).contains(way.formatChange);
   }

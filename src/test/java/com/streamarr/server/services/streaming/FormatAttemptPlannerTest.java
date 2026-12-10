@@ -33,6 +33,8 @@ class FormatAttemptPlannerTest {
   private static final ChosenTrack A_SUBTITLE_TRACK =
       new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION);
   private static final ChosenTrack AN_AUDIO_TRACK = new ChosenTrack.Audio(1, VIEWER_POSITION);
+  private static final EncodeFormat SDR = EncodeFormat.SDR_8_BIT;
+  private static final EncodeFormat PQ = EncodeFormat.hdr(VideoRange.PQ);
   private static final Duration CHOSEN_END = Duration.ofMinutes(42);
   private static final Duration FOUND_END = Duration.ofMinutes(41);
   private static final StartPlaybackSessionCommand START_COMMAND =
@@ -77,28 +79,51 @@ class FormatAttemptPlannerTest {
 
   @Test
   @DisplayName(
-      "Should start the planned stream session on the playing choice, the viewer's choices, the"
-          + " chosen end and the format-failure history when a format attempt starts")
-  void shouldStartThePlannedStreamSessionOnWhatThePlaybackSessionHoldsWhenAFormatAttemptStarts() {
+      "Should allow direct play on the viewer's tracks, start position and chosen end when the"
+          + " first format attempt starts")
+  void shouldAllowDirectPlayOnTheViewersChoicesWhenTheFirstFormatAttemptStarts() {
+    var planned =
+        FormatAttemptPlanner.planTheFirstFormatAttempt(streamSessionId, VideoQuality.ORIGINAL);
+
+    var command = FormatAttemptPlanner.commandFor(planned, stateBuilder().build());
+
+    assertThat(command)
+        .isEqualTo(
+            commandBuilder()
+                .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.empty())
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the failed family in software on the playing choice and the format-failure"
+          + " history when a software continuation starts")
+  void shouldEncodeTheFailedFamilyInSoftwareOnTheHistoryWhenASoftwareContinuationStarts() {
     var history = new FormatFailureHistory();
-    history.addFailedFormatAttempt(failedEncode(EncodeFormat.SDR_8_BIT), ORIGINAL);
-    history.addFailedFormatAttempt(failedEncode(EncodeFormat.hdr(VideoRange.PQ)), ORIGINAL);
+    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Encode("h264", SDR)), ORIGINAL);
+    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Encode("hevc", PQ)), ORIGINAL);
     history.addStreamsEndingEarly(Set.of(2));
     var state =
         stateBuilder()
             .playing(PlayingChoice.requested(VideoQuality.HIGH_720P))
             .formatFailureHistory(history)
             .build();
+    var planned =
+        FormatAttemptPlanner.planASoftwareContinuation(
+            streamSessionId, state, new FailedFormatAttempt.Encode("av1", SDR));
 
-    var command = FormatAttemptPlanner.commandFor(encodeInSoftware(), state);
+    var command = FormatAttemptPlanner.commandFor(planned, state);
 
     assertThat(command)
         .isEqualTo(
             commandBuilder()
                 .options(
                     START_COMMAND.options().toBuilder().quality(VideoQuality.HIGH_720P).build())
-                .excludedEncodeCodecFamilies(Set.of("hevc"))
-                .excludedEncodeFormats(Set.of(EncodeFormat.hdr(VideoRange.PQ)))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .softwareEncodeCodecFamily(Optional.of("av1"))
+                .excludedEncodeCodecFamilies(Set.of("h264"))
+                .excludedEncodeFormats(Set.of(PQ))
                 .streamsEndingEarly(Set.of(2))
                 .build());
   }
@@ -108,13 +133,17 @@ class FormatAttemptPlannerTest {
       "Should start on the new audio track at the viewer's position, ended only where every source"
           + " stream ended, when an audio switch starts beside the current stream session")
   void shouldStartOnTheNewAudioTrackWhenAnAudioSwitchStartsBesideTheCurrentStreamSession() {
-    var command =
-        FormatAttemptPlanner.commandForATrackSwitchBeside(
-            encodeInSoftware(), stateBuilder().build(), AN_AUDIO_TRACK);
+    var state = stateBuilder().build();
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, AN_AUDIO_TRACK);
+
+    var command = FormatAttemptPlanner.commandForATrackSwitchBeside(planned, state, AN_AUDIO_TRACK);
 
     assertThat(command)
         .isEqualTo(
             commandBuilder()
+                .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.empty())
                 .audioTrackPosition(OptionalInt.of(1))
                 .startPosition(Optional.of(VIEWER_POSITION))
                 .fixedMediaEnd(Optional.of(FOUND_END))
@@ -126,13 +155,22 @@ class FormatAttemptPlannerTest {
       "Should start on the new subtitle choice at the viewer's position and keep the chosen end"
           + " when a subtitle switch starts beside the current stream session")
   void shouldStartOnTheNewSubtitleChoiceWhenASubtitleSwitchStartsBesideTheCurrentStreamSession() {
+    var state =
+        stateBuilder()
+            .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .build();
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, A_SUBTITLE_TRACK);
+
     var command =
-        FormatAttemptPlanner.commandForATrackSwitchBeside(
-            encodeInSoftware(), stateBuilder().build(), A_SUBTITLE_TRACK);
+        FormatAttemptPlanner.commandForATrackSwitchBeside(planned, state, A_SUBTITLE_TRACK);
 
     assertThat(command)
         .isEqualTo(
             commandBuilder()
+                .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.of("h264"))
                 .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(0))
                 .startPosition(Optional.of(VIEWER_POSITION))
                 .build());
@@ -249,7 +287,7 @@ class FormatAttemptPlannerTest {
           + " hardware encoder fails")
   void shouldEncodeTheFailedCodecFamilyInSoftwareWhenAHardwareEncoderFails() {
     var state = stateBuilder().playing(AUTO_STARTED_WITH_ENCODE).build();
-    var failed = new FailedFormatAttempt.Encode("hevc", EncodeFormat.SDR_8_BIT);
+    var failed = new FailedFormatAttempt.Encode("hevc", SDR);
 
     var planned = FormatAttemptPlanner.planASoftwareContinuation(streamSessionId, state, failed);
 
@@ -405,18 +443,7 @@ class FormatAttemptPlannerTest {
         .formatFailureHistory(new FormatFailureHistory());
   }
 
-  private PlannedStreamSession encodeInSoftware() {
-    return PlannedStreamSession.builder()
-        .streamSessionId(streamSessionId)
-        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-        .softwareEncodeCodecFamily(Optional.of("h264"))
-        .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
-        .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
-        .spendsAFormatAttempt(false)
-        .build();
-  }
-
-  // The command that encodeInSoftware() starts on what stateBuilder() holds.
+  // A command on what stateBuilder() holds. Each test names the constraint and the codec family.
   private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder commandBuilder() {
     return CreateStreamSessionCommand.builder()
         .streamSessionId(streamSessionId)
@@ -424,16 +451,13 @@ class FormatAttemptPlannerTest {
         .identity(START_COMMAND.identity())
         .options(START_COMMAND.options())
         .capabilityDeclaration(START_COMMAND.capabilityDeclaration())
-        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-        .softwareEncodeCodecFamily(Optional.of("h264"))
         .audioTrackPosition(OptionalInt.of(3))
         .subtitleTrackChoice(new SubtitleTrackChoice.Off())
         .startPosition(Optional.of(Duration.ZERO))
         .fixedMediaEnd(Optional.of(CHOSEN_END));
   }
 
-  private static FailedFormatAttempt failedEncode(EncodeFormat format) {
-    return new FailedFormatAttempt(
-        new PlaybackSessionFailure.StartupFailed(), new FailedFormatAttempt.Encode("hevc", format));
+  private static FailedFormatAttempt failed(FailedFormatAttempt.Encode encode) {
+    return new FailedFormatAttempt(new PlaybackSessionFailure.StartupFailed(), encode);
   }
 }
