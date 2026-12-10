@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
+import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
@@ -33,6 +34,7 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
+import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
@@ -2764,6 +2766,108 @@ class ProducerLifecycleServiceTest {
     return defaultProbeBuilder()
         .streams(List.of(StreamInfo.builder().index(0).codecType("video").build()))
         .scannedEndTimes(Map.of(0, Duration.ofSeconds(7_200)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should send the scanned end of the audio stream that the job names when a relocated encode"
+          + " starts")
+  void shouldSendTheScannedEndOfTheNamedAudioStreamWhenARelocatedEncodeStarts() {
+    var session =
+        startedSession(namingAudioStream2(fullTranscodeDecision("h264")), probeWithAudioEnds());
+
+    var request = relocatedRequest(session, 100);
+
+    assertThat(request.audioStreamEnds()).containsExactly(audioStream2End());
+  }
+
+  @Test
+  @DisplayName(
+      "Should send the scanned end of the audio stream that the job names when a copy starts at"
+          + " segment zero")
+  void shouldSendTheScannedEndOfTheNamedAudioStreamWhenACopyStartsAtSegmentZero() {
+    startedSession(namingAudioStream2(remuxDecision()), probeWithAudioEnds());
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .singleElement()
+        .extracting(TranscodeRequest::audioStreamEnds)
+        .isEqualTo(List.of(audioStream2End()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("probesWithoutAScannedEndOfAudioStream2")
+  @DisplayName("Should send no audio stream end when the named audio stream has no scanned end")
+  void shouldSendNoAudioStreamEndWhenTheNamedAudioStreamHasNoScannedEnd(MediaProbe probe) {
+    var session =
+        startedSession(namingAudioStream2(fullTranscodeDecision("h264")), probe.toBuilder());
+
+    var request = relocatedRequest(session, 100);
+
+    assertThat(request.audioStreamEnds()).isEmpty();
+  }
+
+  private static Stream<MediaProbe> probesWithoutAScannedEndOfAudioStream2() {
+    var headerEnd =
+        probeWithAudioEnds()
+            .streams(
+                List.of(
+                    StreamInfo.builder().index(0).codecType("video").build(),
+                    StreamInfo.builder().index(1).codecType("audio").build(),
+                    StreamInfo.builder()
+                        .index(2)
+                        .codecType("audio")
+                        .endTime(Optional.of(Duration.ofSeconds(3_600)))
+                        .build()))
+            .scannedEndTimes(Map.of())
+            .build();
+    return Stream.of(
+        headerEnd,
+        headerEnd.toBuilder().streamsWithLearnedEnds(Set.of(2)).build(),
+        headerEnd.toBuilder()
+            .scannedEndTimes(Map.of(0, Duration.ofSeconds(7_200), 1, Duration.ofSeconds(7_100)))
+            .build());
+  }
+
+  @Test
+  @DisplayName("Should send no audio stream end when the job names no audio stream")
+  void shouldSendNoAudioStreamEndWhenTheJobNamesNoAudioStream() {
+    var session = startedSession(fullTranscodeDecision("h264"), probeWithAudioEnds());
+
+    var request = relocatedRequest(session, 100);
+
+    assertThat(request.audioStreamEnds()).isEmpty();
+  }
+
+  private static TranscodeDecision namingAudioStream2(TranscodeDecision decision) {
+    return decision.toBuilder().audioStreamIndex(OptionalInt.of(2)).build();
+  }
+
+  private static SourceStreamEnd audioStream2End() {
+    return new SourceStreamEnd(2, Duration.ofSeconds(3_600).plusNanos(21_333_333));
+  }
+
+  // A keyframe packet scan read the end of video stream 0 and of audio streams 1 and 2.
+  private static MediaProbe.MediaProbeBuilder probeWithAudioEnds() {
+    return defaultProbeBuilder()
+        .streams(
+            List.of(
+                StreamInfo.builder().index(0).codecType("video").build(),
+                StreamInfo.builder().index(1).codecType("audio").build(),
+                StreamInfo.builder().index(2).codecType("audio").build()))
+        .scannedEndTimes(
+            Map.of(
+                0, Duration.ofSeconds(7_200),
+                1, Duration.ofSeconds(7_100),
+                2, audioStream2End().endTime()));
+  }
+
+  private StreamSession startedSession(
+      TranscodeDecision decision, MediaProbe.MediaProbeBuilder probe) {
+    var session =
+        defaultSessionBuilder().transcodeDecision(decision).mediaProbe(probe.build()).build();
+    runtimeRegistry.save(session);
+    lifecycle.startFirstListedVariant(session);
+    return session;
   }
 
   // The worker keeps the stored keyframe's seek position when the read from it shows a picture by

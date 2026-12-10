@@ -397,6 +397,12 @@ public record MediaProbe(
     return chosenVideoStream().flatMap(this::scannedEndTimeOf);
   }
 
+  /** The stream's packet-scan end, excluding header and job-attempt end times. */
+  public Optional<SourceStreamEnd> scannedStreamEnd(int streamIndex) {
+    return Optional.ofNullable(scannedEndTimes.get(streamIndex))
+        .map(end -> new SourceStreamEnd(streamIndex, end));
+  }
+
   /**
    * Where the session's media ends, from the chosen video and session audio streams (ADR 0094),
    * rounded up to the whole millisecond of the segment list so it never ends before the last

@@ -1059,6 +1059,39 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
+      "Should carry each named audio stream's end with its stream index when a job names the audio"
+          + " streams it delivers")
+  void shouldCarryEachNamedAudioStreamsEndWithItsStreamIndexWhenAJobNamesItsAudioStreams()
+      throws Exception {
+    var englishEnd =
+        SourceStreamEnd.newBuilder()
+            .setStreamIndex(1)
+            .setEndTime(Duration.newBuilder().setSeconds(84).setNanos(21_333_333))
+            .build();
+    var commentaryEnd =
+        SourceStreamEnd.newBuilder()
+            .setStreamIndex(3)
+            .setEndTime(Duration.newBuilder().setSeconds(20))
+            .build();
+    var execution =
+        TranscodeExecution.newBuilder()
+            .setStartSequenceNumber(4)
+            .addAudioStreamEnds(englishEnd)
+            .addAudioStreamEnds(commentaryEnd)
+            .build();
+
+    var decoded = TranscodeExecution.parseFrom(execution.toByteArray());
+    var field = TranscodeExecution.getDescriptor().findFieldByName("audio_stream_ends");
+
+    assertThat(decoded.getAudioStreamEndsList()).containsExactly(englishEnd, commentaryEnd);
+    assertThat(TranscodeExecution.getDefaultInstance().getAudioStreamEndsList()).isEmpty();
+    assertThat(field.getNumber()).isEqualTo(14);
+    assertThat(field.isRepeated()).isTrue();
+    assertThat(field.getMessageType()).isEqualTo(SourceStreamEnd.getDescriptor());
+  }
+
+  @Test
+  @DisplayName(
       "Should tell a first segment that opened late apart from a generic transcode failure when an"
           + " attempt fails")
   void shouldTellAFirstSegmentThatOpenedLateApartFromAGenericTranscodeFailureWhenAttemptFails()

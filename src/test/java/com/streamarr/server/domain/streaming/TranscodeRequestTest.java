@@ -210,6 +210,7 @@ class TranscodeRequestTest {
         request.keyframeSeekPosition(),
         request.readFromLastKeyframePresentingAtOrBefore(),
         request.videoEnd(),
+        request.audioStreamEnds(),
         request.exactSegmentStarts(),
         request.targetSegmentDuration(),
         request.outputFrameRate(),
