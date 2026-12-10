@@ -122,6 +122,7 @@ class StreamControllerTest {
   private static final int ASS_TRACK = 0;
   private static final int SUBRIP_TRACK = 1;
   private static final int PGS_TRACK = 3;
+  private static final int PGS_TRACK_POSITION = 4;
   private static final int FONT_STREAM = 7;
   // CRLF line ends and text outside ASCII, which an original document must keep as written.
   private static final String ASS_DOCUMENT = "[Script Info]\r\nTitle: Café at Noon\r\n";
@@ -1275,7 +1276,7 @@ class StreamControllerTest {
             .subtitles(
                 StreamSessionSubtitles.of(attemptId, tracks)
                     .withFonts(fonts)
-                    .withPgsDocuments(List.of(new PgsDocument(PGS_TRACK))))
+                    .withPgsDocuments(List.of(new PgsDocument(PGS_TRACK, PGS_TRACK_POSITION))))
             .build();
     var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
     writeAttemptFile(

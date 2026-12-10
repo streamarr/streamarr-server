@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.graphql.dto.PlaybackDecisionDto;
@@ -660,6 +661,7 @@ public class StreamingResolver {
               .id(session.getSessionId().toString())
               .streamUrl(urls.of("multivariant.m3u8"))
               .subtitleTracks(subtitleTracks(session, urls))
+              .pgsTracks(pgsTracks(session, urls))
               .replacementAudioTracks(replacementAudioTracks(session))
               .session(session)
               .fonts(fonts(session, urls))
@@ -684,6 +686,7 @@ public class StreamingResolver {
         .id(session.getSessionId().toString())
         .streamUrl(urls.of("source." + container.getExtension()))
         .subtitleTracks(subtitleTracks(session, urls))
+        .pgsTracks(pgsTracks(session, urls))
         .session(session)
         .fonts(fonts(session, urls))
         .sourceContainer(container.name())
@@ -723,6 +726,18 @@ public class StreamingResolver {
                 .map(format -> new StreamSessionDto.OriginalDocument(format.name(), originalUrl))
                 .orElse(null))
         .build();
+  }
+
+  private static List<StreamSessionDto.PgsTrack> pgsTracks(StreamSession session, StreamUrls urls) {
+    return session.getSubtitles().pgsDocuments().stream()
+        .map(
+            document ->
+                new StreamSessionDto.PgsTrack(
+                    document.position(),
+                    new StreamSessionDto.OriginalDocument(
+                        OriginalDocumentFormat.PGS.name(),
+                        originalDocumentUrl(urls, document.trackNumber()))))
+        .toList();
   }
 
   private static String originalDocumentUrl(StreamUrls urls, int trackNumber) {

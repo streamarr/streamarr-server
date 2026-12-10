@@ -25,6 +25,7 @@ public sealed interface StreamSessionDto {
       String transcodeMode,
       String videoRange,
       List<SubtitleTrack> subtitleTracks,
+      List<PgsTrack> pgsTracks,
       List<ReplacementAudioTrack> replacementAudioTracks,
       StreamSession session,
       List<Font> fonts,
@@ -58,6 +59,7 @@ public sealed interface StreamSessionDto {
       Integer audioTrackPosition,
       List<AudioTrack> audioTracks,
       List<SubtitleTrack> subtitleTracks,
+      List<PgsTrack> pgsTracks,
       StreamSession session,
       List<Font> fonts)
       implements StreamSessionDto {
@@ -87,6 +89,8 @@ public sealed interface StreamSessionDto {
       String language,
       boolean forced,
       OriginalDocument originalDocument) {}
+
+  record PgsTrack(int position, OriginalDocument originalDocument) {}
 
   /** {@code language} is null when the track has none. */
   @Builder

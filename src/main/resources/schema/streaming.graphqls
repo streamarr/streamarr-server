@@ -19,6 +19,13 @@ interface StreamSession {
     """
     subtitleTracks: [SubtitleTrack!]!
     """
+    The media file's PGS tracks whose original document this stream session serves, in stream order, for a
+    subtitle layer that draws PGS (ADR 0112). A PGS track never becomes a WebVTT rendition. Empty when no
+    subtitle extraction of the media file was stored when the stream session started. A PGS track whose
+    extraction failed or found no picture is not listed.
+    """
+    pgsTracks: [PgsTrack!]!
+    """
     The media file's fonts, for a subtitle layer that draws an ASS original document (ADR 0112). A font that
     the subtitle extraction failed to deliver is not listed. Empty when the subtitle extraction delivered no
     font, or none was stored when the stream session started.
@@ -74,6 +81,13 @@ type DirectPlayStreamSession implements StreamSession {
     """
     subtitleTracks: [SubtitleTrack!]!
     """
+    The media file's PGS tracks whose original document this stream session serves, in stream order, for a
+    subtitle layer that draws PGS (ADR 0112). A PGS track never becomes a WebVTT rendition. Empty when no
+    subtitle extraction of the media file was stored when the stream session started. A PGS track whose
+    extraction failed or found no picture is not listed.
+    """
+    pgsTracks: [PgsTrack!]!
+    """
     The media file's fonts, for a subtitle layer that draws an ASS original document (ADR 0112). A font that
     the subtitle extraction failed to deliver is not listed. Empty when the subtitle extraction delivered no
     font, or none was stored when the stream session started.
@@ -124,6 +138,17 @@ type SubtitleTrack {
     originalDocument: OriginalDocument
 }
 
+"One PGS track of the media file, which a subtitle layer draws from the track's original document (ADR 0112)."
+type PgsTrack {
+    """
+    The track's position among the media file's subtitle tracks of every format, counting from 0 in stream
+    order, as ReplacementSubtitleTrack.position counts.
+    """
+    position: Int!
+    "The track's original document, which holds the track's pictures."
+    originalDocument: OriginalDocument!
+}
+
 """
 One text subtitle track of the media file's stored subtitle extraction that the current stream session does
 not play as a WebVTT rendition, and that a stream session replacing it would (ADR 0097).
@@ -172,8 +197,9 @@ type ReplacementAudioTrack {
 }
 
 """
-The original document of a SubRip, ASS or SSA track (ADR 0112): the track as one whole document of UTF-8
-text that keeps the track's styling, with cue times in media time. It is not a copy of the source's bytes.
+The original document of a SubRip, ASS, SSA or PGS track (ADR 0112): the track as one whole document, with
+every time in media time. A text track's document is UTF-8 text that keeps the track's styling, and is not a
+copy of the source's bytes. A PGS track's document holds the track's pictures in the SUP format.
 """
 type OriginalDocument {
     format: OriginalDocumentFormat!
@@ -187,6 +213,8 @@ enum OriginalDocumentFormat {
     SUBRIP
     "An ASS document, which an ASS or an SSA track has, served as text/x-ssa."
     ASS
+    "A SUP document, which a PGS track has, served as application/octet-stream."
+    PGS
 }
 
 """
@@ -225,6 +253,13 @@ type HlsStreamSession implements StreamSession {
     not listed.
     """
     subtitleTracks: [SubtitleTrack!]!
+    """
+    The media file's PGS tracks whose original document this stream session serves, in stream order, for a
+    subtitle layer that draws PGS (ADR 0112). A PGS track never becomes a WebVTT rendition. Empty when no
+    subtitle extraction of the media file was stored when the stream session started. A PGS track whose
+    extraction failed or found no picture is not listed.
+    """
+    pgsTracks: [PgsTrack!]!
     """
     The media file's fonts, for a subtitle layer that draws an ASS original document (ADR 0112). A font that
     the subtitle extraction failed to deliver is not listed. Empty when the subtitle extraction delivered no

@@ -576,6 +576,21 @@ class TextSubtitleRenditionsTest {
         .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
   }
 
+  // The extraction numbers the PGS track 1, after the SubRip track. The VobSub track that no
+  // extraction reads holds position 0 among the file's subtitle tracks, so the PGS track holds 2.
+  @Test
+  @DisplayName(
+      "Should give a PGS track's SUP document the track's position among the file's subtitle tracks"
+          + " of every format when a VobSub track comes first")
+  void shouldGiveAPgsTracksSupDocumentItsPositionAmongEveryFormatWhenAVobSubTrackComesFirst() {
+    var file = probedFileWith(vobSubSubtitle("eng"), subtitle("eng"), imageSubtitle("deu"));
+    storeExtraction(file, extracted(0), pgsExtracted(1));
+
+    var session = startSession(file);
+
+    assertThat(session.getSubtitles().pgsDocuments()).containsExactly(new PgsDocument(1, 2));
+  }
+
   @Test
   @DisplayName("Should keep no SUP document of a PGS track when the extraction failed that track")
   void shouldKeepNoSupDocumentOfAPgsTrackWhenTheExtractionFailedThatTrack() {
@@ -589,7 +604,7 @@ class TextSubtitleRenditionsTest {
 
     var session = startSession(file);
 
-    assertThat(session.getSubtitles().pgsDocuments()).containsExactly(new PgsDocument(0));
+    assertThat(session.getSubtitles().pgsDocuments()).containsExactly(new PgsDocument(0, 0));
   }
 
   @Test
@@ -677,6 +692,10 @@ class TextSubtitleRenditionsTest {
 
   private static StreamInfo.StreamInfoBuilder imageSubtitle(String language) {
     return subtitle(language).codec(Optional.of("hdmv_pgs_subtitle"));
+  }
+
+  private static StreamInfo.StreamInfoBuilder vobSubSubtitle(String language) {
+    return subtitle(language).codec(Optional.of("dvd_subtitle"));
   }
 
   private static URI subtitleFileBeside(MediaFile file, String tokensAndExtension) {
@@ -795,10 +814,11 @@ class TextSubtitleRenditionsTest {
   }
 
   // Track n reads stream n of these: the file's text subtitle streams, with its PGS streams among
-  // them when the extraction reads a PGS track.
+  // them when the extraction reads a PGS track. No extraction reads a VobSub stream.
   private List<StreamInfo> streamsReadBy(MediaFile file, List<ExtractedTrack> tracks) {
     var readsPgs = tracks.stream().anyMatch(ExtractedTrack::pgsStream);
     return subtitleStreams.get(file.getId()).stream()
+        .filter(stream -> !stream.codec().equals(Optional.of("dvd_subtitle")))
         .filter(stream -> readsPgs || !stream.codec().equals(Optional.of("hdmv_pgs_subtitle")))
         .toList();
   }
