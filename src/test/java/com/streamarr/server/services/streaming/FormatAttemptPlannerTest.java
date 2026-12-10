@@ -244,8 +244,8 @@ class FormatAttemptPlannerTest {
 
   @Test
   @DisplayName(
-      "Should start on the new audio track at the viewer's position, ended only where every source"
-          + " stream ended, when an audio switch starts beside the current stream session")
+      "Should start on the new audio track at the viewer's position, bounded only where every"
+          + " source stream ended, when an audio switch starts beside the current stream session")
   void shouldStartOnTheNewAudioTrackWhenAnAudioSwitchStartsBesideTheCurrentStreamSession() {
     var state = stateBuilder().build();
     var planned =
@@ -260,7 +260,7 @@ class FormatAttemptPlannerTest {
                 .softwareEncodeCodecFamily(Optional.empty())
                 .audioTrackPosition(OptionalInt.of(1))
                 .startPosition(Optional.of(VIEWER_POSITION))
-                .fixedMediaEnd(Optional.of(FOUND_END))
+                .fixedMediaEnd(Optional.empty())
                 .build());
   }
 
@@ -644,7 +644,8 @@ class FormatAttemptPlannerTest {
         .audioTrackPosition(OptionalInt.of(3))
         .subtitleTrackChoice(new SubtitleTrackChoice.Off())
         .startPosition(Optional.of(Duration.ZERO))
-        .fixedMediaEnd(Optional.of(CHOSEN_END));
+        .fixedMediaEnd(Optional.of(CHOSEN_END))
+        .foundMediaEnd(Optional.of(FOUND_END));
   }
 
   private static FormatFailureHistory afterAFailed(FailedFormatAttempt.Output output) {

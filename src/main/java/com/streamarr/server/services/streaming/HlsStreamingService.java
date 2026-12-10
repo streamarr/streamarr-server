@@ -153,6 +153,7 @@ public class HlsStreamingService implements StreamingService {
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .fixedMediaEnd(command.fixedMediaEnd())
+            .foundMediaEnd(command.foundMediaEnd())
             .streamsEndingEarly(command.streamsEndingEarly())
             .build();
     var request = withRankedDefaultTrack(command, withVideoEncoders(unranked));
@@ -247,14 +248,19 @@ public class HlsStreamingService implements StreamingService {
     return Outcome.accepted(session);
   }
 
+  // A new audio track can end before the found end, at the end chosen for that track (ADR 0107).
   private Optional<Duration> fixedMediaEndFor(
       TranscodeDecisionRequest request, TranscodeDecision decision) {
-    return request
-        .fixedMediaEnd()
-        .or(
-            () ->
-                MediaSegmentTimelines.endOfCopiedAudioSegment(
-                    request.source(), decision, properties));
+    var probe = request.source();
+    var chosenEnd =
+        request
+            .fixedMediaEnd()
+            .or(() -> MediaSegmentTimelines.endOfCopiedAudioSegment(probe, decision, properties));
+    if (request.foundMediaEnd().isEmpty()) {
+      return chosenEnd;
+    }
+
+    return Optional.of(request.noLaterThanTheFoundEnd(chosenEnd.orElseGet(probe::mediaEnd)));
   }
 
   // Every playlist of an HLS stream session ends at its media end, which can lie before or after

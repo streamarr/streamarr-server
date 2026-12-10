@@ -79,6 +79,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -3436,7 +3437,9 @@ class PlaybackSessionServiceTest {
 
     accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
 
-    assertThat(streams.createdCommands.getLast().fixedMediaEnd()).contains(normalEnd);
+    var replacement = streams.createdCommands.getLast();
+    assertThat(replacement.fixedMediaEnd()).isEmpty();
+    assertThat(replacement.foundMediaEnd()).contains(normalEnd);
   }
 
   // A finished resume ends at the media end of its own audio track, which another track can run
@@ -5150,7 +5153,11 @@ class PlaybackSessionServiceTest {
               .authority(command.identity().playbackAuthority())
               .options(command.options())
               .mediaProbe(sourceProbe)
-              .fixedMediaEnd(command.fixedMediaEnd().or(() -> fixedMediaEnd))
+              .fixedMediaEnd(
+                  Stream.concat(
+                          command.fixedMediaEnd().or(() -> fixedMediaEnd).stream(),
+                          command.foundMediaEnd().stream())
+                      .min(Comparator.naturalOrder()))
               .startPosition(command.startPosition().orElse(null))
               .build();
       sessions.put(session.getSessionId(), session);

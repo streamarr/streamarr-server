@@ -41,6 +41,7 @@ public record TranscodeDecisionRequest(
     @NonNull List<DecisionReason> directPlayRefusals,
     @NonNull Optional<String> softwareEncodeCodecFamily,
     @NonNull Optional<Duration> fixedMediaEnd,
+    @NonNull Optional<Duration> foundMediaEnd,
     @NonNull Set<Integer> streamsEndingEarly,
     boolean audioRenditionsDeliverable,
     @NonNull Optional<StreamInfo> selectedSubtitle) {
@@ -61,6 +62,11 @@ public record TranscodeDecisionRequest(
     verifiedVideoEncoders =
         Stream.concat(verifiedVideoEncoders.stream(), videoEncoders.stream()).distinct().toList();
     directPlayRefusals = List.copyOf(directPlayRefusals);
+  }
+
+  /** The media end that {@code chosen} gives, no later than where every source stream ended. */
+  Duration noLaterThanTheFoundEnd(@NonNull Duration chosen) {
+    return foundMediaEnd.filter(found -> found.compareTo(chosen) < 0).orElse(chosen);
   }
 
   /**
@@ -126,6 +132,7 @@ public record TranscodeDecisionRequest(
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     private Optional<StreamInfo> selectedSubtitle = Optional.empty();
     private Optional<Duration> fixedMediaEnd = Optional.empty();
+    private Optional<Duration> foundMediaEnd = Optional.empty();
     private Set<Integer> streamsEndingEarly = Set.of();
 
     public TranscodeDecisionRequest build() {
@@ -146,6 +153,7 @@ public record TranscodeDecisionRequest(
           directPlayRefusals,
           softwareEncodeCodecFamily,
           fixedMediaEnd,
+          foundMediaEnd,
           streamsEndingEarly,
           audioRenditionsDeliverable,
           selectedSubtitle);

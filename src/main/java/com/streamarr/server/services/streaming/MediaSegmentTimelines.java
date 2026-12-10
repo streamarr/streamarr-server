@@ -79,11 +79,12 @@ final class MediaSegmentTimelines {
       TranscodeDecisionRequest request, TranscodeMode mode, StreamingProperties properties) {
     var probe = request.source();
     var planned = plannedMode(probe, mode, properties);
-    var mediaEnd =
+    var chosenEnd =
         request
             .fixedMediaEnd()
             .or(() -> endOfCopiedSessionAudioSegment(probe, planned, properties))
             .orElseGet(probe::mediaEnd);
+    var mediaEnd = request.noLaterThanTheFoundEnd(chosenEnd);
     var timeline = of(probe, gridEndingAt(mediaEnd, properties), planned);
     // The end of the segment before the last one, or zero when there is no such segment.
     return timeline.mediaSegmentEnd(timeline.mediaSegmentCount() - 2);

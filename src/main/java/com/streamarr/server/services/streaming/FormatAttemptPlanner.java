@@ -52,7 +52,8 @@ final class FormatAttemptPlanner {
         .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
         .streamsEndingEarly(history.streamsEndingEarly())
         .startPosition(viewerChoices.startPosition())
-        .fixedMediaEnd(state.knownMediaEnds().fixedMediaEnd())
+        .fixedMediaEnd(state.knownMediaEnds().chosenEnd())
+        .foundMediaEnd(state.knownMediaEnds().foundEnd())
         .audioTrackPosition(viewerChoices.audioTrackPosition())
         .subtitleTrackChoice(viewerChoices.subtitleTrackChoice())
         .build();
@@ -60,7 +61,7 @@ final class FormatAttemptPlanner {
 
   /**
    * The command that starts {@code planned} beside the current stream session on the viewer's
-   * choice of {@code track}, at the viewer's position. A new audio track fixes only the found end.
+   * choice of {@code track}, at the viewer's position. A new audio track chooses its own end.
    */
   static CreateStreamSessionCommand commandForATrackSwitchBeside(
       PlannedStreamSession planned, PlaybackSessionState state, ChosenTrack track) {
