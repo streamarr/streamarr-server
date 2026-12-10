@@ -477,6 +477,31 @@ class SubtitleTrackSwitchTest {
   }
 
   @Test
+  @DisplayName(
+      "Should play Auto with SUBTITLE_TRACK_SWITCHED when the return to the earlier subtitle choice"
+          + " from an Original copy encodes")
+  void
+      shouldPlayAutoWithSubtitleTrackSwitchedWhenTheReturnToTheEarlierChoiceFromAnOriginalCopyEncodes() {
+    command =
+        startPlaybackBuilder()
+            .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+            .build();
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+    nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
+
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(switched)));
+
+    var returned = current(started);
+    assertThat(streamSessionOf(returned).getTranscodeDecision().transcodeMode().copiesVideo())
+        .isFalse();
+    assertThat(returned.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
+    assertThat(returned.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(returned.formatChange()).contains(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED);
+  }
+
+  @Test
   @DisplayName("Should keep the replaced stream session playing when the replacement is refused")
   void shouldKeepTheReplacedStreamSessionPlayingWhenTheReplacementIsRefused() {
     var started = acceptedPlayback(playback.start(command));
