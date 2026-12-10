@@ -27,6 +27,7 @@ public record CreateStreamSessionCommand(
     @NonNull VideoFormatConstraint videoFormatConstraint,
     @NonNull Set<String> excludedEncodeCodecFamilies,
     @NonNull Set<EncodeFormat> excludedEncodeFormats,
+    @NonNull Set<String> excludedHardwareEncodeCodecFamilies,
     @NonNull Optional<Duration> startPosition,
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull OptionalInt audioTrackPosition,
@@ -36,6 +37,7 @@ public record CreateStreamSessionCommand(
   public CreateStreamSessionCommand {
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
+    excludedHardwareEncodeCodecFamilies = Set.copyOf(excludedHardwareEncodeCodecFamilies);
     streamsEndingEarly = Set.copyOf(streamsEndingEarly);
   }
 
@@ -45,6 +47,7 @@ public record CreateStreamSessionCommand(
     private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
     private Set<String> excludedEncodeCodecFamilies = Set.of();
     private Set<EncodeFormat> excludedEncodeFormats = Set.of();
+    private Set<String> excludedHardwareEncodeCodecFamilies = Set.of();
     private Optional<Duration> startPosition = Optional.empty();
     private Optional<Duration> fixedMediaEnd = Optional.empty();
     private OptionalInt audioTrackPosition = OptionalInt.empty();
@@ -62,6 +65,7 @@ public record CreateStreamSessionCommand(
           videoFormatConstraint,
           excludedEncodeCodecFamilies,
           excludedEncodeFormats,
+          excludedHardwareEncodeCodecFamilies,
           startPosition,
           fixedMediaEnd,
           audioTrackPosition,

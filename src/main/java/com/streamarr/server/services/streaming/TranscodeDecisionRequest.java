@@ -30,6 +30,7 @@ public record TranscodeDecisionRequest(
     @NonNull VideoFormatConstraint videoFormatConstraint,
     @NonNull Set<String> excludedEncodeCodecFamilies,
     @NonNull Set<EncodeFormat> excludedEncodeFormats,
+    @NonNull Set<String> excludedHardwareEncodeCodecFamilies,
     @NonNull ViewerLimits viewerLimits,
     @NonNull List<WorkerVideoCopySupport> videoCopySupport,
     @NonNull List<WorkerVerifiedEncoder> videoEncoders,
@@ -49,6 +50,7 @@ public record TranscodeDecisionRequest(
     hardwareEncodableVideoCodecFamilies = Set.copyOf(hardwareEncodableVideoCodecFamilies);
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
+    excludedHardwareEncodeCodecFamilies = Set.copyOf(excludedHardwareEncodeCodecFamilies);
     streamsEndingEarly = Set.copyOf(streamsEndingEarly);
     videoCopySupport = List.copyOf(videoCopySupport);
     videoEncoders = List.copyOf(videoEncoders);
@@ -66,6 +68,7 @@ public record TranscodeDecisionRequest(
     private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
     private Set<String> excludedEncodeCodecFamilies = Set.of();
     private Set<EncodeFormat> excludedEncodeFormats = Set.of();
+    private Set<String> excludedHardwareEncodeCodecFamilies = Set.of();
     private ViewerLimits viewerLimits = ViewerLimits.none();
     private List<WorkerVideoCopySupport> videoCopySupport = List.of();
     private List<WorkerVerifiedEncoder> videoEncoders = List.of();
@@ -86,6 +89,7 @@ public record TranscodeDecisionRequest(
           videoFormatConstraint,
           excludedEncodeCodecFamilies,
           excludedEncodeFormats,
+          excludedHardwareEncodeCodecFamilies,
           viewerLimits,
           videoCopySupport,
           videoEncoders,

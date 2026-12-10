@@ -140,6 +140,7 @@ public class HlsStreamingService implements StreamingService {
             .videoFormatConstraint(command.videoFormatConstraint())
             .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
             .excludedEncodeFormats(command.excludedEncodeFormats())
+            .excludedHardwareEncodeCodecFamilies(command.excludedHardwareEncodeCodecFamilies())
             .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
             .hardwareEncodableVideoCodecFamilies(
                 transcodeExecutor.hardwareEncodableVideoCodecFamilies())
