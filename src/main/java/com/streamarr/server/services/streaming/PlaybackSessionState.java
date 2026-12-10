@@ -5,12 +5,16 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What a playback session holds when it plans its next stream session. The constraint, the
- * software-only codec family and the encode choice are those of the current format attempt.
+ * What a playback session holds when it plans a stream session and when it starts one. The
+ * constraint, the software-only codec family and the encode choice are the current attempt's.
  */
-@Builder
+@Builder(toBuilder = true)
 record PlaybackSessionState(
+    @NonNull StartPlaybackSessionCommand command,
     @NonNull PlayingChoice playing,
     @NonNull PlayingChoice encodeChoice,
     @NonNull VideoFormatConstraint videoFormatConstraint,
-    @NonNull Optional<String> softwareEncodeCodecFamily) {}
+    @NonNull Optional<String> softwareEncodeCodecFamily,
+    @NonNull ViewerChoices viewerChoices,
+    @NonNull KnownMediaEnds knownMediaEnds,
+    @NonNull FormatFailureHistory formatFailureHistory) {}

@@ -7,13 +7,69 @@ import lombok.NonNull;
 
 /** Plans each stream session of a playback session, with one entry point for each reason. */
 final class FormatAttemptPlanner {
-  private static final PlayingChoice AUTO_AFTER_AN_AUDIO_TRACK_SWITCH =
-      new PlayingChoice(VideoQuality.AUTO, Optional.of(PlaybackFormatChange.AUDIO_TRACK_SWITCHED));
-  private static final PlayingChoice AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH =
-      new PlayingChoice(
-          VideoQuality.AUTO, Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED));
-
   private FormatAttemptPlanner() {}
+
+  /**
+   * The first format attempt of a playback session, on the {@code requested} quality. Only it may
+   * direct-play: picking Original again starts a new playback session (ADR 0045, ADR 0052).
+   */
+  static PlannedStreamSession planTheFirstFormatAttempt(
+      @NonNull UUID streamSessionId, @NonNull VideoQuality requested) {
+    var playing = PlayingChoice.requested(requested);
+    return PlannedStreamSession.builder()
+        .streamSessionId(streamSessionId)
+        .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+        .softwareEncodeCodecFamily(Optional.empty())
+        .playsWhenCopying(playing)
+        .playsWhenEncoding(inAutoWhenOriginal(playing, PlaybackFormatChange.STARTED_WITH_ENCODE))
+        .spendsAFormatAttempt(true)
+        .build();
+  }
+
+  /** The command that starts {@code planned} on what the playback session holds as it starts. */
+  static CreateStreamSessionCommand commandFor(
+      @NonNull PlannedStreamSession planned, @NonNull PlaybackSessionState state) {
+    var command = state.command();
+    var viewerChoices = state.viewerChoices();
+    var history = state.formatFailureHistory();
+    return CreateStreamSessionCommand.builder()
+        .streamSessionId(planned.streamSessionId())
+        .mediaFileId(command.mediaFileId())
+        .identity(command.identity())
+        .options(command.options().toBuilder().quality(state.playing().playbackChoice()).build())
+        .capabilityDeclaration(command.capabilityDeclaration())
+        .videoFormatConstraint(planned.videoFormatConstraint())
+        .softwareEncodeCodecFamily(planned.softwareEncodeCodecFamily())
+        .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
+        .excludedEncodeFormats(history.excludedEncodeFormats())
+        .streamsEndingEarly(history.streamsEndingEarly())
+        .startPosition(viewerChoices.startPosition())
+        .fixedMediaEnd(state.knownMediaEnds().chosenEnd())
+        .audioTrackPosition(viewerChoices.audioTrackPosition())
+        .subtitleTrackChoice(viewerChoices.subtitleTrackChoice())
+        .build();
+  }
+
+  /**
+   * The command that starts {@code planned} beside the current stream session on the viewer's
+   * choice of {@code track}, at the viewer's position. A new audio track fixes only the found end.
+   */
+  static CreateStreamSessionCommand commandForATrackSwitchBeside(
+      @NonNull PlannedStreamSession planned,
+      @NonNull PlaybackSessionState state,
+      @NonNull ChosenTrack track) {
+    var switched =
+        switch (track) {
+          case ChosenTrack.Audio(var trackPosition, var position) ->
+              state.toBuilder()
+                  .viewerChoices(state.viewerChoices().withAudioTrack(trackPosition, position))
+                  .knownMediaEnds(state.knownMediaEnds().forAnotherAudioTrack());
+          case ChosenTrack.Subtitle(var choice, var position) ->
+              state.toBuilder()
+                  .viewerChoices(state.viewerChoices().withSubtitleTrack(choice, position));
+        };
+    return commandFor(planned, switched.build());
+  }
 
   /** The encode that the recovery policy chose after a failed format attempt. */
   static PlannedStreamSession planAnEncodeAfterAFailure(
@@ -119,17 +175,24 @@ final class FormatAttemptPlanner {
         .build();
   }
 
-  // Original that reaches an encode plays it in Auto (ADR 0052). Auto and a quality tier play an
-  // encode as they are, so a track switch keeps them.
   private static PlayingChoice encodeChoiceAfter(PlayingChoice playing, ChosenTrack track) {
+    return switch (track) {
+      case ChosenTrack.Audio _ ->
+          inAutoWhenOriginal(playing, PlaybackFormatChange.AUDIO_TRACK_SWITCHED);
+      case ChosenTrack.Subtitle _ ->
+          inAutoWhenOriginal(playing, PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED);
+    };
+  }
+
+  // Original that reaches an encode plays it in Auto, named by the format change (ADR 0052). Auto
+  // and a quality tier play an encode as they are.
+  private static PlayingChoice inAutoWhenOriginal(
+      PlayingChoice playing, PlaybackFormatChange change) {
     if (playing.playbackChoice() != VideoQuality.ORIGINAL) {
       return playing;
     }
 
-    return switch (track) {
-      case ChosenTrack.Audio _ -> AUTO_AFTER_AN_AUDIO_TRACK_SWITCH;
-      case ChosenTrack.Subtitle _ -> AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH;
-    };
+    return new PlayingChoice(VideoQuality.AUTO, Optional.of(change));
   }
 
   /**

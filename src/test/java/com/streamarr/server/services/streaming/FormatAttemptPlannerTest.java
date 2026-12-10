@@ -1,11 +1,18 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -26,8 +33,110 @@ class FormatAttemptPlannerTest {
   private static final ChosenTrack A_SUBTITLE_TRACK =
       new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION);
   private static final ChosenTrack AN_AUDIO_TRACK = new ChosenTrack.Audio(1, VIEWER_POSITION);
+  private static final Duration CHOSEN_END = Duration.ofMinutes(42);
+  private static final Duration FOUND_END = Duration.ofMinutes(41);
+  private static final StartPlaybackSessionCommand START_COMMAND =
+      StartPlaybackSessionCommand.builder()
+          .mediaFileId(UUID.randomUUID())
+          .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+          .capabilityDeclaration(defaultDeclarationBuilder().build())
+          .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).maxBitrate(8).build())
+          .build();
 
   private final UUID streamSessionId = UUID.randomUUID();
+
+  @Test
+  @DisplayName(
+      "Should allow direct play, play Auto when it encodes and spend a format attempt when"
+          + " playback starts on Original")
+  void shouldAllowDirectPlayAndPlayAutoWhenItEncodesWhenPlaybackStartsOnOriginal() {
+    var planned =
+        FormatAttemptPlanner.planTheFirstFormatAttempt(streamSessionId, VideoQuality.ORIGINAL);
+
+    assertThat(planned)
+        .isEqualTo(
+            PlannedStreamSession.builder()
+                .streamSessionId(streamSessionId)
+                .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.empty())
+                .playsWhenCopying(ORIGINAL)
+                .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
+                .spendsAFormatAttempt(true)
+                .build());
+  }
+
+  @Test
+  @DisplayName("Should play the requested quality tier when the first format attempt encodes")
+  void shouldPlayTheRequestedQualityTierWhenTheFirstFormatAttemptEncodes() {
+    var planned =
+        FormatAttemptPlanner.planTheFirstFormatAttempt(streamSessionId, VideoQuality.HIGH_720P);
+
+    assertThat(planned.playsWhenEncoding())
+        .isEqualTo(PlayingChoice.requested(VideoQuality.HIGH_720P));
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the planned stream session on the playing choice, the viewer's choices, the"
+          + " chosen end and the format-failure history when a format attempt starts")
+  void shouldStartThePlannedStreamSessionOnWhatThePlaybackSessionHoldsWhenAFormatAttemptStarts() {
+    var history = new FormatFailureHistory();
+    history.addFailedFormatAttempt(failedEncode(EncodeFormat.SDR_8_BIT), ORIGINAL);
+    history.addFailedFormatAttempt(failedEncode(EncodeFormat.hdr(VideoRange.PQ)), ORIGINAL);
+    history.addStreamsEndingEarly(Set.of(2));
+    var state =
+        stateBuilder()
+            .playing(PlayingChoice.requested(VideoQuality.HIGH_720P))
+            .formatFailureHistory(history)
+            .build();
+
+    var command = FormatAttemptPlanner.commandFor(encodeInSoftware(), state);
+
+    assertThat(command)
+        .isEqualTo(
+            commandBuilder()
+                .options(
+                    START_COMMAND.options().toBuilder().quality(VideoQuality.HIGH_720P).build())
+                .excludedEncodeCodecFamilies(Set.of("hevc"))
+                .excludedEncodeFormats(Set.of(EncodeFormat.hdr(VideoRange.PQ)))
+                .streamsEndingEarly(Set.of(2))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should start on the new audio track at the viewer's position, ended only where every source"
+          + " stream ended, when an audio switch starts beside the current stream session")
+  void shouldStartOnTheNewAudioTrackWhenAnAudioSwitchStartsBesideTheCurrentStreamSession() {
+    var command =
+        FormatAttemptPlanner.commandForATrackSwitchBeside(
+            encodeInSoftware(), stateBuilder().build(), AN_AUDIO_TRACK);
+
+    assertThat(command)
+        .isEqualTo(
+            commandBuilder()
+                .audioTrackPosition(OptionalInt.of(1))
+                .startPosition(Optional.of(VIEWER_POSITION))
+                .fixedMediaEnd(Optional.of(FOUND_END))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should start on the new subtitle choice at the viewer's position and keep the chosen end"
+          + " when a subtitle switch starts beside the current stream session")
+  void shouldStartOnTheNewSubtitleChoiceWhenASubtitleSwitchStartsBesideTheCurrentStreamSession() {
+    var command =
+        FormatAttemptPlanner.commandForATrackSwitchBeside(
+            encodeInSoftware(), stateBuilder().build(), A_SUBTITLE_TRACK);
+
+    assertThat(command)
+        .isEqualTo(
+            commandBuilder()
+                .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(0))
+                .startPosition(Optional.of(VIEWER_POSITION))
+                .build());
+  }
 
   @Test
   @DisplayName(
@@ -265,9 +374,47 @@ class FormatAttemptPlannerTest {
 
   private static PlaybackSessionState.PlaybackSessionStateBuilder stateBuilder() {
     return PlaybackSessionState.builder()
+        .command(START_COMMAND)
         .playing(ORIGINAL)
         .encodeChoice(AUTO_STARTED_WITH_ENCODE)
         .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-        .softwareEncodeCodecFamily(Optional.empty());
+        .softwareEncodeCodecFamily(Optional.empty())
+        .viewerChoices(
+            new ViewerChoices(
+                OptionalInt.of(3), new SubtitleTrackChoice.Off(), Optional.of(Duration.ZERO)))
+        .knownMediaEnds(new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(FOUND_END)))
+        .formatFailureHistory(new FormatFailureHistory());
+  }
+
+  private PlannedStreamSession encodeInSoftware() {
+    return PlannedStreamSession.builder()
+        .streamSessionId(streamSessionId)
+        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .softwareEncodeCodecFamily(Optional.of("h264"))
+        .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
+        .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
+        .spendsAFormatAttempt(false)
+        .build();
+  }
+
+  // The command that encodeInSoftware() starts on what stateBuilder() holds.
+  private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder commandBuilder() {
+    return CreateStreamSessionCommand.builder()
+        .streamSessionId(streamSessionId)
+        .mediaFileId(START_COMMAND.mediaFileId())
+        .identity(START_COMMAND.identity())
+        .options(START_COMMAND.options())
+        .capabilityDeclaration(START_COMMAND.capabilityDeclaration())
+        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .softwareEncodeCodecFamily(Optional.of("h264"))
+        .audioTrackPosition(OptionalInt.of(3))
+        .subtitleTrackChoice(new SubtitleTrackChoice.Off())
+        .startPosition(Optional.of(Duration.ZERO))
+        .fixedMediaEnd(Optional.of(CHOSEN_END));
+  }
+
+  private static FailedFormatAttempt failedEncode(EncodeFormat format) {
+    return new FailedFormatAttempt(
+        new PlaybackSessionFailure.StartupFailed(), new FailedFormatAttempt.Encode("hevc", format));
   }
 }
