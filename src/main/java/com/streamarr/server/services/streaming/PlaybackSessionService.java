@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming;
 
-import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -112,7 +111,6 @@ public class PlaybackSessionService implements AutoCloseable {
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
         case Outcome.Accepted(var session) -> {
-          offerWhatTheSourceHolds(playback, session);
           settle(playback, session, first.playsWhenEncoding());
           yield Outcome.accepted(
               playback.snapshot().orElseThrow(PlaybackSessionClosedException::new));
@@ -141,22 +139,6 @@ public class PlaybackSessionService implements AutoCloseable {
         || session.servesSubtitleTrackAt(position);
   }
 
-  // Every format attempt plays the same source to the same declaration, so the first one fixes the
-  // offered choices and the image subtitle tracks.
-  private void offerWhatTheSourceHolds(PlaybackSession playback, StreamSession session) {
-    var offered =
-        QualityTier.offeredChoicesFor(
-            session.getMediaProbe(), playback.command.capabilityDeclaration());
-    var imageSubtitleTracks = ImageSubtitleTrack.allOf(session.getMediaProbe());
-    locked(
-        playback,
-        () -> {
-          playback.offeredChoices = offered;
-          playback.imageSubtitleTracks = imageSubtitleTracks;
-          return true;
-        });
-  }
-
   // A missing quality is Auto.
   private static VideoQuality requestedQuality(StartPlaybackSessionCommand command) {
     return Optional.ofNullable(command.options().quality()).orElse(VideoQuality.AUTO);
@@ -169,26 +151,20 @@ public class PlaybackSessionService implements AutoCloseable {
         throw new PlaybackSessionClosedException();
       }
 
-      var childId = first.streamSessionId();
       var playback =
           PlaybackSession.builder()
               .id(UUID.randomUUID())
               .command(command)
               .requestedChoice(requestedQuality(command))
+              .viewerChoices(
+                  ViewerChoices.startingOn(startingChoiceOf(command), command.startPosition()))
+              .first(first)
               .clock(clock)
               .recoveryPolicy(recoveryPolicy)
               .streamOwners(streamOwners)
-              .choice(first.playsWhenCopying())
-              .encodeChoice(first.playsWhenEncoding())
-              .softwareEncodeCodecFamily(first.softwareEncodeCodecFamily())
-              .current(new PlaybackFormatAttempt.Pending(childId))
-              .viewerChoices(
-                  ViewerChoices.startingOn(startingChoiceOf(command), command.startPosition()))
-              .lastAccessedAt(clock.instant())
               .build();
-      playback.streamIds.add(childId);
       sessions.put(playback.id, playback);
-      streamOwners.add(childId, playback);
+      streamOwners.add(first.streamSessionId(), playback);
       return playback;
     }
   }

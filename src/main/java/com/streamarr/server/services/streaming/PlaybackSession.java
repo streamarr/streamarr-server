@@ -25,8 +25,8 @@ import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import lombok.Builder;
+import lombok.NonNull;
 
-@Builder
 class PlaybackSession {
   final UUID id;
   final StartPlaybackSessionCommand command;
@@ -34,6 +34,7 @@ class PlaybackSession {
   private final Clock clock;
   private final FormatRecoveryPolicy recoveryPolicy;
   private final StreamSessionOwners streamOwners;
+  private final UUID firstStreamSessionId;
   // Every later format attempt follows the playback choice that plays now (ADR 0052).
   PlayingChoice choice;
   // The choice that the last format attempt that began plays when it encodes, which the
@@ -43,15 +44,16 @@ class PlaybackSession {
   // The tracks that every later format attempt plays, and the start position where it starts
   // until playback moves from it.
   ViewerChoices viewerChoices;
-  @Builder.Default KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
+  KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
   Instant lastAccessedAt;
 
-  @Builder.Default Optional<String> softwareEncodeCodecFamily = Optional.empty();
-  @Builder.Default List<VideoQuality> offeredChoices = List.of();
-  @Builder.Default List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
+  Optional<String> softwareEncodeCodecFamily;
+  List<VideoQuality> offeredChoices = List.of();
+  List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
+
   // Numbers each decision. It counts a track switch's format attempt (ADR 0043) and a software
   // continuation (ADR 0044), which the format-failure history does not count against the budget.
-  @Builder.Default int startedFormatAttempts = 1;
+  int startedFormatAttempts = 1;
   final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
 
   final Set<UUID> streamIds = new HashSet<>();
@@ -63,7 +65,7 @@ class PlaybackSession {
   final List<PlaybackDecision> decisions = new ArrayList<>();
   // The reason that the format attempt before the pending one gives it: its failure, or a track
   // switch that its player could not make in direct play.
-  @Builder.Default Optional<DecisionReason> pendingAttemptCause = Optional.empty();
+  Optional<DecisionReason> pendingAttemptCause = Optional.empty();
   final OpenTrackSwitches trackSwitches = new OpenTrackSwitches();
   // Each starting stream session whose hardware encoder failed before the playback session adopted
   // it. Its encode continues in software once the playback session adopts it (ADR 0100).
@@ -71,6 +73,33 @@ class PlaybackSession {
   // Once the service discards the playback session, every later event changes nothing.
   boolean closed;
   private final ReentrantLock lock = new ReentrantLock();
+
+  /** A playback session whose first format attempt, {@code first}, is pending. */
+  @Builder
+  private PlaybackSession(
+      @NonNull UUID id,
+      @NonNull StartPlaybackSessionCommand command,
+      @NonNull VideoQuality requestedChoice,
+      @NonNull ViewerChoices viewerChoices,
+      @NonNull PlannedStreamSession first,
+      @NonNull Clock clock,
+      @NonNull FormatRecoveryPolicy recoveryPolicy,
+      @NonNull StreamSessionOwners streamOwners) {
+    this.id = id;
+    this.command = command;
+    this.requestedChoice = requestedChoice;
+    this.viewerChoices = viewerChoices;
+    this.clock = clock;
+    this.recoveryPolicy = recoveryPolicy;
+    this.streamOwners = streamOwners;
+    firstStreamSessionId = first.streamSessionId();
+    choice = first.playsWhenCopying();
+    encodeChoice = first.playsWhenEncoding();
+    softwareEncodeCodecFamily = first.softwareEncodeCodecFamily();
+    current = new PlaybackFormatAttempt.Pending(first.streamSessionId());
+    lastAccessedAt = clock.instant();
+    streamIds.add(first.streamSessionId());
+  }
 
   <T> T locked(Supplier<T> action) {
     lock.lock();
@@ -92,11 +121,12 @@ class PlaybackSession {
 
   /**
    * The streaming service started the pending format attempt's stream session, which becomes
-   * current. False when another format attempt or the close replaced it meanwhile.
+   * current unless another format attempt or the close replaced it meanwhile.
    */
   Settled streamSessionStarted(StreamSession session, PlayingChoice choiceWhenEncoding) {
     return locked(
         () -> {
+          offerWhatTheSourceHolds(session);
           if (!pending(session.getSessionId())) {
             return Settled.REFUSED;
           }
@@ -108,6 +138,18 @@ class PlaybackSession {
 
   record Settled(boolean adopted, Optional<FormatAttemptReservation> continuation) {
     static final Settled REFUSED = new Settled(false, Optional.empty());
+  }
+
+  // Every format attempt plays the same source to the same declaration, so the first stream session
+  // fixes the offered choices and the image subtitle tracks, even when a recovery replaced it.
+  private void offerWhatTheSourceHolds(StreamSession session) {
+    if (!session.getSessionId().equals(firstStreamSessionId)) {
+      return;
+    }
+
+    offeredChoices =
+        QualityTier.offeredChoicesFor(session.getMediaProbe(), command.capabilityDeclaration());
+    imageSubtitleTracks = ImageSubtitleTrack.allOf(session.getMediaProbe());
   }
 
   /** The streaming service refused the pending format attempt's stream session. */
