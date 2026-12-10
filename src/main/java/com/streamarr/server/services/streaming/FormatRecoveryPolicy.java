@@ -23,19 +23,30 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
 
   NextFormatAttempt after(
       @NonNull PlayingChoice choice, @NonNull FailedFormatAttempt failed, int formatAttemptCount) {
+    var next = nextAfter(choice, failed);
+    if (next instanceof NextFormatAttempt.Fail) {
+      return next;
+    }
+
+    return withinBudget(next, formatAttemptCount);
+  }
+
+  /**
+   * What follows {@code failed} on {@code choice} when the budget still allows a format attempt.
+   */
+  static NextFormatAttempt nextAfter(
+      @NonNull PlayingChoice choice, @NonNull FailedFormatAttempt failed) {
     if (failed.output() instanceof FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase
         && stripsDolbyVisionAfter(failed.reason())) {
-      return withinBudget(
-          new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
-              choiceWhenStrippingDolbyVision(choice), choiceWhenEncodingAfterACopy(choice)),
-          formatAttemptCount);
+      return new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
+          choiceWhenStrippingDolbyVision(choice), choiceWhenEncodingAfterACopy(choice));
     }
 
     return switch (choice.playbackChoice()) {
-      case AUTO -> encodeWithinBudget(choice, formatAttemptCount);
-      case ORIGINAL -> afterOriginalsFailure(choice, failed, formatAttemptCount);
+      case AUTO -> new NextFormatAttempt.Encode(choice);
+      case ORIGINAL -> afterOriginalsFailure(choice, failed);
       case LOW_360P, MEDIUM_480P, HIGH_720P, FULL_HD_1080P, UHD_4K ->
-          afterAFixedQualitysFailure(choice, failed, formatAttemptCount);
+          afterAFixedQualitysFailure(choice, failed);
     };
   }
 
@@ -54,24 +65,22 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
     };
   }
 
-  private NextFormatAttempt afterOriginalsFailure(
-      PlayingChoice choice, FailedFormatAttempt failed, int formatAttemptCount) {
+  private static NextFormatAttempt afterOriginalsFailure(
+      PlayingChoice choice, FailedFormatAttempt failed) {
     if (failed.output() instanceof FailedFormatAttempt.DirectPlay) {
-      return withinBudget(
-          new NextFormatAttempt.CopyOrEncode(choice, AUTO_AFTER_A_FAILED_DIRECT_PLAY),
-          formatAttemptCount);
+      return new NextFormatAttempt.CopyOrEncode(choice, AUTO_AFTER_A_FAILED_DIRECT_PLAY);
     }
 
-    return encodeWithinBudget(choiceWhenEncodingAfterACopy(choice), formatAttemptCount);
+    return new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
   }
 
-  private NextFormatAttempt afterAFixedQualitysFailure(
-      PlayingChoice choice, FailedFormatAttempt failed, int formatAttemptCount) {
+  private static NextFormatAttempt afterAFixedQualitysFailure(
+      PlayingChoice choice, FailedFormatAttempt failed) {
     if (failed.output() instanceof FailedFormatAttempt.Encode) {
       return new NextFormatAttempt.Fail(failed.reason());
     }
 
-    return encodeWithinBudget(choiceWhenEncodingAfterACopy(choice), formatAttemptCount);
+    return new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
   }
 
   // Auto's recoveries are not announced. Original and a fixed quality stay selected.
@@ -92,10 +101,6 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
       case LOW_360P, MEDIUM_480P, HIGH_720P, FULL_HD_1080P, UHD_4K ->
           new PlayingChoice(choice.playbackChoice(), Optional.of(PlaybackFormatChange.COPY_FAILED));
     };
-  }
-
-  private NextFormatAttempt encodeWithinBudget(PlayingChoice next, int formatAttemptCount) {
-    return withinBudget(new NextFormatAttempt.Encode(next), formatAttemptCount);
   }
 
   private NextFormatAttempt withinBudget(NextFormatAttempt next, int formatAttemptCount) {
