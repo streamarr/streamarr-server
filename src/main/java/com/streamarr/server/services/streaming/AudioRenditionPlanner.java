@@ -132,8 +132,9 @@ final class AudioRenditionPlanner {
         .isPresent();
   }
 
-  // Empty for a track whose codec the probe does not name, and for a FLAC or ALAC encode that no
-  // capability entry accepts or whose sample rate the probe does not know.
+  // Empty for a track whose codec the probe does not name, for a session codec the server never
+  // encodes (TrueHD, DTS), and for a FLAC or ALAC encode that no capability entry accepts or whose
+  // sample rate the probe does not know.
   private static Optional<AudioDecision> encodeInSessionCodec(
       AudioRenditionPlan plan, MediaProbe source, StreamInfo track) {
     if (track.codec().isEmpty()) {
@@ -141,6 +142,10 @@ final class AudioRenditionPlanner {
     }
 
     var sessionCodec = plan.audioDecision().codec();
+    if (!AudioDecision.deliverableCodecs().contains(sessionCodec)) {
+      return Optional.empty();
+    }
+
     var channels = AudioTrackChannels.of(source.withSessionAudioStream(track));
     return switch (sessionCodec) {
       case "flac" ->

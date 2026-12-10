@@ -366,7 +366,6 @@ public final class HlsAudioEncodes {
   private static Map<String, Integer> channelMaximums(ClientCapabilityDeclaration declaration) {
     return declaration.audio().stream()
         .filter(AudioCapabilityEntry::hls)
-        .filter(entry -> AudioDecision.deliverableCodecs().contains(entry.codec().probedName()))
         .collect(
             Collectors.toMap(
                 entry -> entry.codec().probedName(), AudioCapabilityEntry::maxChannels, Math::max));

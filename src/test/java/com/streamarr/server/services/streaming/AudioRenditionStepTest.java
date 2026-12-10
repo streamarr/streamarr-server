@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
@@ -401,6 +402,32 @@ class AudioRenditionStepTest {
 
     assertThat(delivered(session))
         .containsExactly(encoded(1, "eac3", 2).at(128_000L), encoded(2, "eac3", 6).at(640_000L));
+  }
+
+  // ADR 0043: the server never encodes TrueHD, so under the step the other TrueHD copy takes the
+  // step's E-AC-3 encode too.
+  @Test
+  @DisplayName(
+      "Should step through the server's E-AC-3 encode when the step track is a copied TrueHD track")
+  void shouldStepThroughTheServersEac3EncodeWhenTheStepTrackIsACopiedTrueHdTrack() {
+    var session =
+        createSession(
+            StepRequest.builder()
+                .tracks(
+                    List.of(
+                        english("truehd", SEVEN_ONE)
+                            .isDefault(true)
+                            .bitDepth(OptionalInt.of(24))
+                            .bitrate(OptionalLong.of(4_000_000)),
+                        french("truehd", SURROUND)
+                            .bitDepth(OptionalInt.of(24))
+                            .bitrate(OptionalLong.of(3_000_000))))
+                .declaration(declaring(upTo(AudioCodec.TRUEHD, 8), upTo(AudioCodec.EAC3, 6)))
+                .maxBitrate(1_500_000)
+                .build());
+
+    assertThat(delivered(session))
+        .containsExactly(encoded(1, "eac3", 6).at(640_000L), encoded(2, "eac3", 6).at(640_000L));
   }
 
   @ParameterizedTest(name = "audio track position {0}")

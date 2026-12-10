@@ -1014,7 +1014,14 @@ public class TranscodeDecisionService {
     var track = AudioTrackChannels.of(source);
     int sourceChannels = track.count();
     var sourceStream = source.audioStreams().stream().findFirst();
-    var sourceCodecString = sourceStream.flatMap(StreamInfo::codecString);
+    // The probe names no codec string for TrueHD or DTS.
+    var sourceCodecString =
+        sourceStream
+            .flatMap(StreamInfo::codecString)
+            .or(
+                () ->
+                    AudioCodec.ofProbedName(source.audioCodec())
+                        .flatMap(AudioCodec::copyCodecString));
     var copyChannelMaximum = HlsAudioEncodes.channelMaximum(declaration, source.audioCodec());
     var encodeReason =
         audioEncodeReason(copyChannelMaximum, source)
