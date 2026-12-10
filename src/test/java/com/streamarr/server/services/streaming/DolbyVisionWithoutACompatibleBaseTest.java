@@ -227,8 +227,8 @@ class DolbyVisionWithoutACompatibleBaseTest {
   }
 
   // #401 and ADR 0052: profiles 5 and 10.0 have no base a stripped copy could play, so an encode
-  // replaces a rejected copy as the second format attempt, naming COPY_FAILED rather than
-  // DOLBY_VISION_COPY_FAILED. Original's encode plays in Auto; a fixed quality keeps its choice.
+  // replaces a rejected copy, naming COPY_FAILED. Original's encode plays in Auto, a fixed quality
+  // keeps its choice, and Auto names the PQ that its SDR encode gave up (ADR 0106).
   @ParameterizedTest(name = "{0} in {1}")
   @MethodSource("rejectedDolbyVisionCopies")
   @DisplayName(
@@ -258,7 +258,10 @@ class DolbyVisionWithoutACompatibleBaseTest {
     var copyFailed = Optional.of(PlaybackFormatChange.COPY_FAILED);
     return Stream.of(
         Arguments.of(
-            DolbyVisionProfile.PROFILE_5, VideoQuality.AUTO, VideoQuality.AUTO, Optional.empty()),
+            DolbyVisionProfile.PROFILE_5,
+            VideoQuality.AUTO,
+            VideoQuality.AUTO,
+            Optional.of(PlaybackFormatChange.HDR_NOT_KEPT)),
         Arguments.of(
             DolbyVisionProfile.PROFILE_5, VideoQuality.ORIGINAL, VideoQuality.AUTO, copyFailed),
         Arguments.of(

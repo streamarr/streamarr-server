@@ -24,9 +24,10 @@ type PlaybackSession {
     playbackChoice: VideoQuality!
     """
     The latest change from the output that requestedChoice asked for to another output, which the client
-    tells the viewer about with a notice, and marks beside requestedChoice in its quality control. Null while
-    the playback session plays the output that requestedChoice asked for. In Auto it stays null: Auto's
-    recoveries are not announced. The fallback from direct play to the HLS copy never sets it.
+    tells the viewer about with a notice, and marks beside requestedChoice in its quality control. Null until
+    the playback session plays another output than requestedChoice asked for, then set until the playback
+    session ends. In Auto only HDR_NOT_KEPT sets it: Auto's other recoveries are not announced. The fallback
+    from direct play to the HLS copy never sets it.
     """
     formatChange: PlaybackFormatChange
     """
@@ -468,6 +469,14 @@ enum PlaybackFormatChange {
     an image track into the picture. An encode plays, and Auto stays after the viewer switches away from that track.
     """
     SUBTITLE_TRACK_SWITCHED
+    """
+    SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
+    attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
+    an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
+    other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
+    COPY_FAILED.
+    """
+    HDR_NOT_KEPT
 }
 
 union PlaybackFormatAttempt = PendingPlaybackFormatAttempt | ReadyPlaybackFormatAttempt | FailedPlaybackFormatAttempt

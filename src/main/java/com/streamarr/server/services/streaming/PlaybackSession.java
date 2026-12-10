@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -10,6 +11,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Clock;
@@ -276,6 +278,39 @@ class PlaybackSession {
         && !session.getTranscodeDecision().transcodeMode().copiesVideo()) {
       choice = choiceWhenEncoding;
     }
+
+    // The format change stays until the playback session ends (ADR 0106), so a later encode keeps
+    // it even where it plays PQ or HLG again.
+    if (choice.formatChange().isEmpty() && playsSdrWhereHdrWasKept()) {
+      choice =
+          new PlayingChoice(
+              choice.playbackChoice(), Optional.of(PlaybackFormatChange.HDR_NOT_KEPT));
+      encodeChoice = choice;
+    }
+  }
+
+  // The adopted format attempt plays SDR of a source whose base is PQ, HLG or none, although the
+  // viewer chose HDR in a fixed quality or an earlier format attempt played PQ or HLG (ADR 0106).
+  private boolean playsSdrWhereHdrWasKept() {
+    var video = decisions.getLast().video();
+    if (video.output().videoRange() != VideoRange.SDR
+        || video.source().videoRange() == VideoRange.SDR) {
+      return false;
+    }
+
+    return viewerChoseHdr() || anEarlierFormatAttemptPlayedHdr();
+  }
+
+  private boolean viewerChoseHdr() {
+    return ViewerLimits.of(command.options())
+        .dynamicRangeChoice()
+        .filter(DynamicRangeChoice.HDR::equals)
+        .isPresent();
+  }
+
+  private boolean anEarlierFormatAttemptPlayedHdr() {
+    return decisions.subList(0, decisions.size() - 1).stream()
+        .anyMatch(decision -> decision.video().output().videoRange() != VideoRange.SDR);
   }
 
   /** The command that starts {@code planned} on what the playback session holds now. */

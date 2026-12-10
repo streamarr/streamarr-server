@@ -379,9 +379,10 @@ class HdrFormatRecoveryTest {
 
   static Stream<Arguments> hdrCopies() {
     var copyFailed = Optional.of(PlaybackFormatChange.COPY_FAILED);
+    var hdrNotKept = Optional.of(PlaybackFormatChange.HDR_NOT_KEPT);
     return Stream.of(
-        Arguments.of(VideoRange.PQ, VideoQuality.AUTO, Optional.empty()),
-        Arguments.of(VideoRange.HLG, VideoQuality.AUTO, Optional.empty()),
+        Arguments.of(VideoRange.PQ, VideoQuality.AUTO, hdrNotKept),
+        Arguments.of(VideoRange.HLG, VideoQuality.AUTO, hdrNotKept),
         Arguments.of(VideoRange.PQ, VideoQuality.FULL_HD_1080P, copyFailed),
         Arguments.of(VideoRange.HLG, VideoQuality.FULL_HD_1080P, copyFailed));
   }
@@ -407,6 +408,7 @@ class HdrFormatRecoveryTest {
     var hd = VideoQuality.HIGH_720P;
     var copyFailed = PlaybackFormatChange.COPY_FAILED;
     var stripped = PlaybackFormatChange.DOLBY_VISION_STRIPPED;
+    var hdrNotKept = PlaybackFormatChange.HDR_NOT_KEPT;
     var exhausted = new PlaybackSessionFailure.AttemptsExhausted();
     var noEligibleFormat =
         new PlaybackSessionFailure.CreationRejected(
@@ -541,14 +543,14 @@ class HdrFormatRecoveryTest {
             .source(hdr10())
             .quality(hd)
             .rangeChoice(DynamicRangeChoice.HDR)
-            .attempt(fixedEncode(hd).build())
+            .attempt(fixedEncode(hd).changed(hdrNotKept).build())
             .end(fixedFailed)
             .build(),
         scenario("Dolby Vision 10.4 in 720p, HDR chosen")
             .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_10_4).build())
             .quality(hd)
             .rangeChoice(DynamicRangeChoice.HDR)
-            .attempt(fixedEncode(hd).build())
+            .attempt(fixedEncode(hd).changed(hdrNotKept).build())
             .end(fixedFailed)
             .build(),
         scenario("HDR10 in 1080p, SDR chosen")
@@ -603,6 +605,7 @@ class HdrFormatRecoveryTest {
     var fullHd = VideoQuality.FULL_HD_1080P;
     var hd = VideoQuality.HIGH_720P;
     var copyFailed = PlaybackFormatChange.COPY_FAILED;
+    var hdrNotKept = PlaybackFormatChange.HDR_NOT_KEPT;
     var exhausted = new PlaybackSessionFailure.AttemptsExhausted();
     var noEligibleFormat =
         new PlaybackSessionFailure.CreationRejected(
@@ -615,8 +618,8 @@ class HdrFormatRecoveryTest {
             .quality(auto)
             .attempt(autoCopy(Output.COPY, VideoRange.PQ).build())
             .attempt(autoHdrEncode(VideoRange.PQ).build())
-            .attempt(autoEncode().build())
-            .attempt(autoEncode().codec("av1").build())
+            .attempt(autoEncode().changed(hdrNotKept).build())
+            .attempt(autoEncode().changed(hdrNotKept).codec("av1").build())
             .end(exhausted)
             .build(),
         scenario("HLG in Auto")
@@ -624,8 +627,8 @@ class HdrFormatRecoveryTest {
             .quality(auto)
             .attempt(autoCopy(Output.COPY, VideoRange.HLG).build())
             .attempt(autoHdrEncode(VideoRange.HLG).build())
-            .attempt(autoEncode().build())
-            .attempt(autoEncode().codec("av1").build())
+            .attempt(autoEncode().changed(hdrNotKept).build())
+            .attempt(autoEncode().changed(hdrNotKept).codec("av1").build())
             .end(exhausted)
             .build(),
         scenario("10-bit SDR in Auto")
@@ -642,16 +645,16 @@ class HdrFormatRecoveryTest {
             .quality(auto)
             .client(sdrHevcClient())
             .attempt(autoHdrEncode(VideoRange.PQ).build())
-            .attempt(autoEncode().build())
-            .attempt(autoEncode().codec("av1").build())
+            .attempt(autoEncode().changed(hdrNotKept).build())
+            .attempt(autoEncode().changed(hdrNotKept).codec("av1").build())
             .end(noEligibleFormat)
             .build(),
         scenario("Dolby Vision 5 in Auto on a client that declares PQ but not profile 5")
             .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_5).build())
             .quality(auto)
             .attempt(autoHdrEncode(VideoRange.PQ).build())
-            .attempt(autoEncode().build())
-            .attempt(autoEncode().codec("av1").build())
+            .attempt(autoEncode().changed(hdrNotKept).build())
+            .attempt(autoEncode().changed(hdrNotKept).codec("av1").build())
             .end(noEligibleFormat)
             .build(),
         scenario("Dolby Vision 8.1 in Auto")
@@ -660,7 +663,7 @@ class HdrFormatRecoveryTest {
             .attempt(autoCopy(Output.DOLBY_VISION_COPY, VideoRange.PQ).build())
             .attempt(autoCopy(Output.STRIPPED_COPY, VideoRange.PQ).build())
             .attempt(autoHdrEncode(VideoRange.PQ).build())
-            .attempt(autoEncode().build())
+            .attempt(autoEncode().changed(hdrNotKept).build())
             .end(exhausted)
             .build(),
         scenario("HDR10 in Original")
@@ -696,7 +699,8 @@ class HdrFormatRecoveryTest {
   }
 
   // #397: switching from Auto to a fixed quality starts a new playback session (ADR 0052) whose HDR
-  // choice is the range playing: SDR where Auto gave HDR up, HDR where Auto played it.
+  // choice is the range playing: SDR where Auto gave HDR up, HDR where Auto played it. The new
+  // playback session names no change, even after Auto named HDR_NOT_KEPT (ADR 0106).
   @ParameterizedTest(name = "{0}")
   @MethodSource("switchesFromAuto")
   @DisplayName(
@@ -741,13 +745,13 @@ class HdrFormatRecoveryTest {
         switchFromAuto("Auto gave up HDR after its HDR encode failed, then 1080p")
             .rejectionsInAuto(2)
             .quality(fullHd)
-            .playingInAuto(autoEncode().build())
+            .playingInAuto(autoEncode().changed(PlaybackFormatChange.HDR_NOT_KEPT).build())
             .afterTheSwitch(fixedEncode(fullHd).build())
             .build(),
         switchFromAuto("Auto gave up HDR after its HDR encode failed, then 720p")
             .rejectionsInAuto(2)
             .quality(hd)
-            .playingInAuto(autoEncode().build())
+            .playingInAuto(autoEncode().changed(PlaybackFormatChange.HDR_NOT_KEPT).build())
             .afterTheSwitch(fixedEncode(hd).build())
             .build(),
         switchFromAuto("Auto plays the HDR copy, then 1080p")
@@ -770,7 +774,7 @@ class HdrFormatRecoveryTest {
             .client(sdrHevcClient())
             .rejectionsInAuto(1)
             .quality(fullHd)
-            .playingInAuto(autoEncode().build())
+            .playingInAuto(autoEncode().changed(PlaybackFormatChange.HDR_NOT_KEPT).build())
             .afterTheSwitch(fixedEncode(fullHd).build())
             .build());
   }

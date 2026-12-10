@@ -26,10 +26,12 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.FieldOrder;
 import com.streamarr.server.domain.streaming.Fraction;
@@ -1915,6 +1917,81 @@ class PlaybackSessionServiceTest {
               assertThat(third.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
               assertThat(third.softwareContinuation()).isEmpty();
             });
+  }
+
+  // ADR 0106: Auto names only the recovery that the viewer sees, SDR after a format attempt that
+  // played PQ. A recovery that keeps PQ, or that follows an SDR encode, names nothing.
+  @ParameterizedTest(name = "{1} after {0}")
+  @MethodSource("autoRecoveriesOfAPqSource")
+  @DisplayName(
+      "Should name HDR_NOT_KEPT in Auto only when the format attempt after a PQ encode plays SDR")
+  void shouldNameHdrNotKeptInAutoOnlyWhenTheFormatAttemptAfterAPqEncodePlaysSdr(
+      EncodeFormat first, EncodeFormat recovery, Optional<PlaybackFormatChange> expectedChange) {
+    streams.copiesTheSource = false;
+    streams.encodeFormat = first;
+    streams.sourceProbe = pqSource();
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(2).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    streams.encodeFormat = recovery;
+
+    var recovered = playback.reportFormatFailure(report(initial, command).build()).orElseThrow();
+
+    assertThat(initial.formatChange()).isEmpty();
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(recovered.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(recovered.formatChange()).isEqualTo(expectedChange);
+  }
+
+  static Stream<Arguments> autoRecoveriesOfAPqSource() {
+    var pq = Named.of("PQ", EncodeFormat.hdr(VideoRange.PQ));
+    var sdr = Named.of("8-bit SDR", EncodeFormat.SDR_8_BIT);
+    return Stream.of(
+        Arguments.of(pq, sdr, Optional.of(PlaybackFormatChange.HDR_NOT_KEPT)),
+        Arguments.of(pq, pq, Optional.empty()),
+        Arguments.of(sdr, sdr, Optional.empty()));
+  }
+
+  // ADR 0106: the playback session keeps its format change until it ends, also when a worker that
+  // writes PQ connects before a later recovery encodes again.
+  @Test
+  @DisplayName(
+      "Should keep HDR_NOT_KEPT when the encode after copied audio without samples plays PQ in a"
+          + " fixed quality with the HDR choice")
+  void shouldKeepHdrNotKeptWhenTheEncodeAfterCopiedAudioWithoutSamplesPlaysPq() {
+    streams.copiesTheSource = false;
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+    streams.sourceProbe = pqSource();
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var options =
+        StreamingOptions.builder()
+            .quality(VideoQuality.HIGH_720P)
+            .dynamicRange(DynamicRangeChoice.HDR)
+            .build();
+    var command = startCommand().options(options).build();
+    var initial = accepted(service.start(command));
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+
+    service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
+
+    var recovered = service.access(request(initial, command)).orElseThrow();
+    assertThat(initial.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(recovered.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.PQ);
+    assertThat(recovered.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+  }
+
+  // An HDR10 source without Dolby Vision.
+  private static MediaProbe pqSource() {
+    return defaultProbeBuilder()
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .dynamicRange(
+                        VideoPlaybackFactsFixture.rangeWithoutEnhancement(CompatibleBase.PQ))
+                    .build()))
+        .build();
   }
 
   // A fixed quality's failed encode ends playback (ADR 0052). The refused continuation fails the
