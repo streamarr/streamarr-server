@@ -891,9 +891,9 @@ class StreamControllerTest {
 
   @Test
   @DisplayName(
-      "Should answer one requested range of a PGS track's SUP document with exactly that range's"
-          + " bytes")
-  void shouldAnswerOneRequestedRangeOfAPgsTracksSupDocumentWithExactlyThatRangesBytes()
+      "Should answer with exactly the range's bytes when a client requests one range of a PGS"
+          + " track's SUP document")
+  void shouldAnswerWithExactlyTheRangesBytesWhenAClientRequestsOneRangeOfAPgsTracksSupDocument()
       throws Exception {
     startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
 

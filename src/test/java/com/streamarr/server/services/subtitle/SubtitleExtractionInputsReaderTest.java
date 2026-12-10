@@ -161,7 +161,8 @@ class SubtitleExtractionInputsReaderTest {
   @DisplayName(
       "Should number each PGS stream among the text streams in stream order at extraction version"
           + " 3 when the stored outcome lists one")
-  void shouldNumberEachPgsStreamAmongTheTextStreamsInStreamOrderAtExtractionVersion3() {
+  void
+      shouldNumberEachPgsStreamAmongTheTextStreamsInStreamOrderAtExtractionVersion3WhenTheStoredOutcomeListsOne() {
     outcomes.publish(
         probedWith(
             mediaFileId,
