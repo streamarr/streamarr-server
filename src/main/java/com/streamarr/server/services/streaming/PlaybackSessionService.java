@@ -1407,17 +1407,27 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // A switch's stream session that fails before its first media segment returns to the earlier
-  // track (ADR 0106). Streams without samples and a failed hardware encoder recover as elsewhere.
+  // track (ADR 0106).
   private static Optional<StartingTrackSwitch> trackSwitchReturnedBy(
       PlaybackSession playback, StreamSessionFailure failure) {
+    if (!returnsAStartingTrackSwitch(failure)) {
+      return Optional.empty();
+    }
+
+    return startingTrackSwitchOf(playback, failure.streamSessionId());
+  }
+
+  // Streams without samples and a failed hardware encoder recover as they would after a switch's
+  // first media segment.
+  private static boolean returnsAStartingTrackSwitch(StreamSessionFailure failure) {
     return switch (failure) {
       case StreamSessionFailure.ClientReportedFormatError _,
           StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _ ->
-          startingTrackSwitchOf(playback, failure.streamSessionId());
+          true;
       case StreamSessionFailure.CopiedStreamsWithoutSamples _,
           StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
-          Optional.empty();
+          false;
     };
   }
 
