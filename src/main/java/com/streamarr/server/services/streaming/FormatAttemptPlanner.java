@@ -121,14 +121,27 @@ final class FormatAttemptPlanner {
    */
   static PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
       UUID streamSessionId, PlaybackSessionState state) {
+    return afterCopiedStreamsWithoutSamples(streamSessionId, state)
+        .playsWhenEncoding(state.encodeChoice())
+        .build();
+  }
+
+  /** The format attempt that replaces a copy with copied streams without samples. */
+  static PlannedStreamSession planAfterCopiedStreamsWithoutSamplesInACopy(
+      UUID streamSessionId, PlaybackSessionState state) {
+    return afterCopiedStreamsWithoutSamples(streamSessionId, state)
+        .playsWhenEncoding(state.encodeChoice())
+        .build();
+  }
+
+  private static PlannedStreamSession.PlannedStreamSessionBuilder afterCopiedStreamsWithoutSamples(
+      UUID streamSessionId, PlaybackSessionState state) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
         .playsWhenCopying(state.playing())
-        .playsWhenEncoding(state.encodeChoice())
-        .spendsAFormatAttempt(true)
-        .build();
+        .spendsAFormatAttempt(true);
   }
 
   /**

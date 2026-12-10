@@ -179,6 +179,12 @@ class FormatAttemptPlannerTest {
             .softwareEncodeCodecFamily(Optional.of("h264"))
             .build(),
         EntryPoint.builder()
+            .name("the recovery from a copy's copied streams without samples")
+            .plan(FormatAttemptPlanner::planAfterCopiedStreamsWithoutSamplesInACopy)
+            .constraint(FROM_THE_HISTORY)
+            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .build(),
+        EntryPoint.builder()
             .name("a software continuation")
             .plan(
                 (id, state) ->
