@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import lombok.Builder;
 
 @Builder
@@ -54,4 +56,14 @@ class PlaybackSession {
   // Each starting stream session whose hardware encoder failed before the playback session adopted
   // it. Its encode continues in software once the playback session adopts it (ADR 0100).
   final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
+  private final ReentrantLock lock = new ReentrantLock();
+
+  <T> T locked(Supplier<T> action) {
+    lock.lock();
+    try {
+      return action.get();
+    } finally {
+      lock.unlock();
+    }
+  }
 }

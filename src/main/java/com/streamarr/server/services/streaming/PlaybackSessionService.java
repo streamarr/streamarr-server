@@ -13,7 +13,6 @@ import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
@@ -65,7 +64,6 @@ public class PlaybackSessionService implements AutoCloseable {
   // Only a failure report resolves the playback session of a retired stream session.
   private final ConcurrentHashMap<UUID, PlaybackSession> retiredStreamOwners =
       new ConcurrentHashMap<>();
-  private final MutexFactory<UUID> mutexes = new MutexFactory<>();
   private final Object registration = new Object();
   private boolean closed;
 
@@ -2284,13 +2282,7 @@ public class PlaybackSessionService implements AutoCloseable {
         });
   }
 
-  private <T> T locked(PlaybackSession playback, Supplier<T> action) {
-    var lock = mutexes.getMutex(playback.id);
-    lock.lock();
-    try {
-      return action.get();
-    } finally {
-      lock.unlock();
-    }
+  private static <T> T locked(PlaybackSession playback, Supplier<T> action) {
+    return playback.locked(action);
   }
 }
