@@ -256,8 +256,7 @@ class SubtitleTrackSwitchTest {
                         .build()));
     var switched = accepted(switchTo(encoding, OptionalInt.of(1)));
 
-    playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+    failTheHardwareEncoderOf(streamIdOf(switched));
 
     assertThat(creations).hasSize(4);
     assertThat(creations.getLast().subtitleTrackChoice())
@@ -454,8 +453,7 @@ class SubtitleTrackSwitchTest {
   void shouldKeepTheSoftwareEncoderWhenTheReplacedStreamSessionContinuedOnIt() {
     nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
     var started = acceptedPlayback(playback.start(command));
-    playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(started), "default"));
+    failTheHardwareEncoderOf(streamIdOf(started));
     var continued = current(started);
     storeExtraction(ENGLISH);
 
@@ -812,8 +810,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
     switchTo(encoding, OptionalInt.of(1));
 
-    playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(current(encoding)), "default"));
+    failTheHardwareEncoderOf(streamIdOf(current(encoding)));
 
     assertThat(creations).hasSize(4);
     assertThat(creations.getLast().subtitleTrackChoice())
@@ -841,8 +838,7 @@ class SubtitleTrackSwitchTest {
                             .build())));
     var outcome = switchTo(encoding, OptionalInt.of(1));
 
-    playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(current(encoding)), "default"));
+    failTheHardwareEncoderOf(streamIdOf(current(encoding)));
 
     assertThat(rejectionOf(outcome))
         .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
@@ -1327,8 +1323,7 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
 
-    playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+    failTheHardwareEncoderOf(streamIdOf(switched));
 
     assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
     assertThat(creations.getLast().subtitleTrackChoice())
@@ -1522,6 +1517,11 @@ class SubtitleTrackSwitchTest {
             .identity(command.identity())
             .reason(PlaybackFormatFailure.DECODE_ERROR)
             .build());
+  }
+
+  private void failTheHardwareEncoderOf(UUID streamSessionId) {
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(streamSessionId, "default"));
   }
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
