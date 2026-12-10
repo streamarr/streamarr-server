@@ -1088,8 +1088,9 @@ class PlaybackSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should ignore a final job failure when it names a retired stream session")
-  void shouldIgnoreFinalJobFailureWhenItNamesRetiredStreamSession() {
+  @DisplayName(
+      "Should start no format attempt when a final job failure names a retired stream session")
+  void shouldStartNoFormatAttemptWhenAFinalJobFailureNamesARetiredStreamSession() {
     var command = startCommand().build();
     var snapshot = accepted(service.start(command));
     var retiredId = snapshot.currentFormatAttempt().streamSessionId();
@@ -1269,9 +1270,9 @@ class PlaybackSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should ignore copied streams without samples when the failure names a retired stream"
+      "Should start no format attempt when copied streams without samples name a retired stream"
           + " session")
-  void shouldIgnoreCopiedStreamsWithoutSamplesWhenTheFailureNamesARetiredStreamSession() {
+  void shouldStartNoFormatAttemptWhenCopiedStreamsWithoutSamplesNameARetiredStreamSession() {
     streams.audioDelivery = copiedRenditions(1, 2);
     var command = startCommand().build();
     var initial = accepted(service.start(command));
@@ -1970,6 +1971,58 @@ class PlaybackSessionServiceTest {
                   .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
               assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
             });
+  }
+
+  // The client's report retires the encode, and the worker reports its hardware encoder failure
+  // once the recovery started.
+  @Test
+  @DisplayName(
+      "Should keep the codec family off hardware encoders when the hardware encoder of the encode"
+          + " that a client's report replaced fails")
+  void shouldKeepTheCodecFamilyOffHardwareEncodersWhenTheEncodeThatAClientsReportReplacedFails() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = false;
+    var command = startCommand().build();
+    var encode = accepted(service.start(command));
+    var recovered = service.reportFormatFailure(report(encode, command).build()).orElseThrow();
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(encode.currentFormatAttempt().streamSessionId()));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+
+    accepted(service.switchAudioTrack(audioSwitch(recovered, command, 1)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next -> assertThat(next.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode only when the copy that a recovery for copied audio replaced reports a copy"
+          + " output mismatch")
+  void shouldEncodeOnlyWhenTheCopyThatARecoveryForCopiedAudioReplacedReportsACopyOutputMismatch() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(3).build();
+    var command = startCommand().build();
+    var copy = accepted(playback.start(command));
+    playback.onCopiedStreamsWithoutSamples(withoutSamples(copy, Set.of(2)));
+    var recovered = playback.access(request(copy, command)).orElseThrow();
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            copy.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+
+    playback.onCopiedStreamsWithoutSamples(withoutSamples(recovered, Set.of(1)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next ->
+                assertThat(next.videoFormatConstraint())
+                    .isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
   }
 
   // ADR 0107: a failure after the stream session found its normal end changes nothing.

@@ -818,16 +818,16 @@ public class PlaybackSessionService implements AutoCloseable {
             replacement, continueAfterAHardwareFailureAsItStarted(playback, session)));
   }
 
-  // The replaced stream session is still current as its replacement ends.
+  // The stream session that a track switch or a recovery replaces is still current.
   private void retireTheReplacedStreamSession(PlaybackSession playback) {
     if (playback.current instanceof PlaybackFormatAttempt.Ready(var replaced)) {
       retire(playback, replaced);
     }
   }
 
-  // A stream session that a track switch replaced can still report a failure, which enters the
-  // history. A failure after the stream session found its normal end changes nothing (ADR 0107),
-  // nor does one of a switch's stream session that stored no media segment (ADR 0106).
+  // A stream session that a track switch or a recovery replaced can still report a failure, which
+  // enters the history, unless it found its normal end (ADR 0107) or was a switch's stream session
+  // that stored no media segment (ADR 0106).
   private void retire(PlaybackSession playback, StreamSession replaced) {
     var replacedId = replaced.getSessionId();
     if (replaced.getNormalEnd().isPresent()
@@ -1265,8 +1265,8 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  // A track switch adds the retired owner before it removes the current one, so a lookup in this
-  // order finds the owner while it moves.
+  // A track switch or a recovery adds the retired owner before it removes the current one, so a
+  // lookup in this order finds the owner while it moves.
   private Optional<PlaybackSession> ownerOfTheFailedStreamSession(UUID failedId) {
     return Optional.ofNullable(streamOwners.get(failedId))
         .or(() -> Optional.ofNullable(retiredStreamOwners.get(failedId)));
@@ -1383,6 +1383,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.of(reserveTheReturnToTheEarlierChoice(playback, failedId, returning.get()));
     }
 
+    retireTheReplacedStreamSession(playback);
     return switch (failure) {
       case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
           Optional.of(failPlayback(playback, failedId, reason));
