@@ -47,6 +47,18 @@ class SubtitleExtractionInputsTest {
     assertThat(reordered).isEqualTo(digest);
   }
 
+  // Stored extractions hold the digests that inputs without a PGS track gave before PGS tracks
+  // existed, so those media files are not extracted again.
+  @Test
+  @DisplayName(
+      "Should keep the digest that a stored extraction holds when the inputs name no PGS track")
+  void shouldKeepTheDigestThatAStoredExtractionHoldsWhenTheInputsNameNoPgsTrack() {
+    var digest = inputs(List.of(ENGLISH, ARABIC)).build().digest();
+
+    assertThat(digest)
+        .isEqualTo("ebeea5eb046d8d4bdf813bf77bf945693a428d350cabdd0738bf8601b3bf173f");
+  }
+
   @ParameterizedTest
   @MethodSource("changedInputs")
   @DisplayName("Should give another digest when any input changes")
@@ -107,6 +119,15 @@ class SubtitleExtractionInputsTest {
                         ENGLISH,
                         ARABIC.toBuilder()
                             .source(new SubtitleTrackSource.VideoStreamCaptions(3))
+                            .build()))
+                .build()),
+        Named.of(
+            "a PGS stream in place of a text stream of the same index",
+            inputs(
+                    List.of(
+                        ENGLISH,
+                        ARABIC.toBuilder()
+                            .source(new SubtitleTrackSource.InFilePgsStream(3))
                             .build()))
                 .build()),
         Named.of(

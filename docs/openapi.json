@@ -1980,6 +1980,12 @@
         "responses": {
           "200": {
             "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/x-subrip": {
                 "schema": {
                   "type": "string"
@@ -1995,6 +2001,12 @@
           },
           "206": {
             "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/x-subrip": {
                 "schema": {
                   "type": "string"

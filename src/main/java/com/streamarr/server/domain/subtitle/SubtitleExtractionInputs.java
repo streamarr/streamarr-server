@@ -55,6 +55,8 @@ public record SubtitleExtractionInputs(
     switch (track.source()) {
       case SubtitleTrackSource.InFileStream(var streamIndex) ->
           hasher.putByte((byte) 0).putInt(streamIndex);
+      case SubtitleTrackSource.InFilePgsStream(var streamIndex) ->
+          hasher.putByte((byte) 3).putInt(streamIndex);
       case SubtitleTrackSource.SubtitleFile(var uri) -> putSubtitleFile(hasher, uri);
       case SubtitleTrackSource.VideoStreamCaptions(var videoStreamIndex) ->
           hasher.putByte((byte) 2).putInt(videoStreamIndex);

@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.pgsTrack;
 import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.DATA_LENGTH_LIMIT_BYTES;
 import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.attemptFailure;
 import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.documentHeader;
@@ -36,6 +37,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
@@ -108,6 +110,12 @@ class RemoteSubtitleExtractionReportTest {
           inFileTrack(3, 2).languageTag(Optional.of("en")).build(),
           inFileTrack(8, 4).build(),
           inFileTrack(11, 6).build());
+
+  // A text track and a PGS track at positions 0 and 1 of the request.
+  private static final List<SubtitleExtractionTrack> TEXT_AND_PGS_TRACKS =
+      List.of(inFileTrack(3, 2).build(), pgsTrack(5, 4).build());
+  // Over the document length limit and within the PGS document length limit.
+  private static final ByteString SUP_DOCUMENT = content("PG ", DOCUMENT_LENGTH_LIMIT_BYTES + 1);
 
   // The files of the full report. The first WebVTT document and the font are at their limits.
   private static final ByteString ASS_TRACK_WEBVTT =
@@ -424,6 +432,98 @@ class RemoteSubtitleExtractionReportTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should store a PGS track's SUP document and end the track extracted with it when the worker"
+          + " reports it")
+  void shouldStoreAPgsTracksSupDocumentAndEndTheTrackExtractedWithItWhenTheWorkerReportsIt()
+      throws Exception {
+    try (var running = runningAttempt(TEXT_AND_PGS_TRACKS)) {
+      var answer =
+          running
+              .report()
+              .document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, content("WEBVTT ", 100))
+              .document(1, SUBTITLE_DOCUMENT_FORMAT_PGS, SUP_DOCUMENT)
+              .finish(trackResults(extractedTrackResult(), pgsTrackExtracted()));
+
+      assertThat(answer).succeedsWithin(BOUND);
+      assertThat(
+              running.stored(
+                  new SubtitleAttemptFile.OriginalDocument(5, OriginalDocumentFormat.PGS)))
+          .isEqualTo(SUP_DOCUMENT);
+      assertThat(running.end())
+          .contains(
+              textAndPgsTracksEnd(
+                  SubtitleTrackOutcome.Extracted.builder()
+                      .cueCount(0)
+                      .originalDocument(Optional.of(OriginalDocumentFormat.PGS))
+                      .build()));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a PGS track extracted without a document when the worker reports it extracted"
+          + " without a SUP document")
+  void shouldEndAPgsTrackExtractedWithoutADocumentWhenTheWorkerReportsItWithoutASupDocument()
+      throws Exception {
+    try (var running = runningAttempt(TEXT_AND_PGS_TRACKS)) {
+      var answer =
+          running
+              .report()
+              .document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, content("WEBVTT ", 100))
+              .finish(trackResults(extractedTrackResult(), pgsTrackExtracted()));
+
+      assertThat(answer).succeedsWithin(BOUND);
+      assertThat(running.end())
+          .contains(textAndPgsTracksEnd(SubtitleTrackOutcome.Extracted.builder().build()));
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("brokenPgsTrackReports")
+  @DisplayName(
+      "Should end the call with INVALID_ARGUMENT and the attempt without a report when the report"
+          + " of a PGS track breaks a rule")
+  void shouldEndTheCallWithInvalidArgumentWhenTheReportOfAPgsTrackBreaksARule(BrokenReport report)
+      throws Exception {
+    try (var running = runningAttempt(TEXT_AND_PGS_TRACKS)) {
+      var call = running.report();
+
+      report.sendAfterTheMetadata(call);
+
+      assertEndedWith(call.halfClose(), Status.Code.INVALID_ARGUMENT);
+      assertThat(running.end()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
+    }
+  }
+
+  static Stream<Arguments> brokenPgsTrackReports() {
+    return Stream.of(
+        broken(
+            "a SUP document over the PGS document length limit",
+            call ->
+                extractTextAndPgsTrack(
+                    call.document(
+                        1,
+                        SUBTITLE_DOCUMENT_FORMAT_PGS,
+                        content("PG ", PGS_DOCUMENT_LENGTH_LIMIT_BYTES + 1)))),
+        broken(
+            "a WebVTT document of a PGS track",
+            call ->
+                extractTextAndPgsTrack(
+                    call.document(1, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, content("WEBVTT ", 100)))),
+        broken(
+            "a SubRip document of a PGS track",
+            call ->
+                extractTextAndPgsTrack(call.document(1, SUBTITLE_DOCUMENT_FORMAT_SUBRIP, cue()))),
+        broken(
+            "two SUP documents of one PGS track",
+            call ->
+                extractTextAndPgsTrack(
+                    call.document(1, SUBTITLE_DOCUMENT_FORMAT_PGS, cue())
+                        .document(1, SUBTITLE_DOCUMENT_FORMAT_PGS, cue()))));
+  }
+
   static Stream<Arguments> emptyDocumentsAndFonts() {
     return Stream.of(
         broken(
@@ -461,7 +561,7 @@ class RemoteSubtitleExtractionReportTest {
             call ->
                 extractEveryTrack(call.document(0, SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED, cue()))),
         broken(
-            "a PGS document, which extraction version 1 never writes",
+            "a PGS document of a text track",
             call -> extractEveryTrack(call.document(0, SUBTITLE_DOCUMENT_FORMAT_PGS, cue()))),
         broken(
             "a document over the document length limit",
@@ -1041,6 +1141,30 @@ class RemoteSubtitleExtractionReportTest {
         + FONT.size();
   }
 
+  // Ends a report of the text and PGS tracks, so the rest of the report breaks no rule.
+  private static WorkerSubtitleReportCall extractTextAndPgsTrack(WorkerSubtitleReportCall call) {
+    return call.document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, content("WEBVTT ", 100))
+        .result(trackResults(extractedTrackResult(), pgsTrackExtracted()));
+  }
+
+  // The domain and the worker contract both name a track's result SubtitleTrackResult.
+  @SuppressWarnings("checkstyle:fullyQualifiedName")
+  private static com.streamarr.transcode.v1.SubtitleTrackResult.Builder pgsTrackExtracted() {
+    return extractedTrack(ExtractedSubtitleTrack.newBuilder());
+  }
+
+  // The end of an attempt of the text and PGS tracks whose text track holds one cue.
+  private static SubtitleExtractionAttemptEnd textAndPgsTracksEnd(SubtitleTrackOutcome pgsTrack) {
+    return new SubtitleExtractionAttemptEnd.Reported(
+        new SubtitleExtractionOutcome.Extracted(
+            List.of(
+                new SubtitleTrackResult(
+                    TEXT_AND_PGS_TRACKS.get(0),
+                    SubtitleTrackOutcome.Extracted.builder().cueCount(1).build()),
+                new SubtitleTrackResult(TEXT_AND_PGS_TRACKS.get(1), pgsTrack)),
+            List.of()));
+  }
+
   // Ends a report that extracts every track, so the rest of the report breaks no rule.
   private static WorkerSubtitleReportCall extractEveryTrack(WorkerSubtitleReportCall call) {
     return webVtts(call, 0, 1, 2).result(everyTrackExtracted());
@@ -1169,6 +1293,16 @@ class RemoteSubtitleExtractionReportTest {
     return new RunningAttempt(server, tracks, documents);
   }
 
+  // As the inputs reader chooses it: version 3 for a PGS track, else version 1.
+  private static int versionOf(List<SubtitleExtractionTrack> tracks) {
+    if (tracks.stream()
+        .anyMatch(track -> track.source() instanceof SubtitleTrackSource.InFilePgsStream)) {
+      return SubtitleExtractionVersion.PGS_TRACKS;
+    }
+
+    return SubtitleExtractionVersion.TEXT_SUBTITLES;
+  }
+
   private SubtitleProperties subtitleProperties() {
     return new SubtitleProperties(tempDir.resolve("subtitles").toString(), Duration.ofHours(1));
   }
@@ -1197,7 +1331,11 @@ class RemoteSubtitleExtractionReportTest {
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .backgroundProbeCapacity(1)
-              .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+              .subtitleExtractionVersions(
+                  List.of(
+                      SubtitleExtractionVersion.TEXT_SUBTITLES,
+                      SubtitleExtractionVersion.CAPTIONS,
+                      SubtitleExtractionVersion.PGS_TRACKS))
               .subtitleExtractionCapacity(1)
               .build();
       var sourceRoot = Files.createDirectories(tempDir.resolve("movies"));
@@ -1216,7 +1354,7 @@ class RemoteSubtitleExtractionReportTest {
               .inputs(
                   SubtitleExtractionInputs.builder()
                       .snapshot(SubtitleExtractionFixture.SNAPSHOT)
-                      .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
+                      .extractionVersion(versionOf(tracks))
                       .tracks(tracks)
                       .build())
               .build();

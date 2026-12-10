@@ -15,4 +15,7 @@ public final class SubtitleExtractionVersion {
 
   /** Version 1's tracks and the captions that a video stream carries (issue #505). */
   public static final int CAPTIONS = 2;
+
+  /** Version 2's tracks and the PGS tracks of the media file (issue #506). */
+  public static final int PGS_TRACKS = 3;
 }

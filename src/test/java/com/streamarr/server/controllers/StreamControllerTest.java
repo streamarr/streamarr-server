@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.EncoderPreset;
+import com.streamarr.server.domain.streaming.PgsDocument;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -120,11 +121,14 @@ class StreamControllerTest {
   private static final byte[] SEGMENT_BYTES = {(byte) 0xA1, (byte) 0xB2, (byte) 0xC3, (byte) 0xD4};
   private static final int ASS_TRACK = 0;
   private static final int SUBRIP_TRACK = 1;
+  private static final int PGS_TRACK = 3;
   private static final int FONT_STREAM = 7;
   // CRLF line ends and text outside ASCII, which an original document must keep as written.
   private static final String ASS_DOCUMENT = "[Script Info]\r\nTitle: Café at Noon\r\n";
   private static final String SUBRIP_DOCUMENT =
       "1\n00:00:01,000 --> 00:00:02,000\nBonjour à tous\n";
+  // A SUP document's magic, then bytes that are not UTF-8, which a text read would change.
+  private static final byte[] SUP_BYTES = {0x50, 0x47, 0x00, 0x00, (byte) 0x8C, (byte) 0xA0, 0x16};
   // Bytes that are not UTF-8, which a text read would change.
   private static final byte[] FONT_BYTES = {0x4F, 0x54, 0x54, 0x4F, (byte) 0xFF, (byte) 0xFE, 0x00};
 
@@ -871,6 +875,43 @@ class StreamControllerTest {
   @ParameterizedTest
   @EnumSource(StreamDelivery.class)
   @DisplayName(
+      "Should serve a PGS track's SUP document byte for byte as application/octet-stream with its"
+          + " length when the stream session serves it")
+  void shouldServeAPgsTracksSupDocumentByteForByteAsOctetStreamWithItsLengthWhenTheSessionServesIt(
+      StreamDelivery delivery) throws Exception {
+    startSessionServingOriginalsAndAFont(delivery, Optional.of("font/otf"));
+
+    var answer = mockMvc.perform(supRequest()).andExpect(status().isOk()).andReturn().getResponse();
+
+    assertThat(answer.getContentType()).isEqualTo("application/octet-stream");
+    assertThat(answer.getContentAsByteArray()).isEqualTo(SUP_BYTES);
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_LENGTH))
+        .isEqualTo(String.valueOf(SUP_BYTES.length));
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer with exactly the range's bytes when a client requests one range of a PGS"
+          + " track's SUP document")
+  void shouldAnswerWithExactlyTheRangesBytesWhenAClientRequestsOneRangeOfAPgsTracksSupDocument()
+      throws Exception {
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
+
+    var answer =
+        mockMvc
+            .perform(supRequest().header(HttpHeaders.RANGE, "bytes=4-5"))
+            .andExpect(status().isPartialContent())
+            .andReturn()
+            .getResponse();
+
+    assertThat(answer.getContentType()).isEqualTo("application/octet-stream");
+    assertThat(answer.getHeader(HttpHeaders.CONTENT_RANGE)).isEqualTo("bytes 4-5/7");
+    assertThat(answer.getContentAsByteArray()).containsExactly(0x8C, 0xA0);
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
       "Should serve a font byte for byte with its length when the stream session serves the font")
   void shouldServeAFontByteForByteWithItsLengthWhenTheStreamSessionServesTheFont(
       StreamDelivery delivery) throws Exception {
@@ -1109,6 +1150,8 @@ class StreamControllerTest {
     return Stream.of(
         new LayerFile("fonts/" + FONT_STREAM, "font/otf", FONT_BYTES.length),
         new LayerFile(
+            "subtitles/" + PGS_TRACK + "/original", "application/octet-stream", SUP_BYTES.length),
+        new LayerFile(
             "subtitles/" + ASS_TRACK + "/original",
             "text/x-ssa; charset=utf-8",
             ASS_DOCUMENT.getBytes(StandardCharsets.UTF_8).length));
@@ -1194,13 +1237,18 @@ class StreamControllerTest {
         .andExpect(status().isNotFound());
   }
 
+  private static MockHttpServletRequestBuilder supRequest() {
+    return get("/api/stream/{sessionId}/subtitles/{trackNumber}/original", SESSION_ID, PGS_TRACK)
+        .param("t", "unit-token");
+  }
+
   private static MockHttpServletRequestBuilder fontRequest() {
     return get("/api/stream/{sessionId}/fonts/{attachmentIndex}", SESSION_ID, FONT_STREAM)
         .param("t", "unit-token");
   }
 
-  // The session's attempt wrote an ASS original document for track 0 and a SubRip one for track 1.
-  // Track 2 has none. Attachment stream 7 is a font with this stated media type; font 8 failed.
+  // The session's attempt wrote an ASS original document for track 0, a SubRip one for track 1 and
+  // a SUP one for PGS track 3. Track 2 has none. Attachment stream 7 is a font; font 8 failed.
   private void startSessionServingOriginalsAndAFont(
       StreamDelivery delivery, Optional<String> fontMediaType) {
     var attemptId = UUID.randomUUID();
@@ -1224,7 +1272,10 @@ class StreamControllerTest {
     var session =
         sessionBuilderOf(delivery)
             .sessionId(SESSION_ID)
-            .subtitles(StreamSessionSubtitles.of(attemptId, tracks).withFonts(fonts))
+            .subtitles(
+                StreamSessionSubtitles.of(attemptId, tracks)
+                    .withFonts(fonts)
+                    .withPgsDocuments(List.of(new PgsDocument(PGS_TRACK))))
             .build();
     var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
     writeAttemptFile(
@@ -1235,6 +1286,10 @@ class StreamControllerTest {
         folder,
         new SubtitleAttemptFile.OriginalDocument(SUBRIP_TRACK, OriginalDocumentFormat.SUBRIP),
         SUBRIP_DOCUMENT.getBytes(StandardCharsets.UTF_8));
+    writeAttemptFile(
+        folder,
+        new SubtitleAttemptFile.OriginalDocument(PGS_TRACK, OriginalDocumentFormat.PGS),
+        SUP_BYTES);
     writeAttemptFile(folder, new SubtitleAttemptFile.Font(FONT_STREAM), FONT_BYTES);
     writeAttemptFile(folder, new SubtitleAttemptFile.Font(8), new byte[] {1});
     streamingService.setSession(session);

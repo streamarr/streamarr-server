@@ -390,22 +390,29 @@ public class StreamController {
   }
 
   /**
-   * Serves a text subtitle track's original document as the subtitle extraction wrote it, for a
-   * client's subtitle layer (ADR 0112). A stream session of either delivery serves it.
+   * Serves a subtitle track's original document as the subtitle extraction wrote it — a text
+   * track's document or a PGS track's SUP document — for a client's subtitle layer (ADR 0112). A
+   * stream session of either delivery serves it.
    */
   @GetMapping(SUBTITLE_TRACK_PATH + "/original")
   @ApiResponse(
       responseCode = "200",
       content = {
         @Content(mediaType = "application/x-subrip", schema = @Schema(type = "string")),
-        @Content(mediaType = "text/x-ssa", schema = @Schema(type = "string"))
+        @Content(mediaType = "text/x-ssa", schema = @Schema(type = "string")),
+        @Content(
+            mediaType = "application/octet-stream",
+            schema = @Schema(type = "string", format = "binary"))
       })
   @ApiResponse(
       responseCode = "206",
       description = "The requested byte range",
       content = {
         @Content(mediaType = "application/x-subrip", schema = @Schema(type = "string")),
-        @Content(mediaType = "text/x-ssa", schema = @Schema(type = "string"))
+        @Content(mediaType = "text/x-ssa", schema = @Schema(type = "string")),
+        @Content(
+            mediaType = "application/octet-stream",
+            schema = @Schema(type = "string", format = "binary"))
       })
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(
@@ -491,6 +498,7 @@ public class StreamController {
     return switch (format) {
       case SUBRIP -> SUBRIP_MEDIA_TYPE;
       case ASS -> ASS_MEDIA_TYPE;
+      case PGS -> MediaType.APPLICATION_OCTET_STREAM;
     };
   }
 

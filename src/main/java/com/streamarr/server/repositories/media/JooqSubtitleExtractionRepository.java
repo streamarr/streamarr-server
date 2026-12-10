@@ -71,6 +71,7 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
               DSL.select(
                       SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER,
                       SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX,
+                      SUBTITLE_EXTRACTION_TRACK.PGS_STREAM_INDEX,
                       SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI,
                       SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX,
                       SUBTITLE_EXTRACTION_TRACK.LANGUAGE_TAG,
@@ -240,6 +241,8 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
     row.setTrackNumber(track.trackNumber());
     switch (track.source()) {
       case SubtitleTrackSource.InFileStream(var streamIndex) -> row.setStreamIndex(streamIndex);
+      case SubtitleTrackSource.InFilePgsStream(var streamIndex) ->
+          row.setPgsStreamIndex(streamIndex);
       case SubtitleTrackSource.SubtitleFile(var uri) -> row.setSubtitleFileUri(uri.toString());
       case SubtitleTrackSource.VideoStreamCaptions(var videoStreamIndex) ->
           row.setCaptionVideoStreamIndex(videoStreamIndex);
@@ -357,6 +360,11 @@ public class JooqSubtitleExtractionRepository implements SubtitleExtractionRepos
     var streamIndex = row.get(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX);
     if (streamIndex != null) {
       return new SubtitleTrackSource.InFileStream(streamIndex);
+    }
+
+    var pgsStreamIndex = row.get(SUBTITLE_EXTRACTION_TRACK.PGS_STREAM_INDEX);
+    if (pgsStreamIndex != null) {
+      return new SubtitleTrackSource.InFilePgsStream(pgsStreamIndex);
     }
 
     var captionVideoStreamIndex = row.get(SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX);

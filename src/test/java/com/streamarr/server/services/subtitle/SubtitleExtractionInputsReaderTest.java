@@ -2,6 +2,7 @@ package com.streamarr.server.services.subtitle;
 
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.captionTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.pgsTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.subtitleFileTrack;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.audioStream;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
@@ -78,7 +79,7 @@ class SubtitleExtractionInputsReaderTest {
             mediaFileId,
             SNAPSHOT,
             subtitleStream(2, "subrip", "eng"),
-            subtitleStream(3, "hdmv_pgs_subtitle", "eng"),
+            subtitleStream(3, "dvb_subtitle", "eng"),
             subtitleStream(4, "ass", "ara"),
             subtitleStream(5, "webvtt", null),
             subtitleStream(6, "mov_text", "heb"),
@@ -152,6 +153,65 @@ class SubtitleExtractionInputsReaderTest {
                         captionTrack(1, 0).languageTag(Optional.of("en")).build(),
                         subtitleFileTrack(2, french).languageTag(Optional.of("fr")).build()))
                 .subtitleFileSnapshots(Map.of(uriOf(french), snapshotOf(french)))
+                .build());
+  }
+
+  // A PGS track has no lines to wrap, so an Arabic one is not right to left.
+  @Test
+  @DisplayName(
+      "Should number each PGS stream among the text streams in stream order at extraction version"
+          + " 3 when the stored outcome lists one")
+  void
+      shouldNumberEachPgsStreamAmongTheTextStreamsInStreamOrderAtExtractionVersion3WhenTheStoredOutcomeListsOne() {
+    outcomes.publish(
+        probedWith(
+            mediaFileId,
+            SNAPSHOT,
+            subtitleStream(2, "subrip", "eng"),
+            subtitleStream(3, "hdmv_pgs_subtitle", "eng"),
+            subtitleStream(4, "dvd_subtitle", "fra"),
+            subtitleStream(5, "hdmv_pgs_subtitle", "ara"),
+            subtitleStream(6, "ass", "fre")));
+
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
+
+    assertThat(inputs)
+        .contains(
+            SubtitleExtractionInputs.builder()
+                .snapshot(SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.PGS_TRACKS)
+                .tracks(
+                    List.of(
+                        inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
+                        pgsTrack(1, 3).languageTag(Optional.of("en")).build(),
+                        pgsTrack(2, 5).languageTag(Optional.of("ar")).build(),
+                        inFileTrack(3, 6).languageTag(Optional.of("fr")).build()))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the video stream's captions last at extraction version 3 when the file also"
+          + " holds a PGS stream")
+  void shouldListTheVideoStreamsCaptionsLastAtExtractionVersion3WhenTheFileAlsoHoldsAPgsStream() {
+    outcomes.publish(
+        probedWithVideo(
+                mediaFileId,
+                captionedVideo().language(Optional.of("eng")).build(),
+                subtitleStream(2, "hdmv_pgs_subtitle", "ger"))
+            .build());
+
+    var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
+
+    assertThat(inputs)
+        .contains(
+            SubtitleExtractionInputs.builder()
+                .snapshot(SNAPSHOT)
+                .extractionVersion(SubtitleExtractionVersion.PGS_TRACKS)
+                .tracks(
+                    List.of(
+                        pgsTrack(0, 2).languageTag(Optional.of("de")).build(),
+                        captionTrack(1, 0).languageTag(Optional.of("en")).build()))
                 .build());
   }
 
@@ -297,10 +357,15 @@ class SubtitleExtractionInputsReaderTest {
 
   @Test
   @DisplayName(
-      "Should read inputs without a track when the stored outcome lists no text subtitle stream")
-  void shouldReadInputsWithoutATrackWhenTheStoredOutcomeListsNoTextSubtitleStream() {
+      "Should read inputs without a track when the stored outcome lists only VobSub and DVB"
+          + " subtitle streams")
+  void shouldReadInputsWithoutATrackWhenTheStoredOutcomeListsOnlyVobSubAndDvbSubtitleStreams() {
     outcomes.publish(
-        probedWith(mediaFileId, SNAPSHOT, subtitleStream(1, "hdmv_pgs_subtitle", "eng")));
+        probedWith(
+            mediaFileId,
+            SNAPSHOT,
+            subtitleStream(1, "dvd_subtitle", "eng"),
+            subtitleStream(2, "dvb_subtitle", "ger")));
 
     var inputs = reader.inputsOf(mediaFileId, FILEPATH_URI);
 

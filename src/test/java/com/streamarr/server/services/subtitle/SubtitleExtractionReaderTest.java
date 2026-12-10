@@ -3,8 +3,10 @@ package com.streamarr.server.services.subtitle;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.ASS_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.DELIVERED_FONT_STREAM;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.EMPTY_WEBVTT_TRACK;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.PGS_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.RIGHT_TO_LEFT_SUBRIP_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.SUBTITLE_FILE_TRACK;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.TEXT_TRACK_BESIDE_PGS;
 import static com.streamarr.server.services.subtitle.SubtitleExtractionReader.FILE_CHECKS_METRIC;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,6 +57,14 @@ class SubtitleExtractionReaderTest {
               SUBTITLE_FILE_TRACK, OriginalDocumentFormat.SUBRIP),
           new SubtitleAttemptFile.Font(DELIVERED_FONT_STREAM));
 
+  // A PGS track has only its SUP document, and the PGS track whose document was empty has none.
+  private static final List<SubtitleAttemptFile> FILES_OF_THE_PGS_EXTRACTION =
+      List.of(
+          new SubtitleAttemptFile.OriginalDocument(PGS_TRACK, OriginalDocumentFormat.PGS),
+          new SubtitleAttemptFile.WebVttDocument(TEXT_TRACK_BESIDE_PGS),
+          new SubtitleAttemptFile.OriginalDocument(
+              TEXT_TRACK_BESIDE_PGS, OriginalDocumentFormat.SUBRIP));
+
   @TempDir private Path storagePath;
 
   private final UUID mediaFileId = UUID.randomUUID();
@@ -84,6 +94,37 @@ class SubtitleExtractionReaderTest {
     var current = reader.findCurrent(mediaFileId, SNAPSHOT);
 
     assertThat(current).contains(extraction);
+  }
+
+  @Test
+  @DisplayName(
+      "Should read the stored extraction when every PGS track's SUP document is on disk without a"
+          + " WebVTT document")
+  void shouldReadTheStoredExtractionWhenEveryPgsTracksSupDocumentIsOnDiskWithoutAWebVttDocument()
+      throws IOException {
+    var extraction = SubtitleExtractionFixture.withPgsTracksBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    writeFiles(folderOf(extraction), FILES_OF_THE_PGS_EXTRACTION);
+
+    var current = reader.findCurrent(mediaFileId, SNAPSHOT);
+
+    assertThat(current).contains(extraction);
+  }
+
+  @ParameterizedTest
+  @MethodSource("filesOfThePgsExtraction")
+  @DisplayName("Should read nothing when a file that the stored PGS extraction lists is missing")
+  void shouldReadNothingWhenAFileThatTheStoredPgsExtractionListsIsMissing(
+      SubtitleAttemptFile missing) throws IOException {
+    var extraction = SubtitleExtractionFixture.withPgsTracksBuilder(mediaFileId).build();
+    repository.publish(extraction);
+    writeFiles(
+        folderOf(extraction),
+        FILES_OF_THE_PGS_EXTRACTION.stream().filter(file -> !file.equals(missing)).toList());
+
+    var current = reader.findCurrent(mediaFileId, SNAPSHOT);
+
+    assertThat(current).isEmpty();
   }
 
   @ParameterizedTest
@@ -276,6 +317,10 @@ class SubtitleExtractionReaderTest {
 
   private static Stream<SubtitleAttemptFile> filesOfTheExtraction() {
     return FILES_OF_THE_EXTRACTION.stream();
+  }
+
+  private static Stream<SubtitleAttemptFile> filesOfThePgsExtraction() {
+    return FILES_OF_THE_PGS_EXTRACTION.stream();
   }
 
   private static SubtitleAttemptFolder folderOf(SubtitleExtraction extraction) {

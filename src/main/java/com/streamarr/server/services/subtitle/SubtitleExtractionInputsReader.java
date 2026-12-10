@@ -42,13 +42,15 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SubtitleExtractionInputsReader {
 
+  private static final String PGS_SUBTITLE_CODEC = "hdmv_pgs_subtitle";
+
   private final PersistedProbeReader probes;
   private final FileSystem fileSystem;
 
   /**
-   * A track for each text subtitle stream in stream order, then for a video stream's captions at
-   * extraction version 2 (else version 1), then for each subtitle file beside the media file in
-   * name order, soft links left out. Empty without a successful stored outcome.
+   * A track for each text and PGS subtitle stream in stream order, then for a video stream's
+   * captions, then for each subtitle file beside the media file in name order, soft links left out.
+   * Empty without a successful stored outcome.
    */
   public Optional<SubtitleExtractionInputs> inputsOf(UUID mediaFileId, String filepathUri) {
     var stored = probes.find(mediaFileId);
@@ -62,13 +64,11 @@ public class SubtitleExtractionInputsReader {
     }
 
     var streams = inStreamOrder(success.streams());
-    var tracks = new ArrayList<>(textTracksOf(streams));
-    var version = SubtitleExtractionVersion.TEXT_SUBTITLES;
     var captionedVideo =
         streams.stream().filter(SubtitleExtractionInputsReader::carriesCaptions).findFirst();
+    var tracks = new ArrayList<>(subtitleTracksOf(streams));
     if (captionedVideo.isPresent()) {
       tracks.add(captionTrackOf(tracks.size(), captionedVideo.get(), streams));
-      version = SubtitleExtractionVersion.CAPTIONS;
     }
 
     var subtitleFiles = subtitleFilesBeside(filepathUri);
@@ -79,7 +79,7 @@ public class SubtitleExtractionInputsReader {
     return Optional.of(
         SubtitleExtractionInputs.builder()
             .snapshot(stored.get().snapshot())
-            .extractionVersion(version)
+            .extractionVersion(versionOf(tracks, captionedVideo.isPresent()))
             .tracks(tracks)
             .subtitleFileSnapshots(
                 subtitleFiles.stream()
@@ -93,11 +93,26 @@ public class SubtitleExtractionInputsReader {
     return streams.stream().sorted(Comparator.comparingInt(StreamInfo::index)).toList();
   }
 
-  private static List<SubtitleExtractionTrack> textTracksOf(List<StreamInfo> streams) {
-    var textStreams = streams.stream().filter(StreamInfo::isTextSubtitle).toList();
-    return IntStream.range(0, textStreams.size())
-        .mapToObj(trackNumber -> trackOf(trackNumber, textStreams.get(trackNumber)))
+  private static List<SubtitleExtractionTrack> subtitleTracksOf(List<StreamInfo> streams) {
+    var subtitleStreams =
+        streams.stream().filter(SubtitleExtractionInputsReader::isSubtitle).toList();
+    return IntStream.range(0, subtitleStreams.size())
+        .mapToObj(trackNumber -> trackOf(trackNumber, subtitleStreams.get(trackNumber)))
         .toList();
+  }
+
+  // Version 3 when a listed track reads a PGS stream, else 2 with captions, else 1.
+  private static int versionOf(List<SubtitleExtractionTrack> tracks, boolean hasCaptions) {
+    if (tracks.stream()
+        .anyMatch(track -> track.source() instanceof SubtitleTrackSource.InFilePgsStream)) {
+      return SubtitleExtractionVersion.PGS_TRACKS;
+    }
+
+    if (hasCaptions) {
+      return SubtitleExtractionVersion.CAPTIONS;
+    }
+
+    return SubtitleExtractionVersion.TEXT_SUBTITLES;
   }
 
   private static boolean carriesCaptions(StreamInfo stream) {
@@ -169,12 +184,43 @@ public class SubtitleExtractionInputsReader {
   }
 
   private static SubtitleExtractionTrack trackOf(int trackNumber, StreamInfo stream) {
+    if (isPgsSubtitle(stream)) {
+      return pgsTrackOf(trackNumber, stream);
+    }
+
+    return textTrackOf(trackNumber, stream);
+  }
+
+  // A PGS track has no lines to wrap, so its language never marks it right to left.
+  private static SubtitleExtractionTrack pgsTrackOf(int trackNumber, StreamInfo stream) {
+    return SubtitleExtractionTrack.builder()
+        .trackNumber(trackNumber)
+        .source(new SubtitleTrackSource.InFilePgsStream(stream.index()))
+        .languageTag(languageTagOf(stream))
+        .rightToLeft(false)
+        .build();
+  }
+
+  private static SubtitleExtractionTrack textTrackOf(int trackNumber, StreamInfo stream) {
     return SubtitleExtractionTrack.builder()
         .trackNumber(trackNumber)
         .source(new SubtitleTrackSource.InFileStream(stream.index()))
-        .languageTag(stream.language().flatMap(Language::ofFileCode).map(Language::tag))
+        .languageTag(languageTagOf(stream))
         .rightToLeft(stream.language().map(RightToLeftScripts::isRightToLeft).orElse(false))
         .build();
+  }
+
+  private static Optional<String> languageTagOf(StreamInfo stream) {
+    return stream.language().flatMap(Language::ofFileCode).map(Language::tag);
+  }
+
+  private static boolean isSubtitle(StreamInfo stream) {
+    return stream.isTextSubtitle() || isPgsSubtitle(stream);
+  }
+
+  private static boolean isPgsSubtitle(StreamInfo stream) {
+    return "subtitle".equals(stream.codecType())
+        && stream.codec().filter(PGS_SUBTITLE_CODEC::equals).isPresent();
   }
 
   private static SubtitleExtractionTrack trackOf(int trackNumber, SubtitleFileBeside file) {

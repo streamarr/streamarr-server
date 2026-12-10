@@ -1,8 +1,10 @@
 package com.streamarr.server.services.subtitle;
 
 import static com.streamarr.server.fixtures.SubtitleAttemptFixture.everyTrackExtracted;
+import static com.streamarr.server.fixtures.SubtitleAttemptFixture.reportingEveryTrackExtracted;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.captionTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.pgsTrack;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probeFailed;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWithVideo;
@@ -190,12 +192,40 @@ class SubtitleExtractionExecutionTest {
 
   @Test
   @DisplayName(
+      "Should extract the PGS stream at version 3 when the media file's only subtitle stream is a"
+          + " PGS stream")
+  void shouldExtractThePgsStreamAtVersion3WhenTheMediaFilesOnlySubtitleStreamIsAPgsStream() {
+    var drawnOnly = UUID.randomUUID();
+    storeProbeOutcome(drawnOnly, subtitleStream(2, "hdmv_pgs_subtitle", "eng"));
+    extractor.answerWith(attempt -> Optional.of(reportingEveryTrackExtracted(attempt)));
+
+    var result = execution.execute(request.toBuilder().mediaFileId(drawnOnly).build());
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    var attempt = extractor.attempts().getFirst();
+    assertThat(attempt.inputs())
+        .isEqualTo(
+            SubtitleExtractionInputs.builder()
+                .snapshot(request.snapshot())
+                .extractionVersion(SubtitleExtractionVersion.PGS_TRACKS)
+                .tracks(List.of(pgsTrack(0, 2).languageTag(Optional.of("en")).build()))
+                .build());
+    assertThat(extractions.findCurrent(drawnOnly, request.snapshot()))
+        .contains(
+            extractionOf(attempt)
+                .extractionVersion(SubtitleExtractionVersion.PGS_TRACKS)
+                .outcome(everyTrackExtracted(attempt))
+                .build());
+  }
+
+  @Test
+  @DisplayName(
       "Should store an extraction without tracks and take no attempt when the media file has no"
-          + " text subtitle stream")
+          + " subtitle stream that an extraction reads")
   void
-      shouldStoreAnExtractionWithoutTracksAndTakeNoAttemptWhenTheMediaFileHasNoTextSubtitleStream() {
+      shouldStoreAnExtractionWithoutTracksAndTakeNoAttemptWhenTheMediaFileHasNoSubtitleStreamThatAnExtractionReads() {
     var withoutSubtitles = UUID.randomUUID();
-    storeProbeOutcome(withoutSubtitles, subtitleStream(2, "hdmv_pgs_subtitle", "eng"));
+    storeProbeOutcome(withoutSubtitles, subtitleStream(2, "dvd_subtitle", "eng"));
     extractor.freeCapacity(false);
 
     var result = execution.execute(request.toBuilder().mediaFileId(withoutSubtitles).build());
