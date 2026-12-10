@@ -487,7 +487,9 @@ public class PlaybackSessionService implements AutoCloseable {
           return true;
         });
     if (refusal.get() != null) {
-      return Outcome.rejected(new ReplacementFailure.StreamSessionRefused(refusal.get()));
+      var refused = new ReplacementFailure.StreamSessionRefused(refusal.get());
+      return Outcome.rejected(
+          locked(playback, () -> failureThatEndedPlayback(playback).orElse(refused)));
     }
 
     return locked(
@@ -994,13 +996,16 @@ public class PlaybackSessionService implements AutoCloseable {
   // track, and the caller reads that recovery in place of the replacement's failure.
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> afterFailedReplacement(
       PlaybackSession playback, Optional<EndedReplacement> ended, ReplacementFailure failure) {
-    if (ended.flatMap(taken -> taken.replacement().heldBackFailure()).isEmpty()) {
-      return Outcome.rejected(failure);
+    if (ended.flatMap(EndedReplacement::recovery).isPresent()) {
+      return currentSnapshot(playback);
     }
 
-    return currentSnapshot(playback);
+    return Outcome.rejected(
+        locked(playback, () -> failureThatEndedPlayback(playback).orElse(failure)));
   }
 
+  // A failure that the playback session ignores outside a replacement changes nothing during one,
+  // so the replacement does not hold that failure back.
   private Optional<FormatAttemptReservation> reserveOrHoldBack(
       PlaybackSession playback, StreamSessionFailure failure) {
     var retired =
@@ -1011,7 +1016,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     learnTheFailedFormatAttempt(playback, failure);
-    if (deferToReplacement(playback, failure)) {
+    if (isIgnored(playback, failure) || deferToReplacement(playback, failure)) {
       return Optional.empty();
     }
 
@@ -1059,15 +1064,34 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // A worker failure of the stream session that a replacement starts fails only the replacement,
   // because the replaced stream session still plays.
-  private boolean failPendingReplacement(PlaybackSession playback, UUID failedId) {
-    var pending = playback.replacement.filter(current -> current.streamId().equals(failedId));
+  private boolean failPendingReplacement(
+      PlaybackSession playback,
+      StreamSessionFailure failure,
+      Optional<StreamSession> failedStreamSession) {
+    var pending =
+        playback.replacement.filter(
+            current -> current.streamId().equals(failure.streamSessionId()));
     if (pending.isEmpty()) {
       return false;
     }
 
-    var failure = new ReplacementFailure.StreamSessionFailed();
-    playback.replacement = Optional.of(pending.get().failedWith(failure));
+    if (!isIgnoredWhileItStarts(failure, failedStreamSession)) {
+      var failed = new ReplacementFailure.StreamSessionFailed();
+      playback.replacement = Optional.of(pending.get().failedWith(failed));
+    }
+
     return true;
+  }
+
+  // A copy uses no hardware encoder, so the worker's report that one failed changes nothing, for
+  // the stream session that a replacement starts as for the current one.
+  private static boolean isIgnoredWhileItStarts(
+      StreamSessionFailure failure, Optional<StreamSession> starting) {
+    return failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
+        && starting
+            .map(PlaybackSessionService::outputOf)
+            .filter(FailedFormatAttempt.Encode.class::isInstance)
+            .isEmpty();
   }
 
   // A format failure of the replaced stream session during a replacement waits for it, because
@@ -1084,9 +1108,27 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> currentSnapshot(
       PlaybackSession playback) {
-    return snapshot(playback)
-        .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::accepted)
-        .orElseGet(() -> Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed()));
+    return locked(
+        playback,
+        () -> {
+          var ended = failureThatEndedPlayback(playback);
+          if (ended.isPresent()) {
+            return Outcome.rejected(ended.get());
+          }
+
+          return snapshot(playback)
+              .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::accepted)
+              .orElseGet(() -> Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed()));
+        });
+  }
+
+  private Optional<ReplacementFailure> failureThatEndedPlayback(PlaybackSession playback) {
+    if (owns(playback)
+        && playback.current instanceof PlaybackFormatAttempt.Failed(var _, var reason)) {
+      return Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason));
+    }
+
+    return Optional.empty();
   }
 
   public void close(@NonNull PlaybackSessionRequest request) {
@@ -1292,7 +1334,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     nameStreamsEndingEarly(playback, failure);
     if (holdWhileItStarts(playback, failure, failedStreamSession)
-        || failPendingReplacement(playback, failedId)) {
+        || failPendingReplacement(playback, failure, failedStreamSession)) {
       return Optional.empty();
     }
 
