@@ -33,8 +33,6 @@ class PlaybackSession {
   Instant lastAccessedAt;
 
   @Builder.Default Optional<String> softwareEncodeCodecFamily = Optional.empty();
-  // The stream session that a track switch starts while the one it replaces stays current.
-  @Builder.Default Optional<PendingReplacement> replacement = Optional.empty();
   @Builder.Default List<VideoQuality> offeredChoices = List.of();
   @Builder.Default List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
   // Numbers each decision. It counts a track switch's format attempt (ADR 0043) and a software
@@ -52,14 +50,7 @@ class PlaybackSession {
   // The reason that the format attempt before the pending one gives it: its failure, or a track
   // switch that its player could not make in direct play.
   @Builder.Default Optional<DecisionReason> pendingAttemptCause = Optional.empty();
-  // Each track switch whose new stream session has not stored its first media segment, by that
-  // stream session: the current one, and a replacement that starts beside it (ADR 0106).
-  final Map<UUID, StartingTrackSwitch> startingTrackSwitches = new HashMap<>();
-  // The switch that returned to the earlier track, named while its stream session is current.
-  @Builder.Default Optional<ReturnedTrackSwitch> returnedTrackSwitch = Optional.empty();
-  // Each switch's stream session that failed and returned, to the stream session its return
-  // started, so that a switch whose call still runs answers with its own return's outcome.
-  final Map<UUID, UUID> earlierChoiceStreamIds = new HashMap<>();
+  final OpenTrackSwitches trackSwitches = new OpenTrackSwitches();
   // Each starting stream session whose hardware encoder failed before the playback session adopted
   // it. Its encode continues in software once the playback session adopts it (ADR 0100).
   final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
