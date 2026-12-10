@@ -2974,6 +2974,32 @@ class PlaybackSessionServiceTest {
     assertThat(readySession(french).getFixedMediaEnd()).contains(FRENCH_END);
   }
 
+  // A finished resume ends at the media end of its own audio track, which another track can run
+  // past (ADR 0064).
+  @Test
+  @DisplayName(
+      "Should let the stream session for the chosen audio track choose its own end when an audio"
+          + " change replaces a finished resume")
+  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAFinishedResume() {
+    var resumedAt = ENGLISH_END.plusMinutes(5);
+    var command = startCommand().startPosition(Optional.of(resumedAt)).build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    assertThat(readySession(english).isFinishedResume()).isTrue();
+
+    accepted(
+        service.switchAudioTrack(
+            audioSwitchBuilder(english, command)
+                .audioTrackPosition(1)
+                .position(resumedAt)
+                .build()));
+
+    var replacement = streams.createdCommands.getLast();
+    assertThat(replacement.audioTrackPosition()).hasValue(1);
+    assertThat(replacement.fixedMediaEnd()).isEmpty();
+  }
+
   // The stream session that plays on keeps its own end, and the next format attempt chooses one
   // for the chosen audio track (ADR 0064).
   @Test
