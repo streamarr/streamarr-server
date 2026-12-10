@@ -8766,6 +8766,34 @@ class HlsStreamingServiceTest {
         Named.of("the worker withdrew the failed hardware encoder", List.of()));
   }
 
+  // A lack of capacity never turns into a copy over the viewer's limits, and a held codec family
+  // that waits for a software encoder lacks capacity (ADR 0100).
+  @Test
+  @DisplayName(
+      "Should refuse for lack of capacity rather than copy over the viewer's limits when the only"
+          + " codec family that the client takes in an encode waits for a software encoder")
+  void
+      shouldRefuseForLackOfCapacityRatherThanCopyOverTheViewersLimitsWhenTheEncodeWaitsForASoftwareEncoder() {
+    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1"));
+    transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER));
+    transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of());
+    probeResults.setDefaultProbe(wideUhdHevcProbe().build());
+
+    var outcome =
+        service.createSession(
+            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                .capabilityDeclaration(declarationBuilderFor(HEVC, AV1).build())
+                .options(OVER_THE_MAXIMUM_BITRATE)
+                .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
+                .build());
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
+    assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+  }
+
   // The history's failed formats still bind a codec family that waits for a software encoder, so a
   // client that plays it only in a failed range has nothing to wait for.
   @Test

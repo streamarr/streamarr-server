@@ -1714,6 +1714,28 @@ class TranscodeDecisionServiceTest {
     assertThat(decision).isEmpty();
   }
 
+  // A codec family that waits for a software encoder lacks capacity (ADR 0100), and a lack of
+  // capacity never turns into a copy over the viewer's limits.
+  @Test
+  @DisplayName(
+      "Should decide nothing rather than copy over the viewer's limits when the only codec family"
+          + " that the client takes in an encode waits for a software encoder")
+  void
+      shouldDecideNothingRatherThanCopyOverTheViewersLimitsWhenTheEncodeWaitsForASoftwareEncoder() {
+    var decision =
+        service.decide(
+            TranscodeDecisionRequest.builder()
+                .source(probe("h264", "aac"))
+                .capabilityDeclaration(declaring(H264, AV1))
+                .encodableVideoCodecFamilies(Set.of("av1"))
+                .hardwareEncodableVideoCodecFamilies(Set.of("av1"))
+                .viewerLimits(limitsIn(VideoQuality.HIGH_720P))
+                .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
+                .build());
+
+    assertThat(decision).isEmpty();
+  }
+
   private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder
       encodeAfterAHardwareEncoderFailureOf(String codecFamily) {
     return TranscodeDecisionRequest.builder()

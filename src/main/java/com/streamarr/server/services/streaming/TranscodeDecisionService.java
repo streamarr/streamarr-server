@@ -615,10 +615,11 @@ public class TranscodeDecisionService {
             .anyMatch(worker -> worker.deliversPlannedOutputOf(copy));
   }
 
-  // Busy workers' verified encoders count, so a lack of free slots refuses a session for capacity
-  // rather than turning it into a copy. Connected workers with no encoder the declaration accepts
-  // are faulty; without any worker, the session is refused for capacity before a copy starts.
-  private static boolean hasVerifiedEncodeThatTheClientPlays(TranscodeDecisionRequest request) {
+  // Busy workers' encoders and the software encoders that held codec families await count, so a
+  // lack of capacity never turns into a copy. Connected workers with no encoder the declaration
+  // accepts are faulty; without any worker, capacity refuses the session before a copy starts.
+  private static boolean hasVerifiedEncodeThatTheClientPlays(TranscodeDecisionRequest decided) {
+    var request = decided.withTheAwaitedSoftwareEncoders();
     var source = request.source();
     var declaration = request.capabilityDeclaration();
     return Arrays.stream(EncodeCodecProfile.values())
