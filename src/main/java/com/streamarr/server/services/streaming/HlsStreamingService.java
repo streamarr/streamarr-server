@@ -422,8 +422,8 @@ public class HlsStreamingService implements StreamingService {
   }
 
   // Only some workers may write the candidate's 10-bit or HDR output, so a left variant on a worker
-  // that writes the codec family in 8-bit SDR also makes room before the family is given up, when
-  // the client plays that encode. An 8-bit HEVC encode is H.265 Main, not Main 10 (#58).
+  // that writes the codec family in 8-bit SDR also makes room when the request may encode 8-bit SDR
+  // and the client plays it. An 8-bit HEVC encode is H.265 Main, not Main 10 (#58).
   private boolean stopLeftVariantForTheFamilyOf(
       UUID sessionId, TranscodeDecisionRequest request, TranscodeDecision candidate) {
     if (producerLifecycle.stopLeftVariantOfAnotherStreamSession(sessionId, candidate)) {
@@ -431,7 +431,8 @@ public class HlsStreamingService implements StreamingService {
     }
 
     var eightBitProfile = candidate.encodeCodecProfile().map(EncodeCodecProfile::eightBitProfile);
-    return !candidate.videoEncodeFormat().equals(EncodeFormat.SDR_8_BIT)
+    return request.mayEncode(EncodeFormat.SDR_8_BIT)
+        && !candidate.videoEncodeFormat().equals(EncodeFormat.SDR_8_BIT)
         && eightBitProfile
             .filter(
                 profile ->

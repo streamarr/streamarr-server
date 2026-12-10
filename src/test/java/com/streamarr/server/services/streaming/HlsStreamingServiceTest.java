@@ -8610,6 +8610,88 @@ class HlsStreamingServiceTest {
     assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
+  // ADR 0100: a software continuation keeps the failed encode's range, so an 8-bit SDR encode on
+  // the freed worker would not continue a PQ encode, and the stop would cost the player its switch.
+  @Test
+  @DisplayName(
+      "Should keep a left variant on a worker without PQ when a PQ encode continues in software"
+          + " and the only worker whose software encoder writes PQ is busy")
+  void shouldKeepALeftVariantOnAWorkerWithoutPqWhenAPqEncodeContinuesInSoftware() throws Exception {
+    var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
+    var switching = left.session();
+    var switchingId = switching.getSessionId();
+    giveTheAv1WorkersSoftwareEncodersAndThePqWorkerOneThatWritesPq();
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    var outcome =
+        service.createSession(
+            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                .capabilityDeclaration(
+                    av1Declaration(List.of(CompatibleBase.SDR, CompatibleBase.PQ)))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .softwareContinuation(
+                    Optional.of(new SoftwareContinuation("av1", EncodeFormat.hdr(VideoRange.PQ))))
+                .build());
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
+    assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isTrue();
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+    upload(switchingId, "1080p", "1080p/segment1.m4s");
+    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  // ADR 0100: 8-bit SDR keeps the range of a 10-bit SDR encode, so the left variant on the worker
+  // without 10 bits makes room for the software continuation, as it does for any encode.
+  @Test
+  @DisplayName(
+      "Should continue a 10-bit SDR encode in 8-bit SDR on a worker without 10 bits when a left"
+          + " variant stopped there frees its slot and the only worker whose software encoder"
+          + " writes 10 bits is busy")
+  void shouldContinueA10BitSdrEncodeIn8BitSdrOnAWorkerWithout10BitsWhenAStoppedLeftVariantFreesIt()
+      throws Exception {
+    var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
+    var switchingId = left.session().getSessionId();
+    giveTheAv1WorkersSoftwareEncodersAndThePqWorkerOneThatWritesPq();
+    probeResults.setDefaultProbe(
+        hevcMain10Probe(
+            new VideoDynamicRange(CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
+
+    var continued =
+        accepted(
+            service.createSession(
+                createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                    .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.SDR)))
+                    .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                    .softwareContinuation(
+                        Optional.of(new SoftwareContinuation("av1", EncodeFormat.SDR_10_BIT)))
+                    .build()));
+
+    var started = transcodeExecutor.getStartedRequests().getLast();
+    assertThat(started.sessionId()).isEqualTo(continued.getSessionId());
+    assertThat(started.transcodeDecision().videoEncodeFormat()).isEqualTo(EncodeFormat.SDR_8_BIT);
+    assertThat(started.transcodeDecision().softwareEncoder()).isTrue();
+    assertThat(
+            transcodeExecutor.runningExecutionTarget(started.sessionId(), started.variantLabel()))
+        .contains(AV1_WORKER);
+    assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isFalse();
+    upload(switchingId, "1080p", "1080p/segment1.m4s");
+    assertThat(left.switched().get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  // The AV1 worker's software encoder writes 8-bit SDR alone, and the busy PQ worker's writes PQ.
+  private void giveTheAv1WorkersSoftwareEncodersAndThePqWorkerOneThatWritesPq() {
+    transcodeExecutor.setTargetSoftwareEncoders(AV1_WORKER, List.of(libsvtav1()));
+    transcodeExecutor.setTargetSoftwareEncoders(
+        new ExecutionTargetId("pq-worker"),
+        List.of(
+            WorkerVerifiedEncoder.builder()
+                .backend(libsvtav1().backend())
+                .keyframeVerified(true)
+                .encodeFeatures(Set.of(VideoEncodeFeature.TEN_BIT, VideoEncodeFeature.PQ))
+                .build()));
+  }
+
   // ADR 0100: a codec family whose hardware encoder failed earlier in the playback session encodes
   // on its software encoder, so the encode plans only what that encoder writes.
   @Test
