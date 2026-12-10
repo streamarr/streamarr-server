@@ -23,9 +23,11 @@ final class StartingSubtitleRendition {
   private final List<SubtitleRendition> forcedRenditions;
   private final Optional<Language> fileDefaultLanguage;
   private final Optional<Language> sessionAudioLanguage;
+  private final MediaProbe probe;
 
   StartingSubtitleRendition(List<SubtitleRendition> renditions, MediaProbe probe) {
     this.renditions = renditions;
+    this.probe = probe;
     fullRenditions = renditions.stream().filter(rendition -> !rendition.forced()).toList();
     forcedRenditions = renditions.stream().filter(SubtitleRendition::forced).toList();
     fileDefaultLanguage = probe.defaultSubtitleLanguage();
@@ -42,6 +44,10 @@ final class StartingSubtitleRendition {
       CreateStreamSessionCommand command, LanguagePreference preference) {
     return switch (command.subtitleTrackChoice()) {
       case SubtitleTrackChoice.Off _ -> Optional.empty();
+      // An encode draws the image track into the video, so no text rendition starts beside it.
+      case SubtitleTrackChoice.AtPosition(var position)
+          when probe.burnedInSubtitleAt(position).isPresent() ->
+          Optional.empty();
       case SubtitleTrackChoice.AtPosition(var position) ->
           atPosition(position).or(() -> chosenByLanguage(command.options(), preference));
       case SubtitleTrackChoice.LanguagePreferences _ ->

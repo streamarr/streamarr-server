@@ -127,6 +127,15 @@ public class StreamSession {
         .orElse(VideoRange.SDR);
   }
 
+  /** The image subtitle track that the stream session draws into the video, if any. */
+  public Optional<BurnedInSubtitle> getBurnedInSubtitle() {
+    if (delivery == StreamDelivery.DIRECT_PLAY) {
+      return Optional.empty();
+    }
+
+    return transcodeDecision.burnedInSubtitle();
+  }
+
   /**
    * Where the media the stream session delivers ends (ADR 0094). An HLS session's fixed media end,
    * such as the end of the segment holding its copied audio's last sample (ADR 0064), replaces the

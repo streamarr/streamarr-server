@@ -8,8 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Switches a playback session to a subtitle track that its stream session does not serve (ADR
- * 0097): a stream session that serves the media file's stored subtitle extraction replaces it.
+ * Switches a playback session to a subtitle track that its stream session does not play (ADR 0097):
+ * a stream session that serves the stored text track, or draws the chosen image track into the
+ * video, replaces it.
  */
 @Service
 @RequiredArgsConstructor
@@ -19,9 +20,9 @@ public class SubtitleTrackSwitcher {
   private final ReplacementSubtitleTracks replacementTracks;
 
   /**
-   * Replaces the named stream session when a replacement serves the chosen position, turns
-   * subtitles off when the position is empty, and keeps the stream session otherwise. A negative
-   * position or a position that no extraction holds is refused.
+   * Replaces the named stream session unless it plays the chosen track already, and turns subtitles
+   * off when the position is empty. A negative position, or a position that holds neither an image
+   * track nor an extracted text track, is refused.
    */
   public Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
@@ -33,7 +34,7 @@ public class SubtitleTrackSwitcher {
     }
 
     if (command.subtitleTrackPosition().isEmpty()) {
-      return playbackSessions.turnSubtitlesOff(command);
+      return playbackSessions.switchSubtitleTrack(command);
     }
 
     var snapshot =
@@ -51,16 +52,34 @@ public class SubtitleTrackSwitcher {
       return Outcome.accepted(snapshot.get());
     }
 
+    return switchToTrackAt(command, snapshot.get(), session);
+  }
+
+  private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchToTrackAt(
+      SwitchPlaybackSubtitleTrackCommand command,
+      PlaybackSessionSnapshot snapshot,
+      StreamSession session) {
     var position = command.subtitleTrackPosition().getAsInt();
-    if (replacementTracks.of(session).stream().anyMatch(track -> track.position() == position)) {
+    var imageTrack = session.getMediaProbe().burnedInSubtitleAt(position);
+    if (imageTrack.isPresent() && imageTrack.equals(session.getBurnedInSubtitle())) {
+      return Outcome.accepted(snapshot);
+    }
+
+    if (imageTrack.isPresent()
+        || replacementTracks.of(session).stream().anyMatch(track -> track.position() == position)) {
       return playbackSessions.switchSubtitleTrack(command);
     }
 
-    if (serves(session, position)) {
-      return Outcome.accepted(snapshot.get());
+    if (!serves(session, position)) {
+      return Outcome.rejected(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
     }
 
-    return Outcome.rejected(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    // A stream session that draws an image track into the video would go on drawing it.
+    if (session.getBurnedInSubtitle().isPresent()) {
+      return playbackSessions.switchSubtitleTrack(command);
+    }
+
+    return Outcome.accepted(snapshot);
   }
 
   private static boolean serves(StreamSession session, int position) {

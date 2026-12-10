@@ -1,39 +1,39 @@
 package com.streamarr.server.services.streaming;
 
-import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
-import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayableFileWith;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.fileWith;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.libx264;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.nvenc;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.softwareEncoder;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.subtitleTrack;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
-import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
-import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
-import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
@@ -44,7 +44,6 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -59,11 +58,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Image Subtitle Burn-In Tests")
 class ImageSubtitleBurnInTest {
 
-  private static final Set<VideoEncodeFeature> EVERY_BURN_IN_FORMAT =
-      Set.of(
-          VideoEncodeFeature.BURN_IN_PGS,
-          VideoEncodeFeature.BURN_IN_VOBSUB,
-          VideoEncodeFeature.BURN_IN_DVB);
   private static final ExecutionTargetId BUSY_WORKER = new ExecutionTargetId("busy");
 
   private final AudioSessionRig rig = new AudioSessionRig();
@@ -81,7 +75,7 @@ class ImageSubtitleBurnInTest {
           + " stream copy of the video")
   void shouldPlanAnEncodeWithTheSelectedImageTrackBurnedInWhenTheClientCouldPlayAStreamCopy(
       String codec, ImageSubtitleFormat format) {
-    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackPosition(first()));
+    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.Encode.class);
@@ -103,7 +97,7 @@ class ImageSubtitleBurnInTest {
   @ValueSource(strings = {"subrip", "ass", "ssa", "webvtt", "mov_text"})
   @DisplayName("Should copy the video and burn in nothing when the viewer selects a text track")
   void shouldCopyTheVideoAndBurnInNothingWhenTheViewerSelectsATextTrack(String codec) {
-    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackPosition(first()));
+    var session = rig.createSession(fileWith(subtitleTrack(codec)).subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(decision.plannedVideoOutput()).isInstanceOf(PlannedVideoOutput.StreamCopy.class);
@@ -119,7 +113,7 @@ class ImageSubtitleBurnInTest {
     var session =
         rig.createSession(
             directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle"))
-                .subtitleTrackPosition(first()));
+                .subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
@@ -148,7 +142,7 @@ class ImageSubtitleBurnInTest {
                     subtitleTrack("subrip"),
                     subtitleTrack("hdmv_pgs_subtitle"),
                     subtitleTrack("dvd_subtitle"))
-                .subtitleTrackPosition(OptionalInt.of(2)));
+                .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(2)));
 
     assertThat(session.getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.VOBSUB));
@@ -161,7 +155,7 @@ class ImageSubtitleBurnInTest {
   void shouldSendEveryVariantsJobTheSameBurnedInTrackWhenTheLadderHoldsSeveralVariants() {
     var session =
         rig.createSession(
-            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
     var variants = session.getVariants().stream().map(QualityVariant::label).toList();
 
     variants.stream().skip(1).forEach(variant -> rig.requestVariant(session, variant));
@@ -195,7 +189,7 @@ class ImageSubtitleBurnInTest {
                     english("ac3", SURROUND),
                     subtitleTrack("hdmv_pgs_subtitle"))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6)))
-                .subtitleTrackPosition(first()));
+                .subtitleTrackChoice(first()));
 
     var decision = session.getTranscodeDecision();
     assertThat(session.getMediaProbe().audioStreams().getFirst().codec()).contains("ac3");
@@ -253,7 +247,7 @@ class ImageSubtitleBurnInTest {
     var refusal =
         rejectionOf(
             rig.requestSession(
-                fileWith(subtitleTrack("dvd_subtitle")).subtitleTrackPosition(first())));
+                fileWith(subtitleTrack("dvd_subtitle")).subtitleTrackChoice(first())));
 
     assertThat(refusal).isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
     assertThat(rig.transcodeExecutor().getStartedRequests()).isEmpty();
@@ -275,7 +269,7 @@ class ImageSubtitleBurnInTest {
     var refusal =
         rejectionOf(
             rig.requestSession(
-                fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first())));
+                fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first())));
 
     assertThat(refusal)
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
@@ -295,7 +289,7 @@ class ImageSubtitleBurnInTest {
 
     var session =
         rig.createSession(
-            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            fileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
 
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
     assertThat(
@@ -319,7 +313,7 @@ class ImageSubtitleBurnInTest {
 
     var session =
         rig.createSession(
-            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
 
     assertThat(plannedEncode(session).bitDepth()).isEqualTo(10);
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
@@ -335,7 +329,7 @@ class ImageSubtitleBurnInTest {
 
     var session =
         rig.createSession(
-            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackPosition(first()));
+            tenBitFileWith(subtitleTrack("hdmv_pgs_subtitle")).subtitleTrackChoice(first()));
 
     assertThat(plannedEncode(session).bitDepth()).isEqualTo(8);
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
@@ -383,41 +377,8 @@ class ImageSubtitleBurnInTest {
     return (PlannedVideoOutput.Encode) planned;
   }
 
-  private static OptionalInt first() {
-    return OptionalInt.of(0);
-  }
-
-  // English stereo AAC at index 1, then each subtitle track from index 2.
-  private static SessionRequest.SessionRequestBuilder fileWith(
-      StreamInfo.StreamInfoBuilder... subtitleTracks) {
-    var tracks =
-        Stream.concat(Stream.of(english("aac", STEREO).isDefault(true)), Stream.of(subtitleTracks))
-            .toList();
-    return sessionWith(tracks).declaration(declaring());
-  }
-
-  private static SessionRequest.SessionRequestBuilder directPlayableFileWith(
-      StreamInfo.StreamInfoBuilder... subtitleTracks) {
-    var matroska = List.of(SourceContainer.MATROSKA);
-    var facts =
-        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-            .streamIndex(0)
-            .videoProperties(
-                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
-            .build();
-    return fileWith(subtitleTracks)
-        .probe(
-            defaultProbeBuilder()
-                .containerFormat(Optional.of("matroska,webm"))
-                .videoPlaybackFacts(Optional.of(facts)))
-        .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL))
-        .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
-        .declaration(
-            ClientCapabilityDeclaration.builder()
-                .video(List.of(h264EntryBuilder().directPlayContainers(matroska).build()))
-                .audio(List.of(aacEntryBuilder().directPlayContainers(matroska).build()))
-                .selectsAudioTrackInDirectPlay(true)
-                .build());
+  private static SubtitleTrackChoice first() {
+    return new SubtitleTrackChoice.AtPosition(0);
   }
 
   // The same tracks beside 10-bit SDR HEVC video, for a client that plays 10-bit AV1 and no HEVC,
@@ -451,47 +412,13 @@ class ImageSubtitleBurnInTest {
   private static SessionRequest.SessionRequestBuilder softwareOnlyEncodeOf(
       StreamInfo.StreamInfoBuilder subtitleTrack) {
     return fileWith(subtitleTrack)
-        .subtitleTrackPosition(first())
+        .subtitleTrackChoice(first())
         .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareEncodeCodecFamily(Optional.of("h264"));
-  }
-
-  private static StreamInfo.StreamInfoBuilder subtitleTrack(String codec) {
-    return StreamInfo.builder()
-        .codecType("subtitle")
-        .codec(Optional.of(codec))
-        .language(Optional.of("eng"));
-  }
-
-  private static WorkerVerifiedEncoder libx264(Set<VideoEncodeFeature> features) {
-    return softwareEncoder(
-        EncoderBackend.builder().codecFamily("h264").encoder("libx264"), features);
-  }
-
-  private static WorkerVerifiedEncoder nvenc(Set<VideoEncodeFeature> features) {
-    return WorkerVerifiedEncoder.builder()
-        .backend(
-            EncoderBackend.builder()
-                .codecFamily("h264")
-                .encoder("h264_nvenc")
-                .kind(EncoderBackend.Kind.HARDWARE)
-                .build())
-        .keyframeVerified(true)
-        .encodeFeatures(features)
-        .build();
   }
 
   private static WorkerVerifiedEncoder svtAv1(Set<VideoEncodeFeature> features) {
     return softwareEncoder(
         EncoderBackend.builder().codecFamily("av1").encoder("libsvtav1"), features);
-  }
-
-  private static WorkerVerifiedEncoder softwareEncoder(
-      EncoderBackend.EncoderBackendBuilder backend, Set<VideoEncodeFeature> features) {
-    return WorkerVerifiedEncoder.builder()
-        .backend(backend.kind(EncoderBackend.Kind.SOFTWARE).build())
-        .keyframeVerified(true)
-        .encodeFeatures(features)
-        .build();
   }
 }

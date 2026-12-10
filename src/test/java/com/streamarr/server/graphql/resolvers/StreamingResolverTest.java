@@ -22,6 +22,7 @@ import static com.streamarr.server.support.TokenTestSupport.decode;
 import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.jayway.jsonpath.DocumentContext;
@@ -39,6 +40,7 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CapabilityEntryDelivery;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
@@ -48,6 +50,7 @@ import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
+import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackState;
@@ -422,6 +425,45 @@ class StreamingResolverTest {
   }
 
   // ADR 0052: the server names what the viewer asked for, what plays and why they differ.
+  @Test
+  @DisplayName("Should list the file's image subtitle tracks when a playback session starts")
+  void shouldListTheFilesImageSubtitleTracksWhenAPlaybackSessionStarts() {
+    STUB_SERVICE.setNextResult(sessionWithImageSubtitleTracks().build());
+
+    var created = startPlaybackReadingImageSubtitleTracks();
+
+    List<Map<String, Object>> tracks = created.read(CREATED_PLAYBACK + ".imageSubtitleTracks");
+    assertThat(tracks)
+        .extracting(
+            track -> track.get("position"),
+            track -> track.get("name"),
+            track -> track.get("format"),
+            track -> track.get("language"),
+            track -> track.get("forced"),
+            track -> track.get("hearingImpaired"))
+        .containsExactly(
+            tuple(1, "English Forced", "PGS", "eng", true, false),
+            tuple(2, "Unknown", "VOBSUB", null, false, true));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"hdmv_pgs_subtitle, PGS", "dvd_subtitle, VOBSUB", "dvb_subtitle, DVB"})
+  @DisplayName("Should name the format of an image subtitle track when the file holds the format")
+  void shouldNameTheFormatOfAnImageSubtitleTrackWhenTheFileHoldsTheFormat(
+      String codec, String format) {
+    var session = buildSession(UUID.randomUUID());
+    var probe =
+        session.getMediaProbe().toBuilder()
+            .streams(List.of(subtitleStream(codec).index(1).build()))
+            .build();
+    STUB_SERVICE.setNextResult(sessionBuilderLike(session).mediaProbe(probe).build());
+
+    var created = startPlaybackReadingImageSubtitleTracks();
+
+    assertThat(created.read(CREATED_PLAYBACK + ".imageSubtitleTracks[0].format", String.class))
+        .isEqualTo(format);
+  }
+
   @Test
   @DisplayName("Should expose the change to Auto when Original starts with an encode")
   void shouldExposeTheChangeToAutoWhenOriginalStartsWithAnEncode() {
@@ -1628,6 +1670,35 @@ class StreamingResolverTest {
         .isEqualTo("SUBTITLE_TRACK_SWITCHED");
   }
 
+  // ADR 0097: the stream session that burns in the image track replaces the one that plays.
+  @Test
+  @DisplayName(
+      "Should replace the stream session with one that burns in the image track when the viewer"
+          + " switches to it")
+  void shouldReplaceTheStreamSessionWithOneThatBurnsInTheImageTrackWhenTheViewerSwitchesToIt() {
+    var created = startPlaybackOf(sessionWithImageSubtitleTracks().build());
+    var burningIn =
+        sessionWithImageSubtitleTracks()
+            .transcodeDecision(
+                fullTranscodeDecision("h264").toBuilder()
+                    .burnedInSubtitle(Optional.of(new BurnedInSubtitle(3, ImageSubtitleFormat.PGS)))
+                    .build())
+            .build();
+    STUB_SERVICE.setNextResult(burningIn);
+
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 1, positionSeconds: 95.5");
+
+    assertThat(switched.<List<Object>>read(SUBTITLE_SWITCH + ".userErrors")).isEmpty();
+    assertThat(
+            switched.read(
+                SUBTITLE_SWITCH + ".playbackSession.currentFormatAttempt.streamSession.id",
+                String.class))
+        .isNotEqualTo(created.streamSessionId());
+    assertThat(STUB_SERVICE.getLastReceivedSubtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+    assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(95_500));
+  }
+
   @Test
   @DisplayName(
       "Should return a typed input error when no stored extraction holds the subtitle track")
@@ -1722,8 +1793,7 @@ class StreamingResolverTest {
           + " the earlier subtitle choice both fail to start")
   void shouldReturnThePlaybackSessionsFailureWhenASubtitleSwitchAndTheEarlierChoiceBothFail() {
     var created =
-        startPlaybackBeforeItsExtractionIsStored(
-            buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
+        startPlaybackOf(buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
     storeExtractionOf(subtitleTrack(0, "English"));
     STUB_SERVICE.duringNextCreate(
         _ -> {
@@ -1868,11 +1938,11 @@ class StreamingResolverTest {
   private record CreatedPlayback(String playbackSessionId, String streamSessionId) {}
 
   private CreatedPlayback startPlaybackBeforeItsExtractionIsStored() {
-    return startPlaybackBeforeItsExtractionIsStored(buildSession(UUID.randomUUID()));
+    return startPlaybackOf(buildSession(UUID.randomUUID()));
   }
 
-  private CreatedPlayback startPlaybackBeforeItsExtractionIsStored(StreamSession first) {
-    STUB_SERVICE.setNextResult(first);
+  private CreatedPlayback startPlaybackOf(StreamSession session) {
+    STUB_SERVICE.setNextResult(session);
     var created = startPlaybackReadingTheReplacementSubtitleTracks();
     return new CreatedPlayback(
         created.read(CREATED_PLAYBACK + ".id", String.class),
@@ -3364,6 +3434,49 @@ class StreamingResolverTest {
         .delivery(StreamDelivery.DIRECT_PLAY)
         .sourceContainer(SourceContainer.MATROSKA)
         .build();
+  }
+
+  // Audio at index 1, a SubRip track, a forced English PGS track and an SDH VobSub track.
+  private StreamSession.StreamSessionBuilder sessionWithImageSubtitleTracks() {
+    var session = buildSession(UUID.randomUUID());
+    var probe =
+        session.getMediaProbe().toBuilder()
+            .streams(
+                List.of(
+                    audioStreamBuilder("aac").index(1).build(),
+                    subtitleStream("subrip").index(2).build(),
+                    subtitleStream("hdmv_pgs_subtitle")
+                        .language(Optional.of("eng"))
+                        .isForced(true)
+                        .index(3)
+                        .build(),
+                    subtitleStream("dvd_subtitle")
+                        .hearingImpaired(Optional.of(true))
+                        .index(4)
+                        .build()))
+            .build();
+    return sessionBuilderLike(session).mediaProbe(probe);
+  }
+
+  private static StreamInfo.StreamInfoBuilder subtitleStream(String codec) {
+    return StreamInfo.builder().codecType("subtitle").codec(Optional.of(codec));
+  }
+
+  private DocumentContext startPlaybackReadingImageSubtitleTracks() {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+          ) {
+            playbackSession {
+              imageSubtitleTracks { position name format language forced hearingImpaired }
+            }
+            userErrors { __typename }
+          }
+        }
+        """
+            .formatted(UUID.randomUUID(), CAPABILITIES));
   }
 
   private static StreamSession.StreamSessionBuilder sessionBuilderLike(StreamSession session) {

@@ -300,11 +300,13 @@ class SubtitleTrackSwitchTest {
     assertThat(creations).hasSize(1);
   }
 
-  // An image track holds position 1 between the two text tracks, which the extraction numbers 0
-  // and 1. Burn-in is not part of this switch yet.
+  // The extraction holds the text tracks at positions 0 and 2, and the probe holds no image track
+  // at position 1.
   @Test
-  @DisplayName("Should refuse a position that names an image subtitle track")
-  void shouldRefuseAPositionThatNamesAnImageSubtitleTrack() {
+  @DisplayName(
+      "Should refuse a position between the extracted text tracks when the probe holds no image"
+          + " track there")
+  void shouldRefuseAPositionBetweenTheExtractedTextTracksWhenTheProbeHoldsNoImageTrackThere() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH, FRENCH_AFTER_AN_IMAGE_TRACK);
 

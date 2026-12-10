@@ -8,8 +8,9 @@ public sealed interface SubtitleTrackSwitchRejection {
   record PlaybackSessionClosed() implements SubtitleTrackSwitchRejection {}
 
   /**
-   * The media file's stored subtitle extraction holds no text track at the chosen position. The old
-   * stream session goes on, or a new one without the track plays when the old one encoded.
+   * The media file holds no image track at the chosen position, and its stored subtitle extraction
+   * no text track there. The old stream session goes on, or a new one without the track plays when
+   * the old one encoded.
    */
   record SubtitleTrackNotExtracted() implements SubtitleTrackSwitchRejection {}
 

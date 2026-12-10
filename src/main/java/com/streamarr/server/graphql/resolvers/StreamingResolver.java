@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
+import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.ProbeError;
@@ -488,6 +489,10 @@ public class StreamingResolver {
         .playbackChoice(snapshot.playbackChoice().name())
         .formatChange(snapshot.formatChange().map(Enum::name).orElse(null))
         .offeredChoices(snapshot.offeredChoices().stream().map(Enum::name).toList())
+        .imageSubtitleTracks(
+            snapshot.imageSubtitleTracks().stream()
+                .map(StreamingResolver::toImageSubtitleTrackDto)
+                .toList())
         .currentFormatAttempt(attempt)
         .decisions(snapshot.decisions().stream().map(PlaybackDecisionDto::from).toList())
         .trackSwitchFailure(
@@ -503,6 +508,18 @@ public class StreamingResolver {
       case AUDIO -> AUDIO_TRACK_SWITCH_FAILED;
       case SUBTITLE -> SUBTITLE_TRACK_SWITCH_FAILED;
     };
+  }
+
+  private static PlaybackSessionDto.ImageSubtitleTrack toImageSubtitleTrackDto(
+      ImageSubtitleTrack track) {
+    return PlaybackSessionDto.ImageSubtitleTrack.builder()
+        .position(track.position())
+        .name(track.name())
+        .format(track.format().name())
+        .language(track.language().orElse(null))
+        .forced(track.forced())
+        .hearingImpaired(track.hearingImpaired())
+        .build();
   }
 
   private MutationError playbackFailure(PlaybackSessionFailure failure) {

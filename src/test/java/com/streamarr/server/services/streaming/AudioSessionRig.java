@@ -140,6 +140,10 @@ final class AudioSessionRig {
     return transcodeExecutor;
   }
 
+  FakeMediaFileRepository mediaFiles() {
+    return mediaFiles;
+  }
+
   StreamSession createSession(SessionRequest.SessionRequestBuilder requestBuilder) {
     return accepted(requestSession(requestBuilder));
   }
@@ -153,6 +157,27 @@ final class AudioSessionRig {
   Outcome<StreamSession, CreateStreamSessionRejection> requestSession(
       SessionRequest.SessionRequestBuilder requestBuilder) {
     var request = requestBuilder.build();
+    var mediaFileId = storeFile(request);
+    return service.createSession(
+        createStreamSessionCommandBuilder(mediaFileId, UUID.randomUUID())
+            .options(request.options().build())
+            .capabilityDeclaration(request.declaration())
+            .videoFormatConstraint(request.videoFormatConstraint())
+            .audioTrackPosition(request.audioTrackPosition())
+            .subtitleTrackChoice(request.subtitleTrackChoice())
+            .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
+            .fixedMediaEnd(request.fixedMediaEnd())
+            .streamsEndingEarly(request.streamsEndingEarly())
+            .build());
+  }
+
+  /** The streaming service itself, for a playback session service that starts its sessions. */
+  StreamingService streamingService() {
+    return service;
+  }
+
+  /** Stores the probe of the request's file, and returns the file's id. */
+  UUID storeFile(SessionRequest request) {
     var probe = request.probe();
     var video =
         ProbeFixture.videoStreamBuilder(probe.build())
@@ -165,18 +190,7 @@ final class AudioSessionRig {
     }
 
     storeProbe(probe.streams(streams).build(), request);
-    return service.createSession(
-        createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-            .options(request.options().build())
-            .capabilityDeclaration(request.declaration())
-            .videoFormatConstraint(request.videoFormatConstraint())
-            .audioTrackPosition(request.audioTrackPosition())
-            .subtitleTrackChoice(request.subtitleTrackChoice())
-            .subtitleTrackPosition(request.subtitleTrackPosition())
-            .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
-            .fixedMediaEnd(request.fixedMediaEnd())
-            .streamsEndingEarly(request.streamsEndingEarly())
-            .build());
+    return file.getId();
   }
 
   private void storeProbe(MediaProbe probe, SessionRequest request) {
@@ -297,7 +311,6 @@ final class AudioSessionRig {
       @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull OptionalInt audioTrackPosition,
       @NonNull SubtitleTrackChoice subtitleTrackChoice,
-      @NonNull OptionalInt subtitleTrackPosition,
       @NonNull Optional<String> softwareEncodeCodecFamily,
       @NonNull Duration keyframeInterval,
       @NonNull Optional<Duration> fixedMediaEnd,
@@ -316,7 +329,6 @@ final class AudioSessionRig {
       private OptionalInt audioTrackPosition = OptionalInt.empty();
       private SubtitleTrackChoice subtitleTrackChoice =
           new SubtitleTrackChoice.LanguagePreferences();
-      private OptionalInt subtitleTrackPosition = OptionalInt.empty();
       private Optional<String> softwareEncodeCodecFamily = Optional.empty();
       private Duration keyframeInterval = Duration.ofSeconds(2);
       private Optional<Duration> fixedMediaEnd = Optional.empty();
