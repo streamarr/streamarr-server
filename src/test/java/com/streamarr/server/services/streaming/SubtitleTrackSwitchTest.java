@@ -1646,6 +1646,34 @@ class SubtitleTrackSwitchTest {
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
+  // The stored extraction loses the chosen track before the continuation starts, so the
+  // continuation plays on with the earlier choice, as the switch's first stream session would.
+  @Test
+  @DisplayName(
+      "Should refuse a subtitle track that the replacement's software continuation does not serve"
+          + " when the continuation becomes current before the switch answers")
+  void shouldRefuseASubtitleTrackWhenTheSoftwareContinuationLacksItBeforeTheSwitchAnswers() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(
+            () -> {
+              storeExtraction(ENGLISH);
+              playback.onRequestedVariantHardwareEncoderFailed(
+                  new RequestedVariantHardwareEncoderFailedEvent(
+                      creations.getLast().streamSessionId(), "default"));
+            });
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(current(encoding).currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(current(encoding).trackSwitchFailure()).isEmpty();
+    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+  }
+
   // The chosen track played once the continuation stored a media segment, so its failure is an
   // ordinary failure of the format attempt (ADR 0106).
   @Test
