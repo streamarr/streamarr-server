@@ -692,7 +692,7 @@ public class StreamingResolver {
         .sourceContainer(container.name())
         .videoRange(session.getVideoRange().name())
         .startPositionSeconds(startPositionSeconds(session))
-        .audioTrackPosition(audioTrackPosition(session))
+        .audioTrackPosition(nullable(session.getDirectPlayAudioTrackPosition()))
         .audioTracks(audioTracks(session.getMediaProbe()))
         .build();
   }
@@ -791,9 +791,8 @@ public class StreamingResolver {
         .toList();
   }
 
-  // GraphQL's null names a file without audio.
-  private static Integer audioTrackPosition(StreamSession session) {
-    var position = session.getDirectPlayAudioTrackPosition();
+  // GraphQL's null names an absent position.
+  private static Integer nullable(OptionalInt position) {
     if (position.isEmpty()) {
       return null;
     }
