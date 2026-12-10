@@ -29,7 +29,7 @@ record OpenTrackSwitch(
    */
   @Builder(toBuilder = true)
   record StartingBeside(
-      @NonNull FailedFormatAttempt.Output replacedOutput,
+      @NonNull FailedFormatAttempt.StreamSessionOutput replacedOutput,
       @NonNull Optional<StreamSessionFailure> heldBackFailure,
       boolean failed,
       boolean storedFirstMediaSegment)

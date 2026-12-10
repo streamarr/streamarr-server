@@ -4,6 +4,7 @@ import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.NonNull;
@@ -111,8 +112,18 @@ final class FormatFailureHistory {
 
   private Stream<FailedFormatAttempt.Encode> failedEncodes() {
     return failedFormatAttempts.stream()
-        .map(entry -> entry.failed().output())
-        .filter(FailedFormatAttempt.Encode.class::isInstance)
-        .map(FailedFormatAttempt.Encode.class::cast);
+        .flatMap(entry -> failedEncodeOf(entry.failed().output()).stream());
+  }
+
+  private static Optional<FailedFormatAttempt.Encode> failedEncodeOf(
+      FailedFormatAttempt.Output output) {
+    return switch (output) {
+      case FailedFormatAttempt.Encode encode -> Optional.of(encode);
+      case FailedFormatAttempt.EncodeWithoutSoftwareContinuation(var encode) -> Optional.of(encode);
+      case FailedFormatAttempt.DirectPlay _,
+          FailedFormatAttempt.Copy _,
+          FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
+          Optional.empty();
+    };
   }
 }

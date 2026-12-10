@@ -76,7 +76,8 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
 
   private static NextFormatAttempt afterAFixedQualitysFailure(
       PlayingChoice choice, FailedFormatAttempt failed) {
-    if (failed.output() instanceof FailedFormatAttempt.Encode) {
+    if (failed.output() instanceof FailedFormatAttempt.Encode
+        || failed.output() instanceof FailedFormatAttempt.EncodeWithoutSoftwareContinuation) {
       return new NextFormatAttempt.Fail(failed.reason());
     }
 
