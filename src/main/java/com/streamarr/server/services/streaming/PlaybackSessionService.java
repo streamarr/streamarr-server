@@ -195,8 +195,8 @@ public class PlaybackSessionService implements AutoCloseable {
               .choice(PlayingChoice.requested(requested))
               .encodeChoice(firstEncodeChoice(requested))
               .current(new PlaybackFormatAttempt.Pending(childId))
-              .startPosition(command.startPosition())
-              .subtitleTrackChoice(startingChoiceOf(command))
+              .viewerChoices(
+                  ViewerChoices.startingOn(startingChoiceOf(command), command.startPosition()))
               .lastAccessedAt(clock.instant())
               .build();
       playback.streamIds.add(childId);
@@ -334,7 +334,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var track = new ChosenTrack.Subtitle(choiceOf(command), command.position());
     if (plays(playback, session, track.choice())) {
-      playback.subtitleTrackChoice = track.choice();
+      playback.viewerChoices = playback.viewerChoices.withSubtitleTrack(track.choice());
       return new TrackSwitch.Unchanged();
     }
 
@@ -360,14 +360,24 @@ public class PlaybackSessionService implements AutoCloseable {
       return new TrackSwitch.StartsBeside(reserveReplacement(playback, replaced, track));
     }
 
-    var earlier = TrackChoice.of(playback);
+    var starting = startingFromTheEarlierChoices(playback, track);
     keepChosenTrack(playback, track);
     var replacement = reserveFormatAttemptAt(playback, replaced.getSessionId(), track.position());
-    markStarting(
-        playback,
-        new StartingTrackSwitch(
-            replacement.next().map(ReservedFormatAttempt::streamId).orElseThrow(), track, earlier));
-    return new TrackSwitch.StartsAfter(replacement, track, earlier);
+    var trackSwitch =
+        starting
+            .streamId(replacement.next().map(ReservedFormatAttempt::streamId).orElseThrow())
+            .build();
+    markStarting(playback, trackSwitch);
+    return new TrackSwitch.StartsAfter(replacement, trackSwitch);
+  }
+
+  // A switch keeps the choices that it found, which return when it fails as it starts.
+  private static StartingTrackSwitch.StartingTrackSwitchBuilder startingFromTheEarlierChoices(
+      PlaybackSession playback, ChosenTrack track) {
+    return StartingTrackSwitch.builder()
+        .track(track)
+        .earlierChoices(playback.viewerChoices)
+        .earlierFixedMediaEnd(playback.fixedMediaEnd);
   }
 
   private static SubtitleTrackChoice startingChoiceOf(StartPlaybackSessionCommand command) {
@@ -417,7 +427,9 @@ public class PlaybackSessionService implements AutoCloseable {
               .getBurnedInSubtitle()
               .equals(
                   burnedInBy(
-                      playback, subtitleTrackFor(session, choice, playback.audioTrackPosition)));
+                      playback,
+                      subtitleTrackFor(
+                          session, choice, playback.viewerChoices.audioTrackPosition())));
       case SubtitleTrackChoice.AtPosition(var position) ->
           playsTrackAt(playback, session, position);
       case SubtitleTrackChoice.LanguagePreferences _ -> false;
@@ -523,8 +535,9 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
-    switched.earlier().restoreTo(playback, switched.track());
-    return Optional.of(reserveFormatAttemptAt(playback, refusedId, switched.track().position()));
+    returnToTheEarlierTrack(playback, switched.trackSwitch());
+    return Optional.of(
+        reserveFormatAttemptAt(playback, refusedId, switched.trackSwitch().track().position()));
   }
 
   // A switch's new stream session that failed before storing its first media segment returns
@@ -537,7 +550,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     playback.startingTrackSwitches.remove(failedId);
-    mark.earlier().restoreTo(playback, mark.track());
+    returnToTheEarlierTrack(playback, mark);
     var returned = reserveFormatAttemptAt(playback, failedId, mark.track().position());
     var earlierId = returned.next().map(ReservedFormatAttempt::streamId).orElseThrow();
     playback.earlierChoiceStreamIds.put(failedId, earlierId);
@@ -562,12 +575,28 @@ public class PlaybackSessionService implements AutoCloseable {
     if (!owns(playback)
         || !(playback.current instanceof PlaybackFormatAttempt.Ready(var session))
         || !replacementId.equals(Optional.of(session.getSessionId()))
-        || serves(playback, session, switched.track())) {
+        || serves(playback, session, switched.trackSwitch().track())) {
       return false;
     }
 
-    switched.earlier().restoreTo(playback, switched.track());
+    returnToTheEarlierTrack(playback, switched.trackSwitch());
     return true;
+  }
+
+  // A failed switch puts back only the track that it switched, and only while the viewer still
+  // chooses that track. The audio track takes back its fixed media end.
+  private static void returnToTheEarlierTrack(
+      PlaybackSession playback, StartingTrackSwitch trackSwitch) {
+    var earlier =
+        playback.viewerChoices.withoutTheTrackOf(trackSwitch.track(), trackSwitch.earlierChoices());
+    if (earlier.isEmpty()) {
+      return;
+    }
+
+    playback.viewerChoices = earlier.get();
+    if (trackSwitch.track() instanceof ChosenTrack.Audio) {
+      playback.fixedMediaEnd = trackSwitch.earlierFixedMediaEnd();
+    }
   }
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackSwitch(
@@ -614,9 +643,11 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var chosenAudio = OptionalInt.of(track.trackPosition());
     var burnedIn =
-        burnedInBy(playback, subtitleTrackFor(session, playback.subtitleTrackChoice, chosenAudio));
+        burnedInBy(
+            playback,
+            subtitleTrackFor(session, playback.viewerChoices.subtitleTrackChoice(), chosenAudio));
     if (replacement.isEmpty() && session.getBurnedInSubtitle().equals(burnedIn)) {
-      keepRenditionAudioTrack(playback, session, chosenAudio);
+      keepRenditionAudioTrack(playback, session, track.trackPosition());
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
@@ -626,10 +657,10 @@ public class PlaybackSessionService implements AutoCloseable {
   // ADR 0064: later format attempts keep the end of the stream session only for its own audio
   // track. One for another track chooses that track's end.
   private static void keepRenditionAudioTrack(
-      PlaybackSession playback, StreamSession playing, OptionalInt chosenAudio) {
-    playback.audioTrackPosition = chosenAudio;
+      PlaybackSession playback, StreamSession playing, int trackPosition) {
+    playback.viewerChoices = playback.viewerChoices.withAudioTrack(trackPosition);
     playback.fixedMediaEnd = Optional.empty();
-    if (playing.getMediaProbe().sessionAudioTrackPosition().equals(chosenAudio)) {
+    if (playing.getMediaProbe().sessionAudioTrackPosition().equals(OptionalInt.of(trackPosition))) {
       playback.fixedMediaEnd = playing.getFixedMediaEnd();
     }
   }
@@ -660,7 +691,8 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.streamIds.add(pending.streamId());
     streamOwners.put(pending.streamId(), playback);
     markStarting(
-        playback, new StartingTrackSwitch(pending.streamId(), track, TrackChoice.of(playback)));
+        playback,
+        startingFromTheEarlierChoices(playback, track).streamId(pending.streamId()).build());
     return pending;
   }
 
@@ -865,20 +897,23 @@ public class PlaybackSessionService implements AutoCloseable {
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {
     switch (track) {
       case ChosenTrack.Audio(var trackPosition, var position) -> {
-        playback.audioTrackPosition = OptionalInt.of(trackPosition);
+        playback.viewerChoices = playback.viewerChoices.withAudioTrack(trackPosition, position);
         playback.fixedMediaEnd = playback.sourceEnd;
-        startLaterFormatAttemptsAt(playback, position);
       }
-      case ChosenTrack.Subtitle(var choice, var position) -> {
-        playback.subtitleTrackChoice = choice;
-        startLaterFormatAttemptsAt(playback, position);
-      }
+      case ChosenTrack.Subtitle(var choice, var position) ->
+          playback.viewerChoices = playback.viewerChoices.withSubtitleTrack(choice, position);
     }
+
+    forgetWhatEarlierFormatAttemptsReported(playback);
   }
 
-  // The viewer is at this position, whatever the earlier format attempts reported.
   private static void startLaterFormatAttemptsAt(PlaybackSession playback, Duration position) {
-    playback.startPosition = Optional.of(position);
+    playback.viewerChoices = playback.viewerChoices.startingAt(position);
+    forgetWhatEarlierFormatAttemptsReported(playback);
+  }
+
+  // The viewer is at the start position, whatever the earlier format attempts reported.
+  private static void forgetWhatEarlierFormatAttemptsReported(PlaybackSession playback) {
     playback.readyAttempts.clear();
   }
 
@@ -1429,7 +1464,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private static void forgetTheStartPositionOncePlaybackMoved(PlaybackSession playback) {
     if (playback.readyAttempts.stream()
         .anyMatch(StreamSession::hasPlaybackMovedFromTheStartPosition)) {
-      playback.startPosition = Optional.empty();
+      playback.viewerChoices = playback.viewerChoices.withoutStartPosition();
     }
   }
 
@@ -1667,10 +1702,10 @@ public class PlaybackSessionService implements AutoCloseable {
               .excludedEncodeCodecFamilies(Set.copyOf(playback.excludedEncodeCodecFamilies))
               .excludedEncodeFormats(Set.copyOf(playback.excludedEncodeFormats))
               .streamsEndingEarly(Set.copyOf(playback.streamsEndingEarly))
-              .startPosition(playback.startPosition)
+              .startPosition(playback.viewerChoices.startPosition())
               .fixedMediaEnd(playback.fixedMediaEnd)
-              .audioTrackPosition(playback.audioTrackPosition)
-              .subtitleTrackChoice(playback.subtitleTrackChoice);
+              .audioTrackPosition(playback.viewerChoices.audioTrackPosition())
+              .subtitleTrackChoice(playback.viewerChoices.subtitleTrackChoice());
         });
   }
 
@@ -1704,8 +1739,9 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // Recovery keeps the end of a failed stream session only for the audio track that it played.
   private static boolean playsTheChosenAudio(PlaybackSession playback, StreamSession session) {
-    return playback.audioTrackPosition.isEmpty()
-        || playback.audioTrackPosition.equals(session.getMediaProbe().sessionAudioTrackPosition());
+    var chosenAudio = playback.viewerChoices.audioTrackPosition();
+    return chosenAudio.isEmpty()
+        || chosenAudio.equals(session.getMediaProbe().sessionAudioTrackPosition());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {

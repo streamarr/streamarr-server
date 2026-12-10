@@ -9,8 +9,8 @@ sealed interface TrackSwitch {
 
   /**
    * The replaced stream session ends, and the replacement starts as the next format attempt. The
-   * {@code earlier} choice returns when the replacement does not play the track.
+   * earlier choices of {@code trackSwitch} return when the replacement does not play the track.
    */
-  record StartsAfter(FormatAttemptReservation replacement, ChosenTrack track, TrackChoice earlier)
+  record StartsAfter(FormatAttemptReservation replacement, StartingTrackSwitch trackSwitch)
       implements TrackSwitch {}
 }

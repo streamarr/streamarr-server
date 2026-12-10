@@ -13,7 +13,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import lombok.Builder;
@@ -29,19 +28,13 @@ class PlaybackSession {
   // kept-video recovery repeats.
   PlayingChoice encodeChoice;
   PlaybackFormatAttempt current;
-  // Every format attempt starts at the start position until playback moves from it.
-  Optional<Duration> startPosition;
+  // The tracks that every later format attempt plays, and the start position where it starts
+  // until playback moves from it.
+  ViewerChoices viewerChoices;
   @Builder.Default Optional<Duration> fixedMediaEnd = Optional.empty();
   // Where every source stream ended, once a copy found it. No track plays past it (ADR 0064).
   @Builder.Default Optional<Duration> sourceEnd = Optional.empty();
   Instant lastAccessedAt;
-  // The audio track that the viewer switched to during direct play, which every later format
-  // attempt plays.
-  @Builder.Default OptionalInt audioTrackPosition = OptionalInt.empty();
-
-  // The subtitle choice that the viewer made, which every later format attempt starts on.
-  @Builder.Default
-  SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
 
   // The video operations of the current format attempt, which its replacement keeps.
   @Builder.Default
