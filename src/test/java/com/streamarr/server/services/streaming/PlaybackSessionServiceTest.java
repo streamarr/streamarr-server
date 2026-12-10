@@ -96,6 +96,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -1914,6 +1915,60 @@ class PlaybackSessionServiceTest {
               assertThat(third.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
               assertThat(third.softwareContinuation()).isEmpty();
             });
+  }
+
+  // A fixed quality's failed encode ends playback (ADR 0052). The refused continuation fails the
+  // PQ encode, so playback ends, and the playback session's listeners hear of that end.
+  @Test
+  @DisplayName(
+      "Should announce the end of playback when no stream session can continue a fixed quality's"
+          + " PQ encode in software")
+  void shouldAnnounceTheEndOfPlaybackWhenNoStreamSessionCanContinueAFixedQualitysPqEncode() {
+    streams.copiesTheSource = false;
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
+    var initial = accepted(service.start(command));
+    var rejection = new CreateStreamSessionRejection.NoEligibleVideoFormat();
+    streams.rejection = rejection;
+    var changesWhenTheContinuationStarted = new AtomicLong();
+    streams.beforeNextCreation = _ -> changesWhenTheContinuationStarted.set(changesOf(initial));
+
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+
+    var changesAfterTheRefusal = changesOf(initial);
+    var failed = service.access(request(initial, command)).orElseThrow();
+    assertThat(failed.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            attempt ->
+                assertThat(attempt.reason())
+                    .isEqualTo(new PlaybackSessionFailure.CreationRejected(rejection)));
+    assertThat(changesAfterTheRefusal).isEqualTo(changesWhenTheContinuationStarted.get() + 1);
+    assertThat(streams.createdCommands).hasSize(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce no change when a playback session closes while the software continuation"
+          + " of its PQ encode starts and no stream session can continue it")
+  void shouldAnnounceNoChangeWhenAPlaybackSessionClosesWhileItsRefusedPqContinuationStarts() {
+    streams.copiesTheSource = false;
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.rejection = new CreateStreamSessionRejection.NoEligibleVideoFormat();
+    streams.beforeNextCreation =
+        _ -> {
+          service.close(request(initial, command));
+          events.clear();
+        };
+
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+    assertThat(streams.createdCommands).hasSize(2);
   }
 
   // ADR 0100: the hardware encoder of a switch's stream session can fail before the playback

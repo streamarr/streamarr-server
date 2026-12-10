@@ -34,6 +34,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.FrameRateRule;
 import com.streamarr.server.domain.streaming.FrameRateRuleInputs;
@@ -57,8 +58,11 @@ import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
+import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fixtures.HardwareEncodedFamiliesAndExpectedEncode;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
@@ -106,6 +110,8 @@ class TranscodeDecisionServiceTest {
       List.of(0L, 11_000L, 12_500L, 17_000L, 24_000L);
 
   private static final Set<String> EVERY_VIDEO_CODEC_FAMILY = Set.of("h264", "hevc", "av1");
+  private static final Set<VideoEncodeFeature> TEN_BIT_AND_PQ =
+      Set.of(VideoEncodeFeature.TEN_BIT, VideoEncodeFeature.PQ);
   // A worker encodes AV1 in hardware, so AV1 comes before H.264 when both keep the frame rate.
   private static final Set<String> HARDWARE_AV1 = Set.of("av1");
 
@@ -1637,6 +1643,109 @@ class TranscodeDecisionServiceTest {
                 .build());
 
     assertThat(decision).isEmpty();
+  }
+
+  // ADR 0100: a software continuation keeps the failed encode's range and bit depth, so the
+  // decision
+  // plans that format alone, and nothing when no software encoder writes it.
+  @Test
+  @DisplayName(
+      "Should decide nothing when no software encoder writes the range of the PQ encode that a"
+          + " software continuation continues")
+  void shouldDecideNothingWhenNoSoftwareEncoderWritesTheSoftwareContinuationsRange() {
+    var decision =
+        service.decide(
+            softwareAv1ContinuationOf(CompatibleBase.PQ, EncodeFormat.hdr(VideoRange.PQ))
+                .videoEncoders(List.of(softwareAv1Writing(Set.of(VideoEncodeFeature.TEN_BIT))))
+                .build());
+
+    assertThat(decision).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan PQ at 10 bits with the software encoder when it writes the range of the PQ"
+          + " encode that a software continuation continues")
+  void shouldPlanPqAt10BitsWhenTheSoftwareEncoderWritesTheSoftwareContinuationsRange() {
+    var decision =
+        service
+            .decide(
+                softwareAv1ContinuationOf(CompatibleBase.PQ, EncodeFormat.hdr(VideoRange.PQ))
+                    .videoEncoders(List.of(softwareAv1Writing(TEN_BIT_AND_PQ)))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.videoEncodeFormat()).isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+    assertThat(decision.softwareEncoder()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan 8-bit SDR when a software continuation continues an 8-bit SDR encode of an"
+          + " HDR10 source and the software encoder writes PQ")
+  void shouldPlan8BitSdrWhenASoftwareContinuationContinuesAnSdrEncodeAndTheSoftwareWritesPq() {
+    var decision =
+        service
+            .decide(
+                softwareAv1ContinuationOf(CompatibleBase.PQ, EncodeFormat.SDR_8_BIT)
+                    .videoEncoders(List.of(softwareAv1Writing(TEN_BIT_AND_PQ)))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.videoEncodeFormat()).isEqualTo(EncodeFormat.SDR_8_BIT);
+  }
+
+  // ADR 0100: 8-bit SDR keeps the range of a 10-bit SDR encode.
+  @Test
+  @DisplayName(
+      "Should plan 8-bit SDR with the software encoder when a software continuation continues a"
+          + " 10-bit SDR encode and no software encoder writes 10 bits")
+  void shouldPlan8BitSdrWhenASoftwareContinuationContinuesA10BitSdrEncodeWithout10BitSoftware() {
+    var decision =
+        service
+            .decide(
+                softwareAv1ContinuationOf(CompatibleBase.SDR, EncodeFormat.SDR_10_BIT)
+                    .videoEncoders(List.of(softwareAv1Writing(Set.of())))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.videoEncodeFormat()).isEqualTo(EncodeFormat.SDR_8_BIT);
+    assertThat(decision.softwareEncoder()).isTrue();
+  }
+
+  // An AV1 encode of a 10-bit HEVC source in the compatible base, continued in software, for a
+  // client that declares AV1 with SDR and PQ at 10 bits.
+  private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder softwareAv1ContinuationOf(
+      CompatibleBase sourceBase, EncodeFormat failedEncodeFormat) {
+    var tenBit =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .streamIndex(0)
+            .codecFamily(Optional.of(HEVC))
+            .bitDepth(OptionalInt.of(10))
+            .codecString(Optional.of("hvc1.2.4.L120.90"))
+            .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(sourceBase))
+            .build();
+    var hdrAv1 =
+        av1EntryBuilder().compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ)).build();
+    return TranscodeDecisionRequest.builder()
+        .source(probeBuilder("hevc", "aac").videoPlaybackFacts(Optional.of(tenBit)).build())
+        .capabilityDeclaration(defaultDeclarationBuilder().video(List.of(hdrAv1)).build())
+        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .encodableVideoCodecFamilies(Set.of("av1"))
+        .softwareContinuation(Optional.of(new SoftwareContinuation("av1", failedEncodeFormat)));
+  }
+
+  private static WorkerVerifiedEncoder softwareAv1Writing(Set<VideoEncodeFeature> features) {
+    return WorkerVerifiedEncoder.builder()
+        .backend(
+            EncoderBackend.builder()
+                .codecFamily("av1")
+                .encoder("libsvtav1")
+                .kind(EncoderBackend.Kind.SOFTWARE)
+                .build())
+        .keyframeVerified(true)
+        .encodeFeatures(features)
+        .build();
   }
 
   // ADR 0100: a codec family whose hardware encoder failed earlier in the playback session encodes

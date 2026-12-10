@@ -577,9 +577,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Continues the requested variant's encode on the software encoder of the same codec family in a
-   * new format attempt, which the client reopens at the same position (ADR 0044). It spends no
-   * format attempt, and no worker with room for it ends the playback session.
+   * Continues the requested variant's encode in its range on the same family's software encoder, in
+   * a format attempt that spends no budget. The client reopens it at the same position. A refused
+   * continuation of a PQ, HLG or 10-bit SDR encode fails that encode (ADR 0100).
    */
   @EventListener
   public void onRequestedVariantHardwareEncoderFailed(
@@ -674,6 +674,12 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var refusedId = work.next().orElseThrow().streamSessionId();
+    var afterTheFailedEncode = playback.softwareContinuationRefused(refusedId, rejection);
+    if (afterTheFailedEncode.isPresent()) {
+      scheduleAfterChange(afterTheFailedEncode.get());
+      return;
+    }
+
     if (playback.streamSessionRefused(refusedId, rejection)) {
       changed(playback);
     }

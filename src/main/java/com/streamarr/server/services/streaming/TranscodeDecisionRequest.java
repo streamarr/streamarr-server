@@ -20,8 +20,8 @@ import lombok.NonNull;
 
 /**
  * What a transcode decision reads. Busy workers count in {@code videoCopySupport} and {@code
- * verifiedVideoEncoders}, not in {@code videoEncoders}; {@code softwareContinuation} names the
- * only family the decision may encode, in software, after a hardware encoder failed (ADR 0100).
+ * verifiedVideoEncoders}, not in {@code videoEncoders}; {@code softwareContinuation} names the only
+ * family the decision may encode, in software, after a hardware encoder failed (ADR 0100).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecisionRequest(
@@ -76,6 +76,15 @@ public record TranscodeDecisionRequest(
   boolean encodesInSoftware(@NonNull String codecFamily) {
     return softwareContinuation.isPresent()
         || excludedHardwareEncodeCodecFamilies.contains(codecFamily);
+  }
+
+  /**
+   * Whether an encode may plan {@code format}: it did not fail earlier in the playback session, and
+   * a software continuation keeps the failed encode's range in it (ADR 0100).
+   */
+  boolean mayEncode(@NonNull EncodeFormat format) {
+    return !excludedEncodeFormats.contains(format)
+        && softwareContinuation.map(continuation -> continuation.mayEncode(format)).orElse(true);
   }
 
   /**

@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -159,6 +160,36 @@ class PlaybackSession {
         () ->
             failWhilePending(
                 streamSessionId, new PlaybackSessionFailure.CreationRejected(rejection)));
+  }
+
+  /**
+   * The streaming service refused the pending software continuation of a PQ, HLG or 10-bit SDR
+   * encode. That encode failed as after a format error during it, so what follows is what follows
+   * such a failure (ADR 0100). Empty when the refused stream session is no such continuation.
+   */
+  Optional<FormatAttemptReservation> softwareContinuationRefused(
+      UUID streamSessionId, CreateStreamSessionRejection rejection) {
+    return locked(() -> reserveAfterTheRefusedContinuation(streamSessionId, rejection));
+  }
+
+  // An 8-bit SDR encode has no range to give up, so its refused continuation ends playback. The
+  // refused continuation made no decision, so the format attempt that follows takes its number.
+  private Optional<FormatAttemptReservation> reserveAfterTheRefusedContinuation(
+      UUID refusedId, CreateStreamSessionRejection rejection) {
+    var continuation =
+        softwareContinuation.filter(encode -> !encode.format().equals(EncodeFormat.SDR_8_BIT));
+    if (continuation.isEmpty() || !pending(refusedId)) {
+      return Optional.empty();
+    }
+
+    startedFormatAttempts--;
+    var failedEncode =
+        new FailedFormatAttempt.Encode(
+            continuation.get().codecFamily(), continuation.get().format());
+    return reserveAfterFailedFormatAttempt(
+        refusedId,
+        new FailedFormatAttempt(
+            new PlaybackSessionFailure.CreationRejected(rejection), failedEncode));
   }
 
   /** The pending format attempt's stream session failed to start. */
