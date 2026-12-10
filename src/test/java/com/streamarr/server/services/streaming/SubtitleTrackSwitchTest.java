@@ -476,8 +476,6 @@ class SubtitleTrackSwitchTest {
     assertThat(switched.formatChange()).isEmpty();
   }
 
-  // The replacement of an Original copy fails before its first media segment, and the stream
-  // session on the earlier subtitle choice that takes its place encodes.
   @Test
   @DisplayName(
       "Should play Auto with SUBTITLE_TRACK_SWITCHED when the return to the earlier subtitle choice"
