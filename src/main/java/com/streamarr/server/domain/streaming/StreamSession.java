@@ -158,9 +158,9 @@ public class StreamSession {
   }
 
   /**
-   * The session's replacement audio tracks: the audio tracks that play in no audio rendition and
-   * that a stream session replacing this one plays as its default track (ADR 0043). Empty for a
-   * direct-play session and for one that multiplexes its audio.
+   * The audio tracks that a stream session replacing this one plays as its default track: those in
+   * no audio rendition, and copyable TrueHD or DTS tracks that this one encodes (ADR 0043). Empty
+   * for a direct-play session and for one that multiplexes its audio.
    */
   public List<ReplacementAudioTrack> getReplacementAudioTracks() {
     if (delivery != StreamDelivery.HLS) {

@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,8 +22,8 @@ public sealed interface SessionAudioDelivery {
 
   /**
    * One audio rendition for each delivered track, in stream order, and the stream index of the
-   * default track. A replacement audio track gets no rendition: it plays only as the default track
-   * of a new stream session (ADR 0043).
+   * default track. A replacement audio track plays as the default track of a new stream session. It
+   * has no rendition here unless it is a copyable TrueHD or DTS track (ADR 0043).
    */
   @Builder
   record Renditions(
@@ -57,7 +58,7 @@ public sealed interface SessionAudioDelivery {
      */
     public List<ReplacementAudioTrack> replacementAudioTracks(@NonNull MediaProbe source) {
       var inStreamOrder = source.audioStreamsInStreamOrder();
-      var names = audioGroupNames(source);
+      var names = groupNames(source).replacements();
       return inStreamOrder.stream()
           .filter(this::isReplacementAudioTrack)
           .map(
@@ -72,23 +73,35 @@ public sealed interface SessionAudioDelivery {
     }
 
     /**
-     * The name of each audio rendition and replacement audio track, by stream index: they share one
-     * menu, so they share one set of names (ADR 0114).
+     * The name of each audio rendition, by stream index. The renditions share one menu with the
+     * replacement audio tracks, so they share one set of names (ADR 0114).
      */
     public Map<Integer, RenditionName> audioGroupNames(@NonNull MediaProbe source) {
-      var group =
-          source.audioStreamsInStreamOrder().stream().filter(this::isInTheAudioGroup).toList();
-      var names = RenditionNames.forAudioTracks(group.stream().map(this::renditionTrack).toList());
-      var byStreamIndex = new HashMap<Integer, RenditionName>();
-      for (var member = 0; member < group.size(); member++) {
-        byStreamIndex.put(group.get(member).index(), names.get(member));
-      }
-
-      return Map.copyOf(byStreamIndex);
+      return groupNames(source).renditions();
     }
 
-    private boolean isInTheAudioGroup(StreamInfo stream) {
-      return renditionOf(stream).isPresent() || isReplacementAudioTrack(stream);
+    // A track with a rendition that is also listed for a replacement is two members of the group,
+    // its rendition first.
+    private GroupNames groupNames(MediaProbe source) {
+      var members = new ArrayList<GroupMember>();
+      for (var stream : source.audioStreamsInStreamOrder()) {
+        renditionOf(stream)
+            .ifPresent(rendition -> members.add(GroupMember.of(stream, rendition.decision())));
+        if (isReplacementAudioTrack(stream)) {
+          members.add(GroupMember.replacing(stream));
+        }
+      }
+
+      var names = RenditionNames.forAudioTracks(members.stream().map(GroupMember::track).toList());
+      var renditionNames = new HashMap<Integer, RenditionName>();
+      var replacementNames = new HashMap<Integer, RenditionName>();
+      for (var position = 0; position < members.size(); position++) {
+        var member = members.get(position);
+        var byStreamIndex = member.replacement() ? replacementNames : renditionNames;
+        byStreamIndex.put(member.track().stream().index(), names.get(position));
+      }
+
+      return new GroupNames(Map.copyOf(renditionNames), Map.copyOf(replacementNames));
     }
 
     private boolean isReplacementAudioTrack(StreamInfo stream) {
@@ -101,11 +114,24 @@ public sealed interface SessionAudioDelivery {
           .findFirst();
     }
 
-    // A replacement audio track has no rendition, so nothing copies it.
-    private AudioRenditionTrack renditionTrack(StreamInfo stream) {
-      var copied =
-          renditionOf(stream).filter(rendition -> rendition.decision().mode() == AudioMode.COPY);
-      return AudioRenditionTrack.builder().stream(stream).copied(copied.isPresent()).build();
+    private record GroupMember(AudioRenditionTrack track, boolean replacement) {
+
+      static GroupMember of(StreamInfo stream, AudioDecision decision) {
+        return new GroupMember(
+            AudioRenditionTrack.builder().stream(stream)
+                .copied(decision.mode() == AudioMode.COPY)
+                .build(),
+            false);
+      }
+
+      // This session plays no copy of a replacement audio track.
+      static GroupMember replacing(StreamInfo stream) {
+        return new GroupMember(
+            AudioRenditionTrack.builder().stream(stream).copied(false).build(), true);
+      }
     }
+
+    private record GroupNames(
+        Map<Integer, RenditionName> renditions, Map<Integer, RenditionName> replacements) {}
   }
 }

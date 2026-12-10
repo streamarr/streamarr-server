@@ -20,8 +20,8 @@ import lombok.NonNull;
 
 /**
  * Plans the audio renditions of a session whose worker delivers them (ADR 0043): one per track that
- * is not dependent, copied in or encoded to the session's codec, or else a replacement audio track.
- * The session stays multiplexed when its default track has no rendition.
+ * is not dependent, copied in or encoded to the session's codec, or else a replacement audio track,
+ * as is a copyable TrueHD or DTS encode. The session stays multiplexed without a default rendition.
  */
 final class AudioRenditionPlanner {
 
@@ -44,9 +44,14 @@ final class AudioRenditionPlanner {
     var renditions = new ArrayList<AudioRendition>();
     var replacementAudioTracks = new ArrayList<Integer>();
     for (var track : source.audioStreamsInStreamOrder()) {
-      if (!isDependent(track)) {
-        renditionForTrack(plan, defaultRendition.get(), track)
-            .ifPresentOrElse(renditions::add, () -> replacementAudioTracks.add(track.index()));
+      if (isDependent(track)) {
+        continue;
+      }
+
+      var rendition = renditionForTrack(plan, defaultRendition.get(), track);
+      rendition.ifPresent(renditions::add);
+      if (rendition.isEmpty() || isCopyableOnlyInAReplacement(plan, track, rendition.get())) {
+        replacementAudioTracks.add(track.index());
       }
     }
 
@@ -55,6 +60,21 @@ final class AudioRenditionPlanner {
         .renditions(renditions)
         .replacementAudioTrackStreamIndexes(replacementAudioTracks)
         .build();
+  }
+
+  // ADR 0043: a TrueHD or DTS track that this session encodes is listed too when its decision as
+  // the default track copies it, before the viewer's limits. No session encodes into those codecs.
+  private static boolean isCopyableOnlyInAReplacement(
+      AudioRenditionPlan plan, StreamInfo track, AudioRendition rendition) {
+    var defaultTrack = plan.source().audioStreams().getFirst();
+    if (track.index() == defaultTrack.index()
+        || rendition.decision().mode() != AudioMode.TRANSCODE) {
+      return false;
+    }
+
+    var asTheDefaultTrack = plan.trackAudioDecision().apply(track);
+    return asTheDefaultTrack.mode() == AudioMode.COPY
+        && !AudioDecision.deliverableCodecs().contains(asTheDefaultTrack.codec());
   }
 
   // Empty when the track becomes a replacement audio track instead of a rendition.

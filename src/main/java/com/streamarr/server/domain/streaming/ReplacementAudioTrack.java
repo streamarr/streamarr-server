@@ -6,9 +6,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * An audio track that an HLS stream session plays in no audio rendition, and that a stream session
- * replacing it plays as its default track (ADR 0043). {@code position} counts from 0 among the
- * file's audio tracks in stream order.
+ * An audio track that a stream session replacing an HLS one plays as its default track: one with no
+ * audio rendition, or a copyable TrueHD or DTS track that the HLS one encodes (ADR 0043). {@code
+ * position} counts from 0 among the file's audio tracks in stream order.
  */
 @Builder
 public record ReplacementAudioTrack(
