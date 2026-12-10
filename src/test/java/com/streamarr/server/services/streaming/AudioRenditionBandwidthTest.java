@@ -383,6 +383,52 @@ class AudioRenditionBandwidthTest {
     assertThat(playlist).contains("BANDWIDTH=8804507,AVERAGE-BANDWIDTH=7001686,");
   }
 
+  // The copied FLAC track holds 1,125,000 bytes a second in its first and last 5 s only, so it
+  // counts 2,957,420 b/s. Each run the peak reads spans the 19 s segment and one loud end at most.
+  @Test
+  @DisplayName(
+      "Should keep each encoded variant's peak at no less than its average when a copied"
+          + " rendition's measured peak falls below its count beside a FLAC encode")
+  void shouldKeepEachEncodedVariantsPeakAtItsAverageWhenACopiedRenditionPeaksBelowItsCount() {
+    var measured =
+        StreamMeasurementFixture.CopySource.builder()
+            .duration(Duration.ofSeconds(31))
+            .keyframeMillis(
+                List.of(
+                    0L, 1_000L, 2_000L, 3_000L, 4_000L, 5_000L, 6_000L, 25_000L, 26_000L, 27_000L,
+                    28_000L, 29_000L, 30_000L))
+            .videoBytes(concat(repeat(6, 500_000L), List.of(9_500_000L), repeat(6, 500_000L)))
+            .audioCodec("flac")
+            .audioBytes(
+                concat(
+                    repeat(5, 1_125_000L),
+                    List.of(10_000L, 190_000L, 10_000L),
+                    repeat(5, 1_125_000L)))
+            .audioPackets(concat(repeat(6, 31L), List.of(594L), repeat(6, 31L)))
+            .build()
+            .probeFrom(StreamSessionFixture.defaultProbeBuilder().audioCodec("flac"));
+    var copied = measured.audioStreams().getFirst();
+    var encoded = ProbeFixture.audioStreamBuilder("pcm_s16le").index(copied.index() + 1).build();
+    var streams = new ArrayList<StreamInfo>(measured.streams());
+    streams.add(encoded);
+    var session =
+        StreamSessionFixture.abrSessionBuilder()
+            .mediaProbe(measured.toBuilder().streams(streams).build())
+            .transcodeDecision(
+                withRenditions(
+                    StreamSessionFixture.fullTranscodeDecision("h264"),
+                    new AudioRendition(copied.index(), copy("flac", 8, 2_957_420L)),
+                    new AudioRendition(encoded.index(), STEREO_16_BIT_FLAC)))
+            .build();
+
+    var bandwidths = everyBandwidths(multivariantPlaylist(session));
+
+    assertThat(bandwidths)
+        .hasSize(2)
+        .allSatisfy(
+            variant -> assertThat(variant.peak()).isGreaterThanOrEqualTo(variant.average()));
+  }
+
   // Segment 0's video costs 133,003,552 bytes with its framing and heap. Each AC-3 track adds
   // 616,904: 601,000 bytes in 110 frames, as the segment's audio reaches a frame into interval 1.
   @ParameterizedTest(name = "audio renditions delivered: {0}")
@@ -568,14 +614,17 @@ class AudioRenditionBandwidthTest {
     return new Bandwidths(Long.parseLong(matcher.group(1)), Long.parseLong(matcher.group(2)));
   }
 
-  private static List<Long> averageBandwidths(String playlist) {
-    var matcher = BANDWIDTHS.matcher(playlist);
-    var averages = new ArrayList<Long>();
-    while (matcher.find()) {
-      averages.add(Long.parseLong(matcher.group(2)));
-    }
+  private static List<Bandwidths> everyBandwidths(String playlist) {
+    return BANDWIDTHS
+        .matcher(playlist)
+        .results()
+        .map(
+            match -> new Bandwidths(Long.parseLong(match.group(1)), Long.parseLong(match.group(2))))
+        .toList();
+  }
 
-    return averages;
+  private static List<Long> averageBandwidths(String playlist) {
+    return everyBandwidths(playlist).stream().map(Bandwidths::average).toList();
   }
 
   private static StreamMeasurementFixture.CopySource.CopySourceBuilder copySource() {
