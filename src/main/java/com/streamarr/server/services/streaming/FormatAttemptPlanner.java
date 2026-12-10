@@ -1,11 +1,17 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.NonNull;
 
 /** Plans each stream session of a playback session, with one entry point for each reason. */
 final class FormatAttemptPlanner {
+  private static final PlayingChoice AUTO_AFTER_AN_AUDIO_TRACK_SWITCH =
+      new PlayingChoice(VideoQuality.AUTO, Optional.of(PlaybackFormatChange.AUDIO_TRACK_SWITCHED));
+  private static final PlayingChoice AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH =
+      new PlayingChoice(
+          VideoQuality.AUTO, Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED));
 
   private FormatAttemptPlanner() {}
 
@@ -63,6 +69,67 @@ final class FormatAttemptPlanner {
         .playsWhenEncoding(state.encodeChoice())
         .spendsAFormatAttempt(true)
         .build();
+  }
+
+  /**
+   * The format attempt of a track switch whose encode ended to make room. It keeps what the encode
+   * may do and plays, and spends no format attempt (ADR 0043).
+   */
+  static PlannedStreamSession planATrackSwitchAfterTheEncode(
+      @NonNull UUID streamSessionId, @NonNull PlaybackSessionState state) {
+    return inPlaceOfTheCurrentStreamSession(streamSessionId, state);
+  }
+
+  /**
+   * The format attempt on the earlier track after a track switch's stream session failed as it
+   * started (ADR 0106). It keeps what the failed one may do and plays, and spends none.
+   */
+  static PlannedStreamSession planTheReturnToTheEarlierTrack(
+      @NonNull UUID streamSessionId, @NonNull PlaybackSessionState state) {
+    return inPlaceOfTheCurrentStreamSession(streamSessionId, state);
+  }
+
+  private static PlannedStreamSession inPlaceOfTheCurrentStreamSession(
+      UUID streamSessionId, PlaybackSessionState state) {
+    return PlannedStreamSession.builder()
+        .streamSessionId(streamSessionId)
+        .videoFormatConstraint(state.videoFormatConstraint())
+        .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
+        .playsWhenCopying(state.playing())
+        .playsWhenEncoding(state.encodeChoice())
+        .spendsAFormatAttempt(false)
+        .build();
+  }
+
+  /**
+   * The stream session that a track switch starts beside the current one, which plays on until it
+   * completes. It never direct-plays, and it spends no format attempt (ADR 0043).
+   */
+  static PlannedStreamSession planATrackSwitchBeside(
+      @NonNull UUID streamSessionId,
+      @NonNull PlaybackSessionState state,
+      @NonNull ChosenTrack track) {
+    return PlannedStreamSession.builder()
+        .streamSessionId(streamSessionId)
+        .videoFormatConstraint(state.videoFormatConstraint().withoutDirectPlay())
+        .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
+        .playsWhenCopying(state.playing())
+        .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
+        .spendsAFormatAttempt(false)
+        .build();
+  }
+
+  // Original that reaches an encode plays it in Auto (ADR 0052). Auto and a quality tier play an
+  // encode as they are, so a track switch keeps them.
+  private static PlayingChoice encodeChoiceAfter(PlayingChoice playing, ChosenTrack track) {
+    if (playing.playbackChoice() != VideoQuality.ORIGINAL) {
+      return playing;
+    }
+
+    return switch (track) {
+      case ChosenTrack.Audio _ -> AUTO_AFTER_AN_AUDIO_TRACK_SWITCH;
+      case ChosenTrack.Subtitle _ -> AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH;
+    };
   }
 
   /**

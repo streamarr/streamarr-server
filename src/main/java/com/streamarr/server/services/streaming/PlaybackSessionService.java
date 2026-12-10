@@ -54,12 +54,6 @@ import org.springframework.context.event.EventListener;
 
 @Slf4j
 public class PlaybackSessionService implements AutoCloseable {
-  // Original that reaches an encode plays it in Auto (ADR 0052).
-  private static final PlayingChoice AUTO_AFTER_AN_AUDIO_TRACK_SWITCH =
-      new PlayingChoice(VideoQuality.AUTO, Optional.of(PlaybackFormatChange.AUDIO_TRACK_SWITCHED));
-  private static final PlayingChoice AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH =
-      new PlayingChoice(
-          VideoQuality.AUTO, Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED));
   private final StreamingService streamingService;
   private final PlaybackAuthorityGate authorityGate;
   private final Executor executor;
@@ -359,7 +353,12 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var starting = startingFromTheEarlierChoices(playback, track);
     keepChosenTrack(playback, track);
-    var replacement = reserveFormatAttemptAt(playback, replaced.getSessionId(), track.position());
+    var replacement =
+        reserveAtTheViewersPosition(
+            playback,
+            replaced.getSessionId(),
+            FormatAttemptPlanner.planATrackSwitchAfterTheEncode(
+                UUID.randomUUID(), stateOf(playback)));
     var trackSwitch =
         starting
             .streamId(replacement.next().map(PlannedStreamSession::streamSessionId).orElseThrow())
@@ -433,23 +432,22 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  // A format attempt that spends none (ADR 0043) and starts at the viewer's position. It keeps
-  // what the current one may do to the video.
-  private FormatAttemptReservation reserveFormatAttemptAt(
-      PlaybackSession playback, UUID endedId, Duration position) {
-    startLaterFormatAttemptsAt(playback, position);
+  // A track switch's format attempt in place of the stream session that ended, which starts at the
+  // viewer's position that the viewer's choices hold.
+  private FormatAttemptReservation reserveAtTheViewersPosition(
+      PlaybackSession playback, UUID endedId, PlannedStreamSession planned) {
     playback.pendingAttemptCause = Optional.empty();
-    return reserveNextFormatAttempt(
+    return reserveNextFormatAttempt(playback, endedId, planned);
+  }
+
+  private FormatAttemptReservation reserveTheEarlierTrack(
+      PlaybackSession playback, UUID endedId, StartingTrackSwitch trackSwitch) {
+    returnToTheEarlierTrack(playback, trackSwitch);
+    startLaterFormatAttemptsAt(playback, trackSwitch.track().position());
+    return reserveAtTheViewersPosition(
         playback,
         endedId,
-        PlannedStreamSession.builder()
-            .streamSessionId(UUID.randomUUID())
-            .videoFormatConstraint(playback.videoFormatConstraint)
-            .softwareEncodeCodecFamily(playback.softwareEncodeCodecFamily)
-            .playsWhenCopying(playback.choice)
-            .playsWhenEncoding(playback.encodeChoice)
-            .spendsAFormatAttempt(false)
-            .build());
+        FormatAttemptPlanner.planTheReturnToTheEarlierTrack(UUID.randomUUID(), stateOf(playback)));
   }
 
   // The encode ended to make room, so nothing plays once the replacement fails to start: a stream
@@ -534,9 +532,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
-    returnToTheEarlierTrack(playback, switched.trackSwitch());
-    return Optional.of(
-        reserveFormatAttemptAt(playback, refusedId, switched.trackSwitch().track().position()));
+    return Optional.of(reserveTheEarlierTrack(playback, refusedId, switched.trackSwitch()));
   }
 
   // A switch's new stream session that failed before storing its first media segment returns
@@ -549,8 +545,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     playback.startingTrackSwitches.remove(failedId);
-    returnToTheEarlierTrack(playback, mark);
-    var returned = reserveFormatAttemptAt(playback, failedId, mark.track().position());
+    var returned = reserveTheEarlierTrack(playback, failedId, mark);
     var earlierId = returned.next().map(PlannedStreamSession::streamSessionId).orElseThrow();
     playback.earlierChoiceStreamIds.put(failedId, earlierId);
     playback.returnedTrackSwitch =
@@ -667,12 +662,12 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, StreamSession replaced, ChosenTrack track) {
     var pending =
         PendingReplacement.builder()
-            .streamId(UUID.randomUUID())
+            .planned(
+                FormatAttemptPlanner.planATrackSwitchBeside(
+                    UUID.randomUUID(), stateOf(playback), track))
             .replacedId(replaced.getSessionId())
             .replacedOutput(outputOf(replaced))
             .track(track)
-            .videoFormatConstraint(playback.videoFormatConstraint.withoutDirectPlay())
-            .softwareEncodeCodecFamily(playback.softwareEncodeCodecFamily)
             .failure(Optional.empty())
             .heldBackRecovery(Optional.empty())
             .build();
@@ -732,8 +727,8 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, PendingReplacement pending) {
     var command =
         childCommand(playback, pending.streamId())
-            .videoFormatConstraint(pending.videoFormatConstraint())
-            .softwareEncodeCodecFamily(pending.softwareEncodeCodecFamily());
+            .videoFormatConstraint(pending.planned().videoFormatConstraint())
+            .softwareEncodeCodecFamily(pending.planned().softwareEncodeCodecFamily());
     return switch (pending.track()) {
       case ChosenTrack.Audio(var trackPosition, var position) ->
           command
@@ -807,7 +802,7 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.startedFormatAttempts++;
     playback.lastAccessedAt = clock.instant();
     streamOwners.remove(replacement.replacedId(), playback);
-    var encodeChoice = choiceWhenEncodingFor(playback, track);
+    var encodeChoice = replacement.planned().playsWhenEncoding();
     playback.encodeChoice = encodeChoice;
     adopt(playback, session, encodeChoice);
     return Optional.of(new EndedReplacement(replacement, Optional.empty()));
@@ -817,14 +812,14 @@ public class PlaybackSessionService implements AutoCloseable {
   // replacement never starts beside an encode, and never direct-plays.
   private static VideoFormatConstraint constraintAfter(PendingReplacement completed) {
     if (completed.heldBackRecovery().isEmpty()) {
-      return completed.videoFormatConstraint();
+      return completed.planned().videoFormatConstraint();
     }
 
     return switch (completed.replacedOutput()) {
       case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
           VideoFormatConstraint.ENCODE_ONLY;
       case FailedFormatAttempt.DirectPlay _, FailedFormatAttempt.Encode _ ->
-          completed.videoFormatConstraint();
+          completed.planned().videoFormatConstraint();
     };
   }
 
@@ -928,19 +923,6 @@ public class PlaybackSessionService implements AutoCloseable {
   private static boolean playsTheSourceDirectly(PlaybackSession playback) {
     return playback.current instanceof PlaybackFormatAttempt.Ready(var session)
         && session.getDelivery() == StreamDelivery.DIRECT_PLAY;
-  }
-
-  // Original that reaches an encode plays it in Auto (ADR 0052). Auto and a quality tier play an
-  // encode as they are, so a track switch keeps them.
-  private static PlayingChoice choiceWhenEncodingFor(PlaybackSession playback, ChosenTrack track) {
-    if (playback.choice.playbackChoice() != VideoQuality.ORIGINAL) {
-      return playback.choice;
-    }
-
-    return switch (track) {
-      case ChosenTrack.Audio _ -> AUTO_AFTER_AN_AUDIO_TRACK_SWITCH;
-      case ChosenTrack.Subtitle _ -> AUTO_AFTER_A_SUBTITLE_TRACK_SWITCH;
-    };
   }
 
   // The replacement ends here unless the playback session was discarded meanwhile. When the

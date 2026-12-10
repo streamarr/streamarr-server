@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +22,10 @@ class FormatAttemptPlannerTest {
   private static final PlayingChoice ORIGINAL_WITHOUT_DOLBY_VISION =
       new PlayingChoice(
           VideoQuality.ORIGINAL, Optional.of(PlaybackFormatChange.DOLBY_VISION_STRIPPED));
+  private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
+  private static final ChosenTrack A_SUBTITLE_TRACK =
+      new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION);
+  private static final ChosenTrack AN_AUDIO_TRACK = new ChosenTrack.Audio(1, VIEWER_POSITION);
 
   private final UUID streamSessionId = UUID.randomUUID();
 
@@ -149,6 +154,113 @@ class FormatAttemptPlannerTest {
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(false)
                 .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep what the encode may do and plays, and spend no format attempt, when a track"
+          + " switch ends the encode first")
+  void shouldKeepWhatTheEncodeMayDoAndPlaysWhenATrackSwitchEndsTheEncodeFirst() {
+    var state = encodingStateBuilder().build();
+
+    var planned = FormatAttemptPlanner.planATrackSwitchAfterTheEncode(streamSessionId, state);
+
+    assertThat(planned)
+        .isEqualTo(
+            PlannedStreamSession.builder()
+                .streamSessionId(streamSessionId)
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
+                .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
+                .spendsAFormatAttempt(false)
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep what the failed stream session may do and plays, and spend no format attempt,"
+          + " when playback returns to the earlier track")
+  void shouldKeepWhatTheFailedStreamSessionMayDoAndPlaysWhenPlaybackReturnsToTheEarlierTrack() {
+    var state = encodingStateBuilder().build();
+
+    var planned = FormatAttemptPlanner.planTheReturnToTheEarlierTrack(streamSessionId, state);
+
+    assertThat(planned)
+        .isEqualTo(
+            PlannedStreamSession.builder()
+                .streamSessionId(streamSessionId)
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
+                .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
+                .spendsAFormatAttempt(false)
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should drop direct play, keep the software-only codec family and spend no format attempt"
+          + " when a track switch starts beside the current stream session")
+  void shouldDropDirectPlayAndSpendNoFormatAttemptWhenATrackSwitchStartsBeside() {
+    var state =
+        stateBuilder()
+            .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .build();
+
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, A_SUBTITLE_TRACK);
+
+    assertThat(planned)
+        .isEqualTo(
+            PlannedStreamSession.builder()
+                .streamSessionId(streamSessionId)
+                .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .playsWhenCopying(ORIGINAL)
+                .playsWhenEncoding(
+                    new PlayingChoice(
+                        VideoQuality.AUTO,
+                        Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED)))
+                .spendsAFormatAttempt(false)
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should play Auto and name the audio track switch when an audio switch beside Original"
+          + " encodes")
+  void shouldPlayAutoAndNameTheAudioTrackSwitchWhenAnAudioSwitchBesideOriginalEncodes() {
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchBeside(
+            streamSessionId, stateBuilder().build(), AN_AUDIO_TRACK);
+
+    assertThat(planned.playsWhenEncoding())
+        .isEqualTo(
+            new PlayingChoice(
+                VideoQuality.AUTO, Optional.of(PlaybackFormatChange.AUDIO_TRACK_SWITCHED)));
+  }
+
+  @Test
+  @DisplayName("Should keep a fixed quality when a track switch beside it encodes")
+  void shouldKeepAFixedQualityWhenATrackSwitchBesideItEncodes() {
+    var fixed = PlayingChoice.requested(VideoQuality.HIGH_720P);
+    var state = stateBuilder().playing(fixed).encodeChoice(fixed).build();
+
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, AN_AUDIO_TRACK);
+
+    assertThat(planned.playsWhenCopying()).isEqualTo(fixed);
+    assertThat(planned.playsWhenEncoding()).isEqualTo(fixed);
+  }
+
+  private static PlaybackSessionState.PlaybackSessionStateBuilder encodingStateBuilder() {
+    return stateBuilder()
+        .playing(AUTO_STARTED_WITH_ENCODE)
+        .encodeChoice(AUTO_STARTED_WITH_ENCODE)
+        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .softwareEncodeCodecFamily(Optional.of("h264"));
   }
 
   private static PlaybackSessionState.PlaybackSessionStateBuilder stateBuilder() {
