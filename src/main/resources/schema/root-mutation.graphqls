@@ -9,22 +9,25 @@ type Mutation {
     createPlaybackSession(input: CreatePlaybackSessionInput!): CreatePlaybackSessionPayload
     reportPlaybackFormatFailure(input: ReportPlaybackFormatFailureInput!): ReportPlaybackFormatFailurePayload
     """
-    Starts a new stream session for the audio track that the viewer chose, at positionSeconds, spending no
-    format attempt (ADR 0043). A client whose player cannot select an audio track inside a directly played
-    file calls it during direct play (ADR 0045): the new format attempt is the one that follows a failed
-    direct play, and the direct-play stream session ends once it has started. During HLS, a client calls it
-    for a track that HlsStreamSession.replacementAudioTracks lists; it refuses one whose media end is at or
-    before positionSeconds with AudioTrackEndedError. An HLS stream session that encodes ends before the
-    new one starts. An encode that Original reaches plays in Auto with AUDIO_TRACK_SWITCHED, and every later
-    format attempt plays the chosen track. When the new stream session does not start, the payload holds the
-    error, and the current stream session goes on; one on the earlier track starts in place of an encode that
-    ended. When that one fails to start too after the new one failed, the payload holds the playback session's
-    failure. The new stream session counts as starting until it stores its first media segment. When it fails
-    before then, after the mutation returned, a stream session on the earlier track starts at positionSeconds,
-    spending no format attempt, and PlaybackSession.trackSwitchFailure names the switch (ADR 0106). A hardware
-    encoder failure continues on the software encoder instead (ADR 0044). The playback session stays as it is
-    when streamSessionId is not its current stream session, when direct play already plays the chosen track,
-    or when an HLS stream session lists no replacement audio track at that position.
+    Stores the audio track that the viewer chose in the playback session, and every later format attempt plays
+    it. A stream session that the switch starts begins at positionSeconds and spends no format attempt (ADR 0043).
+    A client whose player cannot select an audio track inside a directly played file calls it during direct play
+    (ADR 0045): the new format attempt is the one that follows a failed direct play, and the direct-play stream
+    session ends once it has started. During HLS, a client calls it whenever the viewer changes the audio track.
+    A track that HlsStreamSession.replacementAudioTracks lists starts a new stream session, and the mutation
+    refuses one whose media end is at or before positionSeconds with AudioTrackEndedError. The player plays any
+    other track as a rendition itself, so the stream session plays on unless the forced image track that the
+    server draws into the picture changes with the audio's language (ADR 0097); a new stream session for the
+    chosen track then starts. An HLS stream session that encodes ends before the new one starts. An encode that
+    Original reaches plays in Auto with AUDIO_TRACK_SWITCHED. When the new stream session does not start, the
+    payload holds the error, and the current stream session goes on; one on the earlier track starts in place
+    of an encode that ended. When that one fails to start too after the new one failed, the payload holds the
+    playback session's failure. The new stream session counts as starting until it stores its first media
+    segment. When it fails before then, after the mutation returned, a stream session on the earlier track
+    starts at positionSeconds, spending no format attempt, and PlaybackSession.trackSwitchFailure names the
+    switch (ADR 0106). A hardware encoder failure continues on the software encoder instead (ADR 0044). The
+    playback session stays as it is when streamSessionId is not its current stream session, when direct play
+    already plays the chosen track, or while an earlier switch still starts its stream session.
     """
     switchPlaybackAudioTrack(input: SwitchPlaybackAudioTrackInput!): SwitchPlaybackAudioTrackPayload
     """
@@ -64,10 +67,13 @@ type Mutation {
     positionSeconds, spending no format attempt, and PlaybackSession.trackSwitchFailure names the switch (ADR
     0106). A hardware encoder failure continues on the software encoder instead (ADR 0044).
 
-    The playback session stays as it is when streamSessionId is not its current stream session, when that
-    stream session already serves the chosen track, or while an earlier switch still starts its stream
-    session. A null subtitleTrackPosition turns subtitles off: a stream session that draws no track plays on,
-    the client hides its subtitle renditions, and every later format attempt starts on none.
+    A stream session that already serves the chosen track plays on, and every later format attempt starts on that
+    track. The playback session stays as it is when streamSessionId is not its current stream session, or while
+    an earlier switch still starts its stream session. A null subtitleTrackPosition turns subtitles off: the
+    client hides its subtitle renditions, and every later format attempt starts on none. The server then draws
+    the forced image track in the language of the session's audio, unless the subtitle mode after turning
+    subtitles off is OFF or the file holds a forced text track in that language. A stream session plays on when
+    it already draws that track, or draws none and none applies.
     """
     switchPlaybackSubtitleTrack(input: SwitchPlaybackSubtitleTrackInput!): SwitchPlaybackSubtitleTrackPayload
     destroyPlaybackSession(input: DestroyPlaybackSessionInput!): DestroyPlaybackSessionPayload

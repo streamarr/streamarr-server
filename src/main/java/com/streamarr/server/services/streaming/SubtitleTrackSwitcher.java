@@ -52,34 +52,19 @@ public class SubtitleTrackSwitcher {
       return Outcome.accepted(snapshot.get());
     }
 
-    return switchToTrackAt(command, snapshot.get(), session);
+    return switchToTrackAt(command, session);
   }
 
   private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchToTrackAt(
-      SwitchPlaybackSubtitleTrackCommand command,
-      PlaybackSessionSnapshot snapshot,
-      StreamSession session) {
+      SwitchPlaybackSubtitleTrackCommand command, StreamSession session) {
     var position = command.subtitleTrackPosition().getAsInt();
-    var imageTrack = session.getMediaProbe().burnedInSubtitleAt(position);
-    if (imageTrack.isPresent() && imageTrack.equals(session.getBurnedInSubtitle())) {
-      return Outcome.accepted(snapshot);
-    }
-
-    if (imageTrack.isPresent()
-        || replacementTracks.of(session).stream().anyMatch(track -> track.position() == position)) {
+    if (session.getMediaProbe().burnedInSubtitleAt(position).isPresent()
+        || replacementTracks.of(session).stream().anyMatch(track -> track.position() == position)
+        || serves(session, position)) {
       return playbackSessions.switchSubtitleTrack(command);
     }
 
-    if (!serves(session, position)) {
-      return Outcome.rejected(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
-    }
-
-    // A stream session that draws an image track into the video would go on drawing it.
-    if (session.getBurnedInSubtitle().isPresent()) {
-      return playbackSessions.switchSubtitleTrack(command);
-    }
-
-    return Outcome.accepted(snapshot);
+    return Outcome.rejected(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
   }
 
   private static boolean serves(StreamSession session, int position) {

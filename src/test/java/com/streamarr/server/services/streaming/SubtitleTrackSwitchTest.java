@@ -360,6 +360,24 @@ class SubtitleTrackSwitchTest {
   }
 
   @Test
+  @DisplayName(
+      "Should start the next format attempt on the chosen subtitle track when the stream session"
+          + " already served it")
+  void shouldStartTheNextFormatAttemptOnTheChosenSubtitleTrackWhenTheStreamSessionServedIt() {
+    storeExtraction(ENGLISH, FRENCH);
+    var started = acceptedPlayback(playback.start(command));
+    var kept = accepted(switchTo(started, OptionalInt.of(1)));
+    var creationsBeforeTheFailure = creations.size();
+
+    failTheCopyOf(kept);
+
+    assertThat(streamIdOf(kept)).isEqualTo(streamIdOf(started));
+    assertThat(creationsBeforeTheFailure).isOne();
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+  }
+
+  @Test
   @DisplayName("Should keep the stream session when the client names one that is not current")
   void shouldKeepTheStreamSessionWhenTheClientNamesOneThatIsNotCurrent() {
     var started = acceptedPlayback(playback.start(command));

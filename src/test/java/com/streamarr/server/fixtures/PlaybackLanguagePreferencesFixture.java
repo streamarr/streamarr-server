@@ -17,13 +17,14 @@ public final class PlaybackLanguagePreferencesFixture {
     return (profileId, file) -> preference;
   }
 
-  /** The default preference: no language, and the subtitle mode {@code FORCED}. */
+  /** The default preference: no language, and the subtitle mode {@code FORCED}, also once off. */
   public static LanguagePreference.LanguagePreferenceBuilder noLanguagePreferenceBuilder() {
     return LanguagePreference.builder()
         .audioLanguages(List.of())
         .subtitleLanguage(Optional.empty())
         .subtitleLanguages(List.of())
         .subtitleMode(SubtitlePreferenceMode.FORCED)
+        .subtitleModeAfterOff(SubtitlePreferenceMode.FORCED)
         .audioSource(PreferenceSource.PROFILE)
         .subtitleSource(PreferenceSource.PROFILE);
   }

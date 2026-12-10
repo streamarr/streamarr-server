@@ -411,7 +411,7 @@ enum DecisionReason {
     format attempt that the viewer's audio switch moves from direct play to HLS names it too.
     """
     DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE
-    "A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track."
+    "A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and the subtitle mode is not OFF."
     FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE
     """
     The subtitle mode starts a text subtitle track, which a player shows only as an HLS subtitle rendition until the
@@ -419,8 +419,9 @@ enum DecisionReason {
     """
     DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN
     """
-    The viewer selected an image subtitle track, PGS, VobSub or DVB. The server draws the track into the video, which
-    only an encode can do, so the session neither direct-plays the file nor copies its video.
+    The server draws an image subtitle track, PGS, VobSub or DVB, into the video, which only an encode can do,
+    so the session neither direct-plays the file nor copies its video. The viewer chose the track, or it is the
+    forced track in the language of the session's audio.
     """
     IMAGE_SUBTITLE_BURNED_IN
     "The direct play of the format attempt before this one failed, so this one plays over HLS."
@@ -453,7 +454,7 @@ enum PlaybackFormatChange {
     STARTED_WITH_ENCODE
     "A Dolby Vision copy failed, so the same copy without Dolby Vision plays on the source's PQ or HLG base."
     DOLBY_VISION_STRIPPED
-    "The viewer switched audio tracks during direct play and the server rules out the HLS copy. An encode plays."
+    "The viewer switched audio tracks in Original, and the stream session for the chosen track encodes, so it plays in Auto."
     AUDIO_TRACK_SWITCHED
     """
     The viewer switched subtitle tracks and the server rules out direct play and the HLS copy, as it does to draw

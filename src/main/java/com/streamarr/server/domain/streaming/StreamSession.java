@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -75,6 +76,14 @@ public class StreamSession {
    */
   @NonNull @Builder.Default
   private final Optional<SubtitleRendition> startingSubtitleRendition = Optional.empty();
+
+  /** The subtitle mode that applied when the stream session started (ADR 0096). */
+  @NonNull @Builder.Default
+  private final SubtitlePreferenceMode subtitleMode = SubtitlePreferenceMode.FORCED;
+
+  /** The subtitle mode that applies once the viewer turns subtitles off (ADR 0096). */
+  @NonNull @Builder.Default
+  private final SubtitlePreferenceMode subtitleModeAfterOff = SubtitlePreferenceMode.FORCED;
 
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default

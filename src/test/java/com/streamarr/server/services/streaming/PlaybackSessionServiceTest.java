@@ -39,6 +39,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -81,6 +82,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -112,6 +114,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 class PlaybackSessionServiceTest {
   private static final Duration RETENTION = Duration.ofHours(24);
   private static final Duration SWITCH_POSITION = Duration.ofSeconds(95);
+  // The ends that copies with copied audio choose for the English and the French track (ADR 0064).
+  private static final Duration ENGLISH_END = Duration.ofMinutes(20);
+  private static final Duration FRENCH_END = Duration.ofMinutes(21);
   private final ChildStreams streams = new ChildStreams();
   private final FakePlaybackAuthorityGate authority = new FakePlaybackAuthorityGate();
   private final MutableClock clock = new MutableClock();
@@ -2856,8 +2861,7 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands).hasSize(1);
   }
 
-  // Only direct play moves for an audio switch. A second switch names the retired direct-play
-  // stream session, so it starts nothing.
+  // A second switch names the retired direct-play stream session, so it starts nothing.
   @Test
   @DisplayName(
       "Should start one HLS format attempt when the viewer switches twice during direct play")
@@ -2915,8 +2919,9 @@ class PlaybackSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should leave an HLS format attempt as it is when the viewer switches audio tracks")
-  void shouldLeaveAnHlsFormatAttemptAsItIsWhenTheViewerSwitchesAudioTracks() {
+  @DisplayName(
+      "Should leave an HLS format attempt as it is when an audio switch changes no burned-in track")
+  void shouldLeaveAnHlsFormatAttemptAsItIsWhenAnAudioSwitchChangesNoBurnedInTrack() {
     streams.sourceProbe = probeWithTwoAudioTracks();
     var command = startCommand().build();
     var hls = accepted(service.start(command));
@@ -2925,6 +2930,204 @@ class PlaybackSessionServiceTest {
 
     assertThat(unchanged).isEqualTo(hls);
     assertThat(streams.createdCommands).hasSize(1);
+  }
+
+  // One replacement at a time: the first change's stream session plays the track that it chose.
+  @Test
+  @DisplayName(
+      "Should start one replacement when a second audio change arrives while the first one's stream"
+          + " session starts")
+  void shouldStartOneReplacementWhenASecondAudioChangeArrivesWhileTheFirstStarts() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    var english = accepted(service.start(command));
+    var second = new AtomicReference<Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection>>();
+    streams.duringNextCreation =
+        _ -> second.set(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    var french = accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    assertThat(accepted(second.get()).currentFormatAttempt())
+        .isEqualTo(english.currentFormatAttempt());
+    assertThat(streams.createdCommands).hasSize(2);
+    assertThat(readySession(french).getSessionId())
+        .isEqualTo(streams.createdCommands.getLast().streamSessionId());
+  }
+
+  // ADR 0064: a stream session for another audio track chooses an end for that track.
+  @Test
+  @DisplayName(
+      "Should let the stream session for the chosen audio track choose its own end when an audio"
+          + " change replaces the stream session")
+  void shouldLetTheStreamSessionForTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesIt() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    streams.fixedMediaEnd = Optional.of(FRENCH_END);
+
+    var french = accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    var replacement = streams.createdCommands.getLast();
+    assertThat(replacement.audioTrackPosition()).hasValue(1);
+    assertThat(replacement.fixedMediaEnd()).isEmpty();
+    assertThat(readySession(french).getFixedMediaEnd()).contains(FRENCH_END);
+  }
+
+  // Every source stream ended there, so no audio track plays past it.
+  @Test
+  @DisplayName(
+      "Should keep the end where every source stream ended when an audio change replaces the"
+          + " stream session")
+  void shouldKeepTheEndWhereEverySourceStreamEndedWhenAnAudioChangeReplacesTheStreamSession() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    var normalEnd = Duration.ofMinutes(19);
+    readySession(english).tryMarkShortCopy(new ShortCopy(189, normalEnd, true));
+
+    accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    assertThat(streams.createdCommands.getLast().fixedMediaEnd()).contains(normalEnd);
+  }
+
+  // A finished resume ends at the media end of its own audio track, which another track can run
+  // past (ADR 0064).
+  @Test
+  @DisplayName(
+      "Should let the stream session for the chosen audio track choose its own end when an audio"
+          + " change replaces a finished resume")
+  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAFinishedResume() {
+    var resumedAt = ENGLISH_END.plusMinutes(5);
+    var command = startCommand().startPosition(Optional.of(resumedAt)).build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    assertThat(readySession(english).isFinishedResume()).isTrue();
+
+    accepted(
+        service.switchAudioTrack(
+            audioSwitchBuilder(english, command)
+                .audioTrackPosition(1)
+                .position(resumedAt)
+                .build()));
+
+    var replacement = streams.createdCommands.getLast();
+    assertThat(replacement.audioTrackPosition()).hasValue(1);
+    assertThat(replacement.fixedMediaEnd()).isEmpty();
+  }
+
+  // The stream session that plays on keeps its own end, and the next format attempt chooses one
+  // for the chosen audio track (ADR 0064).
+  @Test
+  @DisplayName(
+      "Should let the next format attempt choose the end of the chosen audio track when an audio"
+          + " change kept the stream session")
+  void shouldLetTheNextFormatAttemptChooseTheEndOfTheChosenAudioWhenAnAudioChangeKeptTheSession() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    var kept = accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    service.reportFormatFailure(report(kept, command).build()).orElseThrow();
+
+    var recovery = streams.createdCommands.getLast();
+    assertThat(recovery.audioTrackPosition()).hasValue(1);
+    assertThat(recovery.fixedMediaEnd()).isEmpty();
+  }
+
+  // Recovery keeps the end of a failed stream session only for the audio track that it played.
+  @Test
+  @DisplayName(
+      "Should let the recovery after a failed copy choose the end of the chosen audio track when an"
+          + " audio change kept the stream session")
+  void shouldLetTheRecoveryAfterAFailedCopyChooseTheEndOfTheChosenAudioWhenAnAudioChangeKeptIt() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    var kept = accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    service.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            kept.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+
+    var recovery = streams.createdCommands.getLast();
+    assertThat(recovery.audioTrackPosition()).hasValue(1);
+    assertThat(recovery.fixedMediaEnd()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the end of the stream session's own audio track when the viewer changes back to"
+          + " it")
+  void shouldKeepTheEndOfTheStreamSessionsOwnAudioTrackWhenTheViewerChangesBackToIt() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+    var back = accepted(service.switchAudioTrack(audioSwitch(english, command, 0)));
+
+    service.reportFormatFailure(report(back, command).build()).orElseThrow();
+
+    var recovery = streams.createdCommands.getLast();
+    assertThat(recovery.audioTrackPosition()).hasValue(0);
+    assertThat(recovery.fixedMediaEnd()).contains(ENGLISH_END);
+  }
+
+  // The copy fails while the stream session for the chosen audio track starts, so the recovery
+  // plays that track and chooses its end (ADR 0064).
+  @Test
+  @DisplayName(
+      "Should let the recovery choose the end of the chosen audio track when the copy fails during"
+          + " its replacement")
+  void shouldLetTheRecoveryChooseTheEndOfTheChosenAudioWhenTheCopyFailsDuringItsReplacement() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    streams.duringNextCreation =
+        _ ->
+            service.onVideoCopyOutputMismatch(
+                new VideoCopyOutputMismatchEvent(
+                    english.currentFormatAttempt().streamSessionId(),
+                    UUID.randomUUID(),
+                    "default"));
+
+    service.switchAudioTrack(audioSwitch(english, command, 1));
+
+    var recovery = streams.createdCommands.getLast();
+    assertThat(streams.createdCommands).hasSize(3);
+    assertThat(recovery.audioTrackPosition()).hasValue(1);
+    assertThat(recovery.fixedMediaEnd()).isEmpty();
+  }
+
+  // The encode ends before its replacement starts, so a refusal restarts the earlier audio track.
+  @Test
+  @DisplayName(
+      "Should restart the earlier audio track with its end when the server refuses the stream"
+          + " session for the chosen audio track after an encode")
+  void shouldRestartTheEarlierAudioTrackWithItsEndWhenTheServerRefusesTheChosenAudioTrack() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    streams.copiesTheSource = false;
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    streams.nextRejections.add(new CreateStreamSessionRejection.NoEligibleVideoFormat());
+
+    service.switchAudioTrack(audioSwitch(english, command, 1));
+
+    assertThat(streams.createdCommands)
+        .extracting(
+            CreateStreamSessionCommand::audioTrackPosition,
+            CreateStreamSessionCommand::fixedMediaEnd)
+        .containsExactly(
+            tuple(OptionalInt.empty(), Optional.empty()),
+            tuple(OptionalInt.of(1), Optional.empty()),
+            tuple(OptionalInt.empty(), Optional.of(ENGLISH_END)));
   }
 
   @Test
@@ -2952,6 +3155,22 @@ class PlaybackSessionServiceTest {
             List.of(
                 audioStreamBuilder("aac").index(1).language(Optional.of("eng")).build(),
                 audioStreamBuilder("aac").index(2).language(Optional.of("fra")).build()))
+        .build();
+  }
+
+  private static MediaProbe probeWithAForcedFrenchPgsTrack() {
+    var forcedFrenchPgs =
+        StreamInfo.builder()
+            .index(3)
+            .codecType("subtitle")
+            .codec(Optional.of("hdmv_pgs_subtitle"))
+            .language(Optional.of("fra"))
+            .isForced(true)
+            .build();
+    return probeWithTwoAudioTracks().toBuilder()
+        .streams(
+            Stream.concat(probeWithTwoAudioTracks().streams().stream(), Stream.of(forcedFrenchPgs))
+                .toList())
         .build();
   }
 
@@ -4440,6 +4659,9 @@ class PlaybackSessionServiceTest {
     private Consumer<CreateStreamSessionCommand> duringNextCreation;
     private Consumer<CreateStreamSessionCommand> beforeNextCreation;
     private CreateStreamSessionRejection rejection;
+    // Each refuses one creation, in order, before the standing rejection applies.
+    private final Queue<CreateStreamSessionRejection> nextRejections =
+        new ConcurrentLinkedQueue<>();
     private boolean failDestroy;
     private Runnable afterNextDestroy;
     private RuntimeException destroyFailure;
@@ -4467,8 +4689,9 @@ class PlaybackSessionServiceTest {
         callback.accept(command);
       }
 
-      if (rejection != null) {
-        return Outcome.rejected(rejection);
+      var refusal = Optional.ofNullable(nextRejections.poll()).orElse(rejection);
+      if (refusal != null) {
+        return Outcome.rejected(refusal);
       }
 
       var session =

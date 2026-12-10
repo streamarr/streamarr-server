@@ -235,21 +235,50 @@ public record MediaProbe(
   }
 
   /**
-   * Whether a forced PGS, VobSub or DVB subtitle track is in the language of any audio track. The
-   * player shows such a track while subtitles are off (streamarr/streamarr-server#506), whichever
-   * audio track plays.
+   * Whether a forced PGS, VobSub or DVB subtitle track is in the language of any audio track, which
+   * the player shows while subtitles are off (ADR 0097), whichever audio track plays.
    */
   public boolean hasForcedImageSubtitleInAnAudioLanguage() {
-    var languages =
-        audioStreams().stream()
-            .flatMap(stream -> stream.language().stream())
-            .map(LanguageCodes::canonical)
-            .collect(Collectors.toSet());
-    return subtitleStreams().stream()
+    return audioStreams().stream()
+        .anyMatch(audio -> forcedImageTrack(forcedSubtitlesInTheLanguageOf(audio)).isPresent());
+  }
+
+  /**
+   * The first forced PGS, VobSub or DVB subtitle track in stream order in the language of the
+   * session's audio track (ADR 0097); empty when that track's tag names no known language.
+   */
+  public Optional<StreamInfo> forcedImageSubtitleInTheSessionAudioLanguage() {
+    return forcedImageTrack(forcedSubtitlesInTheSessionAudioLanguage());
+  }
+
+  /** Whether a forced text subtitle track is in the language of the session's audio track. */
+  public boolean hasForcedTextSubtitleInTheSessionAudioLanguage() {
+    return forcedSubtitlesInTheSessionAudioLanguage().stream().anyMatch(StreamInfo::isTextSubtitle);
+  }
+
+  private List<StreamInfo> forcedSubtitlesInTheSessionAudioLanguage() {
+    return audioStreams().stream()
+        .findFirst()
+        .map(this::forcedSubtitlesInTheLanguageOf)
+        .orElse(List.of());
+  }
+
+  private List<StreamInfo> forcedSubtitlesInTheLanguageOf(StreamInfo audio) {
+    var language = languageOf(audio);
+    if (language.isEmpty()) {
+      return List.of();
+    }
+
+    return subtitleTracksInStreamOrder().stream()
         .filter(StreamInfo::isForced)
+        .filter(stream -> languageOf(stream).equals(language))
+        .toList();
+  }
+
+  private static Optional<StreamInfo> forcedImageTrack(List<StreamInfo> forcedTracks) {
+    return forcedTracks.stream()
         .filter(stream -> stream.codec().flatMap(ImageSubtitleFormat::ofProbedCodec).isPresent())
-        .flatMap(stream -> stream.language().stream())
-        .anyMatch(language -> languages.contains(LanguageCodes.canonical(language)));
+        .findFirst();
   }
 
   /**

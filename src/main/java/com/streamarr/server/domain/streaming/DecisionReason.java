@@ -162,8 +162,8 @@ public enum DecisionReason {
    */
   DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE,
   /**
-   * A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track
-   * (streamarr/streamarr-server#506).
+   * A forced image subtitle track, PGS, VobSub or DVB, is in the language of an audio track, and
+   * the subtitle mode is not OFF (ADR 0097).
    */
   FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE,
   /**
@@ -172,8 +172,8 @@ public enum DecisionReason {
    */
   DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN,
   /**
-   * The viewer selected an image subtitle track, PGS, VobSub or DVB, which only an encode draws
-   * into the video (ADR 0097).
+   * An image subtitle track, PGS, VobSub or DVB, is drawn into the video, which only an encode can
+   * do: the viewer chose it, or it is the forced track in the audio's language (ADR 0097).
    */
   IMAGE_SUBTITLE_BURNED_IN,
   /** An earlier format attempt's direct play failed, so this format attempt plays over HLS. */

@@ -1,10 +1,13 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
+import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -113,6 +116,8 @@ public class PlaybackSessionService implements AutoCloseable {
     // Every format attempt starts at the start position until playback moves from it.
     private Optional<Duration> startPosition;
     @Builder.Default private Optional<Duration> fixedMediaEnd = Optional.empty();
+    // Where every source stream ended, once a copy found it. No track plays past it (ADR 0064).
+    @Builder.Default private Optional<Duration> sourceEnd = Optional.empty();
     private Instant lastAccessedAt;
     // The audio track that the viewer switched to during direct play, which every later format
     // attempt plays.
@@ -305,9 +310,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Replaces the current stream session with one that plays the chosen audio track from the
-   * viewer's position, spending no format attempt (ADR 0043): from direct play (ADR 0045), or from
-   * an HLS stream session to one of its replacement audio tracks.
+   * Stores the viewer's audio track and replaces a stream session that cannot play it at the
+   * viewer's position, spending no format attempt (ADR 0043): direct play (ADR 0045), HLS without
+   * the track as a rendition, or HLS whose forced image track changes with the audio (ADR 0097).
    */
   public Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection> switchAudioTrack(
       @NonNull SwitchPlaybackAudioTrackCommand command) {
@@ -350,9 +355,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Replaces the stream session with one for the chosen track, starting at the viewer's position
-   * and spending no format attempt (ADR 0043). With subtitles off, a stream session that draws no
-   * image track plays on.
+   * Replaces a stream session that does not play the chosen track with one at the viewer's
+   * position, spending no format attempt (ADR 0043). One that plays it already plays on, and the
+   * choice holds for later format attempts.
    */
   Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchSubtitleTrack(
       @NonNull SwitchPlaybackSubtitleTrackCommand command) {
@@ -448,8 +453,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var track = new ChosenTrack.Subtitle(choiceOf(command), command.position());
-    if (track.choice() instanceof SubtitleTrackChoice.Off
-        && session.getBurnedInSubtitle().isEmpty()) {
+    if (plays(playback, session, track.choice())) {
       playback.subtitleTrackChoice = track.choice();
       return new TrackSwitch.Unchanged();
     }
@@ -471,6 +475,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // slot would refuse that replacement every time, so the encode ends before it starts.
   private TrackSwitch reserveTrackSwitch(
       PlaybackSession playback, StreamSession replaced, ChosenTrack track) {
+    playback.sourceEnd = endWhereEverySourceStreamEnded(replaced).or(() -> playback.sourceEnd);
     if (!(outputOf(replaced) instanceof FailedFormatAttempt.Encode)) {
       return new TrackSwitch.StartsBeside(reserveReplacement(playback, replaced, track));
     }
@@ -483,6 +488,44 @@ public class PlaybackSessionService implements AutoCloseable {
         new StartingTrackSwitch(
             replacement.next().map(ReservedFormatAttempt::streamId).orElseThrow(), track, earlier));
     return new TrackSwitch.StartsAfter(replacement, track, earlier);
+  }
+
+  // What a stream session like this one burns in for the choice once it plays the audio track at
+  // that position, as SessionMediaChooser chooses it. A starting text rendition replaces the
+  // forced track.
+  private static Optional<BurnedInSubtitle> burnedInFor(
+      StreamSession session, SubtitleTrackChoice choice, OptionalInt audioTrackPosition) {
+    var probe = session.getMediaProbe();
+    if (audioTrackPosition.isPresent()) {
+      probe = probe.withSessionAudioTrackAt(audioTrackPosition.getAsInt());
+    }
+
+    var selected =
+        switch (choice) {
+          case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
+          case SubtitleTrackChoice.Off _ ->
+              SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
+          case SubtitleTrackChoice.LanguagePreferences _
+              when session.getStartingSubtitleRendition().isPresent() ->
+              Optional.<StreamInfo>empty();
+          case SubtitleTrackChoice.LanguagePreferences _ ->
+              SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleMode());
+        };
+    return selected.flatMap(BurnedInSubtitle::of);
+  }
+
+  // The player shows and hides a text rendition itself, so a choice that the stream session
+  // already plays changes only the track that later format attempts start on.
+  private static boolean plays(
+      PlaybackSession playback, StreamSession session, SubtitleTrackChoice choice) {
+    return switch (choice) {
+      case SubtitleTrackChoice.Off _ ->
+          session
+              .getBurnedInSubtitle()
+              .equals(burnedInFor(session, choice, playback.audioTrackPosition));
+      case SubtitleTrackChoice.AtPosition(var position) -> playsTrackAt(session, position);
+      case SubtitleTrackChoice.LanguagePreferences _ -> false;
+    };
   }
 
   // A format attempt that spends none (ADR 0043) and starts at the viewer's position. It keeps
@@ -712,7 +755,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var track = new ChosenTrack.Audio(trackPosition, command.position());
     return switch (session.getDelivery()) {
       case DIRECT_PLAY -> reserveDirectPlayAudioSwitch(playback, session, track);
-      case HLS -> reserveReplacementAudioSwitch(playback, session, track);
+      case HLS -> reserveHlsAudioSwitch(playback, session, track);
     };
   }
 
@@ -725,22 +768,47 @@ public class PlaybackSessionService implements AutoCloseable {
     return Outcome.accepted(reserveTrackSwitch(playback, session, track));
   }
 
-  // A replacement audio track that ends at or before the viewer's position cannot start there.
-  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveReplacementAudioSwitch(
+  // A replacement audio track that ends at or before the viewer's position cannot start there. The
+  // player plays any other track as a rendition itself, so the stream session plays on unless the
+  // forced image track that it burns in changes with the audio's language.
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveHlsAudioSwitch(
       PlaybackSession playback, StreamSession session, ChosenTrack.Audio track) {
     var replacement =
         session.getReplacementAudioTracks().stream()
             .filter(candidate -> candidate.position() == track.trackPosition())
             .findFirst();
-    if (replacement.isEmpty()) {
-      return Outcome.accepted(new TrackSwitch.Unchanged());
-    }
-
-    if (track.position().compareTo(replacement.get().mediaEnd()) >= 0) {
+    if (replacement.isPresent() && track.position().compareTo(replacement.get().mediaEnd()) >= 0) {
       return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded());
     }
 
+    var chosenAudio = OptionalInt.of(track.trackPosition());
+    if (replacement.isEmpty()
+        && session
+            .getBurnedInSubtitle()
+            .equals(burnedInFor(session, playback.subtitleTrackChoice, chosenAudio))) {
+      keepRenditionAudioTrack(playback, session, chosenAudio);
+      return Outcome.accepted(new TrackSwitch.Unchanged());
+    }
+
     return Outcome.accepted(reserveTrackSwitch(playback, session, track));
+  }
+
+  // ADR 0064: later format attempts keep the end of the stream session only for its own audio
+  // track. One for another track chooses that track's end.
+  private static void keepRenditionAudioTrack(
+      PlaybackSession playback, StreamSession playing, OptionalInt chosenAudio) {
+    playback.audioTrackPosition = chosenAudio;
+    playback.fixedMediaEnd = Optional.empty();
+    if (playing.getMediaProbe().sessionAudioTrackPosition().equals(chosenAudio)) {
+      playback.fixedMediaEnd = playing.getFixedMediaEnd();
+    }
+  }
+
+  private static Optional<Duration> endWhereEverySourceStreamEnded(StreamSession session) {
+    return session
+        .getShortCopy()
+        .filter(ShortCopy::everySourceStreamEnded)
+        .map(ShortCopy::mediaEnd);
   }
 
   // The replaced stream session stays the current format attempt until the replacement completes,
@@ -820,7 +888,7 @@ public class PlaybackSessionService implements AutoCloseable {
           command
               .audioTrackPosition(OptionalInt.of(trackPosition))
               .startPosition(Optional.of(position))
-              .fixedMediaEnd(Optional.empty());
+              .fixedMediaEnd(playback.sourceEnd);
       case ChosenTrack.Subtitle(var choice, var position) ->
           command.subtitleTrackChoice(choice).startPosition(Optional.of(position));
     };
@@ -962,22 +1030,25 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  // An image track plays drawn into the video, and a text track as a rendition.
-  private static boolean playsTrackAt(StreamSession replacement, int trackPosition) {
-    var imageTrack = replacement.getMediaProbe().burnedInSubtitleAt(trackPosition);
+  // An image track plays drawn into the video. A text track plays as a rendition of an HLS
+  // stream session that draws no other track over it.
+  private static boolean playsTrackAt(StreamSession session, int trackPosition) {
+    var imageTrack = session.getMediaProbe().burnedInSubtitleAt(trackPosition);
     if (imageTrack.isPresent()) {
-      return imageTrack.equals(replacement.getBurnedInSubtitle());
+      return imageTrack.equals(session.getBurnedInSubtitle());
     }
 
-    return replacement.getSubtitles().renditions().stream()
-        .anyMatch(rendition -> rendition.position() == trackPosition);
+    return session.getDelivery() != StreamDelivery.DIRECT_PLAY
+        && session.getBurnedInSubtitle().isEmpty()
+        && session.getSubtitles().renditions().stream()
+            .anyMatch(rendition -> rendition.position() == trackPosition);
   }
 
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {
     switch (track) {
       case ChosenTrack.Audio(var trackPosition, var position) -> {
         playback.audioTrackPosition = OptionalInt.of(trackPosition);
-        playback.fixedMediaEnd = Optional.empty();
+        playback.fixedMediaEnd = playback.sourceEnd;
         startLaterFormatAttemptsAt(playback, position);
       }
       case ChosenTrack.Subtitle(var choice, var position) -> {
@@ -1789,15 +1860,13 @@ public class PlaybackSessionService implements AutoCloseable {
   // while the replacement still waits in the executor's queue. Authorization stays outside the
   // lock.
   private void retainCurrentMediaEnd(PlaybackSession playback, UUID streamId) {
-    var mediaEnd =
-        streamingService
-            .accessSession(
-                PlaybackRequest.builder()
-                    .streamSessionId(streamId)
-                    .identity(playback.command.identity())
-                    .delivery(StreamDelivery.HLS)
-                    .build())
-            .flatMap(StreamSession::getFixedMediaEnd);
+    var failed =
+        streamingService.accessSession(
+            PlaybackRequest.builder()
+                .streamSessionId(streamId)
+                .identity(playback.command.identity())
+                .delivery(StreamDelivery.HLS)
+                .build());
     locked(
         playback,
         () -> {
@@ -1805,9 +1874,20 @@ public class PlaybackSessionService implements AutoCloseable {
             return false;
           }
 
-          playback.fixedMediaEnd = playback.fixedMediaEnd.or(() -> mediaEnd);
+          playback.fixedMediaEnd =
+              playback.fixedMediaEnd.or(
+                  () ->
+                      failed
+                          .filter(session -> playsTheChosenAudio(playback, session))
+                          .flatMap(StreamSession::getFixedMediaEnd));
           return true;
         });
+  }
+
+  // Recovery keeps the end of a failed stream session only for the audio track that it played.
+  private static boolean playsTheChosenAudio(PlaybackSession playback, StreamSession session) {
+    return playback.audioTrackPosition.isEmpty()
+        || playback.audioTrackPosition.equals(session.getMediaProbe().sessionAudioTrackPosition());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {

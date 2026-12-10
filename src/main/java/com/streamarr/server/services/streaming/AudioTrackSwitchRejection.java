@@ -13,8 +13,8 @@ public sealed interface AudioTrackSwitchRejection {
   record AudioTrackEnded() implements AudioTrackSwitchRejection {}
 
   /**
-   * The stream session for the chosen track failed before it played, so direct play goes on, or one
-   * on the earlier audio track plays in its place when the old one encoded and so ended first.
+   * The stream session for the chosen track failed before it played, so the earlier one goes on, or
+   * one on the earlier audio track plays in its place when the old one encoded and so ended first.
    */
   record StreamSessionFailed() implements AudioTrackSwitchRejection {}
 
@@ -24,7 +24,10 @@ public sealed interface AudioTrackSwitchRejection {
   record PlaybackSessionFailed(@NonNull PlaybackSessionFailure failure)
       implements AudioTrackSwitchRejection {}
 
-  /** The stream session for the chosen track did not start, so direct play goes on. */
+  /**
+   * The stream session for the chosen track did not start. The earlier one goes on, or after an
+   * encode a stream session for the earlier track starts at the viewer's position.
+   */
   record StreamSessionRefused(@NonNull CreateStreamSessionRejection rejection)
       implements AudioTrackSwitchRejection {}
 }
