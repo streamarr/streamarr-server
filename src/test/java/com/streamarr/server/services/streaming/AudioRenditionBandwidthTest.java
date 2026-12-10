@@ -242,6 +242,43 @@ class AudioRenditionBandwidthTest {
             .build());
   }
 
+  // The copied FLAC track holds 1,125,000 bytes in each 1 s keyframe interval of its first 6 s and
+  // 240,000 in the 24 s after, which a stream copy lists as one segment. The encode's first 6 s
+  // segment holds at least five of those intervals: 7,500,000 b/s beside 5,000,000 b/s of video.
+  @Test
+  @DisplayName(
+      "Should add a copied rendition's peak over the encode's segments to each encoded variant when"
+          + " a stream copy's segments outlast them")
+  void shouldAddACopiedRenditionsPeakOverTheEncodesSegmentsWhenAStreamCopysSegmentsOutlastThem() {
+    var measured =
+        StreamMeasurementFixture.CopySource.builder()
+            .duration(Duration.ofSeconds(30))
+            .keyframeMillis(everySecond(7))
+            .videoBytes(concat(repeat(6, 500_000L), List.of(12_000_000L)))
+            .audioCodec("flac")
+            .audioBytes(concat(repeat(6, 1_125_000L), List.of(240_000L)))
+            .audioPackets(concat(repeat(6, 31L), List.of(744L)))
+            .build()
+            .probeFrom(StreamSessionFixture.defaultProbeBuilder().audioCodec("flac"));
+    var copied = measured.audioStreams().getFirst();
+    var encoded = ProbeFixture.audioStreamBuilder("pcm_s16le").index(copied.index() + 1).build();
+    var streams = new ArrayList<StreamInfo>(measured.streams());
+    streams.add(encoded);
+    var session =
+        StreamSessionFixture.abrSessionBuilder()
+            .mediaProbe(measured.toBuilder().streams(streams).build())
+            .transcodeDecision(
+                withRenditions(
+                    StreamSessionFixture.fullTranscodeDecision("h264"),
+                    new AudioRendition(copied.index(), copy("flac", 2, 1_864_000L)),
+                    new AudioRendition(encoded.index(), STEREO_16_BIT_FLAC)))
+            .build();
+
+    var fullHd = bandwidthsOf(session);
+
+    assertThat(fullHd.peak()).isGreaterThanOrEqualTo(5_000_000L + 7_500_000L);
+  }
+
   // The 10 Mb/s container holds the 5 Mb/s copied video and the copied FLAC track, whose bitrate
   // the probe does not know, so the copy averages 10,000,000 b/s with the track at up to 5,000,000
   // b/s. With headroom the track peaks at 6,000,000 b/s, above the FLAC encode's 1,603,739 b/s.

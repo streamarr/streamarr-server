@@ -177,12 +177,15 @@ final class CopySegmentSizes {
 
   /**
    * Where segment {@code segment} starts, in ticks of the keyframe positions' time base times their
-   * numerator. The playlist counts its starts in ticks of the same keyframe positions.
+   * numerator, from its start in ticks of the playlist's own start time base.
    */
   private static BigInteger startEdge(
       KeyframePositions positions, CopyMediaPlaylist playlist, int segment) {
+    var timeBase = playlist.startTimeBase();
     return BigInteger.valueOf(playlist.segments().get(segment).startTicks())
-        .multiply(BigInteger.valueOf(positions.timeBaseNumerator()));
+        .multiply(BigInteger.valueOf(timeBase.numerator()))
+        .multiply(BigInteger.valueOf(positions.timeBaseDenominator()))
+        .divide(BigInteger.valueOf(timeBase.denominator()));
   }
 
   /**

@@ -91,7 +91,10 @@ public class HlsPlaylistService {
     var largestCount = CountedAudioRendition.largestCount(renditions);
     var losslessPeak =
         largestPeakBesideLossless(
-            renditions, () -> CopyMediaPlaylist.of(session.getMediaProbe(), properties));
+            renditions,
+            () ->
+                CopyMediaPlaylist.ofEncode(
+                    session.getMediaProbe(), MediaSegmentTimelines.gridOf(session, properties)));
     for (var variant : session.getVariants()) {
       var bandwidth = encodedBandwidth(variant, largestCount, losslessPeak);
       var codecs = codecs(session, encodedVideoCodecString(session, variant));
@@ -161,7 +164,7 @@ public class HlsPlaylistService {
   }
 
   // The largest rendition peak that a variant adds beside a FLAC or ALAC encode, empty without one
-  // (#503). A copied rendition's measured peak reads the source's stream copy playlist.
+  // (#503). A copied rendition's measured peak reads the encode's segments, which it lists.
   private static OptionalLong largestPeakBesideLossless(
       List<CountedAudioRendition> renditions, Supplier<CopyMediaPlaylist> copyPlaylist) {
     if (!CountedAudioRendition.anyLossless(renditions)) {
