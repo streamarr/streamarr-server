@@ -13,6 +13,9 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvtav1;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1608,6 +1611,7 @@ class TranscodeDecisionServiceTest {
                     .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
                     .encodableVideoCodecFamilies(EVERY_VIDEO_CODEC_FAMILY)
                     .hardwareEncodableVideoCodecFamilies(Set.of("av1"))
+                    .videoEncoders(List.of(libx264()))
                     .softwareEncodeCodecFamily(Optional.of("h264"))
                     .build())
             .orElseThrow();
@@ -1630,6 +1634,93 @@ class TranscodeDecisionServiceTest {
                 .build());
 
     assertThat(decision).isEmpty();
+  }
+
+  // ADR 0100: a codec family whose hardware encoder failed earlier in the playback session encodes
+  // on its software encoder, so it no longer comes first as a family encoded in hardware (ADR
+  // 0009).
+  @Test
+  @DisplayName(
+      "Should encode H.264 before a codec family when its hardware encoder failed earlier in the"
+          + " playback session")
+  void shouldEncodeH264BeforeACodecFamilyWhenItsHardwareEncoderFailedEarlier() {
+    var decision =
+        service
+            .decide(
+                encodeAfterAHardwareEncoderFailureOf("av1")
+                    .capabilityDeclaration(declaring(AV1, H264))
+                    .hardwareEncodableVideoCodecFamilies(Set.of("av1"))
+                    .videoEncoders(List.of(libsvtav1(), libx264()))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.videoCodecFamily()).isEqualTo("h264");
+    assertThat(decision.softwareEncoder()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode a codec family with the software encoder when its hardware encoder failed"
+          + " earlier in the playback session")
+  void shouldEncodeACodecFamilyWithTheSoftwareEncoderWhenItsHardwareEncoderFailedEarlier() {
+    var decision =
+        service
+            .decide(
+                encodeAfterAHardwareEncoderFailureOf("av1")
+                    .capabilityDeclaration(declaring(AV1))
+                    .hardwareEncodableVideoCodecFamilies(Set.of("av1"))
+                    .videoEncoders(List.of(libsvtav1()))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.videoCodecFamily()).isEqualTo("av1");
+    assertThat(decision.softwareEncoder()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode another codec family on its hardware encoder when one codec family's hardware"
+          + " encoder failed earlier in the playback session")
+  void shouldEncodeAnotherCodecFamilyOnItsHardwareEncoderWhenOneFamilysHardwareEncoderFailed() {
+    var decision =
+        service
+            .decide(
+                encodeAfterAHardwareEncoderFailureOf("av1")
+                    .capabilityDeclaration(declaring(AV1, HEVC))
+                    .hardwareEncodableVideoCodecFamilies(Set.of("av1", "hevc"))
+                    .videoEncoders(List.of(libsvtav1(), hevcNvenc()))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.videoCodecFamily()).isEqualTo("hevc");
+    assertThat(decision.softwareEncoder()).isFalse();
+  }
+
+  // A worker runs a software encode only on a software encoder of its codec family (ADR 0044), so
+  // without one the codec family has no encode, not even in 8-bit SDR.
+  @Test
+  @DisplayName(
+      "Should decide nothing when a codec family's hardware encoder failed earlier in the playback"
+          + " session and no software encoder of the family is listed")
+  void shouldDecideNothingWhenNoSoftwareEncoderIsListedForAFamilyWhoseHardwareEncoderFailed() {
+    var decision =
+        service.decide(
+            encodeAfterAHardwareEncoderFailureOf("av1")
+                .capabilityDeclaration(declaring(AV1))
+                .hardwareEncodableVideoCodecFamilies(Set.of("av1"))
+                .videoEncoders(List.of(libx264()))
+                .build());
+
+    assertThat(decision).isEmpty();
+  }
+
+  private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder
+      encodeAfterAHardwareEncoderFailureOf(String codecFamily) {
+    return TranscodeDecisionRequest.builder()
+        .source(probe("hevc", "aac"))
+        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .encodableVideoCodecFamilies(EVERY_VIDEO_CODEC_FAMILY)
+        .excludedHardwareEncodeCodecFamilies(Set.of(codecFamily));
   }
 
   @Test

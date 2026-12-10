@@ -60,6 +60,15 @@ public record TranscodeDecisionRequest(
     directPlayRefusals = List.copyOf(directPlayRefusals);
   }
 
+  /**
+   * Whether an encode of {@code codecFamily} runs on a software encoder of it: every encode of a
+   * software continuation, and every encode of a family whose hardware encoder failed (ADR 0100).
+   */
+  boolean encodesInSoftware(@NonNull String codecFamily) {
+    return softwareEncodeCodecFamily.isPresent()
+        || excludedHardwareEncodeCodecFamilies.contains(codecFamily);
+  }
+
   // Lombok builder defaults — its generated setters assign them
   @SuppressWarnings("java:S9438")
   public static class TranscodeDecisionRequestBuilder {

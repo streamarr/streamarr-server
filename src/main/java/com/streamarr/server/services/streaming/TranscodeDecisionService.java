@@ -248,7 +248,10 @@ public class TranscodeDecisionService {
             .audioStreamIndex(audioStreamIndex(source, audioDecision))
             .dynamicRangeChoice(request.viewerLimits().dynamicRangeChoice())
             .softwareEncoder(
-                encodeCodecProfile.isPresent() && request.softwareEncodeCodecFamily().isPresent())
+                encodeCodecProfile
+                    .map(EncodeCodecProfile::codecFamilyName)
+                    .filter(request::encodesInSoftware)
+                    .isPresent())
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
             .burnedInSubtitle(
@@ -1229,10 +1232,23 @@ public class TranscodeDecisionService {
       TranscodeDecisionRequest request,
       EncodeCodecProfile profile,
       List<WorkerVerifiedEncoder> encoders) {
+    // A worker runs a software encode only on a software encoder of the codec family (ADR 0044),
+    // so the family needs one of them even for 8-bit SDR.
+    if (request.encodesInSoftware(profile.codecFamilyName())
+        && !hasAnEncoderOf(profile, encoders)) {
+      return List.of();
+    }
+
     return permittedEncodeFormats(encodeFitting(request), profile).stream()
         .filter(format -> !request.excludedEncodeFormats().contains(format))
         .filter(format -> isWrittenByAnEncoder(encodeFeatures(request, format), profile, encoders))
         .toList();
+  }
+
+  private static boolean hasAnEncoderOf(
+      EncodeCodecProfile profile, List<WorkerVerifiedEncoder> encoders) {
+    return encoders.stream()
+        .anyMatch(encoder -> encoder.backend().codecFamily().equals(profile.codecFamilyName()));
   }
 
   private static Set<VideoEncodeFeature> encodeFeatures(
@@ -1270,14 +1286,17 @@ public class TranscodeDecisionService {
         && source.videoPlaybackFacts().map(facts -> facts.bitDepth().orElse(8) >= 10).orElse(false);
   }
 
-  // The codec families that a worker encodes in hardware, then H.264, then the rest (ADR 0009).
+  // The codec families that a worker encodes in hardware, then H.264, then the rest (ADR 0009). A
+  // codec family that the request encodes in software counts with the rest.
   private static List<EncodeCodecProfile> codecPreference(TranscodeDecisionRequest request) {
     var hardwareEncodable = request.hardwareEncodableVideoCodecFamilies();
     var encodedInHardware =
         COMPRESSING_BETTER_THAN_H264.stream()
             .collect(
                 Collectors.partitioningBy(
-                    profile -> hardwareEncodable.contains(profile.codecFamilyName())));
+                    profile ->
+                        hardwareEncodable.contains(profile.codecFamilyName())
+                            && !request.encodesInSoftware(profile.codecFamilyName())));
     return Stream.of(
             encodedInHardware.get(true),
             List.of(EncodeCodecProfile.H264_HIGH),
