@@ -674,6 +674,26 @@ class ForcedImageSubtitleTest {
             ENGLISH_AUDIO));
   }
 
+  // The Profile's languages started the text rendition, so a forced track burned in beside it
+  // would show two subtitles at once.
+  @Test
+  @DisplayName(
+      "Should keep the stream session when an audio change brings a forced track while the"
+          + " Profile's languages started a text track")
+  void shouldKeepTheSessionWhenAnAudioChangeBringsAForcedTrackWhileTheProfileStartedATextTrack() {
+    preferEnglishSubtitles();
+    var english = storeEnglishTextTrackAt(0);
+    var copy = start(englishAndFrenchWith(subtitleTrack("subrip"), forced("dvd_subtitle", "fra")));
+    var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    assertThat(french.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertCopiesWithoutABurnedInTrack(readySession(french));
+    assertThat(readySession(french).getStartingSubtitleRendition()).contains(english);
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
+  }
+
   // The player switched to the served rendition itself, so a forced track burned in beside it
   // would show two subtitles at once.
   @Test
