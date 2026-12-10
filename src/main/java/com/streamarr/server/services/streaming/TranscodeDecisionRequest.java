@@ -3,10 +3,13 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -30,6 +33,7 @@ public record TranscodeDecisionRequest(
     @NonNull VideoFormatConstraint videoFormatConstraint,
     @NonNull Set<String> excludedEncodeCodecFamilies,
     @NonNull Set<EncodeFormat> excludedEncodeFormats,
+    @NonNull Set<String> excludedHardwareEncodeCodecFamilies,
     @NonNull ViewerLimits viewerLimits,
     @NonNull List<WorkerVideoCopySupport> videoCopySupport,
     @NonNull List<WorkerVerifiedEncoder> videoEncoders,
@@ -49,6 +53,7 @@ public record TranscodeDecisionRequest(
     hardwareEncodableVideoCodecFamilies = Set.copyOf(hardwareEncodableVideoCodecFamilies);
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
+    excludedHardwareEncodeCodecFamilies = Set.copyOf(excludedHardwareEncodeCodecFamilies);
     streamsEndingEarly = Set.copyOf(streamsEndingEarly);
     videoCopySupport = List.copyOf(videoCopySupport);
     videoEncoders = List.copyOf(videoEncoders);
@@ -56,6 +61,52 @@ public record TranscodeDecisionRequest(
     verifiedVideoEncoders =
         Stream.concat(verifiedVideoEncoders.stream(), videoEncoders.stream()).distinct().toList();
     directPlayRefusals = List.copyOf(directPlayRefusals);
+  }
+
+  /**
+   * Whether an encode of {@code codecFamily} runs on a software encoder of it: every encode of a
+   * software continuation, and every encode of a family whose hardware encoder failed (ADR 0100).
+   */
+  boolean encodesInSoftware(@NonNull String codecFamily) {
+    return softwareEncodeCodecFamily.isPresent()
+        || excludedHardwareEncodeCodecFamilies.contains(codecFamily);
+  }
+
+  /**
+   * This request with a software encoder of every encode feature for each held codec family that
+   * lists none: the encoder that a refusal for lack of capacity waits for (ADR 0100).
+   */
+  TranscodeDecisionRequest withTheAwaitedSoftwareEncoders() {
+    var awaited =
+        excludedHardwareEncodeCodecFamilies.stream()
+            .filter(
+                family ->
+                    verifiedVideoEncoders.stream()
+                        .noneMatch(encoder -> encoder.backend().codecFamily().equals(family)))
+            .map(TranscodeDecisionRequest::aSoftwareEncoderOfEveryFeature)
+            .toList();
+    return toBuilder()
+        .verifiedVideoCodecFamilies(
+            Stream.concat(
+                    verifiedVideoCodecFamilies.stream(),
+                    awaited.stream().map(encoder -> encoder.backend().codecFamily()))
+                .collect(Collectors.toUnmodifiableSet()))
+        .verifiedVideoEncoders(
+            Stream.concat(verifiedVideoEncoders.stream(), awaited.stream()).toList())
+        .build();
+  }
+
+  private static WorkerVerifiedEncoder aSoftwareEncoderOfEveryFeature(String codecFamily) {
+    return WorkerVerifiedEncoder.builder()
+        .backend(
+            EncoderBackend.builder()
+                .codecFamily(codecFamily)
+                .encoder(codecFamily)
+                .kind(EncoderBackend.Kind.SOFTWARE)
+                .build())
+        .keyframeVerified(true)
+        .encodeFeatures(EnumSet.allOf(VideoEncodeFeature.class))
+        .build();
   }
 
   // Lombok builder defaults — its generated setters assign them
@@ -66,6 +117,7 @@ public record TranscodeDecisionRequest(
     private VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.COPY_OR_ENCODE;
     private Set<String> excludedEncodeCodecFamilies = Set.of();
     private Set<EncodeFormat> excludedEncodeFormats = Set.of();
+    private Set<String> excludedHardwareEncodeCodecFamilies = Set.of();
     private ViewerLimits viewerLimits = ViewerLimits.none();
     private List<WorkerVideoCopySupport> videoCopySupport = List.of();
     private List<WorkerVerifiedEncoder> videoEncoders = List.of();
@@ -86,6 +138,7 @@ public record TranscodeDecisionRequest(
           videoFormatConstraint,
           excludedEncodeCodecFamilies,
           excludedEncodeFormats,
+          excludedHardwareEncodeCodecFamilies,
           viewerLimits,
           videoCopySupport,
           videoEncoders,

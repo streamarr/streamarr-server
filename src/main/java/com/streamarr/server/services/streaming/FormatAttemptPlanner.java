@@ -41,6 +41,7 @@ final class FormatAttemptPlanner {
         .softwareEncodeCodecFamily(planned.softwareEncodeCodecFamily())
         .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
         .excludedEncodeFormats(history.excludedEncodeFormats())
+        .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
         .streamsEndingEarly(history.streamsEndingEarly())
         .startPosition(viewerChoices.startPosition())
         .fixedMediaEnd(state.knownMediaEnds().chosenEnd())
@@ -96,8 +97,8 @@ final class FormatAttemptPlanner {
         .build();
   }
 
-  // A format attempt after a failure spends one (ADR 0052). It drops the software-only codec
-  // family of the failed one, which epic streamarr/streamarr-server#1102 corrects.
+  // A format attempt after a failure spends one (ADR 0052). The failed software continuation ends,
+  // and the history keeps its codec family off hardware encoders (ADR 0100).
   private static PlannedStreamSession.PlannedStreamSessionBuilder afterAFailure(
       UUID streamSessionId, VideoFormatConstraint constraint) {
     return PlannedStreamSession.builder()

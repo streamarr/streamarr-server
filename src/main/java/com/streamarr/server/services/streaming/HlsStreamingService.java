@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -140,6 +141,7 @@ public class HlsStreamingService implements StreamingService {
             .videoFormatConstraint(command.videoFormatConstraint())
             .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
             .excludedEncodeFormats(command.excludedEncodeFormats())
+            .excludedHardwareEncodeCodecFamilies(command.excludedHardwareEncodeCodecFamilies())
             .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
             .hardwareEncodableVideoCodecFamilies(
                 transcodeExecutor.hardwareEncodableVideoCodecFamilies())
@@ -148,15 +150,13 @@ public class HlsStreamingService implements StreamingService {
             .viewerLimits(ViewerLimits.of(options))
             .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
             .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
-            .videoEncoders(encodableVideoEncoders(command.softwareEncodeCodecFamily()))
-            .verifiedVideoEncoders(verifiedVideoEncoders(command.softwareEncodeCodecFamily()))
             .directPlayRefusals(directPlay.refusals())
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .fixedMediaEnd(command.fixedMediaEnd())
             .streamsEndingEarly(command.streamsEndingEarly())
             .build();
-    var request = withRankedDefaultTrack(command, unranked);
+    var request = withRankedDefaultTrack(command, withVideoEncoders(unranked));
     var rankedProbe = request.source();
     var candidate =
         transcodeDecisionService
@@ -443,28 +443,41 @@ public class HlsStreamingService implements StreamingService {
         .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
         .hardwareEncodableVideoCodecFamilies(
             transcodeExecutor.hardwareEncodableVideoCodecFamilies())
-        .videoEncoders(encodableVideoEncoders(request.softwareEncodeCodecFamily()))
+        .videoEncoders(encodableVideoEncoders(request))
         .build();
   }
 
-  // A software encode after a hardware encoder failure runs on the software encoders, which may
-  // write less than the hardware encoders of the same codec family (ADR 0044).
-  private List<WorkerVerifiedEncoder> encodableVideoEncoders(
-      Optional<String> softwareEncodeCodecFamily) {
-    if (softwareEncodeCodecFamily.isPresent()) {
-      return transcodeExecutor.encodableSoftwareVideoEncoders();
-    }
-
-    return transcodeExecutor.encodableVideoEncoders();
+  // The encoders of the workers with a free slot, and with busy workers' encoders.
+  private TranscodeDecisionRequest withVideoEncoders(TranscodeDecisionRequest request) {
+    return request.toBuilder()
+        .videoEncoders(encodableVideoEncoders(request))
+        .verifiedVideoEncoders(
+            encodersFor(
+                request,
+                transcodeExecutor.verifiedVideoEncoders(),
+                transcodeExecutor.verifiedSoftwareVideoEncoders()))
+        .build();
   }
 
-  private List<WorkerVerifiedEncoder> verifiedVideoEncoders(
-      Optional<String> softwareEncodeCodecFamily) {
-    if (softwareEncodeCodecFamily.isPresent()) {
-      return transcodeExecutor.verifiedSoftwareVideoEncoders();
-    }
+  private List<WorkerVerifiedEncoder> encodableVideoEncoders(TranscodeDecisionRequest request) {
+    return encodersFor(
+        request,
+        transcodeExecutor.encodableVideoEncoders(),
+        transcodeExecutor.encodableSoftwareVideoEncoders());
+  }
 
-    return transcodeExecutor.verifiedVideoEncoders();
+  // A codec family that encodes in software runs on its software encoders alone, which may write
+  // less than its hardware encoders (ADR 0044, ADR 0100).
+  private static List<WorkerVerifiedEncoder> encodersFor(
+      TranscodeDecisionRequest request,
+      List<WorkerVerifiedEncoder> encoders,
+      List<WorkerVerifiedEncoder> softwareEncoders) {
+    return Stream.concat(
+            encoders.stream()
+                .filter(encoder -> !request.encodesInSoftware(encoder.backend().codecFamily())),
+            softwareEncoders.stream()
+                .filter(encoder -> request.encodesInSoftware(encoder.backend().codecFamily())))
+        .toList();
   }
 
   private Optional<TranscodeDecision> stoppableEncodeCandidate(
@@ -489,8 +502,29 @@ public class HlsStreamingService implements StreamingService {
       return refuseForLackOfCapacity(CapacityRefusal.NO_ENCODER_WITH_FREE_SLOT);
     }
 
+    // A codec family that encodes in software may have no software encoder on a connected worker.
+    // When the client plays that family, capacity refuses the stream session (ADR 0100).
+    if (isContinuationWithoutASoftwareEncoder(request)
+        || verifiedEncodeCandidate(request.withTheAwaitedSoftwareEncoders()).isPresent()) {
+      return refuseForLackOfCapacity(CapacityRefusal.NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE);
+    }
+
     encodeCandidateMissingAnEncoder(request).ifPresent(this::countMissingEncoderSession);
     return new CreateStreamSessionRejection.NoEligibleVideoFormat();
+  }
+
+  // The client played the encode that a software continuation continues, and a worker stops
+  // offering a failed hardware encoder before it reports the failure (ADR 0044).
+  private static boolean isContinuationWithoutASoftwareEncoder(TranscodeDecisionRequest request) {
+    return request
+        .softwareEncodeCodecFamily()
+        .filter(family -> hasNoEncoderOf(request.verifiedVideoEncoders(), family))
+        .isPresent();
+  }
+
+  private static boolean hasNoEncoderOf(List<WorkerVerifiedEncoder> encoders, String codecFamily) {
+    return encoders.stream()
+        .noneMatch(encoder -> encoder.backend().codecFamily().equals(codecFamily));
   }
 
   // The encode that connected workers would run if each had an encoder for every codec family
@@ -695,7 +729,10 @@ public class HlsStreamingService implements StreamingService {
   private static boolean isSlotShortage(CapacityRefusal refusal) {
     return switch (refusal) {
       case NO_FREE_WORKER_SLOT, NO_FREE_CONFIGURED_TRANSCODE_SLOT -> true;
-      case NO_CONNECTED_WORKER, NO_ENCODER_WITH_FREE_SLOT -> false;
+      case NO_CONNECTED_WORKER,
+          NO_ENCODER_WITH_FREE_SLOT,
+          NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE ->
+          false;
     };
   }
 
@@ -704,7 +741,8 @@ public class HlsStreamingService implements StreamingService {
     NO_CONNECTED_WORKER,
     NO_ENCODER_WITH_FREE_SLOT,
     NO_FREE_WORKER_SLOT,
-    NO_FREE_CONFIGURED_TRANSCODE_SLOT
+    NO_FREE_CONFIGURED_TRANSCODE_SLOT,
+    NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE
   }
 
   private boolean countsAgainstTranscodeLimit(TranscodeMode mode) {
