@@ -771,8 +771,11 @@ public class PlaybackSessionService implements AutoCloseable {
       return afterFailedReplacement(playback, ended, failure.get());
     }
 
-    streamingService.destroySession(ended.get().replacement().replacedId());
-    changed(playback);
+    destroyThenStartTheRecovery(ended.get().replacement().replacedId(), ended);
+    if (ended.get().recovery().isEmpty()) {
+      changed(playback);
+    }
+
     // The replaced stream session ends after the replacement became current, so the replacement
     // can fail and return to the earlier choice before the switch answers.
     return answerOf(playback, session.getSessionId());
@@ -807,7 +810,9 @@ public class PlaybackSessionService implements AutoCloseable {
     var encodeChoice = replacement.planned().playsWhenEncoding();
     playback.encodeChoice = encodeChoice;
     adopt(playback, session, encodeChoice);
-    return Optional.of(new EndedReplacement(replacement, Optional.empty()));
+    return Optional.of(
+        new EndedReplacement(
+            replacement, continueAfterAHardwareFailureAsItStarted(playback, session)));
   }
 
   // A copy that failed while its replacement started plays in no later format attempt. A
@@ -994,6 +999,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void forgetStream(PlaybackSession playback, UUID streamId) {
     playback.streamIds.remove(streamId);
+    playback.hardwareEncoderFailedAsItStarted.remove(streamId);
     streamOwners.remove(streamId, playback);
   }
 
@@ -1223,11 +1229,49 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     nameStreamsEndingEarly(playback, failure);
-    if (failPendingReplacement(playback, failedId)) {
+    if (holdWhileItStarts(playback, failure, failedStreamSession)
+        || failPendingReplacement(playback, failedId)) {
       return Optional.empty();
     }
 
     return reserveOrHoldBack(playback, failure);
+  }
+
+  // A hardware encoder can fail before the playback session adopts the stream session whose encode
+  // it runs. The failure counts at once (ADR 0100), and the encode continues in software later.
+  private boolean holdWhileItStarts(
+      PlaybackSession playback,
+      StreamSessionFailure failure,
+      Optional<StreamSession> failedStreamSession) {
+    var failedId = failure.streamSessionId();
+    if (!(failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed)
+        || !(pending(playback, failedId) || failsReplacementStarting(playback, failedId))) {
+      return false;
+    }
+
+    var encode =
+        failedStreamSession
+            .map(PlaybackSessionService::outputOf)
+            .filter(FailedFormatAttempt.Encode.class::isInstance)
+            .map(FailedFormatAttempt.Encode.class::cast);
+    if (encode.isEmpty()) {
+      return false;
+    }
+
+    playback.formatFailureHistory.addFailedHardwareEncoder(encode.get().codecFamily());
+    playback.hardwareEncoderFailedAsItStarted.add(failedId);
+    return true;
+  }
+
+  private Optional<FormatAttemptReservation> continueAfterAHardwareFailureAsItStarted(
+      PlaybackSession playback, StreamSession adopted) {
+    var adoptedId = adopted.getSessionId();
+    if (!playback.hardwareEncoderFailedAsItStarted.remove(adoptedId)) {
+      return Optional.empty();
+    }
+
+    return reserveAfter(
+        playback, new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(adoptedId));
   }
 
   // A copied stream without samples ends early in every later format attempt, including when the
@@ -1790,23 +1834,27 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void settle(
       PlaybackSession playback, StreamSession session, PlayingChoice choiceWhenEncoding) {
-    boolean accepted =
+    var settled =
         locked(
             playback,
             () -> {
               if (!pending(playback, session.getSessionId())) {
-                return false;
+                return Settled.REFUSED;
               }
 
               adopt(playback, session, choiceWhenEncoding);
-              return true;
+              return new Settled(true, continueAfterAHardwareFailureAsItStarted(playback, session));
             });
-    if (!accepted) {
+    if (!settled.adopted()) {
       streamingService.destroySession(session.getSessionId());
       return;
     }
 
-    changed(playback);
+    settled.continuation().ifPresentOrElse(this::scheduleAfterChange, () -> changed(playback));
+  }
+
+  private record Settled(boolean adopted, Optional<FormatAttemptReservation> continuation) {
+    static final Settled REFUSED = new Settled(false, Optional.empty());
   }
 
   private void changed(PlaybackSession playback) {

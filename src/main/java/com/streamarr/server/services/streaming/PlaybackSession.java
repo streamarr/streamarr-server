@@ -61,4 +61,7 @@ class PlaybackSession {
   // Each switch's stream session that failed and returned, to the stream session its return
   // started, so that a switch whose call still runs answers with its own return's outcome.
   final Map<UUID, UUID> earlierChoiceStreamIds = new HashMap<>();
+  // Each starting stream session whose hardware encoder failed before the playback session adopted
+  // it. Its encode continues in software once the playback session adopts it (ADR 0100).
+  final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
 }

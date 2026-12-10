@@ -1844,6 +1844,88 @@ class PlaybackSessionServiceTest {
             });
   }
 
+  // ADR 0100: the hardware encoder of a switch's stream session can fail before the playback
+  // session adopts that stream session. The failure counts, and the switch continues in software.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("whetherTheSwitchStartsBesideACopy")
+  @DisplayName(
+      "Should continue the switch's encode in software when its hardware encoder fails while the"
+          + " switch's stream session starts")
+  void shouldContinueTheSwitchsEncodeInSoftwareWhenItsHardwareEncoderFailsWhileItStarts(
+      boolean besideACopy) {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = besideACopy;
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(1).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    streams.copiesTheSource = false;
+    streams.duringNextCreation =
+        switchCommand ->
+            playback.onRequestedVariantHardwareEncoderFailed(
+                hardwareEncoderFailure(switchCommand.streamSessionId()));
+
+    var switched = playback.switchAudioTrack(audioSwitch(initial, command, 1));
+
+    assertThat(switched).isInstanceOf(Outcome.Accepted.class);
+    var continued = playback.access(request(initial, command)).orElseThrow();
+    assertThat(continued.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(continued.formatAttemptCount()).isEqualTo(1);
+    assertThat(continued.decisions())
+        .extracting(PlaybackDecision::reasons)
+        .last()
+        .isEqualTo(List.of(DecisionReason.HARDWARE_ENCODER_FAILED));
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            software -> {
+              assertThat(software.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+              assertThat(software.audioTrackPosition()).hasValue(1);
+            });
+    assertThat(streams.getAllSessions()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should continue the encode in software when its hardware encoder fails while the playback"
+          + " session starts")
+  void shouldContinueTheEncodeInSoftwareWhenItsHardwareEncoderFailsWhileThePlaybackSessionStarts() {
+    streams.copiesTheSource = false;
+    var playback = serviceRunning(Runnable::run).maximumFormatAttempts(1).build();
+    streams.duringNextCreation =
+        startCommand ->
+            playback.onRequestedVariantHardwareEncoderFailed(
+                hardwareEncoderFailure(startCommand.streamSessionId()));
+    var command = startCommand().build();
+
+    var started = accepted(playback.start(command));
+
+    var continued = playback.access(request(started, command)).orElseThrow();
+    assertThat(continued.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(continued.formatAttemptCount()).isEqualTo(1);
+    assertThat(continued.decisions())
+        .extracting(PlaybackDecision::reasons)
+        .last()
+        .isEqualTo(List.of(DecisionReason.HARDWARE_ENCODER_FAILED));
+    assertThat(streams.createdCommands)
+        .hasSize(2)
+        .last()
+        .satisfies(
+            software -> {
+              assertThat(software.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+            });
+    assertThat(streams.getAllSessions()).hasSize(1);
+  }
+
+  static Stream<Arguments> whetherTheSwitchStartsBesideACopy() {
+    return Stream.of(
+        Arguments.of(Named.of("a switch that ends the encode first", false)),
+        Arguments.of(Named.of("a switch beside a copy", true)));
+  }
+
   @Test
   @DisplayName("Should fail playback when no worker has room for the software encode")
   void shouldFailPlaybackWhenNoWorkerHasRoomForTheSoftwareEncode() {
@@ -1922,6 +2004,20 @@ class PlaybackSessionServiceTest {
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .streamIndexes(streamIndexes);
+  }
+
+  // The default track is copied in a rendition, and the other track plays only as the default
+  // track of a stream session that replaces this one (ADR 0043).
+  private static SessionAudioDelivery aReplacementAudioTrackBeside(
+      int defaultStreamIndex, int replacementStreamIndex) {
+    return SessionAudioDelivery.Renditions.builder()
+        .defaultTrackStreamIndex(defaultStreamIndex)
+        .renditions(
+            List.of(
+                new AudioRendition(
+                    defaultStreamIndex, remuxDecisionBuilder().build().audioDecision())))
+        .replacementAudioTrackStreamIndexes(List.of(replacementStreamIndex))
+        .build();
   }
 
   // Each track is copied, and the first is the default track.
