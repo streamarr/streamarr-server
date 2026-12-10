@@ -81,6 +81,7 @@ import static com.streamarr.server.services.streaming.VideoFormatConstraint.COPY
 import static com.streamarr.server.services.streaming.VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
 import static com.streamarr.server.services.streaming.VideoFormatConstraint.ENCODE_ONLY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
@@ -135,6 +136,7 @@ import lombok.NonNull;
 import lombok.Singular;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -227,6 +229,52 @@ class FailuresAroundATrackSwitchTest {
                 Stream.of(Failure.A_COPIED_VARIANT_THAT_RAN_SHORT, Failure.A_SEGMENT_OVER_THE_CAP)
                     .map(failure -> row.replacing(Failure.A_COPY_OUTPUT_MISMATCH, failure)))
         .filter(twin -> !twin.runsShortBeforeAMediaSegment());
+  }
+
+  // A closed playback session plays nothing that the snapshot of a row could show, so these two
+  // cases stand beside the table. The switch answers as if the playback session had stayed open.
+  @Test
+  @DisplayName(
+      "Should answer the refusal when the playback session closes as the stream session of a"
+          + " switch beside a copy is refused")
+  void shouldAnswerTheRefusalWhenThePlaybackSessionClosesAsTheSwitchsStreamSessionIsRefused() {
+    startTheSwitchThatTheViewerClosesAsItsStreamSessionStarts();
+    streams.rejectNextCreation(NO_CAPACITY);
+
+    var answer = answerOf(switchSubtitles(OptionalInt.of(TEXT_TRACK)));
+
+    assertThat(answer).isEqualTo(STREAM_SESSION_REFUSED);
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should throw only the creation's failure when the playback session closes as the creation"
+          + " of a switch beside a copy throws")
+  void shouldThrowOnlyTheCreationsFailureWhenThePlaybackSessionClosesAsTheSwitchsCreationThrows() {
+    startTheSwitchThatTheViewerClosesAsItsStreamSessionStarts();
+    var dropped = new IllegalStateException("The worker connection dropped");
+    streams.whileNextSessionStarts(
+        () -> {
+          throw dropped;
+        });
+
+    assertThatThrownBy(() -> switchSubtitles(OptionalInt.of(TEXT_TRACK)))
+        .isSameAs(dropped)
+        .satisfies(thrown -> assertThat(thrown.getSuppressed()).isEmpty());
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  private void startTheSwitchThatTheViewerClosesAsItsStreamSessionStarts() {
+    startThePlaybackSession(row(TEXT_BESIDE_A_COPY));
+    replacedId = currentId();
+    stored = StreamSessionSubtitles.of(UUID.randomUUID(), List.of(ENGLISH_TEXT));
+    streams.shapeSessionsByCommand(
+        (command, session) -> {
+          streams.shapeSessionsByCommand(this::shaped);
+          playback.close(playbackRequest(started, start));
+          return shaped(command, session);
+        });
   }
 
   private static Stream<Row> withoutATrackSwitch() {
@@ -2987,21 +3035,7 @@ class FailuresAroundATrackSwitchTest {
   // The harness: one playback session per row, every step on the test's thread.
 
   private Answer run(Row pinned) {
-    row = pinned;
-    streams.shapeSessionsByCommand(this::shaped);
-    start = startCommand();
-    var file = buildMatchedMediaFile(UUID.randomUUID());
-    file.setId(start.mediaFileId());
-    mediaFiles.save(file);
-    started = acceptedPlayback(playback.start(start));
-    firstId = streamIdOf(started);
-    if (row.trackSwitch.file == File.A_COPY_THAT_FOUND_WHERE_THE_MEDIA_ENDS) {
-      streams
-          .findSession(firstId)
-          .orElseThrow()
-          .tryMarkShortCopy(new ShortCopy(15, FOUND_END, true));
-    }
-
+    startThePlaybackSession(pinned);
     failAt(Moment.BEFORE_THE_SWITCH);
     if (row.trackSwitch.kind == SwitchKind.NONE) {
       return Answer.NO_SWITCH;
@@ -3021,6 +3055,23 @@ class FailuresAroundATrackSwitchTest {
     }
 
     return answer;
+  }
+
+  private void startThePlaybackSession(Row pinned) {
+    row = pinned;
+    streams.shapeSessionsByCommand(this::shaped);
+    start = startCommand();
+    var file = buildMatchedMediaFile(UUID.randomUUID());
+    file.setId(start.mediaFileId());
+    mediaFiles.save(file);
+    started = acceptedPlayback(playback.start(start));
+    firstId = streamIdOf(started);
+    if (row.trackSwitch.file == File.A_COPY_THAT_FOUND_WHERE_THE_MEDIA_ENDS) {
+      streams
+          .findSession(firstId)
+          .orElseThrow()
+          .tryMarkShortCopy(new ShortCopy(15, FOUND_END, true));
+    }
   }
 
   private StartPlaybackSessionCommand startCommand() {
