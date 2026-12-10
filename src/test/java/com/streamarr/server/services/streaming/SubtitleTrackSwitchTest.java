@@ -923,13 +923,7 @@ class SubtitleTrackSwitchTest {
           + " direct play failed")
   void shouldKeepCopyingWithoutDirectPlayWhenTheReplacedStreamSessionCopiedAfterDirectPlayFailed() {
     var started = startOriginalDirectPlay();
-    playback.reportFormatFailure(
-        ReportPlaybackFormatFailureCommand.builder()
-            .playbackSessionId(started.playbackSessionId())
-            .streamSessionId(streamIdOf(started))
-            .identity(command.identity())
-            .reason(PlaybackFormatFailure.DECODE_ERROR)
-            .build());
+    reportTheFormatFailureOf(started, streamIdOf(started));
     var copying = current(started);
     storeExtraction(ENGLISH);
 
@@ -1239,20 +1233,30 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH, FRENCH);
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
 
-    var reported =
-        playback
-            .reportFormatFailure(
-                ReportPlaybackFormatFailureCommand.builder()
-                    .playbackSessionId(switched.playbackSessionId())
-                    .streamSessionId(streamIdOf(switched))
-                    .identity(command.identity())
-                    .reason(PlaybackFormatFailure.DECODE_ERROR)
-                    .build())
-            .orElseThrow();
+    var reported = reportTheFormatFailureOf(switched, streamIdOf(switched)).orElseThrow();
 
     assertThat(streamIdOf(reported)).isNotEqualTo(streamIdOf(switched));
     assertThat(reported.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
     assertThatTheEarlierSubtitleChoicePlaysAgain(started);
+  }
+
+  // The encode ended to make room, so the replacement is the format attempt that still starts
+  // when the client's report of it arrives.
+  @Test
+  @DisplayName(
+      "Should start the earlier subtitle choice again when the client reports that the replacement"
+          + " of an encoding stream session failed while it starts")
+  void shouldStartTheEarlierSubtitleChoiceAgainWhenTheClientReportsTheStartingReplacementFailed() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts =
+        () -> reportTheFormatFailureOf(encoding, creations.getLast().streamSessionId());
+
+    var outcome = switchTo(encoding, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
   // The replaced stream session ends after the replacement became current and before the switch
@@ -1507,6 +1511,17 @@ class SubtitleTrackSwitchTest {
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
     playback.onMediaSegmentStored(
         new MediaSegmentStoredEvent(streamIdOf(snapshot), "segment0.m4s"));
+  }
+
+  private Optional<PlaybackSessionSnapshot> reportTheFormatFailureOf(
+      PlaybackSessionSnapshot snapshot, UUID streamSessionId) {
+    return playback.reportFormatFailure(
+        ReportPlaybackFormatFailureCommand.builder()
+            .playbackSessionId(snapshot.playbackSessionId())
+            .streamSessionId(streamSessionId)
+            .identity(command.identity())
+            .reason(PlaybackFormatFailure.DECODE_ERROR)
+            .build());
   }
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
