@@ -1245,11 +1245,12 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void handleJobFailure(StreamSessionFailure failure) {
     var failedId = failure.streamSessionId();
-    var playback = streamOwners.getOrDefault(failedId, retiredStreamOwners.get(failedId));
-    if (playback == null) {
+    var owner = ownerOfTheFailedStreamSession(failedId);
+    if (owner.isEmpty()) {
       return;
     }
 
+    var playback = owner.get();
     try {
       if (allowsRecovery(playback)) {
         var failedStreamSession = findFailedStreamSession(playback, failedId);
@@ -1260,6 +1261,13 @@ public class PlaybackSessionService implements AutoCloseable {
       discardAfterFailure(playback, exception);
       log.warn("Playback recovery failed for session {}", playback.id, exception);
     }
+  }
+
+  // A track switch adds the retired owner before it removes the current one, so a lookup in this
+  // order finds the owner while it moves.
+  private Optional<PlaybackSession> ownerOfTheFailedStreamSession(UUID failedId) {
+    return Optional.ofNullable(streamOwners.get(failedId))
+        .or(() -> Optional.ofNullable(retiredStreamOwners.get(failedId)));
   }
 
   private Optional<FormatAttemptReservation> reserveAfterJobFailure(
