@@ -506,7 +506,7 @@ public class PlaybackSessionService implements AutoCloseable {
         ReservedFormatAttempt.builder()
             .videoFormatConstraint(playback.videoFormatConstraint)
             .choice(playback.choice)
-            .choiceWhenEncoding(playback.choice)
+            .choiceWhenEncoding(playback.encodeChoice)
             .softwareEncodeCodecFamily(playback.softwareEncodeCodecFamily)
             .spendsAFormatAttempt(false));
   }
