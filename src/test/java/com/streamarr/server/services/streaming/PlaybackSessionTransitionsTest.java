@@ -28,6 +28,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,6 +37,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
@@ -185,18 +187,23 @@ class PlaybackSessionTransitionsTest {
 
   @Test
   @DisplayName(
-      "Should end playback with the refusal when the streaming service refuses the first stream"
+      "Should end playback with the refusal when the streaming service refuses a recovery's stream"
           + " session")
-  void shouldEndPlaybackWithTheRefusalWhenTheStreamingServiceRefusesTheFirstStreamSession() {
-    var failed = playback.streamSessionRefused(firstId, NO_CAPACITY);
+  void shouldEndPlaybackWithTheRefusalWhenTheStreamingServiceRefusesARecoverysStreamSession() {
+    playback.streamSessionStarted(directPlayOf(firstId), first.playsWhenEncoding());
+    var recovery =
+        reservationAfter(formatErrorIn(firstId), directPlayOf(firstId)).next().orElseThrow();
+    var recoveryId = recovery.streamSessionId();
+
+    var failed = playback.streamSessionRefused(recoveryId, NO_CAPACITY);
 
     assertThat(failed).isTrue();
     assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                firstId, new PlaybackSessionFailure.CreationRejected(NO_CAPACITY)));
-    assertThat(owners.ownerOf(firstId)).isEmpty();
-    assertThat(playback.streamSessionStarted(directPlayOf(firstId), first.playsWhenEncoding()))
+                recoveryId, new PlaybackSessionFailure.CreationRejected(NO_CAPACITY)));
+    assertThat(owners.ownerOf(recoveryId)).isEmpty();
+    assertThat(playback.streamSessionStarted(encodeOf(recoveryId), recovery.playsWhenEncoding()))
         .isEqualTo(PlaybackSession.Settled.REFUSED);
   }
 
@@ -268,7 +275,7 @@ class PlaybackSessionTransitionsTest {
           + " when a failure ends it")
   void shouldRetireTheFailedStreamSessionAndMakeTheWorksNextFormatAttemptCurrentWhenAFailureEndsIt(
       Failure failure) {
-    var failed = failure.output().apply(firstId);
+    var failed = failure.output().of(playback.commandFor(first));
     playback.streamSessionStarted(failed, first.playsWhenEncoding());
     var before = playback.snapshot().orElseThrow();
 
@@ -339,7 +346,11 @@ class PlaybackSessionTransitionsTest {
           + " named in every order of the events around one track switch")
   void shouldKeepOneCurrentFormatAttemptEveryFailureAndEveryStreamSessionNamedInEveryEventOrder(
       Scenario scenario) {
-    var orders = ordersOf(List.of(Event.values()));
+    var everyEvent = List.of(Event.values());
+    var orders =
+        Stream.of(ordersOf(everyEvent), ordersOf(without(everyEvent, Event.CLOSE)))
+            .flatMap(List::stream)
+            .toList();
 
     for (var order : orders) {
       var run = new Run(scenario, order);
@@ -347,34 +358,40 @@ class PlaybackSessionTransitionsTest {
       run.assertEveryCreatedStreamSessionIsCurrentOrNamedToEndOnceTheRecoveriesRan();
     }
 
-    assertThat(orders).hasSize(1008);
+    assertThat(orders).hasSize(1008 + 144);
   }
 
+  // Every failure of the replaced stream session meets every end of the switch's stream session,
+  // and each recovery start meets every value of both without running all three combined.
   private static Stream<Scenario> aroundOneTrackSwitch() {
-    return Stream.of(FirstOutput.values())
-        .flatMap(PlaybackSessionTransitionsTest::withEachSwitchResult);
-  }
-
-  private static Stream<Scenario> withEachSwitchResult(FirstOutput output) {
-    return Stream.of(SwitchResult.values())
+    var replacedFailures = List.of(Failure.values());
+    var switchEnds = switchEnds();
+    var recoveryStarts = List.of(RecoveryStart.values());
+    return IntStream.range(0, replacedFailures.size())
+        .boxed()
         .flatMap(
-            result ->
-                Stream.of(RecoveryStart.values())
-                    .map(
-                        start ->
+            replaced ->
+                IntStream.range(0, switchEnds.size())
+                    .mapToObj(
+                        end ->
                             Scenario.builder()
-                                .firstOutput(output)
-                                .switchResult(result)
-                                .recoveryStart(start)))
-        .flatMap(PlaybackSessionTransitionsTest::withEachSwitchFailure);
+                                .replacedFailure(replacedFailures.get(replaced))
+                                .switchEnd(switchEnds.get(end))
+                                .recoveryStart(
+                                    recoveryStarts.get((replaced + end) % recoveryStarts.size()))
+                                .build()));
   }
 
-  private static Stream<Scenario> withEachSwitchFailure(Scenario.ScenarioBuilder scenario) {
-    return Stream.of(
-            Failure.THE_CLIENTS_FORMAT_ERROR_IN_AN_ENCODE,
-            Failure.A_HARDWARE_ENCODER_FAILURE,
-            Failure.AN_INVALID_SPECIFICATION)
-        .map(failure -> scenario.switchFailure(failure).build());
+  // A switch's stream session that never starts cannot fail, and one that starts plays HLS.
+  private static List<SwitchEnd> switchEnds() {
+    var failures =
+        Stream.of(Failure.values())
+            .filter(failure -> failure.output() != Output.DIRECT_PLAY)
+            .map(failure -> new SwitchEnd(SwitchResult.STARTS, Optional.of(failure)));
+    var neverStarts =
+        Stream.of(SwitchResult.FAILS_TO_START, SwitchResult.IS_REFUSED)
+            .map(result -> new SwitchEnd(result, Optional.empty()));
+    return Stream.concat(failures, neverStarts).toList();
   }
 
   // The result, the failure and the first segment of the switch's stream session follow the
@@ -528,18 +545,28 @@ class PlaybackSessionTransitionsTest {
   // An h264 encode of the command's audio track as its rendition, with the other track as a
   // replacement audio track that a switch starts a stream session for.
   private static StreamSession encodeFor(CreateStreamSessionCommand command) {
+    return encodeBuilder(command.streamSessionId())
+        .transcodeDecision(
+            fullTranscodeDecision("h264").toBuilder().audioDelivery(renditionsFor(command)).build())
+        .build();
+  }
+
+  private static StreamSession copyFor(CreateStreamSessionCommand command) {
+    var remux = copyOf(command.streamSessionId()).getTranscodeDecision();
+    return copySessionBuilder(PROBE)
+        .sessionId(command.streamSessionId())
+        .transcodeDecision(remux.toBuilder().audioDelivery(renditionsFor(command)).build())
+        .build();
+  }
+
+  private static SessionAudioDelivery.Renditions renditionsFor(CreateStreamSessionCommand command) {
     var playing = command.audioTrackPosition().orElse(ENGLISH_AUDIO);
     var playingStream = playing == ENGLISH_AUDIO ? ENGLISH_STREAM : FRENCH_STREAM;
     var otherStream = playing == ENGLISH_AUDIO ? FRENCH_STREAM : ENGLISH_STREAM;
-    var renditions =
-        SessionAudioDelivery.Renditions.builder()
-            .defaultTrackStreamIndex(playingStream)
-            .renditions(List.of(new AudioRendition(playingStream, AudioDecision.stereoAac())))
-            .replacementAudioTrackStreamIndexes(List.of(otherStream))
-            .build();
-    return encodeBuilder(command.streamSessionId())
-        .transcodeDecision(
-            fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions).build())
+    return SessionAudioDelivery.Renditions.builder()
+        .defaultTrackStreamIndex(playingStream)
+        .renditions(List.of(new AudioRendition(playingStream, AudioDecision.stereoAac())))
+        .replacementAudioTrackStreamIndexes(List.of(otherStream))
         .build();
   }
 
@@ -552,27 +579,45 @@ class PlaybackSessionTransitionsTest {
         .build();
   }
 
+  /** What a stream session plays. A switch replaces direct play and a copy beside them. */
+  enum Output {
+    DIRECT_PLAY,
+    COPY,
+    ENCODE;
+
+    StreamSession of(CreateStreamSessionCommand command) {
+      return switch (this) {
+        case DIRECT_PLAY -> directPlayOf(command.streamSessionId());
+        case COPY -> copyFor(command);
+        case ENCODE -> encodeFor(command);
+      };
+    }
+  }
+
   enum Failure {
-    THE_CLIENTS_FORMAT_ERROR_IN_A_COPY(PlaybackSessionTransitionsTest::copyOf),
-    A_COPY_OUTPUT_MISMATCH(PlaybackSessionTransitionsTest::copyOf),
-    COPIED_AUDIO_WITHOUT_SAMPLES(PlaybackSessionTransitionsTest::copyOf),
-    THE_CLIENTS_FORMAT_ERROR_IN_AN_ENCODE(PlaybackSessionTransitionsTest::encodeOf),
-    A_HARDWARE_ENCODER_FAILURE(PlaybackSessionTransitionsTest::encodeOf),
-    AN_INVALID_SPECIFICATION(PlaybackSessionTransitionsTest::encodeOf);
+    THE_CLIENTS_FORMAT_ERROR_IN_A_DIRECT_PLAY(Output.DIRECT_PLAY),
+    THE_CLIENTS_FORMAT_ERROR_IN_A_COPY(Output.COPY),
+    A_COPY_OUTPUT_MISMATCH(Output.COPY),
+    COPIED_AUDIO_WITHOUT_SAMPLES(Output.COPY),
+    THE_CLIENTS_FORMAT_ERROR_IN_AN_ENCODE(Output.ENCODE),
+    A_HARDWARE_ENCODER_FAILURE(Output.ENCODE),
+    AN_INVALID_SPECIFICATION(Output.ENCODE);
 
-    private final Function<UUID, StreamSession> output;
+    private final Output output;
 
-    Failure(Function<UUID, StreamSession> output) {
+    Failure(Output output) {
       this.output = output;
     }
 
-    Function<UUID, StreamSession> output() {
+    Output output() {
       return output;
     }
 
     StreamSessionFailure of(UUID streamId) {
       return switch (this) {
-        case THE_CLIENTS_FORMAT_ERROR_IN_A_COPY, THE_CLIENTS_FORMAT_ERROR_IN_AN_ENCODE ->
+        case THE_CLIENTS_FORMAT_ERROR_IN_A_DIRECT_PLAY,
+            THE_CLIENTS_FORMAT_ERROR_IN_A_COPY,
+            THE_CLIENTS_FORMAT_ERROR_IN_AN_ENCODE ->
             formatErrorIn(streamId);
         case A_COPY_OUTPUT_MISMATCH ->
             new StreamSessionFailure.CopyFailed(
@@ -589,12 +634,6 @@ class PlaybackSessionTransitionsTest {
     }
   }
 
-  /** The first stream session decides where the switch's stream session starts. */
-  enum FirstOutput {
-    DIRECT_PLAY_THAT_THE_SWITCH_STARTS_BESIDE,
-    ENCODE_THAT_ENDS_BEFORE_THE_SWITCH_STARTS
-  }
-
   enum SwitchResult {
     STARTS,
     FAILS_TO_START,
@@ -604,6 +643,7 @@ class PlaybackSessionTransitionsTest {
   /** When the executor starts a recovery that a failure reserved. */
   enum RecoveryStart {
     AFTER_THE_EVENT_THAT_RESERVED_IT,
+    AFTER_THE_NEXT_EVENT,
     AFTER_THE_LAST_EVENT
   }
 
@@ -624,11 +664,12 @@ class PlaybackSessionTransitionsTest {
     }
   }
 
+  record SwitchEnd(@NonNull SwitchResult result, @NonNull Optional<Failure> failure) {}
+
   @Builder
   record Scenario(
-      @NonNull FirstOutput firstOutput,
-      @NonNull SwitchResult switchResult,
-      @NonNull Failure switchFailure,
+      @NonNull Failure replacedFailure,
+      @NonNull SwitchEnd switchEnd,
       @NonNull RecoveryStart recoveryStart) {}
 
   /**
@@ -653,6 +694,8 @@ class PlaybackSessionTransitionsTest {
     private Optional<UUID> switchStreamId = Optional.empty();
     private Optional<Set<UUID>> closedWith = Optional.empty();
     private Optional<CreateStreamSessionCommand> lastCommand = Optional.empty();
+    private final Map<VideoFormatConstraint, VideoFormatConstraint> constraintByWidest =
+        new EnumMap<>(VideoFormatConstraint.class);
     private PlaybackSessionSnapshot last;
 
     private Run(Scenario scenario, List<Event> order) {
@@ -660,12 +703,7 @@ class PlaybackSessionTransitionsTest {
       this.order = order;
       runOwners.add(firstStreamId, session);
       planned.add(firstStreamId);
-      var command = commandFor(firstAttempt);
-      var first =
-          switch (scenario.firstOutput()) {
-            case DIRECT_PLAY_THAT_THE_SWITCH_STARTS_BESIDE -> directPlayOf(firstStreamId);
-            case ENCODE_THAT_ENDS_BEFORE_THE_SWITCH_STARTS -> encodeFor(command);
-          };
+      var first = scenario.replacedFailure().output().of(commandFor(firstAttempt));
       created.put(firstStreamId, first);
       assertThat(session.streamSessionStarted(first, firstAttempt.playsWhenEncoding()))
           .isEqualTo(ADOPTED);
@@ -673,28 +711,34 @@ class PlaybackSessionTransitionsTest {
     }
 
     private void apply(Event event) {
+      var reservedBefore = queuedRecoveries.size();
       switch (event) {
         case REQUEST -> requestTheSwitch();
         case SWITCH_RESULT -> endTheSwitch();
-        case REPLACED_FAILS -> fail(formatErrorIn(firstStreamId));
-        case SWITCH_FAILS -> switchStreamId.ifPresent(id -> fail(scenario.switchFailure().of(id)));
+        case REPLACED_FAILS -> fail(scenario.replacedFailure().of(firstStreamId));
+        case SWITCH_FAILS ->
+            switchStreamId
+                .flatMap(id -> scenario.switchEnd().failure().map(failure -> failure.of(id)))
+                .ifPresent(this::fail);
         case FIRST_SEGMENT -> switchStreamId.ifPresent(session::firstMediaSegmentStored);
         case SECOND_REQUEST -> requestASecondSwitch();
         case CLOSE -> close();
       }
 
-      if (scenario.recoveryStart() == RecoveryStart.AFTER_THE_EVENT_THAT_RESERVED_IT) {
-        startTheQueuedRecoveries();
-      }
+      var due =
+          switch (scenario.recoveryStart()) {
+            case AFTER_THE_EVENT_THAT_RESERVED_IT -> Integer.MAX_VALUE;
+            case AFTER_THE_NEXT_EVENT -> reservedBefore;
+            case AFTER_THE_LAST_EVENT -> 0;
+          };
+      startQueuedRecoveries(due);
 
       assertOneCurrentFormatAttemptAndEveryFailure(event);
     }
 
     private void requestTheSwitch() {
       switch (request(FRENCH_AUDIO)) {
-        case TrackSwitch.Unchanged() -> {
-          // The switch changes no format attempt.
-        }
+        case TrackSwitch.Unchanged() -> assertTheFormatAttemptStays("the request");
         case TrackSwitch.StartsBeside(var id) -> openBeside(id);
         case TrackSwitch.StartsAfter(var id) -> openAfterTheEncode(id);
       }
@@ -702,11 +746,9 @@ class PlaybackSessionTransitionsTest {
 
     private void requestASecondSwitch() {
       switch (request(ENGLISH_AUDIO)) {
-        case TrackSwitch.Unchanged() -> {
-          // The switch changes no format attempt.
-        }
+        case TrackSwitch.Unchanged() -> assertTheFormatAttemptStays("the second request");
         case TrackSwitch.StartsBeside(var id) -> {
-          var besideId = commandBeside(id).streamSessionId();
+          var besideId = commandBeside(id, Output.ENCODE).streamSessionId();
           end(session.replacementStarted(id, created.get(besideId)));
           answer(id);
         }
@@ -736,13 +778,24 @@ class PlaybackSessionTransitionsTest {
       return trackSwitch;
     }
 
+    // A request that starts no stream session leaves the current format attempt playing.
+    private void assertTheFormatAttemptStays(String request) {
+      if (closedWith.isPresent()) {
+        return;
+      }
+
+      assertThat(session.snapshot().orElseThrow().currentFormatAttempt())
+          .as(described(request))
+          .isEqualTo(last.currentFormatAttempt());
+    }
+
     // A stream session that starts exists before the switch hears of it, so its failure and its
     // first segment can reach the playback session first.
     private void openBeside(TrackSwitchId id) {
-      var besideId = commandBeside(id).streamSessionId();
+      var besideId = commandBeside(id, switchOutput()).streamSessionId();
       switchBeside = Optional.of(id);
       switchStreamId = Optional.of(besideId);
-      if (scenario.switchResult() != SwitchResult.STARTS) {
+      if (scenario.switchEnd().result() != SwitchResult.STARTS) {
         created.remove(besideId);
       }
     }
@@ -763,9 +816,13 @@ class PlaybackSessionTransitionsTest {
       var command = commandFor(next);
       switchAfterTheEncode = Optional.of(id);
       nextAfterTheEncode = Optional.of(next);
-      if (scenario.switchResult() == SwitchResult.STARTS) {
-        created.put(next.streamSessionId(), encodeFor(command));
+      if (scenario.switchEnd().result() == SwitchResult.STARTS) {
+        created.put(next.streamSessionId(), switchOutput().of(command));
       }
+    }
+
+    private Output switchOutput() {
+      return scenario.switchEnd().failure().map(Failure::output).orElse(Output.ENCODE);
     }
 
     private void endTheSwitch() {
@@ -775,7 +832,7 @@ class PlaybackSessionTransitionsTest {
 
     private void endTheSwitchBeside(TrackSwitchId id) {
       var besideId = switchStreamId.orElseThrow();
-      switch (scenario.switchResult()) {
+      switch (scenario.switchEnd().result()) {
         case STARTS -> end(session.replacementStarted(id, created.get(besideId)));
         case FAILS_TO_START ->
             end(session.replacementFailed(id, new ReplacementFailure.StreamSessionFailed()));
@@ -791,26 +848,31 @@ class PlaybackSessionTransitionsTest {
 
     private void endTheSwitchAfterTheEncode(TrackSwitchId id) {
       var nextId = switchStreamId.orElseThrow();
-      switch (scenario.switchResult()) {
+      switch (scenario.switchEnd().result()) {
         case STARTS -> adoptOrName(created.get(nextId), nextAfterTheEncode.orElseThrow());
         case IS_REFUSED -> {
           session.trackSwitchRefused(id, NO_CAPACITY).ifPresent(this::startAtOnce);
           name(nextId);
         }
-        case FAILS_TO_START -> {
-          var returned = session.trackSwitchFailedToStart(nextId);
-          returned.ifPresent(this::startAtOnce);
-          if (returned.isEmpty()) {
-            session.streamSessionFailedToStart(nextId);
-            name(nextId);
-          }
-        }
+        case FAILS_TO_START -> failToStartAfterTheEncode(nextId);
       }
 
       session.answerAfterTheEncode(id);
       session.answered(id);
       switchAfterTheEncode = Optional.empty();
       nextAfterTheEncode = Optional.empty();
+    }
+
+    // As the service does, a failed start returns the earlier choices or fails the format attempt.
+    private void failToStartAfterTheEncode(UUID nextId) {
+      var returned = session.trackSwitchFailedToStart(nextId);
+      returned.ifPresent(this::startAtOnce);
+      if (returned.isPresent()) {
+        return;
+      }
+
+      session.streamSessionFailedToStart(nextId);
+      name(nextId);
     }
 
     // As the service does, a stream session that no format attempt waits for ends, and one whose
@@ -859,8 +921,9 @@ class PlaybackSessionTransitionsTest {
       queuedRecoveries.add(work);
     }
 
-    private void startTheQueuedRecoveries() {
-      while (!queuedRecoveries.isEmpty()) {
+    // The oldest first, and also the work that a started recovery queues while the count lasts.
+    private void startQueuedRecoveries(int count) {
+      for (var started = 0; started < count && !queuedRecoveries.isEmpty(); started++) {
         startNow(queuedRecoveries.poll());
       }
     }
@@ -889,20 +952,33 @@ class PlaybackSessionTransitionsTest {
         return;
       }
 
-      var started = encodeFor(commandFor(next));
+      var started = Output.ENCODE.of(commandFor(next));
       created.put(next.streamSessionId(), started);
       adoptOrName(started, next);
     }
 
     private CreateStreamSessionCommand commandFor(PlannedStreamSession next) {
-      return remember(session.commandFor(next));
+      var command = remember(session.commandFor(next));
+      assertTheVideoFormatNeverWidens(next, command.videoFormatConstraint());
+      return command;
     }
 
-    private CreateStreamSessionCommand commandBeside(TrackSwitchId id) {
+    private CreateStreamSessionCommand commandBeside(TrackSwitchId id, Output output) {
       var command = remember(session.commandBeside(id));
       planned.add(command.streamSessionId());
-      created.put(command.streamSessionId(), encodeFor(command));
+      created.put(command.streamSessionId(), output.of(command));
       return command;
+    }
+
+    // A plan's widest constraint narrows by the history, which never widens, so a later plan with
+    // the same widest constraint is never wider.
+    private void assertTheVideoFormatNeverWidens(
+        PlannedStreamSession next, VideoFormatConstraint constraint) {
+      var widest = next.widestVideoFormatConstraint();
+      assertThat(constraint)
+          .as(described("the command of " + next.streamSessionId()))
+          .isGreaterThanOrEqualTo(constraintByWidest.getOrDefault(widest, widest));
+      constraintByWidest.put(widest, constraint);
     }
 
     // Every failed format attempt stays in the history, so no later command forgets what an
@@ -916,6 +992,9 @@ class PlaybackSessionTransitionsTest {
             assertThat(command.excludedEncodeFormats())
                 .as(described("the command of " + command.streamSessionId()))
                 .containsAll(earlier.excludedEncodeFormats());
+            assertThat(command.excludedHardwareEncodeCodecFamilies())
+                .as(described("the command of " + command.streamSessionId()))
+                .containsAll(earlier.excludedHardwareEncodeCodecFamilies());
             assertThat(command.streamsEndingEarly())
                 .as(described("the command of " + command.streamSessionId()))
                 .containsAll(earlier.streamsEndingEarly());
@@ -969,7 +1048,7 @@ class PlaybackSessionTransitionsTest {
     }
 
     private void assertEveryCreatedStreamSessionIsCurrentOrNamedToEndOnceTheRecoveriesRan() {
-      startTheQueuedRecoveries();
+      startQueuedRecoveries(Integer.MAX_VALUE);
       if (closedWith.isPresent()) {
         assertThat(live()).as(described("the end")).isEmpty();
         return;
@@ -977,7 +1056,16 @@ class PlaybackSessionTransitionsTest {
 
       assertThat(live())
           .as(described("the end"))
-          .containsOnly(session.snapshot().orElseThrow().currentFormatAttempt().streamSessionId());
+          .isEqualTo(livesAtTheEnd(session.snapshot().orElseThrow().currentFormatAttempt()));
+    }
+
+    // A playback session that failed ends every stream session.
+    private static Set<UUID> livesAtTheEnd(PlaybackFormatAttempt current) {
+      return switch (current) {
+        case PlaybackFormatAttempt.Failed _ -> Set.of();
+        case PlaybackFormatAttempt.Ready _, PlaybackFormatAttempt.Pending _ ->
+            Set.of(current.streamSessionId());
+      };
     }
 
     private Set<UUID> live() {
