@@ -4,11 +4,15 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /**
- * The version of the server's subtitle extraction rules. A stored extraction of a lower version is
- * extracted again, as a stored probe outcome of a lower probe version is probed again.
+ * A version of the server's subtitle extraction rules. A stored extraction whose inputs name a
+ * different version is extracted again.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SubtitleExtractionVersion {
 
-  public static final int CURRENT = 1;
+  /** The text subtitle tracks of a media file and its subtitle files (issue #60). */
+  public static final int TEXT_SUBTITLES = 1;
+
+  /** Version 1's tracks and the captions that a video stream carries (issue #505). */
+  public static final int CAPTIONS = 2;
 }

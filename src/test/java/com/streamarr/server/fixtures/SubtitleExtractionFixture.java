@@ -130,6 +130,13 @@ public final class SubtitleExtractionFixture {
             new SubtitleTrackSource.SubtitleFile(URI.create(FilepathCodec.encode(subtitleFile))));
   }
 
+  public static SubtitleExtractionTrack.SubtitleExtractionTrackBuilder captionTrack(
+      int trackNumber, int videoStreamIndex) {
+    return SubtitleExtractionTrack.builder()
+        .trackNumber(trackNumber)
+        .source(new SubtitleTrackSource.VideoStreamCaptions(videoStreamIndex));
+  }
+
   private static SubtitleExtraction.SubtitleExtractionBuilder baseBuilder(
       UUID mediaFileId, List<SubtitleExtractionTrack> tracks) {
     var inputs =

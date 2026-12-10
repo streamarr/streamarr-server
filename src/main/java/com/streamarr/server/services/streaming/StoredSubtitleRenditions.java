@@ -26,9 +26,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Names each extracted text track of a stored subtitle extraction as a rendition of its subtitle
- * group (ADR 0114), with the media file's fonts. A failed track has no rendition; a damaged track
- * and a track without cues do.
+ * Names each extracted track of a stored subtitle extraction as a rendition of its subtitle group
+ * (ADR 0114), with the media file's fonts. A failed track has no rendition; a damaged text track
+ * and one without cues do.
  */
 @Service
 @RequiredArgsConstructor
@@ -62,36 +62,36 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     var kept = keptTracks(results, mediaFile, probe);
     var names = RenditionNames.forSubtitleTracks(kept.stream().map(KeptTrack::stream).toList());
     var inFileTracks = probe.subtitleTracksInStreamOrder();
-    var subtitleFiles = subtitleFileTracksOf(results);
+    var beyondTheProbe = tracksBeyondTheProbeOf(results);
     return IntStream.range(0, kept.size())
         .mapToObj(
             index ->
                 renditionOf(
                     kept.get(index),
                     names.get(index),
-                    positionOf(kept.get(index), inFileTracks, subtitleFiles)))
+                    positionOf(kept.get(index), inFileTracks, beyondTheProbe)))
         .toList();
   }
 
-  private static List<SubtitleExtractionTrack> subtitleFileTracksOf(
+  private static List<SubtitleExtractionTrack> tracksBeyondTheProbeOf(
       List<SubtitleTrackResult> results) {
     return results.stream()
         .map(SubtitleTrackResult::track)
-        .filter(track -> track.source() instanceof SubtitleTrackSource.SubtitleFile)
+        .filter(track -> !(track.source() instanceof SubtitleTrackSource.InFileStream))
         .toList();
   }
 
-  // Subtitle files beside the media file follow every track inside it, in the extraction's order.
+  // A video stream's captions and the subtitle files beside the media file follow every subtitle
+  // track that the probe lists, in the extraction's order.
   private static int positionOf(
-      KeptTrack kept, List<StreamInfo> inFileTracks, List<SubtitleExtractionTrack> subtitleFiles) {
+      KeptTrack kept, List<StreamInfo> inFileTracks, List<SubtitleExtractionTrack> beyondTheProbe) {
     return switch (kept.track().source()) {
       case SubtitleTrackSource.InFileStream _ -> inFileTracks.indexOf(kept.stream());
-      case SubtitleTrackSource.SubtitleFile _ ->
-          inFileTracks.size() + subtitleFiles.indexOf(kept.track());
+      case SubtitleTrackSource.VideoStreamCaptions _, SubtitleTrackSource.SubtitleFile _ ->
+          inFileTracks.size() + beyondTheProbe.indexOf(kept.track());
     };
   }
 
-  // A track keeps its rendition when it extracted.
   private List<KeptTrack> keptTracks(
       List<SubtitleTrackResult> results, MediaFile mediaFile, MediaProbe probe) {
     return results.stream()
@@ -99,6 +99,8 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
         .toList();
   }
 
+  // A track keeps its rendition when it extracted, and captions only with a cue: a broadcast can
+  // send caption data without text.
   private static Optional<KeptTrack> keptTrackOf(
       SubtitleTrackResult result, MediaFile mediaFile, MediaProbe probe) {
     if (!(result.outcome() instanceof SubtitleTrackOutcome.Extracted extracted)) {
@@ -106,13 +108,25 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     }
 
     var track = result.track();
-    var stream =
-        switch (track.source()) {
-          case SubtitleTrackSource.InFileStream(var streamIndex) ->
-              probedStream(probe, streamIndex);
-          case SubtitleTrackSource.SubtitleFile(var uri) -> subtitleFileStream(mediaFile, uri);
-        };
-    return Optional.of(new KeptTrack(track, stream, extracted.originalDocument()));
+    var originalDocument = extracted.originalDocument();
+    return switch (track.source()) {
+      case SubtitleTrackSource.InFileStream(var streamIndex) ->
+          Optional.of(new KeptTrack(track, probedStream(probe, streamIndex), originalDocument));
+      case SubtitleTrackSource.SubtitleFile(var uri) ->
+          Optional.of(new KeptTrack(track, subtitleFileStream(mediaFile, uri), originalDocument));
+      case SubtitleTrackSource.VideoStreamCaptions _ when extracted.cueCount() > 0 ->
+          Optional.of(new KeptTrack(track, captionsOf(track), originalDocument));
+      case SubtitleTrackSource.VideoStreamCaptions _ -> Optional.empty();
+    };
+  }
+
+  // Captions serve the deaf and hard of hearing, in the language that the extraction gave them.
+  private static StreamInfo captionsOf(SubtitleExtractionTrack track) {
+    return StreamInfo.builder()
+        .codecType("subtitle")
+        .language(track.languageTag())
+        .hearingImpaired(Optional.of(true))
+        .build();
   }
 
   // The extraction read the probe's source snapshot, so the probe holds every stream it names.
@@ -153,12 +167,14 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
         .languageTag(RenditionLanguage.of(kept.stream()).map(RenditionLanguage::tag))
         .forced(kept.stream().isForced())
         .isDefault(kept.stream().isDefault())
+        .videoStreamCaptions(
+            kept.track().source() instanceof SubtitleTrackSource.VideoStreamCaptions)
         .build();
   }
 
   /**
-   * One kept track with its probed stream, or a stream that its subtitle file's name gives, and the
-   * format of its original document when the extraction wrote one.
+   * One kept track with its probed stream, a stream that its subtitle file's name gives, or one for
+   * its captions, and the format of its original document when the extraction wrote one.
    */
   private record KeptTrack(
       SubtitleExtractionTrack track,

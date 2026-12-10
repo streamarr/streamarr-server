@@ -101,6 +101,15 @@ class SubtitleExtractionInputsTest {
                             .build()))
                 .build()),
         Named.of(
+            "a video stream's captions in place of a stream of the same index",
+            inputs(
+                    List.of(
+                        ENGLISH,
+                        ARABIC.toBuilder()
+                            .source(new SubtitleTrackSource.VideoStreamCaptions(3))
+                            .build()))
+                .build()),
+        Named.of(
             "a track's language tag",
             inputs(List.of(ENGLISH, ARABIC.toBuilder().languageTag(Optional.of("he")).build()))
                 .build()),

@@ -424,7 +424,8 @@ class SubtitleFileTracksTest {
 
   private static String textOf(SubtitleTrackSource source) {
     return switch (source) {
-      case SubtitleTrackSource.InFileStream _ -> IN_FILE_TEXT;
+      case SubtitleTrackSource.InFileStream _, SubtitleTrackSource.VideoStreamCaptions _ ->
+          IN_FILE_TEXT;
       case SubtitleTrackSource.SubtitleFile(var uri) -> readText(uri.toString());
     };
   }

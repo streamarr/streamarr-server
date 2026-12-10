@@ -45,6 +45,9 @@ public final class ProbeVersion {
   // every packet of them.
   public static final int FIRST_TO_REPORT_SCANNED_STREAM_ENDS = 9;
 
+  // Whether the chosen video stream's keyframes carry CEA-608 or CEA-708 caption data.
+  public static final int FIRST_TO_REPORT_CAPTION_DATA = 10;
+
   // A worker that lists this version or a later one encodes each audio track in the layout that the
   // job names. The server sends a job that names a layout of 3, 4, 7 or 8 channels only to such a
   // worker.

@@ -1,9 +1,11 @@
 package com.streamarr.server.services.subtitle;
 
 import static com.streamarr.server.fixtures.SubtitleAttemptFixture.everyTrackExtracted;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.captionTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probeFailed;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWith;
+import static com.streamarr.server.fixtures.SubtitleProbeFixture.probedWithVideo;
 import static com.streamarr.server.fixtures.SubtitleProbeFixture.subtitleStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,6 +13,7 @@ import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
@@ -23,6 +26,7 @@ import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.fakes.FakeSubtitleExtractor;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
+import com.streamarr.server.fixtures.SubtitleProbeFixture;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
@@ -111,11 +115,44 @@ class SubtitleExtractionExecutionTest {
         .isEqualTo(
             SubtitleExtractionInputs.builder()
                 .snapshot(request.snapshot())
-                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                 .tracks(List.of(inFileTrack(0, 2).languageTag(Optional.of("en")).build()))
                 .build());
     assertThat(extractions.findCurrent(mediaFileId, request.snapshot()))
         .contains(extractionOf(attempt).outcome(everyTrackExtracted(attempt)).build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should extract the video stream's captions and store the extraction at version 2 when the"
+          + " probe found caption data")
+  void
+      shouldExtractTheVideoStreamsCaptionsAndStoreTheExtractionAtVersion2WhenTheProbeFoundCaptionData() {
+    var captioned = UUID.randomUUID();
+    outcomes.publish(
+        probedWithVideo(
+                captioned,
+                SubtitleProbeFixture.VIDEO.toBuilder()
+                    .captionData(Presence.PRESENT)
+                    .language(Optional.of("eng"))
+                    .build())
+            .snapshot(request.snapshot())
+            .build());
+    extractions.storeProbeOutcome(captioned, request.snapshot());
+    extractor.answerWith(this::reportExtracted);
+
+    var result = execution.execute(request.toBuilder().mediaFileId(captioned).build());
+
+    assertThat(result).isEqualTo(new SubtitleExtractionResult.Completed());
+    var attempt = extractor.attempts().getFirst();
+    assertThat(attempt.inputs().tracks())
+        .containsExactly(captionTrack(0, 0).languageTag(Optional.of("en")).build());
+    assertThat(extractions.findCurrent(captioned, request.snapshot()))
+        .contains(
+            extractionOf(attempt)
+                .extractionVersion(SubtitleExtractionVersion.CAPTIONS)
+                .outcome(everyTrackExtracted(attempt))
+                .build());
   }
 
   @Test
@@ -138,7 +175,7 @@ class SubtitleExtractionExecutionTest {
             .mediaFileId(mediaFileId)
             .attemptId(UUID.randomUUID())
             .snapshot(request.snapshot())
-            .extractionVersion(SubtitleExtractionVersion.CURRENT)
+            .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
             .inputsDigest("0".repeat(64))
             .outcome(
                 new SubtitleExtractionOutcome.Failed(
@@ -170,12 +207,13 @@ class SubtitleExtractionExecutionTest {
             stored -> {
               assertThat(stored.outcome())
                   .isEqualTo(new SubtitleExtractionOutcome.Extracted(List.of(), List.of()));
-              assertThat(stored.extractionVersion()).isEqualTo(SubtitleExtractionVersion.CURRENT);
+              assertThat(stored.extractionVersion())
+                  .isEqualTo(SubtitleExtractionVersion.TEXT_SUBTITLES);
               assertThat(stored.inputsDigest())
                   .isEqualTo(
                       SubtitleExtractionInputs.builder()
                           .snapshot(request.snapshot())
-                          .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                          .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                           .tracks(List.of())
                           .build()
                           .digest());
@@ -517,7 +555,7 @@ class SubtitleExtractionExecutionTest {
         .mediaFileId(attempt.mediaFileId())
         .attemptId(attempt.attemptId())
         .snapshot(request.snapshot())
-        .extractionVersion(SubtitleExtractionVersion.CURRENT)
+        .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
         .inputsDigest(attempt.inputs().digest());
   }
 

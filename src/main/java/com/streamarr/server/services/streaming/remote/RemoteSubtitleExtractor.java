@@ -13,6 +13,7 @@ import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.server.services.subtitle.SubtitleExtractor;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import com.streamarr.transcode.v1.SubtitleExtractionTrack;
+import com.streamarr.transcode.v1.VideoStreamCaptions;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,7 +46,8 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
   @Override
   public boolean hasFreeCapacity() {
     var capacity =
-        server.subtitleExtractionCapacity(sourceNamespaceId, SubtitleExtractionVersion.CURRENT);
+        server.subtitleExtractionCapacity(
+            sourceNamespaceId, SubtitleExtractionVersion.TEXT_SUBTITLES);
     return capacity.freeUnits() > 0;
   }
 
@@ -106,6 +108,9 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
       case SubtitleTrackSource.InFileStream(var streamIndex) -> request.setStreamIndex(streamIndex);
       case SubtitleTrackSource.SubtitleFile(var uri) ->
           request.setSubtitleFile(sourceMapper.map(FilepathCodec.decode(uri.toString())));
+      case SubtitleTrackSource.VideoStreamCaptions(var videoStreamIndex) ->
+          request.setVideoStreamCaptions(
+              VideoStreamCaptions.newBuilder().setVideoStreamIndex(videoStreamIndex));
     }
 
     track.languageTag().ifPresent(request::setLanguage);

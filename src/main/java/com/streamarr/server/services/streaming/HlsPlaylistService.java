@@ -83,6 +83,7 @@ public class HlsPlaylistService {
       appendVideoRange(sb, session);
       appendSupplementalCodecs(sb, session);
       appendSubtitleGroupReference(sb, session);
+      appendClosedCaptions(sb, session);
       sb.append("\n");
       sb.append("stream.m3u8?t=").append(token).append("\n");
       return sb.toString();
@@ -102,6 +103,7 @@ public class HlsPlaylistService {
       appendFrameRate(sb, variant);
       appendVideoRange(sb, session);
       appendSubtitleGroupReference(sb, session);
+      appendClosedCaptions(sb, session);
       sb.append("\n");
       sb.append(variant.label()).append(MEDIA_PLAYLIST_WITH_TOKEN).append(token).append("\n");
     }
@@ -360,6 +362,14 @@ public class HlsPlaylistService {
   private static void appendSubtitleGroupReference(StringBuilder sb, StreamSession session) {
     if (!session.getSubtitles().renditions().isEmpty()) {
       sb.append(",SUBTITLES=\"").append(SUBTITLES_GROUP_ID).append("\"");
+    }
+  }
+
+  // A copy and a libx264 or libx265 encode keep the video's caption data, which a player would list
+  // beside the WebVTT rendition. RFC 8216 section 4.3.4.2 then requires NONE on every variant.
+  private static void appendClosedCaptions(StringBuilder sb, StreamSession session) {
+    if (session.getSubtitles().servesVideoStreamCaptions()) {
+      sb.append(",CLOSED-CAPTIONS=NONE");
     }
   }
 

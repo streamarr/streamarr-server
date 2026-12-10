@@ -19,6 +19,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -303,6 +304,94 @@ class TextSubtitleRenditionsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should list a caption rendition for the deaf and hard of hearing when the probe found"
+          + " caption data and the extraction found cues")
+  void shouldListACaptionRenditionWhenTheProbeFoundCaptionDataAndTheExtractionFoundCues() {
+    var file = captionedFileWith();
+    storeExtraction(file, captions(0));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(subtitleRenditionLines(multivariant))
+        .singleElement()
+        .extracting(HlsPlaylistLines::attributesOf)
+        .isEqualTo(
+            attributes(
+                entry("NAME", "\"English\""),
+                entry("LANGUAGE", "\"en\""),
+                entry("AUTOSELECT", "NO"),
+                entry("CHARACTERISTICS", SDH_CHARACTERISTICS)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the captions in their language when the language table does not list the"
+          + " language")
+  void shouldNameTheCaptionsInTheirLanguageWhenTheLanguageTableDoesNotListTheLanguage() {
+    var file = captionedFileWith();
+    storeExtraction(file, captions(0).captionLanguageTag(Optional.of("fil")));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(subtitleRenditionLines(multivariant))
+        .singleElement()
+        .extracting(HlsPlaylistLines::attributesOf)
+        .isEqualTo(
+            attributes(
+                entry("NAME", "\"Filipino\""),
+                entry("LANGUAGE", "\"fil\""),
+                entry("AUTOSELECT", "NO"),
+                entry("CHARACTERISTICS", SDH_CHARACTERISTICS)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the captions SDH when a subtitle track of the same language is listed beside"
+          + " them")
+  void shouldNameTheCaptionsSdhWhenASubtitleTrackOfTheSameLanguageIsListedBesideThem() {
+    var file = captionedFileWith(subtitle("eng"));
+    storeExtraction(file, extracted(0), captions(1));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant)))
+        .containsExactly("English", "English SDH");
+  }
+
+  @Test
+  @DisplayName(
+      "Should declare no closed captions on every variant when the session lists a caption"
+          + " rendition")
+  void shouldDeclareNoClosedCaptionsOnEveryVariantWhenTheSessionListsACaptionRendition() {
+    var file = captionedFileWith(subtitle("eng"));
+    storeExtraction(file, extracted(0), captions(1));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(streamInfLines(multivariant))
+        .isNotEmpty()
+        .allSatisfy(line -> assertThat(line).contains(",CLOSED-CAPTIONS=NONE"));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list no caption rendition and declare no closed captions when the extraction found"
+          + " no cue in the captions")
+  void shouldListNoCaptionRenditionAndDeclareNoClosedCaptionsWhenTheExtractionFoundNoCue() {
+    var file = captionedFileWith(subtitle("ger"));
+    storeExtraction(
+        file,
+        extracted(0),
+        captions(1).outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(0).build()));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(NAME, subtitleRenditionLines(multivariant))).containsExactly("German");
+    assertThat(multivariant).doesNotContain("CLOSED-CAPTIONS");
+  }
+
+  @Test
   @DisplayName("Should leave out a failed track when the extraction failed only that track")
   void shouldLeaveOutAFailedTrackWhenTheExtractionFailedOnlyThatTrack() {
     var file = probedFileWith(subtitle("eng"), subtitle("ita"), subtitle("spa"));
@@ -415,6 +504,35 @@ class TextSubtitleRenditionsTest {
         .contains(2);
   }
 
+  // The captions follow the three tracks inside the media file at position 3, and the German file
+  // follows the captions at position 4.
+  @Test
+  @DisplayName(
+      "Should start a stream session on the captions at their position when they follow the"
+          + " subtitle tracks inside the media file and come before a subtitle file")
+  void shouldStartOnTheCaptionsAtTheirPositionAfterTheTracksInsideTheMediaFile() {
+    var file = captionedFileWith(subtitle("eng"), imageSubtitle("spa"), imageSubtitle("ita"));
+    storeExtraction(
+        file,
+        extracted(0),
+        captions(1),
+        extracted(2).subtitleFile(Optional.of(subtitleFileBeside(file, ".de.srt"))));
+
+    var session =
+        accepted(
+            streaming.createSession(
+                createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+                    .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(3))
+                    .build()));
+
+    assertThat(session.getSubtitles().renditions())
+        .extracting(SubtitleRendition::trackNumber, SubtitleRendition::position)
+        .containsExactly(tuple(0, 0), tuple(1, 3), tuple(2, 4));
+    assertThat(session.getStartingSubtitleRendition())
+        .map(SubtitleRendition::trackNumber)
+        .contains(1);
+  }
+
   @Test
   @DisplayName("Should list no subtitle rendition when the probe has no source snapshot")
   void shouldListNoSubtitleRenditionWhenTheProbeHasNoSourceSnapshot() {
@@ -510,7 +628,12 @@ class TextSubtitleRenditionsTest {
     return ExtractedTrack.builder()
         .trackNumber(trackNumber)
         .outcome(SubtitleTrackOutcome.Extracted.builder().cueCount(1).build())
-        .subtitleFile(Optional.empty());
+        .subtitleFile(Optional.empty())
+        .captionLanguageTag(Optional.empty());
+  }
+
+  private static ExtractedTrack.ExtractedTrackBuilder captions(int trackNumber) {
+    return extracted(trackNumber).videoStreamCaptions(true).captionLanguageTag(Optional.of("en"));
   }
 
   private static SubtitleTrackOutcome lostLines(LostLineReason reason) {
@@ -520,8 +643,17 @@ class TextSubtitleRenditionsTest {
         .build();
   }
 
-  // The video at stream 0, English AAC audio at stream 1, then the subtitle streams in this order.
+  private MediaFile captionedFileWith(StreamInfo.StreamInfoBuilder... subtitleStreams) {
+    return probedFile(Presence.PRESENT, subtitleStreams);
+  }
+
   private MediaFile probedFileWith(StreamInfo.StreamInfoBuilder... subtitleStreams) {
+    return probedFile(Presence.ABSENT, subtitleStreams);
+  }
+
+  // The video at stream 0, English AAC audio at stream 1, then the subtitle streams in this order.
+  private MediaFile probedFile(
+      Presence captionData, StreamInfo.StreamInfoBuilder... subtitleStreams) {
     var mediaFile =
         mediaFiles.save(
             MediaFile.builder()
@@ -536,7 +668,7 @@ class TextSubtitleRenditionsTest {
             .keyframes(ProbeFixture.keyframesEvery(Duration.ofSeconds(2), MEDIA_DURATION))
             .build();
     var streams = new ArrayList<StreamInfo>();
-    streams.add(ProbeFixture.videoStreamBuilder(probe).build());
+    streams.add(ProbeFixture.videoStreamBuilder(probe).captionData(captionData).build());
     streams.add(
         ProbeFixture.audioStreamBuilder("aac")
             .index(1)
@@ -591,8 +723,16 @@ class TextSubtitleRenditionsTest {
     return extraction;
   }
 
-  // The language tag is the one that the extraction's inputs give the stream.
+  // The language tag is the one that the extraction's inputs give the stream, or the captions'.
   private SubtitleExtractionTrack extractionTrackOf(MediaFile file, ExtractedTrack track) {
+    if (track.videoStreamCaptions()) {
+      return SubtitleExtractionTrack.builder()
+          .trackNumber(track.trackNumber())
+          .source(new SubtitleTrackSource.VideoStreamCaptions(0))
+          .languageTag(track.captionLanguageTag())
+          .build();
+    }
+
     if (track.subtitleFile().isPresent()) {
       return SubtitleExtractionTrack.builder()
           .trackNumber(track.trackNumber())
@@ -692,10 +832,14 @@ class TextSubtitleRenditionsTest {
       StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {}
 
   /**
-   * Track {@code trackNumber} of an extraction, which read text subtitle stream {@code trackNumber}
-   * or the subtitle file beside the media file.
+   * Track {@code trackNumber} of an extraction, which read text subtitle stream {@code
+   * trackNumber}, the subtitle file beside the media file, or the captions of the video stream.
    */
   @Builder
   private record ExtractedTrack(
-      int trackNumber, SubtitleTrackOutcome outcome, Optional<URI> subtitleFile) {}
+      int trackNumber,
+      SubtitleTrackOutcome outcome,
+      Optional<URI> subtitleFile,
+      boolean videoStreamCaptions,
+      Optional<String> captionLanguageTag) {}
 }

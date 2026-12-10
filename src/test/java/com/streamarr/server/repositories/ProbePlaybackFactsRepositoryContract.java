@@ -538,6 +538,24 @@ public interface ProbePlaybackFactsRepositoryContract {
             new DolbyVision.Present(Optional.of(noClaims.build()), Presence.ABSENT)));
   }
 
+  @ParameterizedTest
+  @EnumSource(Presence.class)
+  @DisplayName("Should read the chosen video stream's caption data back when an outcome stores it")
+  default void shouldReadTheChosenVideoStreamsCaptionDataBackWhenAnOutcomeStoresIt(
+      Presence captionData) {
+    var mediaFileId = createMediaFile();
+    var published =
+        outcomeBuilder()
+            .streams(List.of(video().captionData(captionData).build()))
+            .chosenVideoStream(Optional.of(new ChosenVideoStream(0, declaredFilmRate())))
+            .build();
+
+    repository().publish(publication(mediaFileId, published));
+
+    assertThat(storedOutcome(mediaFileId).streams().getFirst().captionData())
+        .isEqualTo(captionData);
+  }
+
   @Test
   @DisplayName("Should read no output frame rate back when the frame-rate rule refused one")
   default void shouldReadNoOutputFrameRateBackWhenTheFrameRateRuleRefusedOne() {

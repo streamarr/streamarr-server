@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.captionTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +31,7 @@ import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.CancelSubtitleExtractionCommand;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
+import com.streamarr.transcode.v1.VideoStreamCaptions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.URI;
@@ -188,7 +190,7 @@ class RemoteSubtitleExtractorTest {
               .isEqualTo(
                   SubtitleExtractionRequest.newBuilder()
                       .setSubtitleExtractionAttemptId(toProto(attempt.attemptId()))
-                      .setSubtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+                      .setSubtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                       .setSource(
                           MediaSourceRef.newBuilder()
                               .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
@@ -234,6 +236,43 @@ class RemoteSubtitleExtractorTest {
                               .setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID))
                               .setRelativeKey("film.fr.srt"))
                       .setLanguage("fr")
+                      .build());
+          worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should send the video stream's captions at version 2 when a worker of version 2 takes an"
+          + " attempt that lists them")
+  void shouldSendTheVideoStreamsCaptionsAtVersion2WhenAWorkerOfVersion2TakesAnAttemptThatListsThem()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker =
+          extractingWorker(
+              server,
+              List.of(
+                  SubtitleExtractionVersion.TEXT_SUBTITLES, SubtitleExtractionVersion.CAPTIONS))) {
+        var extractor = extractor(server);
+        var attempt =
+            attemptAt(
+                SubtitleExtractionVersion.CAPTIONS,
+                captionTrack(0, 0).languageTag(Optional.of("en")).build());
+
+        try (var _ = BoundedTask.start(() -> extractor.extract(attempt))) {
+          var request = worker.nextResponse().getStartSubtitleExtraction().getRequest();
+
+          assertThat(request.getSubtitleExtractionVersion())
+              .isEqualTo(SubtitleExtractionVersion.CAPTIONS);
+          assertThat(request.getTracksList())
+              .containsExactly(
+                  protoTrack()
+                      .setVideoStreamCaptions(
+                          VideoStreamCaptions.newBuilder().setVideoStreamIndex(0))
+                      .setLanguage("en")
                       .build());
           worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
         }
@@ -496,11 +535,16 @@ class RemoteSubtitleExtractorTest {
   }
 
   private static LoopbackProbeWorker extractingWorker(WorkerSessionServer server) throws Exception {
+    return extractingWorker(server, List.of(SubtitleExtractionVersion.TEXT_SUBTITLES));
+  }
+
+  private static LoopbackProbeWorker extractingWorker(
+      WorkerSessionServer server, List<Integer> subtitleExtractionVersions) throws Exception {
     return LoopbackProbeWorker.builder()
         .port(server.port())
         .probeVersion(ProbeVersion.CURRENT)
         .backgroundProbeCapacity(1)
-        .subtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+        .subtitleExtractionVersions(subtitleExtractionVersions)
         .subtitleExtractionCapacity(1)
         .build();
   }
@@ -543,6 +587,11 @@ class RemoteSubtitleExtractorTest {
 
   private SubtitleExtractionAttempt attemptReading(SubtitleExtractionTrack... tracks)
       throws IOException {
+    return attemptAt(SubtitleExtractionVersion.TEXT_SUBTITLES, tracks);
+  }
+
+  private SubtitleExtractionAttempt attemptAt(
+      int extractionVersion, SubtitleExtractionTrack... tracks) throws IOException {
     var source = sourceRoot().resolve("film.mkv");
     if (Files.notExists(source)) {
       Files.createFile(source);
@@ -555,7 +604,7 @@ class RemoteSubtitleExtractorTest {
         .inputs(
             SubtitleExtractionInputs.builder()
                 .snapshot(SubtitleExtractionFixture.SNAPSHOT)
-                .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                .extractionVersion(extractionVersion)
                 .tracks(List.of(tracks))
                 .build())
         .build();

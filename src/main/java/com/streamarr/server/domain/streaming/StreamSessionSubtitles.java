@@ -43,4 +43,9 @@ public record StreamSessionSubtitles(
   public Optional<SubtitleFont> findFont(int streamIndex) {
     return fonts.stream().filter(font -> font.streamIndex() == streamIndex).findFirst();
   }
+
+  /** Whether a rendition serves the captions that a video stream carries. */
+  public boolean servesVideoStreamCaptions() {
+    return renditions.stream().anyMatch(SubtitleRendition::videoStreamCaptions);
+  }
 }

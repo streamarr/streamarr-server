@@ -147,7 +147,7 @@ class SubtitleExtractionAttemptsTest {
     var started =
         attempts.start(
             request(UUID.randomUUID())
-                .setSubtitleExtractionVersion(SubtitleExtractionVersion.CURRENT + 1)
+                .setSubtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES + 1)
                 .build(),
             UNREPORTED);
 
@@ -198,7 +198,7 @@ class SubtitleExtractionAttemptsTest {
     var running = timingOut.start(request(UUID.randomUUID()).build(), UNREPORTED).orElseThrow();
 
     assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
-    assertThat(timingOut.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT))
+    assertThat(timingOut.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
   }
 
@@ -235,7 +235,7 @@ class SubtitleExtractionAttemptsTest {
     assertThat(
             registry
                 .subtitleExtractions()
-                .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT))
+                .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
   }
 
@@ -638,7 +638,7 @@ class SubtitleExtractionAttemptsTest {
   }
 
   private SubtitleExtractionCapacity currentCapacity() {
-    return attempts.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT);
+    return attempts.capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES);
   }
 
   private static WorkerRegistration registration(int subtitleExtractionCapacity) {
@@ -651,7 +651,7 @@ class SubtitleExtractionAttemptsTest {
         .setCapabilities(
             WorkerCapabilities.newBuilder()
                 .addSourceNamespaceIds(toProto(SOURCE_NAMESPACE_ID))
-                .addSubtitleExtractionVersions(SubtitleExtractionVersion.CURRENT))
+                .addSubtitleExtractionVersions(SubtitleExtractionVersion.TEXT_SUBTITLES))
         .build();
   }
 
@@ -763,7 +763,7 @@ class SubtitleExtractionAttemptsTest {
     public boolean hasFreeCapacity() {
       return registry
               .subtitleExtractions()
-              .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT)
+              .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES)
               .freeUnits()
           > 0;
     }
@@ -966,13 +966,13 @@ class SubtitleExtractionAttemptsTest {
   private static SubtitleExtractionCapacity capacityOf(LiveWorkerConnectionRegistry registry) {
     return registry
         .subtitleExtractions()
-        .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT);
+        .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES);
   }
 
   private static SubtitleExtractionRequest.Builder request(UUID attemptId) {
     return SubtitleExtractionRequest.newBuilder()
         .setSubtitleExtractionAttemptId(toProto(attemptId))
-        .setSubtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+        .setSubtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
         .setSource(source())
         .addTracks(SubtitleExtractionTrack.newBuilder().setStreamIndex(2));
   }

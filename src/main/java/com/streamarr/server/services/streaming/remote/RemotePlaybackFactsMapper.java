@@ -36,12 +36,13 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.function.Function;
 
-// Maps the facts that probe version 4 adds for playback, the RPU facts of probe version 5, and the
-// maximum frame rate and RPU facts of probe version 8. Domain and protobuf contracts intentionally
-// share simple names.
+// Maps the playback facts of probe version 4, the RPU facts of version 5, the maximum frame rate
+// and RPU facts of version 8, and the caption data of version 10. Domain and protobuf contracts
+// intentionally share simple names.
 final class RemotePlaybackFactsMapper {
 
   private static final String WORKER_PROBE_PREFIX = "Worker probe ";
+  private static final String VIDEO_CODEC_TYPE = "video";
   private static final int MAXIMUM_ROTATION_DEGREES = 180;
   private static final int MAXIMUM_CHROMATICITY_COORDINATE = 50000;
   private static final int MAXIMUM_CONTENT_LIGHT_LEVEL = 65535;
@@ -63,6 +64,7 @@ final class RemotePlaybackFactsMapper {
                 : Optional.empty())
         .maximumFrameRate(
             reportsRpuFacts(probeVersion) ? maximumFrameRate(stream) : Optional.empty())
+        .captionData(reportsCaptionData(probeVersion) ? captionData(stream) : Presence.UNSPECIFIED)
         .bitDepth(positive(stream.hasBitDepth(), stream.getBitDepth(), "bit depth"))
         .chromaSubsampling(chromaSubsampling(stream.getChromaSubsampling()))
         .rotationDegrees(rotation(stream))
@@ -154,6 +156,19 @@ final class RemotePlaybackFactsMapper {
         >= 0;
   }
 
+  private static boolean reportsCaptionData(int probeVersion) {
+    return Integer.compareUnsigned(probeVersion, ProbeVersion.FIRST_TO_REPORT_CAPTION_DATA) >= 0;
+  }
+
+  private static Presence captionData(ProbeStreamInfo stream) {
+    var captionData = presence(stream.getCaptionData());
+    if (captionData != Presence.UNSPECIFIED && !VIDEO_CODEC_TYPE.equals(stream.getCodecType())) {
+      throw contractViolation("Worker probe gave caption data to a stream that is not video");
+    }
+
+    return captionData;
+  }
+
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static Optional<com.streamarr.server.domain.streaming.Fraction> maximumFrameRate(
       ProbeStreamInfo stream) {
@@ -161,7 +176,7 @@ final class RemotePlaybackFactsMapper {
       return Optional.empty();
     }
 
-    if (!"video".equals(stream.getCodecType())) {
+    if (!VIDEO_CODEC_TYPE.equals(stream.getCodecType())) {
       throw contractViolation(
           "Worker probe gave a maximum frame rate to a stream that is not video");
     }
@@ -188,7 +203,8 @@ final class RemotePlaybackFactsMapper {
 
     var index = media.getChosenVideoStreamIndex();
     if (streams.stream()
-        .noneMatch(stream -> stream.index() == index && "video".equals(stream.codecType()))) {
+        .noneMatch(
+            stream -> stream.index() == index && VIDEO_CODEC_TYPE.equals(stream.codecType()))) {
       throw contractViolation("Worker probe result chose a stream that is not a video stream");
     }
 

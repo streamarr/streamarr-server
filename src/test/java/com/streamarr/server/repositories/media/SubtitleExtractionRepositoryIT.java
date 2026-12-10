@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.subtitle.LostLineReason;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
 import com.streamarr.server.domain.task.ProbeInputs;
@@ -41,6 +42,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -96,6 +98,28 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
   void shouldReadBackEveryTrackLostLineAndFontWhenAnExtractionIsPublished() {
     var file = probedMediaFile(SNAPSHOT);
     var extraction = SubtitleExtractionFixture.extractedBuilder(file.getId()).build();
+
+    var published = repository.publish(extraction);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
+  @DisplayName(
+      "Should read back a caption track at version 2 when an extraction lists a video stream's"
+          + " captions")
+  void shouldReadBackACaptionTrackAtVersion2WhenAnExtractionListsAVideoStreamsCaptions() {
+    var file = probedMediaFile(SNAPSHOT);
+    var captions =
+        new SubtitleTrackResult(
+            SubtitleExtractionFixture.captionTrack(0, 0).languageTag(Optional.of("en")).build(),
+            SubtitleTrackOutcome.Extracted.builder().cueCount(48).build());
+    var extraction =
+        SubtitleExtractionFixture.extractedBuilder(file.getId())
+            .extractionVersion(SubtitleExtractionVersion.CAPTIONS)
+            .outcome(new SubtitleExtractionOutcome.Extracted(List.of(captions), List.of()))
+            .build();
 
     var published = repository.publish(extraction);
 
@@ -675,7 +699,33 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
                     .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
                     .set(SUBTITLE_EXTRACTION_TRACK.SUBTITLE_FILE_URI, "file:///library/movie.srt")),
         new BrokenRow(
-            "a track that names neither a stream index nor a subtitle file",
+            "a track that names both a stream index and a video stream's captions",
+            "track_names_one_source",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX, 0)),
+        new BrokenRow(
+            "a caption track of a negative video stream index",
+            "subtitle_extraction_track_caption_video_stream_index_check",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX, -1)),
+        new BrokenRow(
+            "two caption tracks of one video stream",
+            "subtitle_extraction_track_captions_key",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX, 0)
+                    .newRecord()
+                    .set(SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER, 1)
+                    .set(SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT, false)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "EXTRACTED")
+                    .set(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT, 0L)
+                    .set(SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX, 0)),
+        new BrokenRow(
+            "a track that names no source",
             "track_names_one_source",
             SubtitleExtractionRepositoryIT::extractedTrack),
         new BrokenRow(

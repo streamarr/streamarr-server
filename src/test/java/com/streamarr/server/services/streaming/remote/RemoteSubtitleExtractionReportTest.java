@@ -1197,7 +1197,7 @@ class RemoteSubtitleExtractionReportTest {
               .port(server.port())
               .probeVersion(ProbeVersion.CURRENT)
               .backgroundProbeCapacity(1)
-              .subtitleExtractionVersion(SubtitleExtractionVersion.CURRENT)
+              .subtitleExtractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
               .subtitleExtractionCapacity(1)
               .build();
       var sourceRoot = Files.createDirectories(tempDir.resolve("movies"));
@@ -1216,7 +1216,7 @@ class RemoteSubtitleExtractionReportTest {
               .inputs(
                   SubtitleExtractionInputs.builder()
                       .snapshot(SubtitleExtractionFixture.SNAPSHOT)
-                      .extractionVersion(SubtitleExtractionVersion.CURRENT)
+                      .extractionVersion(SubtitleExtractionVersion.TEXT_SUBTITLES)
                       .tracks(tracks)
                       .build())
               .build();
@@ -1251,7 +1251,7 @@ class RemoteSubtitleExtractionReportTest {
 
     private SubtitleExtractionCapacity capacity() {
       return server.subtitleExtractionCapacity(
-          SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.CURRENT);
+          SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES);
     }
 
     // As the execution does once the attempt ends without a publish.

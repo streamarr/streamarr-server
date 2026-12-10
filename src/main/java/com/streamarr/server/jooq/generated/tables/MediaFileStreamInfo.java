@@ -505,6 +505,11 @@ public class MediaFileStreamInfo extends TableImpl<MediaFileStreamInfoRecord> {
      */
     public final TableField<MediaFileStreamInfoRecord, Integer> RPU_MAX_FRAME_AVERAGE_LIGHT_LEVEL = createField(DSL.name("rpu_max_frame_average_light_level"), SQLDataType.INTEGER, this, "");
 
+    /**
+     * The column <code>public.media_file_stream_info.caption_data</code>.
+     */
+    public final TableField<MediaFileStreamInfoRecord, String> CAPTION_DATA = createField(DSL.name("caption_data"), SQLDataType.CLOB.nullable(false).defaultValue(DSL.field(DSL.raw("'UNSPECIFIED'::text"), SQLDataType.CLOB)), this, "");
+
     private MediaFileStreamInfo(Name alias, Table<MediaFileStreamInfoRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

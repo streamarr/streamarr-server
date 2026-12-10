@@ -58,6 +58,7 @@ final class StreamPlaybackFactsRow {
         stream.maximumFrameRate().map(Fraction::numerator).orElse(null));
     row.setMaximumFrameRateDenominator(
         stream.maximumFrameRate().map(Fraction::denominator).orElse(null));
+    row.setCaptionData(stream.captionData().name());
   }
 
   private static void setAudioProperties(

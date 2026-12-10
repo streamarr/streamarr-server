@@ -14,7 +14,7 @@ import lombok.NonNull;
 
 /**
  * What a subtitle extraction is asked to read: the media file's source snapshot, the subtitle
- * extraction version, every text track in track number order, and each subtitle file's snapshot.
+ * extraction version, every track in track number order, and each subtitle file's snapshot.
  */
 @Builder
 public record SubtitleExtractionInputs(
@@ -56,6 +56,8 @@ public record SubtitleExtractionInputs(
       case SubtitleTrackSource.InFileStream(var streamIndex) ->
           hasher.putByte((byte) 0).putInt(streamIndex);
       case SubtitleTrackSource.SubtitleFile(var uri) -> putSubtitleFile(hasher, uri);
+      case SubtitleTrackSource.VideoStreamCaptions(var videoStreamIndex) ->
+          hasher.putByte((byte) 2).putInt(videoStreamIndex);
     }
 
     hasher.putBoolean(track.languageTag().isPresent());

@@ -133,6 +133,28 @@ class HlsSubtitlePlaylistTest {
         .allSatisfy(line -> assertThat(line).contains(",SUBTITLES=\"subs\""));
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sessionsWithSubtitleRenditions")
+  @DisplayName(
+      "Should declare no closed captions on every variant when a rendition serves a video stream's"
+          + " captions")
+  void shouldDeclareNoClosedCaptionsOnEveryVariantWhenARenditionServesAVideoStreamsCaptions(
+      StreamSession.StreamSessionBuilder session) {
+    var renditions =
+        List.of(
+            rendition(0, "English").build(),
+            rendition(1, "English SDH").videoStreamCaptions(true).build());
+
+    var multivariant =
+        service.generateMultivariantPlaylist(
+            session.subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), renditions)).build(),
+            TOKEN);
+
+    assertThat(multivariant.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")))
+        .isNotEmpty()
+        .allSatisfy(line -> assertThat(line).contains(",CLOSED-CAPTIONS=NONE"));
+  }
+
   static Stream<Arguments> sessionsWithSubtitleRenditions() {
     return Stream.of(
         Arguments.of(Named.of("a copy", copyOfUnevenKeyframes())),
