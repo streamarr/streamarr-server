@@ -14,8 +14,8 @@ import lombok.NonNull;
 
 /**
  * The caller reserves the session identifier before a worker can report a startup failure. {@code
- * fixedMediaEnd} carries a prior format attempt's copied-audio boundary, so a different segment
- * grid does not move the playback end.
+ * fixedMediaEnd} keeps an earlier format attempt's end (ADR 0064). No media end lies past {@code
+ * foundMediaEnd}, where a copy found that every source stream ended (ADR 0107).
  */
 @Builder
 public record CreateStreamSessionCommand(
@@ -30,6 +30,7 @@ public record CreateStreamSessionCommand(
     @NonNull Set<String> excludedHardwareEncodeCodecFamilies,
     @NonNull Optional<Duration> startPosition,
     @NonNull Optional<Duration> fixedMediaEnd,
+    @NonNull Optional<Duration> foundMediaEnd,
     @NonNull OptionalInt audioTrackPosition,
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<String> softwareEncodeCodecFamily,
@@ -50,6 +51,7 @@ public record CreateStreamSessionCommand(
     private Set<String> excludedHardwareEncodeCodecFamilies = Set.of();
     private Optional<Duration> startPosition = Optional.empty();
     private Optional<Duration> fixedMediaEnd = Optional.empty();
+    private Optional<Duration> foundMediaEnd = Optional.empty();
     private OptionalInt audioTrackPosition = OptionalInt.empty();
     private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
@@ -68,6 +70,7 @@ public record CreateStreamSessionCommand(
           excludedHardwareEncodeCodecFamilies,
           startPosition,
           fixedMediaEnd,
+          foundMediaEnd,
           audioTrackPosition,
           subtitleTrackChoice,
           softwareEncodeCodecFamily,

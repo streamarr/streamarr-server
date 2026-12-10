@@ -5,15 +5,20 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -21,6 +26,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -76,6 +82,17 @@ class SubtitleTrackSwitchTest {
           .languageTag(Optional.empty())
           .build();
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
+  private static final Duration ENGLISH_END = Duration.ofSeconds(118);
+  private static final int FRENCH_AUDIO = 1;
+  private static final int ENGLISH_STREAM_INDEX = 1;
+  private static final int FRENCH_STREAM_INDEX = 2;
+  private static final MediaProbe ENGLISH_AND_FRENCH =
+      defaultProbeBuilder()
+          .streams(
+              List.of(
+                  audioStreamBuilder("aac").index(1).language(Optional.of("eng")).build(),
+                  audioStreamBuilder("aac").index(2).language(Optional.of("fra")).build()))
+          .build();
   private static final UnaryOperator<StreamSession.StreamSessionBuilder> AS_DIRECT_PLAY =
       session -> session.delivery(StreamDelivery.DIRECT_PLAY).sourceContainer(SourceContainer.MP4);
 
@@ -1962,6 +1979,34 @@ class SubtitleTrackSwitchTest {
     };
   }
 
+  @Test
+  @DisplayName(
+      "Should let the stream session for the chosen audio track choose its own end when a subtitle"
+          + " switch replaces a finished resume")
+  void shouldLetTheChosenAudioChooseItsOwnEndWhenASubtitleSwitchReplacesAFinishedResume() {
+    var resumedAt = ENGLISH_END.plusSeconds(7);
+    command = startPlaybackBuilder().startPosition(Optional.of(resumedAt)).build();
+    nextShape =
+        session ->
+            session
+                .mediaProbe(ENGLISH_AND_FRENCH)
+                .transcodeDecision(servingEveryTrackAsARendition(session))
+                .fixedMediaEnd(Optional.of(ENGLISH_END))
+                .startPosition(resumedAt);
+    var resumed = acceptedPlayback(playback.start(command));
+    assertThat(streamSessionOf(resumed).isFinishedResume()).isTrue();
+    assertThat(streamSessionOf(resumed).getTranscodeDecision().audioRenditionStreamIndexes())
+        .containsExactly(ENGLISH_STREAM_INDEX, FRENCH_STREAM_INDEX);
+    var french = accepted(playback.switchAudioTrack(audioSwitchTo(resumed, FRENCH_AUDIO)));
+    assertThat(streamIdOf(french)).isEqualTo(streamIdOf(resumed));
+    storeExtraction(ENGLISH);
+
+    accepted(switchTo(french, OptionalInt.of(0)));
+
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(creations.getLast().fixedMediaEnd()).isEmpty();
+  }
+
   private void reportTheFormatFailureOf(UUID streamSessionId, PlaybackSessionSnapshot snapshot) {
     playback.reportFormatFailure(
         ReportPlaybackFormatFailureCommand.builder()
@@ -2019,6 +2064,32 @@ class SubtitleTrackSwitchTest {
         .identity(command.identity())
         .subtitleTrackPosition(OptionalInt.of(0))
         .position(VIEWER_POSITION);
+  }
+
+  private static TranscodeDecision servingEveryTrackAsARendition(
+      StreamSession.StreamSessionBuilder session) {
+    var decision = session.build().getTranscodeDecision();
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(ENGLISH_STREAM_INDEX)
+            .renditions(
+                List.of(
+                    new AudioRendition(ENGLISH_STREAM_INDEX, decision.audioDecision()),
+                    new AudioRendition(FRENCH_STREAM_INDEX, decision.audioDecision())))
+            .replacementAudioTrackStreamIndexes(List.of())
+            .build();
+    return decision.toBuilder().audioDelivery(renditions).build();
+  }
+
+  private SwitchPlaybackAudioTrackCommand audioSwitchTo(
+      PlaybackSessionSnapshot snapshot, int audioTrackPosition) {
+    return SwitchPlaybackAudioTrackCommand.builder()
+        .playbackSessionId(snapshot.playbackSessionId())
+        .streamSessionId(streamIdOf(snapshot))
+        .identity(command.identity())
+        .audioTrackPosition(audioTrackPosition)
+        .position(VIEWER_POSITION)
+        .build();
   }
 
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
@@ -2118,8 +2189,7 @@ class SubtitleTrackSwitchTest {
     return ((PlaybackFormatAttempt.Ready) snapshot.currentFormatAttempt()).session();
   }
 
-  private static PlaybackSessionSnapshot accepted(
-      Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> outcome) {
+  private static <R> PlaybackSessionSnapshot accepted(Outcome<PlaybackSessionSnapshot, R> outcome) {
     return outcome.fold(
         snapshot -> snapshot,
         rejections -> {

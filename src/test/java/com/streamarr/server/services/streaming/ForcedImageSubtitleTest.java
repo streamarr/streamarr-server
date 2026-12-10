@@ -35,6 +35,7 @@ import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -42,6 +43,7 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
 import java.util.List;
@@ -69,6 +71,9 @@ class ForcedImageSubtitleTest {
 
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(90);
   private static final Duration END_AFTER_THE_VIEWER = Duration.ofSeconds(120);
+  private static final Duration FRENCH_END = Duration.ofSeconds(105);
+  private static final Duration END_OF_THE_LAST_FRENCH_SEGMENT = Duration.ofSeconds(108);
+  private static final int FRENCH_STREAM_INDEX = 2;
   private static final BurnedInSubtitle PGS_AT_INDEX_2 =
       new BurnedInSubtitle(2, ImageSubtitleFormat.PGS);
   private static final BurnedInSubtitle PGS_AT_INDEX_3 =
@@ -446,6 +451,87 @@ class ForcedImageSubtitleTest {
 
   @Test
   @DisplayName(
+      "Should end a later stream session where the copy ended when the viewer picked another audio"
+          + " rendition after a track switch")
+  void shouldEndALaterStreamSessionWhereTheCopyEndedWhenTheViewerPickedAnotherAudioRendition() {
+    var french =
+        pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
+            englishAndFrenchWith(subtitleTrack("hdmv_pgs_subtitle")));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(french)));
+
+    var later = readySession(off);
+    assertThat(later.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(later.getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a later stream session where the French rendition ends when the viewer picked it"
+          + " and it ends before the copy ended")
+  void shouldEndALaterStreamSessionWhereTheFrenchRenditionEndsWhenItEndsBeforeTheCopyEnded() {
+    var french =
+        pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
+            englishAndAShorterFrenchWith(subtitleTrack("hdmv_pgs_subtitle")));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(french)));
+
+    var later = readySession(off);
+    assertThat(later.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(later.getMediaEnd()).isEqualTo(END_OF_THE_LAST_FRENCH_SEGMENT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the audio change's burn-in replacement where the French track ends when it ends"
+          + " before the copy ended")
+  void shouldEndTheBurnInReplacementWhereTheFrenchTrackEndsWhenItEndsBeforeTheCopyEnded() {
+    var copy = start(englishAndAShorterFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    var replacement = readySession(french);
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(replacement.getMediaEnd()).isEqualTo(END_OF_THE_LAST_FRENCH_SEGMENT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the earlier audio track where the copy ended when the audio change's burn-in"
+          + " encode fails before its first media segment")
+  void
+      shouldEndTheEarlierAudioTrackWhereTheCopyEndedWhenTheAudioChangesEncodeFailsBeforeItsFirstMediaSegment() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    failTheSpecificationOf(french);
+
+    var english = readySession(current(copy));
+    assertThat(english.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
+    assertThat(english.getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should end each later stream session where the copy ended when the copy finds that end"
+          + " while its replacement starts")
+  void
+      shouldEndEachLaterStreamSessionWhereTheCopyEndedWhenTheCopyFindsThatEndWhileItsReplacementStarts() {
+    var copy = start(englishAndFrenchWith(subtitleTrack("hdmv_pgs_subtitle")));
+    whileTheNextStreamSessionStarts =
+        () -> readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+    assertThat(readySession(burnedIn).getMediaEnd()).isGreaterThan(END_AFTER_THE_VIEWER);
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(off).getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
+  }
+
+  @Test
+  @DisplayName(
       "Should copy the video again when an audio change leaves no forced image track to burn in")
   void shouldCopyTheVideoAgainWhenAnAudioChangeLeavesNoForcedImageTrackToBurnIn() {
     preference = noLanguagePreferenceBuilder().audioLanguages(List.of(Language.FR)).build();
@@ -798,6 +884,29 @@ class ForcedImageSubtitleTest {
             snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
   }
 
+  private PlaybackSessionSnapshot pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
+      SessionRequest.SessionRequestBuilder file) {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var copy = start(file);
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+    assertThat(readySession(burnedIn).getTranscodeDecision().audioRenditionStreamIndexes())
+        .contains(FRENCH_STREAM_INDEX);
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(burnedIn, FRENCH_AUDIO)));
+    assertThat(french.currentFormatAttempt()).isEqualTo(burnedIn.currentFormatAttempt());
+    return french;
+  }
+
+  private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
+    playback.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
+  }
+
   private PlaybackSessionSnapshot start(SessionRequest.SessionRequestBuilder file) {
     var request = file.build();
     return accepted(
@@ -862,14 +971,26 @@ class ForcedImageSubtitleTest {
   // track from index 3.
   private static SessionRequest.SessionRequestBuilder englishAndFrenchWith(
       StreamInfo.StreamInfoBuilder... subtitleTracks) {
+    return englishBeside(french(), subtitleTracks);
+  }
+
+  private static SessionRequest.SessionRequestBuilder englishAndAShorterFrenchWith(
+      StreamInfo.StreamInfoBuilder... subtitleTracks) {
+    return englishBeside(french().endTime(Optional.of(FRENCH_END)), subtitleTracks);
+  }
+
+  private static SessionRequest.SessionRequestBuilder englishBeside(
+      StreamInfo.StreamInfoBuilder french, StreamInfo.StreamInfoBuilder... subtitleTracks) {
     var tracks =
         Stream.concat(
-                Stream.of(
-                    english("aac", STEREO).isDefault(true),
-                    english("aac", STEREO).language(Optional.of("fra"))),
+                Stream.of(english("aac", STEREO).isDefault(true), french),
                 Stream.of(subtitleTracks))
             .toList();
     return sessionWith(tracks).declaration(declaring());
+  }
+
+  private static StreamInfo.StreamInfoBuilder french() {
+    return english("aac", STEREO).language(Optional.of("fra"));
   }
 
   private static StreamInfo.StreamInfoBuilder forced(String codec, String language) {

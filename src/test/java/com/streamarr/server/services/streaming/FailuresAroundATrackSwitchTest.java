@@ -123,6 +123,7 @@ import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEv
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -3314,7 +3315,7 @@ class FailuresAroundATrackSwitchTest {
     return session
         .mediaProbe(PROBE.withSessionAudioTrackAt(audio))
         .subtitles(stored)
-        .fixedMediaEnd(command.fixedMediaEnd().or(() -> THE_VIDEOS_END))
+        .fixedMediaEnd(latestEndOf(command).or(() -> THE_VIDEOS_END))
         .transcodeDecision(decision.toBuilder().audioDelivery(renditions(decision, audio)).build());
   }
 
@@ -3460,8 +3461,14 @@ class FailuresAroundATrackSwitchTest {
                     .heldToSoftwareCodecFamilies(last.excludedHardwareEncodeCodecFamilies())
                     .streamsEndingEarly(last.streamsEndingEarly())
                     .build(),
-                last.fixedMediaEnd()))
+                latestEndOf(last)))
         .build();
+  }
+
+  // A stream session ends at its fixed end, and never past the found end.
+  private static Optional<Duration> latestEndOf(CreateStreamSessionCommand command) {
+    return Stream.concat(command.fixedMediaEnd().stream(), command.foundMediaEnd().stream())
+        .min(Comparator.naturalOrder());
   }
 
   private Playing playingOf(PlaybackFormatAttempt attempt) {
@@ -3835,9 +3842,7 @@ class FailuresAroundATrackSwitchTest {
   }
 
   record LastCommand(
-      VideoFormatConstraint videoFormatConstraint,
-      Learned learned,
-      Optional<Duration> fixedMediaEnd) {}
+      VideoFormatConstraint videoFormatConstraint, Learned learned, Optional<Duration> latestEnd) {}
 
   @Builder(toBuilder = true)
   record Expected(

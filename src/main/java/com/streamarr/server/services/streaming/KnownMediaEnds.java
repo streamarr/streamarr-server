@@ -35,14 +35,9 @@ record KnownMediaEnds(@NonNull Optional<Duration> chosenEnd, @NonNull Optional<D
     return new KnownMediaEnds(chosenEnd, found.or(() -> foundEnd));
   }
 
-  /** A subtitle switch keeps the audio track, which ends where playback of it ended normally. */
-  KnownMediaEnds withTheNormalEndOf(@NonNull StreamSession replaced) {
-    return new KnownMediaEnds(replaced.getNormalEnd().or(() -> chosenEnd), foundEnd);
-  }
-
-  /** An audio switch's new track has no chosen end: the found end alone bounds it. */
+  /** An audio switch's new track has no chosen end yet: its stream session chooses one. */
   KnownMediaEnds forAnotherAudioTrack() {
-    return new KnownMediaEnds(foundEnd, foundEnd);
+    return new KnownMediaEnds(Optional.empty(), foundEnd);
   }
 
   /**

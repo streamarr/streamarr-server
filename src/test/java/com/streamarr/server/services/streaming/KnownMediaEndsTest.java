@@ -105,36 +105,10 @@ class KnownMediaEndsTest {
   }
 
   @Test
-  @DisplayName("Should end the audio track where playback ended normally when a subtitle switches")
-  void shouldEndTheAudioTrackWherePlaybackEndedNormallyWhenASubtitleSwitches() {
-    var replaced = copyThatRanShort(true);
-
-    assertThat(CHOSEN_ONLY.withTheNormalEndOf(replaced))
-        .isEqualTo(new KnownMediaEnds(Optional.of(FOUND_END), Optional.empty()));
-  }
-
-  @Test
-  @DisplayName(
-      "Should end the audio track at the media end when a subtitle switches after a finished resume")
-  void shouldEndTheAudioTrackAtTheMediaEndWhenASubtitleSwitchesAfterAFinishedResume() {
-    assertThat(KnownMediaEnds.none().withTheNormalEndOf(finishedResume()))
-        .isEqualTo(new KnownMediaEnds(Optional.of(OTHER_CHOSEN_END), Optional.empty()));
-  }
-
-  @Test
-  @DisplayName("Should keep the chosen end when a subtitle switches before playback ended")
-  void shouldKeepTheChosenEndWhenASubtitleSwitchesBeforePlaybackEnded() {
-    var replaced = copyThatRanShort(false);
-
-    assertThat(CHOSEN_ONLY.withTheNormalEndOf(replaced)).isEqualTo(CHOSEN_ONLY);
-  }
-
-  @Test
-  @DisplayName("Should bound another audio track by the found end alone when the audio switches")
-  void shouldBoundAnotherAudioTrackByTheFoundEndAloneWhenTheAudioSwitches() {
+  @DisplayName("Should keep only the found end when the audio switches to another track")
+  void shouldKeepOnlyTheFoundEndWhenTheAudioSwitchesToAnotherTrack() {
     assertThat(BOTH.forAnotherAudioTrack())
-        .isEqualTo(
-            new KnownMediaEnds(Optional.of(EARLIER_FOUND_END), Optional.of(EARLIER_FOUND_END)));
+        .isEqualTo(new KnownMediaEnds(Optional.empty(), Optional.of(EARLIER_FOUND_END)));
   }
 
   @Test

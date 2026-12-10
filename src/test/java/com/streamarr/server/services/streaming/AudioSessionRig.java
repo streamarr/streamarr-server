@@ -166,7 +166,9 @@ final class AudioSessionRig {
             .audioTrackPosition(request.audioTrackPosition())
             .subtitleTrackChoice(request.subtitleTrackChoice())
             .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
+            .startPosition(request.startPosition())
             .fixedMediaEnd(request.fixedMediaEnd())
+            .foundMediaEnd(request.foundMediaEnd())
             .streamsEndingEarly(request.streamsEndingEarly())
             .build());
   }
@@ -313,7 +315,9 @@ final class AudioSessionRig {
       @NonNull SubtitleTrackChoice subtitleTrackChoice,
       @NonNull Optional<String> softwareEncodeCodecFamily,
       @NonNull Duration keyframeInterval,
+      @NonNull Optional<Duration> startPosition,
       @NonNull Optional<Duration> fixedMediaEnd,
+      @NonNull Optional<Duration> foundMediaEnd,
       @NonNull Set<Integer> streamsEndingEarly,
       boolean scannedEnds) {
 
@@ -331,7 +335,9 @@ final class AudioSessionRig {
           new SubtitleTrackChoice.LanguagePreferences();
       private Optional<String> softwareEncodeCodecFamily = Optional.empty();
       private Duration keyframeInterval = Duration.ofSeconds(2);
+      private Optional<Duration> startPosition = Optional.empty();
       private Optional<Duration> fixedMediaEnd = Optional.empty();
+      private Optional<Duration> foundMediaEnd = Optional.empty();
       private Set<Integer> streamsEndingEarly = Set.of();
     }
   }

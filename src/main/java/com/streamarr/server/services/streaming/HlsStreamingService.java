@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -154,6 +153,7 @@ public class HlsStreamingService implements StreamingService {
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .fixedMediaEnd(command.fixedMediaEnd())
+            .foundMediaEnd(command.foundMediaEnd())
             .streamsEndingEarly(command.streamsEndingEarly())
             .build();
     var request = withRankedDefaultTrack(command, withVideoEncoders(unranked));
@@ -179,7 +179,7 @@ public class HlsStreamingService implements StreamingService {
     var admission = admission(request, decisionWithSessionAudio);
     var sessionId = command.streamSessionId();
     var refusal =
-        resumesPastMediaEnd(command, rankedProbe, admission.decision())
+        resumesPastMediaEnd(command, request, admission.decision())
             ? Optional.<CapacityRefusal>empty()
             : capacityRefusalFor(admission.decision());
     // A left variant only serves its own player's switch back, so it never keeps a new stream
@@ -205,7 +205,7 @@ public class HlsStreamingService implements StreamingService {
             .authority(authority)
             .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
             .mediaProbe(rankedProbe)
-            .fixedMediaEnd(fixedMediaEndFor(command, rankedProbe, decision))
+            .fixedMediaEnd(fixedMediaEndFor(request, decision))
             .transcodeDecision(decision)
             .options(options)
             .variants(variants)
@@ -248,19 +248,29 @@ public class HlsStreamingService implements StreamingService {
     return Outcome.accepted(session);
   }
 
+  // A new audio track can end before the found end, at the end chosen for that track (ADR 0107).
   private Optional<Duration> fixedMediaEndFor(
-      CreateStreamSessionCommand command, MediaProbe probe, TranscodeDecision decision) {
-    return command
-        .fixedMediaEnd()
-        .or(() -> MediaSegmentTimelines.endOfCopiedAudioSegment(probe, decision, properties));
+      TranscodeDecisionRequest request, TranscodeDecision decision) {
+    var probe = request.source();
+    var chosenEnd =
+        request
+            .fixedMediaEnd()
+            .or(() -> MediaSegmentTimelines.endOfCopiedAudioSegment(probe, decision, properties));
+    if (request.foundMediaEnd().isEmpty()) {
+      return chosenEnd;
+    }
+
+    return Optional.of(request.noLaterThanTheFoundEnd(chosenEnd.orElseGet(probe::mediaEnd)));
   }
 
   // Every playlist of an HLS stream session ends at its media end, which can lie before or after
   // the
   // duration that the container header states.
   private boolean resumesPastMediaEnd(
-      CreateStreamSessionCommand command, MediaProbe probe, TranscodeDecision decision) {
-    var mediaEnd = fixedMediaEndFor(command, probe, decision).orElseGet(probe::mediaEnd);
+      CreateStreamSessionCommand command,
+      TranscodeDecisionRequest request,
+      TranscodeDecision decision) {
+    var mediaEnd = fixedMediaEndFor(request, decision).orElseGet(request.source()::mediaEnd);
     return startsAtOrPast(command, mediaEnd);
   }
 
@@ -275,8 +285,7 @@ public class HlsStreamingService implements StreamingService {
         .filter(decision -> encodeRejection(request, decision).isEmpty())
         .filter(
             decision ->
-                resumesPastMediaEnd(
-                    command, request.source(), admission(request, decision).decision()));
+                resumesPastMediaEnd(command, request, admission(request, decision).decision()));
   }
 
   // The first-listed variant's first job attempt starts at the segment that holds the start
