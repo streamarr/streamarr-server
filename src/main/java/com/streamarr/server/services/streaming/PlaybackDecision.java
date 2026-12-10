@@ -114,7 +114,7 @@ public record PlaybackDecision(
         .flatMap(track -> audioDelivery(track, rendition.get().decision()));
   }
 
-  // A replacement audio track and an unknown index hold no audio rendition.
+  // An unknown index, and a replacement audio track without a rendition, hold no audio rendition.
   private static Optional<AudioRendition> renditionAt(
       SessionAudioDelivery.Renditions renditions, int streamIndex) {
     return renditions.renditions().stream()
