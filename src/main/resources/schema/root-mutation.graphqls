@@ -27,9 +27,9 @@ type Mutation {
     starts at positionSeconds, spending no format attempt, and PlaybackSession.trackSwitchFailure names the
     switch (ADR 0106). A hardware encoder failure continues on the software encoder instead (ADR 0044). The
     playback session stays as it is when streamSessionId is not its current stream session, when direct play
-    already plays the chosen track, or while an earlier switch still starts its stream session. Once playback
-    has ended, before the switch or while its stream session starts, the payload holds the playback session's
-    failure.
+    already plays the chosen track, or while an earlier switch still starts its stream session. A switch that
+    arrives after playback ended gets the playback session's failure, and so does a switch whose replaced stream
+    session fails in a way that ends playback while the new one starts.
     """
     switchPlaybackAudioTrack(input: SwitchPlaybackAudioTrackInput!): SwitchPlaybackAudioTrackPayload
     """
