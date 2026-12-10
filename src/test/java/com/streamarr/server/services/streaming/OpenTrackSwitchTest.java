@@ -61,7 +61,7 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should hold back nothing when its stream session is current")
   void shouldHoldBackNothingWhenItsStreamSessionIsCurrent() {
-    var starting = startingOn(switchStreamId);
+    var starting = starting();
 
     assertThat(starting.holdingBack(REPLACED_COPY_FAILED)).isEqualTo(starting);
   }
@@ -71,7 +71,7 @@ class OpenTrackSwitchTest {
       "Should keep its stream session failed when a worker fails it beside the replaced one")
   void shouldKeepItsStreamSessionFailedWhenAWorkerFailsItBesideTheReplacedOne() {
     var failed = besideTheReplacedCopy().failedBeside();
-    var starting = startingOn(switchStreamId);
+    var starting = starting();
 
     assertThat(failed.beside()).hasValueSatisfying(beside -> assertThat(beside.failed()).isTrue());
     assertThat(starting.failedBeside()).isEqualTo(starting);
@@ -82,7 +82,7 @@ class OpenTrackSwitchTest {
   void shouldStartOnItsStreamSessionWhenItCompletesBeforeItsFirstSegment() {
     var completed = besideTheReplacedCopy().completed();
 
-    assertThat(completed.stage()).isEqualTo(new OpenTrackSwitch.Starting(switchStreamId));
+    assertThat(completed.stage()).isEqualTo(new OpenTrackSwitch.Starting());
     assertThat(completed.startsOn(switchStreamId)).isTrue();
     assertThat(completed.formatAttemptStreamSessionId()).contains(switchStreamId);
   }
@@ -92,24 +92,24 @@ class OpenTrackSwitchTest {
   void shouldHaveStartedWhenItsStreamSessionStoredItsFirstSegmentBeside() {
     var completed = besideTheReplacedCopy().afterTheFirstMediaSegmentOf(switchStreamId).completed();
 
-    assertThat(completed.stage()).isEqualTo(new OpenTrackSwitch.Started(switchStreamId));
+    assertThat(completed.stage()).isEqualTo(new OpenTrackSwitch.Started());
     assertThat(completed.startsOn(switchStreamId)).isFalse();
   }
 
   @Test
   @DisplayName("Should have started when its current stream session stores its first segment")
   void shouldHaveStartedWhenItsCurrentStreamSessionStoresItsFirstSegment() {
-    var starting = startingOn(switchStreamId);
+    var starting = starting();
 
     assertThat(starting.afterTheFirstMediaSegmentOf(replacedId)).isEqualTo(starting);
     assertThat(starting.afterTheFirstMediaSegmentOf(switchStreamId).stage())
-        .isEqualTo(new OpenTrackSwitch.Started(switchStreamId));
+        .isEqualTo(new OpenTrackSwitch.Started());
   }
 
   @Test
   @DisplayName("Should complete only from beside the replaced stream session")
   void shouldCompleteOnlyFromBesideTheReplacedStreamSession() {
-    var returned = startingOn(switchStreamId).returnedTo(returnId);
+    var returned = starting().returnedTo(returnId);
 
     assertThat(returned.completed()).isEqualTo(returned);
     assertThat(returned.formatAttemptStreamSessionId()).isEmpty();
@@ -140,7 +140,7 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should name its return while the return is the current format attempt")
   void shouldNameItsReturnWhileTheReturnIsTheCurrentFormatAttempt() {
-    var returned = startingOn(switchStreamId).returnedTo(returnId);
+    var returned = starting().returnedTo(returnId);
 
     assertThat(returned.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(returnId))).isTrue();
     assertThat(returned.namesItsReturnDuring(ready(returnId))).isTrue();
@@ -158,12 +158,12 @@ class OpenTrackSwitchTest {
   void shouldKeepNamingItsReturnWhenTheStreamingServiceRefusesItAfterwards() {
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
 
-    var refused = startingOn(switchStreamId).returnedTo(returnId).refused(noCapacity);
+    var refused = starting().returnedTo(returnId).refused(noCapacity);
 
     assertThat(refused.stage())
         .isEqualTo(new OpenTrackSwitch.Refused(noCapacity, Optional.of(returnId)));
     assertThat(refused.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(returnId))).isTrue();
-    assertThat(startingOn(switchStreamId).refused(noCapacity).returnStreamSessionId()).isEmpty();
+    assertThat(starting().refused(noCapacity).returnStreamSessionId()).isEmpty();
   }
 
   @Test
@@ -172,22 +172,18 @@ class OpenTrackSwitchTest {
     var onTheSwitch = new PlaybackFormatAttempt.Pending(switchStreamId);
 
     assertThat(besideTheReplacedCopy().staysAfterItsAnswer(onTheSwitch)).isTrue();
-    assertThat(startingOn(switchStreamId).staysAfterItsAnswer(onTheSwitch)).isTrue();
-    assertThat(
-            startingOn(switchStreamId)
-                .staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(returnId)))
+    assertThat(starting().staysAfterItsAnswer(onTheSwitch)).isTrue();
+    assertThat(starting().staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(returnId)))
         .isFalse();
     assertThat(
-            startingOn(switchStreamId)
-                .afterTheFirstMediaSegmentOf(switchStreamId)
-                .staysAfterItsAnswer(onTheSwitch))
+            starting().afterTheFirstMediaSegmentOf(switchStreamId).staysAfterItsAnswer(onTheSwitch))
         .isFalse();
   }
 
   @Test
   @DisplayName("Should stay after its answer while its return is the current format attempt")
   void shouldStayAfterItsAnswerWhileItsReturnIsTheCurrentFormatAttempt() {
-    var returned = startingOn(switchStreamId).returnedTo(returnId);
+    var returned = starting().returnedTo(returnId);
 
     assertThat(returned.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(returnId))).isTrue();
     assertThat(returned.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(switchStreamId)))
@@ -215,9 +211,7 @@ class OpenTrackSwitchTest {
   @DisplayName("Should return the earlier choice of its track while the viewer still chooses it")
   void shouldReturnTheEarlierChoiceOfItsTrackWhileTheViewerStillChoosesIt() {
     var subtitleSwitch =
-        startingOn(switchStreamId).toBuilder()
-            .track(new ChosenTrack.Subtitle(FRENCH, VIEWER_POSITION))
-            .build();
+        starting().toBuilder().track(new ChosenTrack.Subtitle(FRENCH, VIEWER_POSITION)).build();
     var choosing = EARLIER.withAudioTrack(1).withSubtitleTrack(FRENCH, VIEWER_POSITION);
 
     assertThat(subtitleSwitch.earlierChoicesInPlaceOf(choosing))
@@ -232,11 +226,9 @@ class OpenTrackSwitchTest {
   @DisplayName("Should take back the chosen end of the earlier track only for an audio switch")
   void shouldTakeBackTheChosenEndOfTheEarlierTrackOnlyForAnAudioSwitch() {
     var subtitleSwitch =
-        startingOn(switchStreamId).toBuilder()
-            .track(new ChosenTrack.Subtitle(FRENCH, VIEWER_POSITION))
-            .build();
+        starting().toBuilder().track(new ChosenTrack.Subtitle(FRENCH, VIEWER_POSITION)).build();
 
-    assertThat(startingOn(switchStreamId).earlierEndsInPlaceOf(LATER_ENDS))
+    assertThat(starting().earlierEndsInPlaceOf(LATER_ENDS))
         .isEqualTo(new KnownMediaEnds(EARLIER_ENDS.chosenEnd(), LATER_ENDS.foundEnd()));
     assertThat(subtitleSwitch.earlierEndsInPlaceOf(LATER_ENDS)).isEqualTo(LATER_ENDS);
   }
@@ -245,11 +237,9 @@ class OpenTrackSwitchTest {
   @DisplayName("Should name the track that it switches")
   void shouldNameTheTrackThatItSwitches() {
     var subtitleSwitch =
-        startingOn(switchStreamId).toBuilder()
-            .track(new ChosenTrack.Subtitle(FRENCH, VIEWER_POSITION))
-            .build();
+        starting().toBuilder().track(new ChosenTrack.Subtitle(FRENCH, VIEWER_POSITION)).build();
 
-    assertThat(startingOn(switchStreamId).switchedTrack()).isEqualTo(SwitchedTrack.AUDIO);
+    assertThat(starting().switchedTrack()).isEqualTo(SwitchedTrack.AUDIO);
     assertThat(subtitleSwitch.switchedTrack()).isEqualTo(SwitchedTrack.SUBTITLE);
   }
 
@@ -257,32 +247,32 @@ class OpenTrackSwitchTest {
     return audioSwitch()
         .stage(
             OpenTrackSwitch.StartingBeside.builder()
-                .planned(
-                    PlannedStreamSession.builder()
-                        .streamSessionId(switchStreamId)
-                        .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                        .softwareEncodeCodecFamily(Optional.empty())
-                        .playsWhenCopying(PlayingChoice.requested(VideoQuality.ORIGINAL))
-                        .playsWhenEncoding(PlayingChoice.requested(VideoQuality.ORIGINAL))
-                        .spendsAFormatAttempt(false)
-                        .build())
-                .replacedId(replacedId)
                 .replacedOutput(new FailedFormatAttempt.Copy())
                 .heldBackFailure(Optional.empty())
                 .build())
         .build();
   }
 
-  private OpenTrackSwitch startingOn(UUID streamSessionId) {
-    return audioSwitch().stage(new OpenTrackSwitch.Starting(streamSessionId)).build();
+  private OpenTrackSwitch starting() {
+    return audioSwitch().stage(new OpenTrackSwitch.Starting()).build();
   }
 
-  private static OpenTrackSwitch.OpenTrackSwitchBuilder audioSwitch() {
+  private OpenTrackSwitch.OpenTrackSwitchBuilder audioSwitch() {
     return OpenTrackSwitch.builder()
         .id(TrackSwitchId.random())
         .track(new ChosenTrack.Audio(1, VIEWER_POSITION))
         .earlierChoices(EARLIER)
-        .earlierEnds(EARLIER_ENDS);
+        .earlierEnds(EARLIER_ENDS)
+        .replacedId(replacedId)
+        .planned(
+            PlannedStreamSession.builder()
+                .streamSessionId(switchStreamId)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.empty())
+                .playsWhenCopying(PlayingChoice.requested(VideoQuality.ORIGINAL))
+                .playsWhenEncoding(PlayingChoice.requested(VideoQuality.ORIGINAL))
+                .spendsAFormatAttempt(false)
+                .build());
   }
 
   private static PlaybackFormatAttempt.Ready ready(UUID streamSessionId) {

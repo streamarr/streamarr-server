@@ -6,8 +6,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The viewer's switch to {@code track}, from the request until its call read the answer and no rule
- * of the playback session reads it. {@code earlierChoices} return when the switch fails.
+ * The viewer's switch to {@code track}, which starts the {@code planned} stream session in place of
+ * {@code replacedId}. {@code earlierChoices} return when the switch fails as it starts.
  */
 @Builder(toBuilder = true)
 record OpenTrackSwitch(
@@ -15,6 +15,8 @@ record OpenTrackSwitch(
     @NonNull ChosenTrack track,
     @NonNull ViewerChoices earlierChoices,
     @NonNull KnownMediaEnds earlierEnds,
+    @NonNull UUID replacedId,
+    @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
     boolean answered) {
 
@@ -22,13 +24,11 @@ record OpenTrackSwitch(
   sealed interface Stage {}
 
   /**
-   * Its {@code planned} stream session starts beside {@code replacedId}, which plays on and holds
-   * back its own first failure for the switch. A worker can fail the switch's stream session.
+   * Its stream session starts beside the replaced one, which plays on and holds back its own first
+   * failure for the switch. A worker can fail the switch's stream session meanwhile.
    */
   @Builder(toBuilder = true)
   record StartingBeside(
-      @NonNull PlannedStreamSession planned,
-      @NonNull UUID replacedId,
       @NonNull FailedFormatAttempt.Output replacedOutput,
       @NonNull Optional<StreamSessionFailure> heldBackFailure,
       boolean failed,
@@ -36,10 +36,10 @@ record OpenTrackSwitch(
       implements Stage {}
 
   /** Its stream session is the current format attempt and stored no media segment yet. */
-  record Starting(@NonNull UUID streamSessionId) implements Stage {}
+  record Starting() implements Stage {}
 
   /** Its stream session stored its first media segment, so its failure keeps the chosen track. */
-  record Started(@NonNull UUID streamSessionId) implements Stage {}
+  record Started() implements Stage {}
 
   /**
    * Its stream session failed before its first media segment, and {@code returnStreamSessionId}
@@ -78,17 +78,20 @@ record OpenTrackSwitch(
   }
 
   boolean startsOn(@NonNull UUID streamSessionId) {
-    return stage instanceof Starting(var starting) && starting.equals(streamSessionId);
+    return stage instanceof Starting && plans(streamSessionId);
   }
 
   /** The switch's stream session once it is a format attempt of the playback session. */
   Optional<UUID> formatAttemptStreamSessionId() {
     return switch (stage) {
-      case Starting(var streamSessionId) -> Optional.of(streamSessionId);
-      case Started(var streamSessionId) -> Optional.of(streamSessionId);
+      case Starting _, Started _ -> Optional.of(planned.streamSessionId());
       case StartingBeside _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ ->
           Optional.empty();
     };
+  }
+
+  boolean plans(@NonNull UUID streamSessionId) {
+    return planned.streamSessionId().equals(streamSessionId);
   }
 
   // A later failure of the replaced stream session changes nothing, as it does without a switch.
@@ -109,19 +112,14 @@ record OpenTrackSwitch(
   }
 
   OpenTrackSwitch afterTheFirstMediaSegmentOf(@NonNull UUID streamSessionId) {
+    if (!plans(streamSessionId)) {
+      return this;
+    }
+
     return switch (stage) {
-      case StartingBeside beside when beside.planned().streamSessionId().equals(streamSessionId) ->
-          in(beside.toBuilder().storedFirstMediaSegment(true).build());
-      case Starting(var starting) when starting.equals(streamSessionId) ->
-          in(new Started(starting));
-      case StartingBeside _,
-          Starting _,
-          Started _,
-          Returned _,
-          Refused _,
-          Abandoned _,
-          GaveWayToTheRecovery _ ->
-          this;
+      case StartingBeside beside -> in(beside.toBuilder().storedFirstMediaSegment(true).build());
+      case Starting _ -> in(new Started());
+      case Started _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ -> this;
     };
   }
 
@@ -131,12 +129,11 @@ record OpenTrackSwitch(
       return this;
     }
 
-    var streamSessionId = beside.planned().streamSessionId();
     if (beside.storedFirstMediaSegment()) {
-      return in(new Started(streamSessionId));
+      return in(new Started());
     }
 
-    return in(new Starting(streamSessionId));
+    return in(new Starting());
   }
 
   OpenTrackSwitch returnedTo(@NonNull UUID returnStreamSessionId) {
@@ -174,7 +171,7 @@ record OpenTrackSwitch(
   boolean staysAfterItsAnswer(@NonNull PlaybackFormatAttempt current) {
     return switch (stage) {
       case StartingBeside _ -> true;
-      case Starting(var streamSessionId) -> current.streamSessionId().equals(streamSessionId);
+      case Starting _ -> plans(current.streamSessionId());
       case Returned _, Refused _ -> namesItsReturnDuring(current);
       case Started _, Abandoned _, GaveWayToTheRecovery _ -> false;
     };

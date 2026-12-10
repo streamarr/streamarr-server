@@ -7,10 +7,6 @@ sealed interface TrackSwitch {
   /** The switch's stream session starts beside the stream session that it replaces. */
   record StartsBeside(TrackSwitchId id) implements TrackSwitch {}
 
-  /**
-   * The replaced stream session ends, and {@code replacement} starts the switch's stream session as
-   * the next format attempt.
-   */
-  record StartsAfter(TrackSwitchId id, FormatAttemptReservation replacement)
-      implements TrackSwitch {}
+  /** The replaced stream session ends, and the switch's stream session starts in its place. */
+  record StartsAfter(TrackSwitchId id) implements TrackSwitch {}
 }

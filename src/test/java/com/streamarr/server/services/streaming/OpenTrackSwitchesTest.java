@@ -84,7 +84,7 @@ class OpenTrackSwitchesTest {
 
     assertThat(switches.find(starting.id()))
         .map(OpenTrackSwitch::stage)
-        .contains(new OpenTrackSwitch.Started(switchStreamId));
+        .contains(new OpenTrackSwitch.Started());
     assertThat(switches.startingOn(switchStreamId)).isEmpty();
   }
 
@@ -135,18 +135,18 @@ class OpenTrackSwitchesTest {
             new ViewerChoices(
                 OptionalInt.of(0), new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
         .earlierEnds(KnownMediaEnds.none())
+        .replacedId(replacedId)
+        .planned(
+            PlannedStreamSession.builder()
+                .streamSessionId(switchStreamId)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.empty())
+                .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
+                .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
+                .spendsAFormatAttempt(false)
+                .build())
         .stage(
             OpenTrackSwitch.StartingBeside.builder()
-                .planned(
-                    PlannedStreamSession.builder()
-                        .streamSessionId(switchStreamId)
-                        .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                        .softwareEncodeCodecFamily(Optional.empty())
-                        .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
-                        .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
-                        .spendsAFormatAttempt(false)
-                        .build())
-                .replacedId(replacedId)
                 .replacedOutput(new FailedFormatAttempt.Copy())
                 .heldBackFailure(Optional.empty())
                 .build())

@@ -316,8 +316,8 @@ public class PlaybackSessionService implements AutoCloseable {
       case TrackSwitch.Unchanged() -> currentSnapshot(playback);
       case TrackSwitch.StartsBeside(var id) ->
           answeringOnce(playback, id, () -> startReplacement(playback, id));
-      case TrackSwitch.StartsAfter(var id, var replacement) ->
-          answeringOnce(playback, id, () -> startAfterTheEncode(playback, id, replacement));
+      case TrackSwitch.StartsAfter(var id) ->
+          answeringOnce(playback, id, () -> startAfterTheEncode(playback, id));
     };
   }
 
@@ -374,20 +374,18 @@ public class PlaybackSessionService implements AutoCloseable {
     retire(playback, replaced);
     var opened = openedOnTheEarlierChoices(playback, track);
     keepChosenTrack(playback, track);
-    var replacement =
-        reserveAtTheViewersPosition(
-            playback,
-            replaced.getSessionId(),
-            FormatAttemptPlanner.planATrackSwitchAfterTheEncode(
-                UUID.randomUUID(), stateOf(playback), track));
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchAfterTheEncode(
+            UUID.randomUUID(), stateOf(playback), track);
+    reserveAtTheViewersPosition(playback, replaced.getSessionId(), planned);
     var trackSwitch =
         opened
-            .stage(
-                new OpenTrackSwitch.Starting(
-                    replacement.next().map(PlannedStreamSession::streamSessionId).orElseThrow()))
+            .replacedId(replaced.getSessionId())
+            .planned(planned)
+            .stage(new OpenTrackSwitch.Starting())
             .build();
     playback.trackSwitches.open(trackSwitch, playback.current);
-    return new TrackSwitch.StartsAfter(trackSwitch.id(), replacement);
+    return new TrackSwitch.StartsAfter(trackSwitch.id());
   }
 
   // A switch keeps the choices that it found, which return when it fails as it starts.
@@ -479,7 +477,8 @@ public class PlaybackSessionService implements AutoCloseable {
   // session on the earlier choice starts in its place, or playback ends with the earlier choice's
   // own stream session failure (ADR 0106).
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startAfterTheEncode(
-      PlaybackSession playback, TrackSwitchId id, FormatAttemptReservation replacement) {
+      PlaybackSession playback, TrackSwitchId id) {
+    var replacement = locked(playback, () -> formatAttemptOf(playback, id));
     changed(playback);
     startFormatAttempt(
         replacement,
@@ -500,6 +499,18 @@ public class PlaybackSessionService implements AutoCloseable {
           return true;
         });
     return locked(playback, () -> answerAfterTheEncode(playback, id));
+  }
+
+  // The encode ends even when the switch returned to the earlier choice before its start, because
+  // the switch's stream session replaced that encode as the current format attempt.
+  private static FormatAttemptReservation formatAttemptOf(
+      PlaybackSession playback, TrackSwitchId id) {
+    var trackSwitch = playback.trackSwitches.find(id).orElseThrow();
+    return FormatAttemptReservation.builder()
+        .playback(playback)
+        .retiredStreamId(trackSwitch.replacedId())
+        .next(Optional.of(trackSwitch.planned()))
+        .build();
   }
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerAfterTheEncode(
@@ -570,7 +581,8 @@ public class PlaybackSessionService implements AutoCloseable {
   private Optional<FormatAttemptReservation> returnToTheEarlierChoice(
       PlaybackSession playback, TrackSwitchId id) {
     var trackSwitch = playback.trackSwitches.find(id).orElseThrow();
-    if (!(trackSwitch.stage() instanceof OpenTrackSwitch.Starting(var failedId))
+    var failedId = trackSwitch.planned().streamSessionId();
+    if (!(trackSwitch.stage() instanceof OpenTrackSwitch.Starting)
         || !isCurrentAttempt(playback, failedId)
         || endedNormally(playback)) {
       return Optional.empty();
@@ -692,10 +704,10 @@ public class PlaybackSessionService implements AutoCloseable {
         FormatAttemptPlanner.planATrackSwitchBeside(UUID.randomUUID(), stateOf(playback), track);
     var trackSwitch =
         openedOnTheEarlierChoices(playback, track)
+            .replacedId(replaced.getSessionId())
+            .planned(planned)
             .stage(
                 OpenTrackSwitch.StartingBeside.builder()
-                    .planned(planned)
-                    .replacedId(replaced.getSessionId())
                     .replacedOutput(outputOf(replaced))
                     .heldBackFailure(Optional.empty())
                     .build())
@@ -744,7 +756,7 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, TrackSwitchId id, PlaybackSessionState state) {
     var trackSwitch = playback.trackSwitches.find(id).orElseThrow();
     return FormatAttemptPlanner.commandForATrackSwitchBeside(
-        trackSwitch.beside().orElseThrow().planned(), state, trackSwitch.track());
+        trackSwitch.planned(), state, trackSwitch.track());
   }
 
   // No call reads the answer of a switch whose start threw.
@@ -798,20 +810,19 @@ public class PlaybackSessionService implements AutoCloseable {
       return endWithoutCompleting(playback, trackSwitch, failure.get());
     }
 
-    var beside = trackSwitch.beside().orElseThrow();
     var track = trackSwitch.track();
     keepChosenTrack(playback, track);
     playback.pendingAttemptCause = causeOf(playback, track);
     playback.startedFormatAttempts++;
     playback.lastAccessedAt = clock.instant();
     retireTheReplacedStreamSession(playback);
-    streamOwners.remove(beside.replacedId(), playback);
-    var encodeChoice = beside.planned().playsWhenEncoding();
+    streamOwners.remove(trackSwitch.replacedId(), playback);
+    var encodeChoice = trackSwitch.planned().playsWhenEncoding();
     playback.encodeChoice = encodeChoice;
     adopt(playback, session, encodeChoice);
     playback.trackSwitches.replace(trackSwitch.completed());
     return new EndedReplacement.Completed(
-        beside.replacedId(), continueAfterAHardwareFailureAsItStarted(playback, session));
+        trackSwitch.replacedId(), continueAfterAHardwareFailureAsItStarted(playback, session));
   }
 
   // The stream session that a track switch or a recovery replaces is still current.
@@ -854,7 +865,7 @@ public class PlaybackSessionService implements AutoCloseable {
       playback.trackSwitches.replace(abandoned.gaveWayToTheRecovery());
     }
 
-    return new EndedReplacement.Abandoned(beside.planned().streamSessionId(), recovery);
+    return new EndedReplacement.Abandoned(trackSwitch.planned().streamSessionId(), recovery);
   }
 
   // The first of these fails the replacement: a worker's failure of its stream session, a
@@ -987,7 +998,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private EndedReplacement.Abandoned abandon(
       PlaybackSession playback, TrackSwitchId id, ReplacementFailure failure) {
     var trackSwitch = playback.trackSwitches.find(id).orElseThrow();
-    var streamId = trackSwitch.beside().orElseThrow().planned().streamSessionId();
+    var streamId = trackSwitch.planned().streamSessionId();
     forgetStream(playback, streamId);
     var taken = takeReplacement(playback, id);
     if (taken.isEmpty()) {

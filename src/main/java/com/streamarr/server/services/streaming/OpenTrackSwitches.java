@@ -30,11 +30,7 @@ final class OpenTrackSwitches {
 
   Optional<OpenTrackSwitch> besideOn(@NonNull UUID streamSessionId) {
     return first(
-        trackSwitch ->
-            trackSwitch
-                .beside()
-                .filter(beside -> beside.planned().streamSessionId().equals(streamSessionId))
-                .isPresent());
+        trackSwitch -> trackSwitch.beside().isPresent() && trackSwitch.plans(streamSessionId));
   }
 
   Optional<OpenTrackSwitch> startingOn(@NonNull UUID streamSessionId) {
