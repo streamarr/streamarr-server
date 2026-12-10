@@ -2000,6 +2000,32 @@ class PlaybackSessionServiceTest {
             next -> assertThat(next.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the codec family off hardware encoders when the hardware encoder of a switch's"
+          + " encode fails after the switch returned to the earlier track")
+  void shouldKeepTheCodecFamilyOffHardwareEncodersWhenASwitchsEncodeFailsAfterItReturned() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var returned = service.reportFormatFailure(report(encoding, command).build()).orElseThrow();
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(encoding.currentFormatAttempt().streamSessionId()));
+
+    accepted(service.switchAudioTrack(audioSwitch(returned, command, 1)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(
+            next -> assertThat(next.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
+  }
+
   // The client's report retires the encode, and the worker reports its hardware encoder failure
   // once the recovery started.
   @Test

@@ -1385,13 +1385,14 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
+    // It retires before the return to the earlier track removes its starting mark.
+    retireTheReplacedStreamSession(playback);
     var failedId = failure.streamSessionId();
     var returning = trackSwitchReturnedBy(playback, failure);
     if (returning.isPresent()) {
       return Optional.of(reserveTheReturnToTheEarlierChoice(playback, failedId, returning.get()));
     }
 
-    retireTheReplacedStreamSession(playback);
     return switch (failure) {
       case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
           Optional.of(failPlayback(playback, failedId, reason));
