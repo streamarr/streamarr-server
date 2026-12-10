@@ -73,9 +73,9 @@ record ViewerChoices(
 
   private boolean chooses(ChosenTrack track) {
     return switch (track) {
-      case ChosenTrack.Audio(var trackPosition, var _) ->
+      case ChosenTrack.Audio(var trackPosition, _) ->
           audioTrackPosition.equals(OptionalInt.of(trackPosition));
-      case ChosenTrack.Subtitle(var choice, var _) -> subtitleTrackChoice.equals(choice);
+      case ChosenTrack.Subtitle(var choice, _) -> subtitleTrackChoice.equals(choice);
     };
   }
 }

@@ -19,7 +19,7 @@ record ReservedFormatAttempt(
     boolean spendsAFormatAttempt) {
 
   // Lombok builder defaults — its generated setters assign them
-  @SuppressWarnings("java:S9438")
+  @SuppressWarnings({"java:S1068", "java:S9438"})
   static class ReservedFormatAttemptBuilder {
     private Optional<String> softwareEncodeCodecFamily = Optional.empty();
     private boolean spendsAFormatAttempt = true;
