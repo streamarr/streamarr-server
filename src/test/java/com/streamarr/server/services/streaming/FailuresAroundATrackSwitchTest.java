@@ -304,11 +304,10 @@ class FailuresAroundATrackSwitchTest {
             .answers(NO_SWITCH)
             .plays(A_LATER_ONE, H264_ENCODE, NO_SWITCHED_TRACK)
             .spends(2)
-            .shows(AUTO, STARTED_WITH_ENCODE)
+            .shows(AUTO, COPY_FAILED)
             .keepsLive(1)
             .lastCommand(
-                COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END)
-            .wrongUntilPullRequest(9, "the encode names COPY_FAILED"),
+                COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END),
         row(NONE_DURING_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(NO_SWITCH)
@@ -820,21 +819,19 @@ class FailuresAroundATrackSwitchTest {
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
             .spends(2)
-            .shows(AUTO, STARTED_WITH_ENCODE)
+            .shows(AUTO, COPY_FAILED)
             .keepsLive(1)
             .lastCommand(
-                COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END)
-            .wrongUntilPullRequest(9, "the encode names COPY_FAILED"),
+                COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY_THAT_ENCODES_ONCE_A_STREAM_ENDS_EARLY)
             .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
             .spends(2)
-            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .shows(AUTO, COPY_FAILED)
             .keepsLive(1)
             .lastCommand(
-                COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END)
-            .wrongUntilPullRequest(9, "the encode names COPY_FAILED"),
+                COPY_OR_ENCODE, Learned.builder().streamEndingEarly(1).build(), THE_VIDEOS_END),
         row(TEXT_BESIDE_A_DOLBY_VISION_COPY)
             .fails(A_FAILED_DOLBY_VISION_CONVERSION, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(ACCEPTED)

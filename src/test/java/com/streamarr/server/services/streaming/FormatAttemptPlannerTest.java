@@ -179,6 +179,12 @@ class FormatAttemptPlannerTest {
             .softwareEncodeCodecFamily(Optional.of("h264"))
             .build(),
         EntryPoint.builder()
+            .name("the recovery from a copy's copied streams without samples")
+            .plan(FormatAttemptPlanner::planAfterCopiedStreamsWithoutSamplesInACopy)
+            .constraint(FROM_THE_HISTORY)
+            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .build(),
+        EntryPoint.builder()
             .name("a software continuation")
             .plan(
                 (id, state) ->
@@ -379,6 +385,66 @@ class FormatAttemptPlannerTest {
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(true)
                 .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep what the copy may do and plays when it copies, without direct play, and play"
+          + " Auto after a failed copy when it encodes, when Original's copied streams have no"
+          + " samples")
+  void shouldPlayAutoAfterAFailedCopyWhenOriginalsCopiedStreamsHaveNoSamples() {
+    var state = stateBuilder().softwareEncodeCodecFamily(Optional.of("h264")).build();
+
+    var planned =
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(streamSessionId, state);
+
+    assertThat(planned)
+        .isEqualTo(
+            PlannedStreamSession.builder()
+                .streamSessionId(streamSessionId)
+                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .playsWhenCopying(ORIGINAL)
+                .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
+                .spendsAFormatAttempt(true)
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should play Auto after a failed copy when Original's copied streams have no samples after"
+          + " a track switch")
+  void shouldPlayAutoAfterAFailedCopyWhenOriginalsCopiedStreamsHaveNoSamplesAfterATrackSwitch() {
+    var state =
+        stateBuilder()
+            .encodeChoice(
+                new PlayingChoice(
+                    VideoQuality.AUTO, Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED)))
+            .build();
+
+    var planned =
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(streamSessionId, state);
+
+    assertThat(planned.playsWhenEncoding()).isEqualTo(AUTO_AFTER_A_FAILED_COPY);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the encode choice of a quality tier's copy without Dolby Vision when its copied"
+          + " streams have no samples")
+  void shouldKeepTheEncodeChoiceOfAQualityTiersCopyWithoutDolbyVisionWhenItsStreamsHaveNoSamples() {
+    var stripped =
+        new PlayingChoice(
+            VideoQuality.HIGH_720P, Optional.of(PlaybackFormatChange.DOLBY_VISION_STRIPPED));
+    var afterAFailedCopy =
+        new PlayingChoice(VideoQuality.HIGH_720P, Optional.of(PlaybackFormatChange.COPY_FAILED));
+    var state = stateBuilder().playing(stripped).encodeChoice(afterAFailedCopy).build();
+
+    var planned =
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(streamSessionId, state);
+
+    assertThat(planned.playsWhenCopying()).isEqualTo(stripped);
+    assertThat(planned.playsWhenEncoding()).isEqualTo(afterAFailedCopy);
   }
 
   @Test

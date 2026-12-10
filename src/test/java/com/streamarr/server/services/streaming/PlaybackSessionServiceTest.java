@@ -1536,6 +1536,72 @@ class PlaybackSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should play the next encode in Auto after a failed copy when a copied audio rendition"
+          + " delivers no sample before Original's first copy is ready")
+  void
+      shouldPlayTheNextEncodeInAutoAfterAFailedCopyWhenACopiedAudioRenditionDeliversNoSampleBeforeOriginalsFirstCopyIsReady() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    streams.duringNextCreation =
+        creation -> {
+          streams.copiesTheSource = false;
+          service.onCopiedStreamsWithoutSamples(
+              withoutSamples(creation.streamSessionId(), Set.of(2)));
+        };
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+
+    var started = accepted(service.start(command));
+
+    var recovered = service.access(request(started, command)).orElseThrow();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThatTheKeptEncodePlaysInAuto(recovered, PlaybackFormatChange.COPY_FAILED);
+  }
+
+  @Test
+  @DisplayName(
+      "Should play the next encode in Auto after a failed copy when a copied audio rendition"
+          + " delivers no sample after the streaming service evicted Original's ready copy")
+  void
+      shouldPlayTheNextEncodeInAutoAfterAFailedCopyWhenACopiedAudioRenditionDeliversNoSampleAfterTheStreamingServiceEvictedOriginalsReadyCopy() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var initial = accepted(service.start(command));
+    streams.sessions.remove(initial.currentFormatAttempt().streamSessionId());
+    streams.copiesTheSource = false;
+
+    service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
+
+    var recovered = service.access(request(initial, command)).orElseThrow();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThatTheKeptEncodePlaysInAuto(recovered, PlaybackFormatChange.COPY_FAILED);
+  }
+
+  @Test
+  @DisplayName(
+      "Should play the next encode in Auto after a failed copy when a copied audio rendition of"
+          + " Original's copy with Dolby Vision on an HDR base delivers no sample")
+  void
+      shouldPlayTheNextEncodeInAutoAfterAFailedCopyWhenACopiedAudioRenditionOfOriginalsCopyWithDolbyVisionOnAnHdrBaseDeliversNoSample() {
+    streams.copiedDolbyVision = Optional.of(DolbyVisionProfile.PROFILE_8_1);
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var dolbyVisionCopy = accepted(service.start(command));
+    streams.copiesTheSource = false;
+
+    service.onCopiedStreamsWithoutSamples(withoutSamples(dolbyVisionCopy, Set.of(2)));
+
+    var recovered = service.access(request(dolbyVisionCopy, command)).orElseThrow();
+    assertThat(dolbyVisionCopy.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Ready.class,
+            ready ->
+                assertThat(ready.session().getTranscodeDecision().videoDolbyVisionOutput())
+                    .isPresent());
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThatTheKeptEncodePlaysInAuto(recovered, PlaybackFormatChange.COPY_FAILED);
+  }
+
+  @Test
+  @DisplayName(
       "Should play the next encode in Auto and keep the format change when a copied audio rendition"
           + " delivers no sample before the encode that replaces Original's direct play is ready")
   void
