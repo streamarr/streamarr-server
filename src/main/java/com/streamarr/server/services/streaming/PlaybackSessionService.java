@@ -198,7 +198,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * Starts a playback session and its first format attempt. A capability declaration that the API
-   * boundary refuses starts nothing and returns every reason together.
+   * boundary refuses starts nothing and returns every reason together, and a named subtitle track
+   * that is neither an image track nor extracted ends the first stream session.
    */
   public Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection> start(
       @NonNull StartPlaybackSessionCommand command) {
@@ -224,6 +225,11 @@ public class PlaybackSessionService implements AutoCloseable {
                   .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
                   .build());
       return switch (outcome) {
+        case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
+          streamingService.destroySession(session.getSessionId());
+          discard(playback);
+          yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
+        }
         case Outcome.Accepted(var session) -> {
           offerWhatTheSourceHolds(playback, session);
           settle(playback, session, playback.encodeChoice);
@@ -239,6 +245,19 @@ public class PlaybackSessionService implements AutoCloseable {
       discardAfterFailure(playback, failure);
       throw failure;
     }
+  }
+
+  // As a switch does, a start names an image track, which the stream session burns in or the
+  // client's layer draws, or a text track that the stream session serves.
+  private static boolean holdsTheNamedSubtitleTrack(
+      StartPlaybackSessionCommand command, StreamSession session) {
+    if (command.subtitleTrackPosition().isEmpty()) {
+      return true;
+    }
+
+    var position = command.subtitleTrackPosition().getAsInt();
+    return session.getMediaProbe().burnedInSubtitleAt(position).isPresent()
+        || session.servesSubtitleTrackAt(position);
   }
 
   // Every format attempt plays the same source to the same declaration, so the first one fixes the
@@ -274,6 +293,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .encodeChoice(firstEncodeChoice(requested))
               .current(new PlaybackFormatAttempt.Pending(childId))
               .startPosition(command.startPosition())
+              .subtitleTrackChoice(startingChoiceOf(command))
               .lastAccessedAt(clock.instant())
               .build();
       playback.streamIds.add(childId);
@@ -488,6 +508,14 @@ public class PlaybackSessionService implements AutoCloseable {
         new StartingTrackSwitch(
             replacement.next().map(ReservedFormatAttempt::streamId).orElseThrow(), track, earlier));
     return new TrackSwitch.StartsAfter(replacement, track, earlier);
+  }
+
+  private static SubtitleTrackChoice startingChoiceOf(StartPlaybackSessionCommand command) {
+    if (command.subtitleTrackPosition().isEmpty()) {
+      return new SubtitleTrackChoice.LanguagePreferences();
+    }
+
+    return new SubtitleTrackChoice.AtPosition(command.subtitleTrackPosition().getAsInt());
   }
 
   // The subtitle track a stream session like this one would show for the choice once it plays the
@@ -1051,8 +1079,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     return session.getDelivery() != StreamDelivery.DIRECT_PLAY
         && session.getBurnedInSubtitle().isEmpty()
-        && session.getSubtitles().renditions().stream()
-            .anyMatch(rendition -> rendition.position() == trackPosition);
+        && session.servesSubtitleTrackAt(trackPosition);
   }
 
   private static void keepChosenTrack(PlaybackSession playback, ChosenTrack track) {

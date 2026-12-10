@@ -9,9 +9,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What the direct-play decision reads: the source, the declaration, the format attempt, the
- * subtitle track that counts as selected, if any, and the subtitle mode. {@code
- * startsSubtitleRendition}: the stream session starts a subtitle rendition, which only HLS serves.
+ * What the direct-play decision reads. {@code startsSubtitleRendition}: the stream session starts a
+ * subtitle rendition, which only HLS serves; {@code namesASubtitleTrack}: the viewer named the
+ * selected track, which replaces every forced track (ADR 0097).
  */
 @Builder
 public record DirectPlayRequest(
@@ -20,6 +20,7 @@ public record DirectPlayRequest(
     @NonNull VideoFormatConstraint videoFormatConstraint,
     @NonNull ViewerLimits viewerLimits,
     boolean startsSubtitleRendition,
+    boolean namesASubtitleTrack,
     @NonNull Optional<StreamInfo> selectedSubtitle,
     @NonNull SubtitlePreferenceMode subtitleMode) {
 
@@ -32,6 +33,8 @@ public record DirectPlayRequest(
         .videoFormatConstraint(command.videoFormatConstraint())
         .viewerLimits(ViewerLimits.of(command.options()))
         .startsSubtitleRendition(media.startingSubtitleRendition().isPresent())
+        .namesASubtitleTrack(
+            command.subtitleTrackChoice() instanceof SubtitleTrackChoice.AtPosition)
         .selectedSubtitle(media.selectedSubtitle())
         .subtitleMode(media.subtitleMode())
         .build();

@@ -155,6 +155,7 @@ public class StreamingResolver {
                   .capabilityDeclaration(input.capabilities().toDeclaration())
                   .startPosition(
                       Optional.ofNullable(input.startPositionSeconds()).map(this::toPosition))
+                  .subtitleTrackPosition(subtitleTrackPositionOf(input.subtitleTrackPosition()))
                   .build());
       return MutationPayloads.payload(
           outcome.map(this::toCreatedSessionDto),
@@ -165,11 +166,12 @@ public class StreamingResolver {
     }
   }
 
-  private CreateStreamSessionError startPlaybackError(StartPlaybackSessionRejection rejection) {
+  private MutationError startPlaybackError(StartPlaybackSessionRejection rejection) {
     return switch (rejection) {
       case CreateStreamSessionRejection streamRejection -> createSessionError(streamRejection);
       case CapabilityDeclarationRejection declarationRejection ->
           CapabilityDeclarationErrors.toError(declarationRejection);
+      case StartPlaybackSessionRejection.SubtitleTrackNotExtracted() -> subtitleTrackNotExtracted();
     };
   }
 
@@ -340,18 +342,13 @@ public class StreamingResolver {
 
   private SwitchPlaybackSubtitleTrackPayload switchSubtitleTrack(
       SwitchPlaybackSubtitleTrackInput input, UUID playbackId, UUID streamId) {
-    var position = OptionalInt.empty();
-    if (input.subtitleTrackPosition() != null) {
-      position = OptionalInt.of(input.subtitleTrackPosition());
-    }
-
     var outcome =
         subtitleTrackSwitcher.switchSubtitleTrack(
             SwitchPlaybackSubtitleTrackCommand.builder()
                 .playbackSessionId(playbackId)
                 .streamSessionId(streamId)
                 .identity(authorizationService.currentIdentity())
-                .subtitleTrackPosition(position)
+                .subtitleTrackPosition(subtitleTrackPositionOf(input.subtitleTrackPosition()))
                 .position(toPosition(input.positionSeconds()))
                 .build());
     return MutationPayloads.payload(
@@ -360,13 +357,24 @@ public class StreamingResolver {
         SwitchPlaybackSubtitleTrackPayload::new);
   }
 
+  private static OptionalInt subtitleTrackPositionOf(Integer position) {
+    if (position == null) {
+      return OptionalInt.empty();
+    }
+
+    return OptionalInt.of(position);
+  }
+
+  private static PlaybackSessionError.SubtitleTrackNotExtractedError subtitleTrackNotExtracted() {
+    return new PlaybackSessionError.SubtitleTrackNotExtractedError(
+        "This subtitle track isn't available. Choose another subtitle track.",
+        InputPath.of("subtitleTrackPosition"));
+  }
+
   private MutationError subtitleTrackSwitchError(SubtitleTrackSwitchRejection rejection) {
     return switch (rejection) {
       case SubtitleTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
-      case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() ->
-          new PlaybackSessionError.SubtitleTrackNotExtractedError(
-              "This subtitle track isn't available. Choose another subtitle track.",
-              InputPath.of("subtitleTrackPosition"));
+      case SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted() -> subtitleTrackNotExtracted();
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(SUBTITLE_TRACK_SWITCH_FAILED);
       case SubtitleTrackSwitchRejection.PlaybackSessionFailed(var failure) ->
