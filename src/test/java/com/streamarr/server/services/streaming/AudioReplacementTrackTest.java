@@ -28,6 +28,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
@@ -560,7 +561,9 @@ class AudioReplacementTrackTest {
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
     var subtitles =
         new SubtitleTrackSwitcher(
-            playback, new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none()));
+            playback,
+            new ReplacementSubtitleTracks(
+                (_, _) -> StreamSessionSubtitles.none(), new FakeMediaFileRepository()));
     subtitles.switchSubtitleTrack(
         SwitchPlaybackSubtitleTrackCommand.builder()
             .playbackSessionId(switched.playbackSessionId())
