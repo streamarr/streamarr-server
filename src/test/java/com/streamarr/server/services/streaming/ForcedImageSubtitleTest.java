@@ -515,6 +515,23 @@ class ForcedImageSubtitleTest {
 
   @Test
   @DisplayName(
+      "Should end each later stream session where the copy ended when the copy finds that end"
+          + " while its replacement starts")
+  void
+      shouldEndEachLaterStreamSessionWhereTheCopyEndedWhenTheCopyFindsThatEndWhileItsReplacementStarts() {
+    var copy = start(englishAndFrenchWith(subtitleTrack("hdmv_pgs_subtitle")));
+    whileTheNextStreamSessionStarts =
+        () -> readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+    assertThat(readySession(burnedIn).getMediaEnd()).isGreaterThan(END_AFTER_THE_VIEWER);
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(off).getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
+  }
+
+  @Test
+  @DisplayName(
       "Should copy the video again when an audio change leaves no forced image track to burn in")
   void shouldCopyTheVideoAgainWhenAnAudioChangeLeavesNoForcedImageTrackToBurnIn() {
     preference = noLanguagePreferenceBuilder().audioLanguages(List.of(Language.FR)).build();

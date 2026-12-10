@@ -187,7 +187,12 @@ class PlaybackSession {
         && currentId.equals(childId);
   }
 
+  // A copy can find where every source stream ended after a switch reserved its replacement.
   private void adopt(StreamSession session, PlayingChoice choiceWhenEncoding) {
+    if (current instanceof PlaybackFormatAttempt.Ready(var stopped)) {
+      knownMediaEnds = knownMediaEnds.withEndsFoundBy(stopped);
+    }
+
     current = new PlaybackFormatAttempt.Ready(session);
     knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session);
     readyAttempts.add(session);
