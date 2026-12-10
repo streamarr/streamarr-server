@@ -508,10 +508,11 @@ class AudioRenditionBandwidthTest {
   @ParameterizedTest(name = "audio renditions delivered: {0}")
   @ValueSource(booleans = {false, true})
   @DisplayName(
-      "Should count a FLAC-encoded default track's framing in an unmeasured segment's estimate"
-          + " whether or not a worker delivers audio renditions")
-  void shouldCountAFlacEncodedDefaultTracksFramingInAnUnmeasuredSegmentsEstimate(
-      boolean audioRenditionsDeliverable) {
+      "Should refuse the video copy when a FLAC-encoded default track's framing takes an"
+          + " unmeasured segment over the cap")
+  void
+      shouldRefuseTheVideoCopyWhenAFlacEncodedDefaultTracksFramingTakesAnUnmeasuredSegmentOverTheCap(
+          boolean audioRenditionsDeliverable) {
     var source =
         StreamSessionFixture.defaultProbeBuilder()
             .duration(Duration.ofSeconds(74))
