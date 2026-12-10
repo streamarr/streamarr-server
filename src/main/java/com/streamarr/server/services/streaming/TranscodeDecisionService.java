@@ -1182,7 +1182,8 @@ public class TranscodeDecisionService {
         .filter(
             profile ->
                 request
-                    .softwareEncodeCodecFamily()
+                    .softwareContinuation()
+                    .map(SoftwareContinuation::codecFamily)
                     .map(profile.codecFamilyName()::equals)
                     .orElse(true))
         .flatMap(profile -> fittingEncodes(request, profile))

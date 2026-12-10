@@ -48,7 +48,7 @@ class PlaybackSession {
   private KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
   private Instant lastAccessedAt;
 
-  private Optional<String> softwareEncodeCodecFamily;
+  private Optional<SoftwareContinuation> softwareContinuation;
   private List<VideoQuality> offeredChoices = List.of();
   private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
 
@@ -96,7 +96,7 @@ class PlaybackSession {
     firstStreamSessionId = first.streamSessionId();
     choice = first.playsWhenCopying();
     encodeChoice = first.playsWhenEncoding();
-    softwareEncodeCodecFamily = first.softwareEncodeCodecFamily();
+    softwareContinuation = first.softwareContinuation();
     current = new PlaybackFormatAttempt.Pending(first.streamSessionId());
     lastAccessedAt = clock.instant();
     streamIds.add(first.streamSessionId());
@@ -1032,7 +1032,7 @@ class PlaybackSession {
     return PlaybackSessionState.builder()
         .playing(choice)
         .encodeChoice(encodeChoice)
-        .softwareEncodeCodecFamily(softwareEncodeCodecFamily)
+        .softwareContinuation(softwareContinuation)
         .command(command)
         .viewerChoices(viewerChoices)
         .knownMediaEnds(knownMediaEnds)
@@ -1045,7 +1045,7 @@ class PlaybackSession {
     var childId = next.streamSessionId();
     choice = next.playsWhenCopying();
     encodeChoice = next.playsWhenEncoding();
-    softwareEncodeCodecFamily = next.softwareEncodeCodecFamily();
+    softwareContinuation = next.softwareContinuation();
     lastAccessedAt = clock.instant();
     current = new PlaybackFormatAttempt.Pending(childId);
     if (Boolean.TRUE.equals(next.spendsAFormatAttempt())) {

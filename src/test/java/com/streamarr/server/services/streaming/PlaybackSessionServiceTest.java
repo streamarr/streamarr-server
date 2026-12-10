@@ -1451,7 +1451,8 @@ class PlaybackSessionServiceTest {
             next -> {
               assertThat(next.videoFormatConstraint())
                   .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
-              assertThat(next.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(next.softwareContinuation().map(SoftwareContinuation::codecFamily))
+                  .contains("h264");
               assertThat(next.streamsEndingEarly()).containsExactly(2);
             });
   }
@@ -1751,7 +1752,8 @@ class PlaybackSessionServiceTest {
         .last()
         .satisfies(
             next -> {
-              assertThat(next.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(next.softwareContinuation().map(SoftwareContinuation::codecFamily))
+                  .contains("h264");
               assertThat(next.streamsEndingEarly()).containsExactlyInAnyOrder(2, 3);
             });
   }
@@ -1781,9 +1783,9 @@ class PlaybackSessionServiceTest {
         .hasSize(4)
         .satisfies(
             commands -> {
-              assertThat(commands.get(2).softwareEncodeCodecFamily()).isEmpty();
+              assertThat(commands.get(2).softwareContinuation()).isEmpty();
               assertThat(commands.get(2).excludedEncodeCodecFamilies()).isEmpty();
-              assertThat(commands.get(3).softwareEncodeCodecFamily()).isEmpty();
+              assertThat(commands.get(3).softwareContinuation()).isEmpty();
             });
   }
 
@@ -1852,7 +1854,8 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands.getLast())
         .satisfies(
             software -> {
-              assertThat(software.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
+                  .contains("h264");
               assertThat(software.videoFormatConstraint())
                   .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
               assertThat(software.excludedEncodeCodecFamilies()).isEmpty();
@@ -1878,7 +1881,7 @@ class PlaybackSessionServiceTest {
     assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(streams.createdCommands.getLast().excludedEncodeCodecFamilies())
         .containsExactly("h264");
-    assertThat(streams.createdCommands.getLast().softwareEncodeCodecFamily()).isEmpty();
+    assertThat(streams.createdCommands.getLast().softwareContinuation()).isEmpty();
   }
 
   // ADR 0100: a failed HDR encode keeps only its format out of later format attempts, so the codec
@@ -1909,7 +1912,7 @@ class PlaybackSessionServiceTest {
                   .containsExactly(EncodeFormat.hdr(VideoRange.PQ));
               assertThat(third.excludedEncodeCodecFamilies()).isEmpty();
               assertThat(third.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
-              assertThat(third.softwareEncodeCodecFamily()).isEmpty();
+              assertThat(third.softwareContinuation()).isEmpty();
             });
   }
 
@@ -1949,7 +1952,8 @@ class PlaybackSessionServiceTest {
         .last()
         .satisfies(
             software -> {
-              assertThat(software.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
+                  .contains("h264");
               assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
               assertThat(software.audioTrackPosition()).hasValue(1);
             });
@@ -2232,7 +2236,8 @@ class PlaybackSessionServiceTest {
         .last()
         .satisfies(
             software -> {
-              assertThat(software.softwareEncodeCodecFamily()).contains("h264");
+              assertThat(software.softwareContinuation().map(SoftwareContinuation::codecFamily))
+                  .contains("h264");
               assertThat(software.excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
             });
     assertThat(streams.getAllSessions()).hasSize(1);

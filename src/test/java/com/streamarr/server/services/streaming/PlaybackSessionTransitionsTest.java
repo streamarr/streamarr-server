@@ -329,7 +329,8 @@ class PlaybackSessionTransitionsTest {
     assertThat(command.streamsEndingEarly()).containsExactly(ENGLISH_STREAM);
     assertThat(command.excludedEncodeCodecFamilies()).containsExactly("h264");
     assertThat(command.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
-    assertThat(command.softwareEncodeCodecFamily()).contains("hevc");
+    assertThat(command.softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("hevc");
   }
 
   @Test

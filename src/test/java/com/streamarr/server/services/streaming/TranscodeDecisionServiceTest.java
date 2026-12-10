@@ -33,6 +33,7 @@ import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.FrameRateRule;
 import com.streamarr.server.domain.streaming.FrameRateRuleInputs;
@@ -546,8 +547,8 @@ class TranscodeDecisionServiceTest {
   }
 
   @Test
-  @DisplayName("Should refuse a decision request when its software encode codec family is missing")
-  void shouldRefuseADecisionRequestWhenItsSoftwareEncodeCodecFamilyIsMissing() {
+  @DisplayName("Should refuse a decision request when its software continuation is missing")
+  void shouldRefuseADecisionRequestWhenItsSoftwareContinuationIsMissing() {
     var request =
         TranscodeDecisionRequest.builder()
             .source(probe("h264", "aac"))
@@ -555,8 +556,8 @@ class TranscodeDecisionServiceTest {
             .encodableVideoCodecFamilies(Set.of("h264"));
 
     assertThatNullPointerException()
-        .isThrownBy(() -> request.softwareEncodeCodecFamily(null))
-        .withMessageContaining("softwareEncodeCodecFamily");
+        .isThrownBy(() -> request.softwareContinuation(null))
+        .withMessageContaining("softwareContinuation");
   }
 
   @Test
@@ -1612,7 +1613,8 @@ class TranscodeDecisionServiceTest {
                     .encodableVideoCodecFamilies(EVERY_VIDEO_CODEC_FAMILY)
                     .hardwareEncodableVideoCodecFamilies(Set.of("av1"))
                     .videoEncoders(List.of(libx264()))
-                    .softwareEncodeCodecFamily(Optional.of("h264"))
+                    .softwareContinuation(
+                        Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
                     .build())
             .orElseThrow();
 
@@ -1630,7 +1632,8 @@ class TranscodeDecisionServiceTest {
                 .capabilityDeclaration(declaring(AV1, H264))
                 .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
                 .encodableVideoCodecFamilies(Set.of("av1"))
-                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .softwareContinuation(
+                    Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
                 .build());
 
     assertThat(decision).isEmpty();

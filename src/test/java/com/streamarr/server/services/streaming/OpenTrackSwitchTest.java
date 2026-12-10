@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fixtures.StreamSessionFixture;
@@ -389,7 +390,7 @@ class OpenTrackSwitchTest {
             PlannedStreamSession.builder()
                 .streamSessionId(switchStreamId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.empty())
+                .softwareContinuation(Optional.empty())
                 .playsWhenCopying(PlayingChoice.requested(VideoQuality.ORIGINAL))
                 .playsWhenEncoding(PlayingChoice.requested(VideoQuality.ORIGINAL))
                 .spendsAFormatAttempt(false)
@@ -400,7 +401,7 @@ class OpenTrackSwitchTest {
     return PlannedStreamSession.builder()
         .streamSessionId(CONTINUATION_ID)
         .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-        .softwareEncodeCodecFamily(Optional.of("h264"))
+        .softwareContinuation(Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
         .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
         .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
         .spendsAFormatAttempt(false)

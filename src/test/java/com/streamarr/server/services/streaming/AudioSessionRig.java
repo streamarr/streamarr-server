@@ -165,7 +165,7 @@ final class AudioSessionRig {
             .videoFormatConstraint(request.videoFormatConstraint())
             .audioTrackPosition(request.audioTrackPosition())
             .subtitleTrackChoice(request.subtitleTrackChoice())
-            .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
+            .softwareContinuation(request.softwareContinuation())
             .startPosition(request.startPosition())
             .fixedMediaEnd(request.fixedMediaEnd())
             .foundMediaEnd(request.foundMediaEnd())
@@ -313,7 +313,7 @@ final class AudioSessionRig {
       @NonNull VideoFormatConstraint videoFormatConstraint,
       @NonNull OptionalInt audioTrackPosition,
       @NonNull SubtitleTrackChoice subtitleTrackChoice,
-      @NonNull Optional<String> softwareEncodeCodecFamily,
+      @NonNull Optional<SoftwareContinuation> softwareContinuation,
       @NonNull Duration keyframeInterval,
       @NonNull Optional<Duration> startPosition,
       @NonNull Optional<Duration> fixedMediaEnd,
@@ -333,7 +333,7 @@ final class AudioSessionRig {
       private OptionalInt audioTrackPosition = OptionalInt.empty();
       private SubtitleTrackChoice subtitleTrackChoice =
           new SubtitleTrackChoice.LanguagePreferences();
-      private Optional<String> softwareEncodeCodecFamily = Optional.empty();
+      private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
       private Duration keyframeInterval = Duration.ofSeconds(2);
       private Optional<Duration> startPosition = Optional.empty();
       private Optional<Duration> fixedMediaEnd = Optional.empty();

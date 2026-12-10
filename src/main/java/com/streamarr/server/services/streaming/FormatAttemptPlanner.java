@@ -22,7 +22,7 @@ final class FormatAttemptPlanner {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
-        .softwareEncodeCodecFamily(Optional.empty())
+        .softwareContinuation(Optional.empty())
         .playsWhenCopying(playing)
         .playsWhenEncoding(inAutoWhenOriginal(playing, PlaybackFormatChange.STARTED_WITH_ENCODE))
         .spendsAFormatAttempt(true)
@@ -46,7 +46,7 @@ final class FormatAttemptPlanner {
         .capabilityDeclaration(command.capabilityDeclaration())
         .videoFormatConstraint(
             planned.widestVideoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
-        .softwareEncodeCodecFamily(planned.softwareEncodeCodecFamily())
+        .softwareContinuation(planned.softwareContinuation())
         .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
         .excludedEncodeFormats(history.excludedEncodeFormats())
         .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
@@ -112,7 +112,7 @@ final class FormatAttemptPlanner {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareEncodeCodecFamily(Optional.empty())
+        .softwareContinuation(Optional.empty())
         .spendsAFormatAttempt(true);
   }
 
@@ -151,7 +151,7 @@ final class FormatAttemptPlanner {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
+        .softwareContinuation(state.softwareContinuation())
         .playsWhenCopying(state.playing())
         .spendsAFormatAttempt(true);
   }
@@ -179,7 +179,7 @@ final class FormatAttemptPlanner {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
+        .softwareContinuation(state.softwareContinuation())
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
         .spendsAFormatAttempt(false)
@@ -195,7 +195,7 @@ final class FormatAttemptPlanner {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
+        .softwareContinuation(state.softwareContinuation())
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
         .spendsAFormatAttempt(false)
@@ -231,7 +231,8 @@ final class FormatAttemptPlanner {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-        .softwareEncodeCodecFamily(Optional.of(failed.codecFamily()))
+        .softwareContinuation(
+            Optional.of(new SoftwareContinuation(failed.codecFamily(), failed.format())))
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(state.playing())
         .spendsAFormatAttempt(false)

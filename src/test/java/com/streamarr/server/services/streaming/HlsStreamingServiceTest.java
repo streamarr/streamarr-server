@@ -8732,7 +8732,8 @@ class HlsStreamingServiceTest {
             createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
                 .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.SDR)))
                 .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-                .softwareEncodeCodecFamily(Optional.of("av1"))
+                .softwareContinuation(
+                    Optional.of(new SoftwareContinuation("av1", EncodeFormat.SDR_8_BIT)))
                 .build());
 
     assertThat(outcome)

@@ -150,7 +150,7 @@ public class HlsStreamingService implements StreamingService {
             .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
             .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
             .directPlayRefusals(directPlay.refusals())
-            .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
+            .softwareContinuation(command.softwareContinuation())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .fixedMediaEnd(command.fixedMediaEnd())
             .foundMediaEnd(command.foundMediaEnd())
@@ -526,7 +526,8 @@ public class HlsStreamingService implements StreamingService {
   // offering a failed hardware encoder before it reports the failure (ADR 0044).
   private static boolean isContinuationWithoutASoftwareEncoder(TranscodeDecisionRequest request) {
     return request
-        .softwareEncodeCodecFamily()
+        .softwareContinuation()
+        .map(SoftwareContinuation::codecFamily)
         .filter(family -> hasNoEncoderOf(request.verifiedVideoEncoders(), family))
         .isPresent();
   }

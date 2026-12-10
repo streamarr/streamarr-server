@@ -478,8 +478,10 @@ class SubtitleTrackSwitchTest {
 
     var switched = accepted(switchTo(continued, OptionalInt.of(0)));
 
-    assertThat(creations.get(1).softwareEncodeCodecFamily()).contains("h264");
-    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+    assertThat(creations.get(1).softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
     assertThat(creations.getLast().videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
@@ -1532,7 +1534,8 @@ class SubtitleTrackSwitchTest {
 
     failTheHardwareEncoderOf(streamIdOf(switched));
 
-    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.AtPosition(0));
     assertThat(current(encoding).trackSwitchFailure()).isEmpty();
@@ -1553,7 +1556,8 @@ class SubtitleTrackSwitchTest {
     playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(current(encoding))));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
-    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
   }
 
   @Test
@@ -1620,7 +1624,8 @@ class SubtitleTrackSwitchTest {
         new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
-    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
   }
 
   @Test
@@ -1758,7 +1763,8 @@ class SubtitleTrackSwitchTest {
         new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
-    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
   }
 
   // The client's report returned the earlier choice while the replacement started (ADR 0052), so
@@ -1808,7 +1814,8 @@ class SubtitleTrackSwitchTest {
     assertThat(current(encoding).currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(current(encoding).trackSwitchFailure()).isEmpty();
-    assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
   }
 
   // The chosen track played once the continuation stored a media segment, so its failure is an

@@ -74,7 +74,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.empty())
+                .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(true)
@@ -110,7 +110,7 @@ class FormatAttemptPlannerTest {
         stateBuilder()
             .playing(HIGH_720P)
             .encodeChoice(HIGH_720P)
-            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .formatFailureHistory(history)
             .build();
     var planned = entryPoint.plan().apply(streamSessionId, state);
@@ -123,7 +123,7 @@ class FormatAttemptPlannerTest {
                 .options(
                     START_COMMAND.options().toBuilder().quality(VideoQuality.HIGH_720P).build())
                 .videoFormatConstraint(entryPoint.constraint())
-                .softwareEncodeCodecFamily(entryPoint.softwareEncodeCodecFamily())
+                .softwareContinuation(entryPoint.softwareContinuation())
                 .excludedEncodeCodecFamilies(Set.of("h264"))
                 .excludedEncodeFormats(Set.of(PQ))
                 .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
@@ -141,7 +141,7 @@ class FormatAttemptPlannerTest {
                 (id, _) ->
                     FormatAttemptPlanner.planTheFirstFormatAttempt(id, VideoQuality.HIGH_720P))
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.empty())
+            .softwareContinuation(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("an encode after a failure")
@@ -150,7 +150,7 @@ class FormatAttemptPlannerTest {
                     FormatAttemptPlanner.planAnEncodeAfterAFailure(
                         id, new NextFormatAttempt.Encode(HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.empty())
+            .softwareContinuation(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("a copy or an encode after a failure")
@@ -159,7 +159,7 @@ class FormatAttemptPlannerTest {
                     FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
                         id, new NextFormatAttempt.CopyOrEncode(HIGH_720P, HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.empty())
+            .softwareContinuation(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("a copy without Dolby Vision or an encode after a failure")
@@ -170,19 +170,19 @@ class FormatAttemptPlannerTest {
                         new NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode(
                             HIGH_720P, HIGH_720P)))
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.empty())
+            .softwareContinuation(Optional.empty())
             .build(),
         EntryPoint.builder()
             .name("the recovery from copied streams without samples")
             .plan(FormatAttemptPlanner::planAfterCopiedStreamsWithoutSamples)
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build(),
         EntryPoint.builder()
             .name("the recovery from a copy's copied streams without samples")
             .plan(FormatAttemptPlanner::planAfterCopiedStreamsWithoutSamplesInACopy)
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build(),
         EntryPoint.builder()
             .name("a software continuation")
@@ -191,7 +191,7 @@ class FormatAttemptPlannerTest {
                     FormatAttemptPlanner.planASoftwareContinuation(
                         id, state, new FailedFormatAttempt.Encode("av1", SDR)))
             .constraint(VideoFormatConstraint.ENCODE_ONLY)
-            .softwareEncodeCodecFamily(Optional.of("av1"))
+            .softwareContinuation(Optional.of(new SoftwareContinuation("av1", SDR)))
             .build(),
         EntryPoint.builder()
             .name("a track switch after the encode")
@@ -199,7 +199,7 @@ class FormatAttemptPlannerTest {
                 (id, state) ->
                     FormatAttemptPlanner.planATrackSwitchAfterTheEncode(id, state, AN_AUDIO_TRACK))
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build(),
         EntryPoint.builder()
             .name("the return to the earlier track")
@@ -208,7 +208,7 @@ class FormatAttemptPlannerTest {
                     FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
                         id, state, A_SUBTITLE_TRACK))
             .constraint(FROM_THE_HISTORY)
-            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build());
   }
 
@@ -217,7 +217,7 @@ class FormatAttemptPlannerTest {
       String name,
       BiFunction<UUID, PlaybackSessionState, PlannedStreamSession> plan,
       VideoFormatConstraint constraint,
-      Optional<String> softwareEncodeCodecFamily) {
+      Optional<SoftwareContinuation> softwareContinuation) {
     @Override
     public String toString() {
       return name;
@@ -257,7 +257,7 @@ class FormatAttemptPlannerTest {
         .isEqualTo(
             commandBuilder()
                 .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.empty())
+                .softwareContinuation(Optional.empty())
                 .audioTrackPosition(OptionalInt.of(1))
                 .startPosition(Optional.of(VIEWER_POSITION))
                 .fixedMediaEnd(Optional.empty())
@@ -269,7 +269,10 @@ class FormatAttemptPlannerTest {
       "Should start on the new subtitle choice at the viewer's position and keep the chosen end"
           + " when a subtitle switch starts beside the current stream session")
   void shouldStartOnTheNewSubtitleChoiceWhenASubtitleSwitchStartsBesideTheCurrentStreamSession() {
-    var state = stateBuilder().softwareEncodeCodecFamily(Optional.of("h264")).build();
+    var state =
+        stateBuilder()
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
+            .build();
     var planned =
         FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, A_SUBTITLE_TRACK);
 
@@ -280,7 +283,7 @@ class FormatAttemptPlannerTest {
         .isEqualTo(
             commandBuilder()
                 .videoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .subtitleTrackChoice(new SubtitleTrackChoice.AtPosition(0))
                 .startPosition(Optional.of(VIEWER_POSITION))
                 .build());
@@ -304,7 +307,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.empty())
+                .softwareContinuation(Optional.empty())
                 .playsWhenCopying(AUTO_AFTER_A_FAILED_COPY)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
                 .spendsAFormatAttempt(true)
@@ -332,7 +335,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.empty())
+                .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(autoAfterADirectPlay)
                 .spendsAFormatAttempt(true)
@@ -359,7 +362,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.empty())
+                .softwareContinuation(Optional.empty())
                 .playsWhenCopying(ORIGINAL_WITHOUT_DOLBY_VISION)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
                 .spendsAFormatAttempt(true)
@@ -371,7 +374,10 @@ class FormatAttemptPlannerTest {
       "Should allow a copy or an encode and keep what the current format attempt plays when its"
           + " copied streams have no samples and nothing failed")
   void shouldAllowACopyOrAnEncodeWhenTheCopiedStreamsHaveNoSamplesAndNothingFailed() {
-    var state = stateBuilder().softwareEncodeCodecFamily(Optional.of("h264")).build();
+    var state =
+        stateBuilder()
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
+            .build();
 
     var planned = FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(streamSessionId, state);
 
@@ -380,7 +386,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(true)
@@ -393,7 +399,10 @@ class FormatAttemptPlannerTest {
           + " Auto after a failed copy when it encodes, when Original's copied streams have no"
           + " samples")
   void shouldPlayAutoAfterAFailedCopyWhenOriginalsCopiedStreamsHaveNoSamples() {
-    var state = stateBuilder().softwareEncodeCodecFamily(Optional.of("h264")).build();
+    var state =
+        stateBuilder()
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
+            .build();
 
     var planned =
         FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(streamSessionId, state);
@@ -403,7 +412,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(AUTO_AFTER_A_FAILED_COPY)
                 .spendsAFormatAttempt(true)
@@ -473,7 +482,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-                .softwareEncodeCodecFamily(Optional.of("hevc"))
+                .softwareContinuation(Optional.of(new SoftwareContinuation("hevc", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(false)
@@ -497,7 +506,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(false)
@@ -536,7 +545,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(AUTO_STARTED_WITH_ENCODE)
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(false)
@@ -564,7 +573,10 @@ class FormatAttemptPlannerTest {
       "Should allow a copy or an encode, keep the software-only codec family and spend no format"
           + " attempt when a track switch starts beside the current stream session")
   void shouldAllowACopyOrAnEncodeAndSpendNoFormatAttemptWhenATrackSwitchStartsBeside() {
-    var state = stateBuilder().softwareEncodeCodecFamily(Optional.of("h264")).build();
+    var state =
+        stateBuilder()
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
+            .build();
 
     var planned =
         FormatAttemptPlanner.planATrackSwitchBeside(streamSessionId, state, A_SUBTITLE_TRACK);
@@ -574,7 +586,7 @@ class FormatAttemptPlannerTest {
             PlannedStreamSession.builder()
                 .streamSessionId(streamSessionId)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareEncodeCodecFamily(Optional.of("h264"))
+                .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
                 .playsWhenCopying(ORIGINAL)
                 .playsWhenEncoding(
                     new PlayingChoice(
@@ -616,7 +628,7 @@ class FormatAttemptPlannerTest {
     return stateBuilder()
         .playing(AUTO_STARTED_WITH_ENCODE)
         .encodeChoice(AUTO_STARTED_WITH_ENCODE)
-        .softwareEncodeCodecFamily(Optional.of("h264"))
+        .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
         .formatFailureHistory(afterAFailed(A_COPY));
   }
 
@@ -625,7 +637,7 @@ class FormatAttemptPlannerTest {
         .command(START_COMMAND)
         .playing(ORIGINAL)
         .encodeChoice(AUTO_STARTED_WITH_ENCODE)
-        .softwareEncodeCodecFamily(Optional.empty())
+        .softwareContinuation(Optional.empty())
         .viewerChoices(
             new ViewerChoices(
                 OptionalInt.of(3), new SubtitleTrackChoice.Off(), Optional.of(Duration.ZERO)))
