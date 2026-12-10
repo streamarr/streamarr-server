@@ -282,10 +282,17 @@ class PlaybackSessionTransitionsTest {
     var work = report(failure.of(firstId), failed).orElseThrow();
 
     var after = playback.snapshot().orElseThrow();
+    var expected =
+        failure
+            .endsPlaybackWith()
+            .<PlaybackFormatAttempt>map(reason -> new PlaybackFormatAttempt.Failed(firstId, reason))
+            .orElseGet(
+                () ->
+                    new PlaybackFormatAttempt.Pending(work.next().orElseThrow().streamSessionId()));
     assertThat(work.playback()).isSameAs(playback);
     assertThat(work.retiredStreamId()).isEqualTo(firstId);
     assertThat(work.trackSwitch()).isEmpty();
-    assertThat(after.currentFormatAttempt()).isEqualTo(attemptAfter(work));
+    assertThat(after.currentFormatAttempt()).isEqualTo(expected);
     assertThat(owners.ownerOf(firstId)).isEmpty();
     work.next()
         .ifPresent(next -> assertThat(owners.ownerOf(next.streamSessionId())).contains(playback));
@@ -321,6 +328,7 @@ class PlaybackSessionTransitionsTest {
 
     assertThat(command.streamsEndingEarly()).containsExactly(ENGLISH_STREAM);
     assertThat(command.excludedEncodeCodecFamilies()).containsExactly("h264");
+    assertThat(command.excludedHardwareEncodeCodecFamilies()).containsExactly("hevc");
     assertThat(command.softwareEncodeCodecFamily()).contains("hevc");
   }
 
@@ -476,23 +484,6 @@ class PlaybackSessionTransitionsTest {
         ReportedStreamSession.builder().session(Optional.of(session)).endedNormally(false).build());
   }
 
-  private static PlaybackFormatAttempt attemptAfter(FormatAttemptReservation work) {
-    if (work.next().isEmpty()) {
-      return new PlaybackFormatAttempt.Failed(work.retiredStreamId(), failureOf(work.playback()));
-    }
-
-    return new PlaybackFormatAttempt.Pending(work.next().orElseThrow().streamSessionId());
-  }
-
-  private static PlaybackSessionFailure failureOf(PlaybackSession playback) {
-    var current = playback.snapshot().orElseThrow().currentFormatAttempt();
-    if (current instanceof PlaybackFormatAttempt.Failed(var _, var reason)) {
-      return reason;
-    }
-
-    throw new AssertionError("Work without a next format attempt ends playback: " + current);
-  }
-
   private static void assertKeptEveryFailedFormatAttempt(
       PlaybackSessionSnapshot before, PlaybackSessionSnapshot after, String moment) {
     var earlier = before.decisions();
@@ -630,6 +621,21 @@ class PlaybackSessionTransitionsTest {
         case AN_INVALID_SPECIFICATION ->
             new StreamSessionFailure.TranscodeFailedTerminally(
                 streamId, new PlaybackSessionFailure.InvalidSpecification());
+      };
+    }
+
+    // The first format attempt leaves budget for a recovery, so only a terminal failure ends it.
+    Optional<PlaybackSessionFailure> endsPlaybackWith() {
+      return switch (this) {
+        case AN_INVALID_SPECIFICATION ->
+            Optional.of(new PlaybackSessionFailure.InvalidSpecification());
+        case THE_CLIENTS_FORMAT_ERROR_IN_A_DIRECT_PLAY,
+            THE_CLIENTS_FORMAT_ERROR_IN_A_COPY,
+            A_COPY_OUTPUT_MISMATCH,
+            COPIED_AUDIO_WITHOUT_SAMPLES,
+            THE_CLIENTS_FORMAT_ERROR_IN_AN_ENCODE,
+            A_HARDWARE_ENCODER_FAILURE ->
+            Optional.empty();
       };
     }
   }
@@ -1026,7 +1032,9 @@ class PlaybackSessionTransitionsTest {
       if (closedWith.isPresent()) {
         assertThat(snapshot).as(described(event)).isEmpty();
         assertThat(namedToEnd).as(described(event)).isEqualTo(closedWith.get());
-        assertThat(planned).as(described(event)).allMatch(id -> runOwners.ownerOf(id).isEmpty());
+        assertThat(planned)
+            .as(described(event))
+            .allMatch(id -> runOwners.ownerOfAFailedStreamSession(id).isEmpty());
         return;
       }
 
