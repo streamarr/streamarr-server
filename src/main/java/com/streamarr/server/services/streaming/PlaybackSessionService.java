@@ -1498,8 +1498,11 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
+  // A starting switch's failure that a track switch held back stayed out of the history. It
+  // recovers here once that stream session stored its first media segment.
   private Optional<FormatAttemptReservation> reserveAfterFailedFormatAttempt(
       PlaybackSession playback, UUID failedId, FailedFormatAttempt failed) {
+    playback.formatFailureHistory.addFailedFormatAttempt(failed, playback.choice);
     var spent = playback.formatFailureHistory.formatAttemptsSpent();
     return switch (recoveryPolicy.after(playback.choice, failed, spent)) {
       case NextFormatAttempt.Fail(var reason) ->

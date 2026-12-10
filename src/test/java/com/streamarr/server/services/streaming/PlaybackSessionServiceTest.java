@@ -2026,6 +2026,40 @@ class PlaybackSessionServiceTest {
             next -> assertThat(next.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
   }
 
+  // A second switch holds the failure back while the switch's copy is starting, and the copy then
+  // stores its first media segment before the second switch's stream session repeats its output.
+  @Test
+  @DisplayName(
+      "Should encode only when a failure that a switch held back recovers after the failed copy"
+          + " stored its first media segment")
+  void shouldEncodeOnlyWhenAHeldBackFailureRecoversAfterTheFailedCopyStoredItsFirstMediaSegment() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    var switched = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    var switchedId = switched.currentFormatAttempt().streamSessionId();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.duringNextCreation =
+        _ -> {
+          service.reportFormatFailure(report(switched, command).build());
+          service.onMediaSegmentStored(new MediaSegmentStoredEvent(switchedId, "segment0.m4s"));
+        };
+
+    service.switchAudioTrack(audioSwitch(switched, command, 0));
+
+    assertThat(service.access(request(copy, command)).orElseThrow().formatAttemptCount())
+        .isEqualTo(2);
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(
+            next ->
+                assertThat(next.videoFormatConstraint())
+                    .isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
+  }
+
   // The client's report retires the encode, and the worker reports its hardware encoder failure
   // once the recovery started.
   @Test
