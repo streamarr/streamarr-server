@@ -17,14 +17,12 @@ import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitch
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.STREAM_SESSION_REFUSED;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Answer.THROWS;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.AN_INVALID_SPECIFICATION;
-import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_COPIED_VARIANT_THAT_RAN_SHORT;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_COPY_OUTPUT_MISMATCH;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_CREATION_THAT_NO_WORKER_RUNS;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_CREATION_THAT_THROWS;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_FAILED_DOLBY_VISION_CONVERSION;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_HARDWARE_ENCODER_FAILURE;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_REFUSED_CREATION;
-import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.A_SEGMENT_OVER_THE_CAP;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.COPIED_AUDIO_WITHOUT_SAMPLES;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.COPIED_VIDEO_WITHOUT_SAMPLES;
 import static com.streamarr.server.services.streaming.FailuresAroundATrackSwitchTest.Failure.THE_CLIENTS_FORMAT_ERROR;
@@ -128,6 +126,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -202,7 +201,8 @@ class FailuresAroundATrackSwitchTest {
     "withoutATrackSwitch",
     "textSubtitleSwitches",
     "imageSubtitleSwitches",
-    "audioSwitches"
+    "audioSwitches",
+    "copyFailuresHandledAsAnOutputMismatch"
   })
   @DisplayName(
       "Should leave the playback session as its row pins when the row's failures meet its track"
@@ -211,6 +211,19 @@ class FailuresAroundATrackSwitchTest {
     var answer = run(pinned);
 
     assertThat(observe(answer)).isEqualTo(pinned.expected());
+  }
+
+  // The playback session handles a copied variant that ran short and a segment over the cap as it
+  // handles a copy output mismatch, so each runs again every row of a lone copy output mismatch.
+  private static Stream<Row> copyFailuresHandledAsAnOutputMismatch() {
+    return Stream.of(
+            withoutATrackSwitch(), textSubtitleSwitches(), imageSubtitleSwitches(), audioSwitches())
+        .flatMap(Function.identity())
+        .filter(row -> row.failsOnlyWith(Failure.A_COPY_OUTPUT_MISMATCH))
+        .flatMap(
+            row ->
+                Stream.of(Failure.A_COPIED_VARIANT_THAT_RAN_SHORT, Failure.A_SEGMENT_OVER_THE_CAP)
+                    .map(failure -> row.replacing(Failure.A_COPY_OUTPUT_MISMATCH, failure)));
   }
 
   private static Stream<Row> withoutATrackSwitch() {
@@ -225,14 +238,6 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(ENCODE_ONLY, NOTHING_LEARNED, THE_VIDEOS_END),
         row(NONE_DURING_A_COPY)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(NO_SWITCH)
-            .plays(A_LATER_ONE, H264_ENCODE, NO_SWITCHED_TRACK)
-            .spends(2)
-            .shows(AUTO, COPY_FAILED)
-            .keepsLive(1)
-            .lastCommand(ENCODE_ONLY, NOTHING_LEARNED, THE_VIDEOS_END),
-        row(NONE_DURING_A_COPY)
-            .fails(A_COPIED_VARIANT_THAT_RAN_SHORT, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(NO_SWITCH)
             .plays(A_LATER_ONE, H264_ENCODE, NO_SWITCHED_TRACK)
             .spends(2)
@@ -265,14 +270,6 @@ class FailuresAroundATrackSwitchTest {
             .shows(ORIGINAL)
             .keepsLive(0)
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
-        row(NONE_DURING_A_COPY)
-            .fails(A_SEGMENT_OVER_THE_CAP, THE_FIRST, BEFORE_THE_SWITCH)
-            .answers(NO_SWITCH)
-            .plays(A_LATER_ONE, H264_ENCODE, NO_SWITCHED_TRACK)
-            .spends(2)
-            .shows(AUTO, COPY_FAILED)
-            .keepsLive(1)
-            .lastCommand(ENCODE_ONLY, NOTHING_LEARNED, THE_VIDEOS_END),
         row(NONE_DURING_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(NO_SWITCH)
@@ -467,14 +464,6 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(ENCODE_ONLY, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
-            .fails(A_COPIED_VARIANT_THAT_RAN_SHORT, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
-            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
-            .spends(2)
-            .shows(AUTO, COPY_FAILED)
-            .keepsLive(1)
-            .lastCommand(ENCODE_ONLY, NOTHING_LEARNED, THE_VIDEOS_END),
-        row(TEXT_BESIDE_A_COPY)
             .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, COPY, THE_CHOSEN_TRACK)
@@ -501,14 +490,6 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(0)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
             .wrongUntilPullRequest(7, "the switch answers that playback failed"),
-        row(TEXT_BESIDE_A_COPY)
-            .fails(A_SEGMENT_OVER_THE_CAP, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
-            .answers(ACCEPTED)
-            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
-            .spends(2)
-            .shows(AUTO, COPY_FAILED)
-            .keepsLive(1)
-            .lastCommand(ENCODE_ONLY, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -551,14 +532,6 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
-            .fails(A_COPIED_VARIANT_THAT_RAN_SHORT, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
-            .answers(STREAM_SESSION_FAILED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
-            .spends(1)
-            .shows(ORIGINAL)
-            .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
-        row(TEXT_BESIDE_A_COPY)
             .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(STREAM_SESSION_FAILED)
             .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
@@ -576,14 +549,6 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
-            .answers(STREAM_SESSION_FAILED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
-            .spends(1)
-            .shows(ORIGINAL)
-            .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
-        row(TEXT_BESIDE_A_COPY)
-            .fails(A_SEGMENT_OVER_THE_CAP, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(STREAM_SESSION_FAILED)
             .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
             .spends(1)
@@ -713,6 +678,14 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
@@ -747,6 +720,47 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(TEXT_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_BESIDE_A_COPY)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_BESIDE_A_COPY)
+            .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_BESIDE_A_COPY)
+            .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
             .spends(1)
@@ -873,6 +887,14 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_BESIDE_A_DOLBY_VISION_COPY)
+            .fails(A_FAILED_DOLBY_VISION_CONVERSION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, DOLBY_VISION_COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_FROM_DIRECT_PLAY)
             .answers(ACCEPTED)
             .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
@@ -945,6 +967,14 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(TEXT_FROM_DIRECT_PLAY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
+            .answers(STREAM_SESSION_FAILED)
+            .plays(THE_REPLACED, DIRECT_PLAY, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(TEXT_FROM_DIRECT_PLAY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, COPY, THE_EARLIER_TRACK)
@@ -986,6 +1016,15 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_FROM_DIRECT_PLAY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(TEXT_FROM_DIRECT_PLAY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
@@ -1017,6 +1056,23 @@ class FailuresAroundATrackSwitchTest {
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(TEXT_FROM_DIRECT_PLAY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(TEXT_FROM_DIRECT_PLAY)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(TEXT_AFTER_AN_ENCODE)
             .answers(ACCEPTED)
@@ -1151,6 +1207,14 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_AFTER_AN_ENCODE)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
+            .answers(STREAM_SESSION_FAILED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE, SwitchedTrack.SUBTITLE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_EARLIER_TRACK)
@@ -1279,6 +1343,38 @@ class FailuresAroundATrackSwitchTest {
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_AFTER_AN_ENCODE)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_AFTER_AN_ENCODE)
+            .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_AFTER_AN_ENCODE)
+            .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(TEXT_AFTER_AN_ENCODE)
+            .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_AFTER_AN_HDR_ENCODE)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_FIRST, BEFORE_THE_SWITCH)
             .answers(ACCEPTED)
@@ -1349,6 +1445,15 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(0)
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
             .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+        row(IMAGE_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_FIRST, BEFORE_THE_SWITCH)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -1546,6 +1651,14 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, AV1_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
@@ -1582,6 +1695,46 @@ class FailuresAroundATrackSwitchTest {
                 ENCODE_ONLY,
                 Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
                 THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_COPY)
+            .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_COPY)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_COPY)
+            .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_COPY)
+            .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_COPY_THAT_FOUND_THE_END)
             .answers(ACCEPTED)
             .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
@@ -1644,6 +1797,14 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_DOLBY_VISION_COPY)
             .fails(A_FAILED_DOLBY_VISION_CONVERSION, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_DOLBY_VISION_COPY)
+            .fails(A_FAILED_DOLBY_VISION_CONVERSION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(THE_SWITCHS, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_CHOSEN_TRACK)
             .spends(1)
@@ -1780,6 +1941,23 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
             .wrongUntilPullRequest(7, "the switch answers that playback failed"),
         row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
+            .answers(STREAM_SESSION_FAILED)
+            .plays(A_LATER_ONE, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE, SwitchedTrack.SUBTITLE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE_THAT_DRAWS_THE_IMAGE_TRACK, THE_EARLIER_TRACK)
@@ -1845,6 +2023,15 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
@@ -1876,6 +2063,47 @@ class FailuresAroundATrackSwitchTest {
             .spends(1)
             .shows(AUTO, STARTED_WITH_ENCODE)
             .keepsLive(0)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(OFF_WHILE_AN_ENCODE_DRAWS_AN_IMAGE_TRACK)
+            .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END));
   }
 
@@ -1953,6 +2181,14 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_FROM_DIRECT_PLAY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
+            .answers(STREAM_SESSION_FAILED)
+            .plays(THE_REPLACED, DIRECT_PLAY, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_FROM_DIRECT_PLAY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, COPY, THE_EARLIER_TRACK)
@@ -1994,6 +2230,15 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_FROM_DIRECT_PLAY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(AUDIO_FROM_DIRECT_PLAY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
@@ -2025,6 +2270,23 @@ class FailuresAroundATrackSwitchTest {
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_FROM_DIRECT_PLAY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(AUDIO_FROM_DIRECT_PLAY)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .answers(ACCEPTED)
@@ -2066,6 +2328,14 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(0)
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
             .wrongUntilPullRequest(7, "the switch answers that playback failed"),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_FIRST, BEFORE_THE_SWITCH)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -2195,6 +2465,14 @@ class FailuresAroundATrackSwitchTest {
             .wrongUntilPullRequest(
                 8, "the copy output mismatch decides and an encode plays the chosen track"),
         row(AUDIO_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
+            .answers(STREAM_SESSION_FAILED)
+            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
@@ -2204,6 +2482,14 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, COPY, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(ORIGINAL, SwitchedTrack.AUDIO)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(A_COPY_OUTPUT_MISMATCH, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, COPY, THE_EARLIER_TRACK)
             .spends(1)
@@ -2221,14 +2507,6 @@ class FailuresAroundATrackSwitchTest {
                 COPY_OR_ENCODE, Learned.builder().streamEndingEarly(2).build(), THE_VIDEOS_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
-            .answers(ACCEPTED)
-            .plays(A_LATER_ONE, COPY, THE_EARLIER_TRACK)
-            .spends(1)
-            .shows(ORIGINAL, SwitchedTrack.AUDIO)
-            .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
-        row(AUDIO_BESIDE_A_COPY)
-            .fails(A_SEGMENT_OVER_THE_CAP, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, COPY, THE_EARLIER_TRACK)
             .spends(1)
@@ -2259,6 +2537,23 @@ class FailuresAroundATrackSwitchTest {
             .shows(ORIGINAL)
             .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
             .answers(ACCEPTED)
@@ -2291,6 +2586,55 @@ class FailuresAroundATrackSwitchTest {
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(0)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_SWITCHS, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(2)
+            .shows(AUTO, COPY_FAILED)
+            .keepsLive(1)
+            .lastCommand(
+                ENCODE_ONLY, Learned.builder().streamEndingEarly(0).build(), THE_VIDEOS_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(COPIED_VIDEO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_BESIDE_A_COPY)
+            .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(ORIGINAL)
+            .keepsLive(1)
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY_THAT_FOUND_THE_END)
             .answers(ACCEPTED)
@@ -2448,6 +2792,14 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
             .wrongUntilPullRequest(7, "the switch answers that playback failed"),
         row(AUDIO_AFTER_AN_ENCODE)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
+            .answers(STREAM_SESSION_FAILED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE, SwitchedTrack.AUDIO)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
+        row(AUDIO_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
             .plays(A_LATER_ONE, H264_ENCODE, THE_EARLIER_TRACK)
@@ -2562,7 +2914,39 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(
                 ENCODE_ONLY,
                 Learned.builder().softwareOnlyCodecFamily(Optional.of("h264")).build(),
-                THE_VIDEOS_END));
+                THE_VIDEOS_END),
+        row(AUDIO_AFTER_AN_ENCODE)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_AFTER_AN_ENCODE)
+            .fails(COPIED_AUDIO_WITHOUT_SAMPLES, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_AFTER_AN_ENCODE)
+            .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
+        row(AUDIO_AFTER_AN_ENCODE)
+            .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, AFTER_THE_FIRST_SEGMENT)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, H264_ENCODE, THE_CHOSEN_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE)
+            .keepsLive(1)
+            .lastCommand(DIRECT_PLAY_OR_COPY_OR_ENCODE, NOTHING_LEARNED, NO_END));
   }
 
   // The harness: one playback session per row, every step on the test's thread.
@@ -3308,7 +3692,7 @@ class FailuresAroundATrackSwitchTest {
       Learned learned,
       Optional<Duration> fixedMediaEnd) {}
 
-  @Builder
+  @Builder(toBuilder = true)
   record Expected(
       @NonNull Answer answer,
       @NonNull Playing playing,
@@ -3323,12 +3707,17 @@ class FailuresAroundATrackSwitchTest {
   static final class Row {
     private final TrackSwitch trackSwitch;
     private final List<TimedFailure> failures = new ArrayList<>();
-    private final Expected.ExpectedBuilder expected = Expected.builder();
+    private final Expected.ExpectedBuilder expected;
     private boolean thenTurnsSubtitlesOff;
     private Optional<String> wrongUntil = Optional.empty();
 
     private Row(TrackSwitch trackSwitch) {
+      this(trackSwitch, Expected.builder());
+    }
+
+    private Row(TrackSwitch trackSwitch, Expected.ExpectedBuilder expected) {
       this.trackSwitch = trackSwitch;
+      this.expected = expected;
     }
 
     Row fails(Failure failure, Role target, Moment moment) {
@@ -3406,12 +3795,33 @@ class FailuresAroundATrackSwitchTest {
       return this;
     }
 
+    // The same row and expectation, with every occurrence of one failure replaced by another.
+    Row replacing(Failure failure, Failure replacement) {
+      var twin = new Row(trackSwitch, expected().toBuilder());
+      for (var timed : failures) {
+        var named = timed.failure();
+        if (named == failure) {
+          named = replacement;
+        }
+
+        twin.fails(named, timed.target(), timed.moment());
+      }
+
+      twin.thenTurnsSubtitlesOff = thenTurnsSubtitlesOff;
+      twin.wrongUntil = wrongUntil;
+      return twin;
+    }
+
     Expected expected() {
       return expected.build();
     }
 
     boolean has(Failure failure) {
       return failures.stream().anyMatch(timed -> timed.failure() == failure);
+    }
+
+    boolean failsOnlyWith(Failure failure) {
+      return !thenTurnsSubtitlesOff && failures.size() == 1 && has(failure);
     }
 
     boolean failsAt(Moment moment) {
