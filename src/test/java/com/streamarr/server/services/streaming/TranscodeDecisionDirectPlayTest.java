@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
@@ -352,7 +353,48 @@ class TranscodeDecisionDirectPlayTest {
         Arguments.of("forced track in no audio track's language", "deu", MATROSKA_DIRECT_PLAY));
   }
 
-  // Direct play sends the file as it is, and no client draws an image subtitle itself yet.
+  // ADR 0097: a client whose subtitle layer draws PGS shows a forced PGS track by itself, whichever
+  // audio track plays. No subtitle layer draws a VobSub track.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("forcedImageSubtitlesBesideAPgsLayer")
+  @DisplayName(
+      "Should name the forced image subtitle only when the subtitle layer does not draw its format")
+  void shouldNameTheForcedImageSubtitleOnlyWhenTheSubtitleLayerDoesNotDrawItsFormat(
+      String scenario, String codec, DirectPlayChoice expected) {
+    var forced =
+        StreamInfo.builder()
+            .codecType("subtitle")
+            .codec(Optional.of(codec))
+            .language(Optional.of("fra"))
+            .isForced(true)
+            .build();
+    var source = h264Source().streams(List.of(aac("eng"), aac("fra"), forced)).build();
+    var declaration =
+        declarationBuilderListing(List.of(SourceContainer.MATROSKA))
+            .selectsAudioTrackInDirectPlay(true)
+            .subtitleLayerFormats(List.of(SubtitleLayerFormat.PGS))
+            .build();
+
+    assertThat(
+            service.decideDirectPlay(
+                request().capabilityDeclaration(declaration).source(source).build()))
+        .isEqualTo(expected);
+  }
+
+  static Stream<Arguments> forcedImageSubtitlesBesideAPgsLayer() {
+    return Stream.of(
+        Arguments.of(
+            "forced PGS track in the second audio track's language",
+            "hdmv_pgs_subtitle",
+            MATROSKA_DIRECT_PLAY),
+        Arguments.of(
+            "forced VobSub track in the second audio track's language",
+            "dvd_subtitle",
+            refused(DecisionReason.FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE)));
+  }
+
+  // Direct play sends the file as it is, and a client without a subtitle layer draws no image
+  // track.
   @ParameterizedTest
   @ValueSource(strings = {"hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"})
   @DisplayName("Should refuse direct play when the viewer selects an image subtitle track")

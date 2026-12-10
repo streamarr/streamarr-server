@@ -26,6 +26,8 @@ public sealed interface CapabilityDeclarationRejection extends StartPlaybackSess
 
   record TooManyAudioEntries(int maximum) implements CapabilityDeclarationRejection {}
 
+  record TooManySubtitleLayerFormats(int maximum) implements CapabilityDeclarationRejection {}
+
   record CodecProfilesMissing(int videoEntry) implements CapabilityDeclarationRejection {}
 
   record TooManyCodecProfiles(int videoEntry, int maximum)

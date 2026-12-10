@@ -115,11 +115,11 @@ public class TranscodeDecisionService {
 
     var source = request.source();
     var refusals = new ArrayList<>(sourceDirectPlayRefusals(source));
-    if (showsForcedSubtitles(request) && source.hasForcedImageSubtitleInAnAudioLanguage()) {
+    if (showsForcedSubtitles(request) && burnsInAForcedImageSubtitle(request)) {
       refusals.add(DecisionReason.FORCED_IMAGE_SUBTITLE_IN_AUDIO_LANGUAGE);
     }
 
-    if (burnedInSubtitle(request.selectedSubtitle()).isPresent()) {
+    if (burnedInSubtitle(request.selectedSubtitle(), request.capabilityDeclaration()).isPresent()) {
       refusals.add(DecisionReason.IMAGE_SUBTITLE_BURNED_IN);
     }
 
@@ -159,10 +159,11 @@ public class TranscodeDecisionService {
     return request.subtitleMode() != SubtitlePreferenceMode.OFF;
   }
 
-  // No client declares a subtitle layer yet, so the server draws every selected image subtitle
-  // track into the video (ADR 0097). A selected text track burns nothing in.
-  private static Optional<BurnedInSubtitle> burnedInSubtitle(Optional<StreamInfo> selected) {
-    return selected.flatMap(BurnedInSubtitle::of);
+  // The server draws a selected image track into the video unless the client's subtitle layer
+  // draws its format (ADR 0097). A selected text track burns nothing in.
+  private static Optional<BurnedInSubtitle> burnedInSubtitle(
+      Optional<StreamInfo> selected, ClientCapabilityDeclaration declaration) {
+    return selected.flatMap(declaration::burnedInSubtitleOf);
   }
 
   // No player's direct play of an interlaced file was measured.
@@ -179,6 +180,11 @@ public class TranscodeDecisionService {
         .forEach(refusals::add);
 
     return refusals;
+  }
+
+  private static boolean burnsInAForcedImageSubtitle(DirectPlayRequest request) {
+    return request.source().forcedImageSubtitlesInAnAudioLanguage().stream()
+        .anyMatch(track -> request.capabilityDeclaration().burnedInSubtitleOf(track).isPresent());
   }
 
   /**
@@ -244,7 +250,8 @@ public class TranscodeDecisionService {
                 encodeCodecProfile.isPresent() && request.softwareEncodeCodecFamily().isPresent())
             .videoEncodeFormat(encode.map(EncodeChoice::format).orElse(EncodeFormat.SDR_8_BIT))
             .assumedSourceMatrix(source.assumedSourceMatrix())
-            .burnedInSubtitle(burnedInSubtitle(request.selectedSubtitle()))
+            .burnedInSubtitle(
+                burnedInSubtitle(request.selectedSubtitle(), request.capabilityDeclaration()))
             .audioDelivery(audioDelivery)
             .build());
   }
@@ -498,7 +505,7 @@ public class TranscodeDecisionService {
   private VideoCopyChoice copyChoice(
       TranscodeDecisionRequest request, AudioDecision sessionAudio, boolean countsRefusals) {
     // Only an encode draws on the picture, and a copy would play without the selected subtitle.
-    if (burnedInSubtitle(request.selectedSubtitle()).isPresent()) {
+    if (burnedInSubtitle(request.selectedSubtitle(), request.capabilityDeclaration()).isPresent()) {
       return new VideoCopyChoice.Refused(List.of(DecisionReason.IMAGE_SUBTITLE_BURNED_IN));
     }
 
@@ -1230,7 +1237,7 @@ public class TranscodeDecisionService {
   private static Set<VideoEncodeFeature> encodeFeatures(
       TranscodeDecisionRequest request, EncodeFormat format) {
     var features = new HashSet<>(format.encodeFeaturesFrom(sourceBase(request.source())));
-    burnedInSubtitle(request.selectedSubtitle())
+    burnedInSubtitle(request.selectedSubtitle(), request.capabilityDeclaration())
         .map(burnedIn -> burnedIn.format().burnInFeature())
         .ifPresent(features::add);
     return features;

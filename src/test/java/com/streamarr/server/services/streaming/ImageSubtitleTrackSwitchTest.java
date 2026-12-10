@@ -4,6 +4,8 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.declaringALayerThatDraws;
+import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayDeclarationBuilder;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayableFileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.fileWith;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.libx264;
@@ -27,6 +29,7 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -400,6 +403,84 @@ class ImageSubtitleTrackSwitchTest {
         .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
     assertThat(off.playbackChoice()).isEqualTo(VideoQuality.AUTO);
     assertThat(off.formatChange()).contains(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED);
+  }
+
+  // ADR 0097: the server never burns in a track that the client's subtitle layer draws.
+  @Test
+  @DisplayName(
+      "Should keep the copy when the viewer switches to a PGS track that the subtitle layer draws")
+  void shouldKeepTheCopyWhenTheViewerSwitchesToAPgsTrackThatTheSubtitleLayerDraws() {
+    var copy =
+        start(
+            fileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+    var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var kept = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    assertThat(kept.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
+  }
+
+  // ADR 0045 counts a subtitle that the client's layer draws as covered for direct play.
+  @Test
+  @DisplayName(
+      "Should keep direct play when the viewer switches to a PGS track that the subtitle layer"
+          + " draws")
+  void shouldKeepDirectPlayWhenTheViewerSwitchesToAPgsTrackThatTheSubtitleLayerDraws() {
+    var directPlay =
+        start(
+            directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .declaration(
+                    directPlayDeclarationBuilder()
+                        .subtitleLayerFormats(List.of(SubtitleLayerFormat.PGS))
+                        .build()));
+
+    var kept = accepted(switcher.switchSubtitleTrack(switchingTo(directPlay, 0)));
+
+    assertThat(kept.currentFormatAttempt()).isEqualTo(directPlay.currentFormatAttempt());
+    assertThat(readySession(kept).getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video with nothing burned in when the viewer switches from a burned-in"
+          + " forced VobSub track to a PGS track that the subtitle layer draws")
+  void
+      shouldCopyTheVideoWhenTheViewerSwitchesFromABurnedInVobSubTrackToAPgsTrackThatTheLayerDraws() {
+    var vobSub =
+        start(
+            fileWith(
+                    subtitleTrack("dvd_subtitle").isForced(true),
+                    subtitleTrack("hdmv_pgs_subtitle"))
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+    assertThat(readySession(vobSub).getTranscodeDecision().burnedInSubtitle())
+        .contains(new BurnedInSubtitle(2, ImageSubtitleFormat.VOBSUB));
+
+    var switched = accepted(switcher.switchSubtitleTrack(switchingTo(vobSub, 1)));
+
+    var replacement = readySession(switched);
+    assertThat(replacement.getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the copy when the viewer turns subtitles off and the subtitle layer draws the"
+          + " forced PGS track")
+  void shouldKeepTheCopyWhenTheViewerTurnsSubtitlesOffAndTheSubtitleLayerDrawsTheForcedPgsTrack() {
+    var copy =
+        start(
+            fileWith(subtitleTrack("hdmv_pgs_subtitle").isForced(true))
+                .declaration(declaringALayerThatDraws(SubtitleLayerFormat.PGS)));
+    var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var kept = accepted(switcher.switchSubtitleTrack(turningOff(copy)));
+
+    assertThat(kept.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(startedJobs);
   }
 
   private void preferEnglishSubtitles() {

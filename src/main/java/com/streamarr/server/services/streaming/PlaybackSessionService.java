@@ -490,28 +490,33 @@ public class PlaybackSessionService implements AutoCloseable {
     return new TrackSwitch.StartsAfter(replacement, track, earlier);
   }
 
-  // What a stream session like this one burns in for the choice once it plays the audio track at
-  // that position, as SessionMediaChooser chooses it. A starting text rendition replaces the
-  // forced track.
-  private static Optional<BurnedInSubtitle> burnedInFor(
+  // The subtitle track a stream session like this one would show for the choice once it plays the
+  // audio track at that position, as SessionMediaChooser chooses it. A starting text rendition
+  // replaces the forced track.
+  private static Optional<StreamInfo> subtitleTrackFor(
       StreamSession session, SubtitleTrackChoice choice, OptionalInt audioTrackPosition) {
     var probe = session.getMediaProbe();
     if (audioTrackPosition.isPresent()) {
       probe = probe.withSessionAudioTrackAt(audioTrackPosition.getAsInt());
     }
 
-    var selected =
-        switch (choice) {
-          case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
-          case SubtitleTrackChoice.Off _ ->
-              SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
-          case SubtitleTrackChoice.LanguagePreferences _
-              when session.getStartingSubtitleRendition().isPresent() ->
-              Optional.<StreamInfo>empty();
-          case SubtitleTrackChoice.LanguagePreferences _ ->
-              SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleMode());
-        };
-    return selected.flatMap(BurnedInSubtitle::of);
+    return switch (choice) {
+      case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
+      case SubtitleTrackChoice.Off _ ->
+          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
+      case SubtitleTrackChoice.LanguagePreferences _
+          when session.getStartingSubtitleRendition().isPresent() ->
+          Optional.<StreamInfo>empty();
+      case SubtitleTrackChoice.LanguagePreferences _ ->
+          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleMode());
+    };
+  }
+
+  // The client's subtitle layer draws its formats itself, so the server burns in no such track
+  // (ADR 0097).
+  private static Optional<BurnedInSubtitle> burnedInBy(
+      PlaybackSession playback, Optional<StreamInfo> track) {
+    return track.flatMap(playback.command.capabilityDeclaration()::burnedInSubtitleOf);
   }
 
   // The player shows and hides a text rendition itself, so a choice that the stream session
@@ -522,8 +527,11 @@ public class PlaybackSessionService implements AutoCloseable {
       case SubtitleTrackChoice.Off _ ->
           session
               .getBurnedInSubtitle()
-              .equals(burnedInFor(session, choice, playback.audioTrackPosition));
-      case SubtitleTrackChoice.AtPosition(var position) -> playsTrackAt(session, position);
+              .equals(
+                  burnedInBy(
+                      playback, subtitleTrackFor(session, choice, playback.audioTrackPosition)));
+      case SubtitleTrackChoice.AtPosition(var position) ->
+          playsTrackAt(playback, session, position);
       case SubtitleTrackChoice.LanguagePreferences _ -> false;
     };
   }
@@ -666,7 +674,7 @@ public class PlaybackSessionService implements AutoCloseable {
     if (!owns(playback)
         || !(playback.current instanceof PlaybackFormatAttempt.Ready(var session))
         || !replacementId.equals(Optional.of(session.getSessionId()))
-        || serves(session, switched.track())) {
+        || serves(playback, session, switched.track())) {
       return false;
     }
 
@@ -782,10 +790,9 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var chosenAudio = OptionalInt.of(track.trackPosition());
-    if (replacement.isEmpty()
-        && session
-            .getBurnedInSubtitle()
-            .equals(burnedInFor(session, playback.subtitleTrackChoice, chosenAudio))) {
+    var burnedIn =
+        burnedInBy(playback, subtitleTrackFor(session, playback.subtitleTrackChoice, chosenAudio));
+    if (replacement.isEmpty() && session.getBurnedInSubtitle().equals(burnedIn)) {
       keepRenditionAudioTrack(playback, session, chosenAudio);
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
@@ -937,7 +944,7 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, StreamSession session) {
     var taken =
         takeReplacement(playback, session.getSessionId())
-            .map(replacement -> failedUnlessItServesItsTrack(replacement, session))
+            .map(replacement -> failedUnlessItServesItsTrack(playback, replacement, session))
             .map(replacement -> failedIfItRepeatsTheFailedOutput(replacement, session));
     if (taken.isEmpty()) {
       return Optional.empty();
@@ -993,8 +1000,8 @@ public class PlaybackSessionService implements AutoCloseable {
   // The stored extraction can change after its tracks were listed, so a replacement may lack the
   // subtitle track that the viewer named. It then fails, and the replaced stream session goes on.
   private static PendingReplacement failedUnlessItServesItsTrack(
-      PendingReplacement ended, StreamSession replacement) {
-    if (ended.failure().isPresent() || serves(replacement, ended.track())) {
+      PlaybackSession playback, PendingReplacement ended, StreamSession replacement) {
+    if (ended.failure().isPresent() || serves(playback, replacement, ended.track())) {
       return ended;
     }
 
@@ -1014,10 +1021,11 @@ public class PlaybackSessionService implements AutoCloseable {
     return ended.failedWith(new ReplacementFailure.StreamSessionFailed());
   }
 
-  private static boolean serves(StreamSession replacement, ChosenTrack track) {
+  private static boolean serves(
+      PlaybackSession playback, StreamSession replacement, ChosenTrack track) {
     return switch (track) {
       case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _) ->
-          playsTrackAt(replacement, trackPosition);
+          playsTrackAt(playback, replacement, trackPosition);
       case ChosenTrack.Audio _, ChosenTrack.Subtitle _ -> true;
     };
   }
@@ -1030,12 +1038,15 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  // An image track plays drawn into the video. A text track plays as a rendition of an HLS
-  // stream session that draws no other track over it.
-  private static boolean playsTrackAt(StreamSession session, int trackPosition) {
+  // An image track plays drawn into the video, or in the client's subtitle layer while the video
+  // carries no other track. A text track plays as a rendition of an HLS stream session that draws
+  // no other track over it.
+  private static boolean playsTrackAt(
+      PlaybackSession playback, StreamSession session, int trackPosition) {
     var imageTrack = session.getMediaProbe().burnedInSubtitleAt(trackPosition);
     if (imageTrack.isPresent()) {
-      return imageTrack.equals(session.getBurnedInSubtitle());
+      return burnedInBy(playback, session.getMediaProbe().subtitleTrackAt(trackPosition))
+          .equals(session.getBurnedInSubtitle());
     }
 
     return session.getDelivery() != StreamDelivery.DIRECT_PLAY

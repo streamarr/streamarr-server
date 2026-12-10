@@ -19,6 +19,22 @@ input ClientCapabilityDeclarationInput {
     over HLS from the start.
     """
     selectsAudioTrackInDirectPlay: Boolean!
+    """
+    The subtitle formats that the client's subtitle layer draws over the video (ADR 0097). An empty list
+    declares that the client has no subtitle layer. The server burns a selected or forced PGS track into
+    the video unless the list holds PGS, and it burns in every selected or forced VobSub or DVB track.
+    """
+    subtitleLayerFormats: [SubtitleLayerFormat!]! = []
+}
+
+"A subtitle format that a client's subtitle layer draws: the format of an original document that the server sends."
+enum SubtitleLayerFormat {
+    "SubRip, the original document of a SubRip track."
+    SUBRIP
+    "Advanced SubStation Alpha, the original document of an ASS or SSA track."
+    ASS
+    "A SUP file, the original document of a PGS track."
+    PGS
 }
 
 """

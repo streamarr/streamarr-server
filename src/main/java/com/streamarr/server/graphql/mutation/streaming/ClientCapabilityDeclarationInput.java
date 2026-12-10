@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
@@ -22,13 +23,15 @@ import java.util.OptionalInt;
 public record ClientCapabilityDeclarationInput(
     List<VideoCapabilityEntryInput> video,
     List<AudioCapabilityEntryInput> audio,
-    boolean selectsAudioTrackInDirectPlay) {
+    boolean selectsAudioTrackInDirectPlay,
+    List<SubtitleLayerFormat> subtitleLayerFormats) {
 
   public ClientCapabilityDeclaration toDeclaration() {
     return ClientCapabilityDeclaration.builder()
         .video(video.stream().map(VideoCapabilityEntryInput::toEntry).toList())
         .audio(audio.stream().map(AudioCapabilityEntryInput::toEntry).toList())
         .selectsAudioTrackInDirectPlay(selectsAudioTrackInDirectPlay)
+        .subtitleLayerFormats(subtitleLayerFormats)
         .build();
   }
 

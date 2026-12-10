@@ -16,11 +16,17 @@ import lombok.NonNull;
 public record ClientCapabilityDeclaration(
     @NonNull List<VideoCapabilityEntry> video,
     @NonNull List<AudioCapabilityEntry> audio,
-    boolean selectsAudioTrackInDirectPlay) {
+    boolean selectsAudioTrackInDirectPlay,
+    List<SubtitleLayerFormat> subtitleLayerFormats) {
 
   public ClientCapabilityDeclaration {
     video = List.copyOf(video);
     audio = List.copyOf(audio);
+    if (subtitleLayerFormats == null) {
+      subtitleLayerFormats = List.of();
+    }
+
+    subtitleLayerFormats = List.copyOf(subtitleLayerFormats);
   }
 
   /** Whether one video capability entry accepts the stream copy over HLS. */
@@ -39,6 +45,22 @@ public record ClientCapabilityDeclaration(
    */
   public boolean acceptsHlsAudioCopy(@NonNull StreamInfo stream, int channels) {
     return audio.stream().anyMatch(entry -> entry.acceptsHlsCopy(stream, channels));
+  }
+
+  /**
+   * The subtitle track as the subtitle that an encode burns in: empty for a text track, and for an
+   * image track whose format the client's subtitle layer draws (ADR 0097).
+   */
+  public Optional<BurnedInSubtitle> burnedInSubtitleOf(@NonNull StreamInfo track) {
+    return BurnedInSubtitle.of(track)
+        .filter(burnedIn -> !drawsInItsSubtitleLayer(burnedIn.format()));
+  }
+
+  private boolean drawsInItsSubtitleLayer(ImageSubtitleFormat format) {
+    return switch (format) {
+      case PGS -> subtitleLayerFormats.contains(SubtitleLayerFormat.PGS);
+      case VOBSUB, DVB -> false;
+    };
   }
 
   /**
