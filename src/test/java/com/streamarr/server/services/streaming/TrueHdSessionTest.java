@@ -1,0 +1,484 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
+import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.english;
+import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
+import com.streamarr.server.domain.streaming.AudioCodec;
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.assertj.core.groups.Tuple;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+@Tag("UnitTest")
+@DisplayName("TrueHD Session Tests")
+class TrueHdSessionTest {
+
+  private static final Duration MEDIA_END = Duration.ofSeconds(7_200);
+  private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
+  private static final int TRUEHD_STREAM = 1;
+  private static final int AC3_STREAM = 2;
+  private static final int TRUEHD_POSITION = 0;
+  private static final int AC3_POSITION = 1;
+  private static final String AC3_TITLE = "Theatrical Mix";
+
+  private final AudioSessionRig rig = new AudioSessionRig();
+  private final AuthenticatedIdentity viewer =
+      identityFor(defaultPlaybackAuthorityBuilder().build());
+  private final PlaybackSessionService playback =
+      PlaybackSessionService.builder()
+          .eventPublisher(new CapturingEventPublisher())
+          .streamingService(rig.streamingService())
+          .authorityGate(new FakePlaybackAuthorityGate())
+          .executor(Runnable::run)
+          .maximumFormatAttempts(2)
+          .clock(new MutableClock())
+          .build();
+  private final HlsPlaylistService playlists =
+      new HlsPlaylistService(
+          StreamingProperties.builder()
+              .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
+              .sessionTimeout(Duration.ofSeconds(60))
+              .build());
+
+  @BeforeEach
+  void setUp() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the TrueHD track to FLAC 7.1 at 24 bits and the AC-3 track to FLAC 5.1 at 16"
+          + " bits when a FLAC entry accepts 8 channels")
+  void shouldEncodeTrueHdToFlac71At24BitsAndAc3ToFlac51At16BitsWhenAFlacEntryAccepts8Channels() {
+    var session =
+        rig.createSession(file(french()).declaration(declaring(upTo(AudioCodec.FLAC, 8))));
+
+    assertThat(sessionCodec(session)).isEqualTo("flac");
+    assertThat(defaultStream(session)).isEqualTo(TRUEHD_STREAM);
+    assertThat(renditions(session))
+        .containsExactly(
+            tuple(TRUEHD_STREAM, AudioMode.TRANSCODE, "flac", 8, Optional.of(24)),
+            tuple(AC3_STREAM, AudioMode.TRANSCODE, "flac", 6, Optional.of(16)));
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("ac3TracksBesideAFlacEntryOf6Channels")
+  @DisplayName(
+      "Should encode the TrueHD track to FLAC 5.1 at 24 bits as the default and the AC-3 track to"
+          + " FLAC 5.1 at 16 bits when a FLAC entry accepts 6 channels")
+  void shouldEncodeTrueHdToFlac51At24BitsAsTheDefaultWhenAFlacEntryAccepts6Channels(
+      String scenario, StreamInfo.StreamInfoBuilder ac3Track, List<AudioCapabilityEntry> entries) {
+    var session =
+        rig.createSession(
+            file(ac3Track).declaration(declaring(entries.toArray(AudioCapabilityEntry[]::new))));
+
+    assertThat(sessionCodec(session)).isEqualTo("flac");
+    assertThat(defaultStream(session)).isEqualTo(TRUEHD_STREAM);
+    assertThat(renditions(session))
+        .containsExactly(
+            tuple(TRUEHD_STREAM, AudioMode.TRANSCODE, "flac", 6, Optional.of(24)),
+            tuple(AC3_STREAM, AudioMode.TRANSCODE, "flac", 6, Optional.of(16)));
+  }
+
+  static Stream<Arguments> ac3TracksBesideAFlacEntryOf6Channels() {
+    return Stream.of(
+        Arguments.of(
+            "an AC-3 track in another language", french(), List.of(upTo(AudioCodec.FLAC, 6))),
+        Arguments.of(
+            "an AC-3 track in the same language that the declaration covers",
+            englishAc3(),
+            List.of(upTo(AudioCodec.FLAC, 6), upTo(AudioCodec.AC3, 6))));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("declarationsWithoutAFlacEntryOfMoreThan5Channels")
+  @DisplayName(
+      "Should encode the TrueHD track to the first of E-AC-3, AC-3 and AAC whose entry keeps more"
+          + " than two of its channels when no FLAC entry accepts more than 5 channels")
+  void shouldEncodeTrueHdToTheFirstOfEac3Ac3AndAacThatKeepsMoreThanTwoChannelsWithoutAFlacEntry(
+      String scenario, List<AudioCapabilityEntry> entries, String codec, int channels) {
+    var session =
+        rig.createSession(
+            file(french()).declaration(declaring(entries.toArray(AudioCapabilityEntry[]::new))));
+
+    assertThat(defaultStream(session)).isEqualTo(TRUEHD_STREAM);
+    assertThat(session.getTranscodeDecision().audioDecision())
+        .extracting(AudioDecision::mode, AudioDecision::codec, AudioDecision::channels)
+        .containsExactly(AudioMode.TRANSCODE, codec, channels);
+  }
+
+  static Stream<Arguments> declarationsWithoutAFlacEntryOfMoreThan5Channels() {
+    return Stream.of(
+        Arguments.of(
+            "E-AC-3 and AC-3 entries",
+            List.of(upTo(AudioCodec.EAC3, 6), upTo(AudioCodec.AC3, 6)),
+            "eac3",
+            6),
+        Arguments.of(
+            "a FLAC entry of 5 channels and an E-AC-3 entry",
+            List.of(upTo(AudioCodec.FLAC, 5), upTo(AudioCodec.EAC3, 6)),
+            "eac3",
+            6),
+        Arguments.of(
+            "a stereo E-AC-3 entry and an AC-3 entry",
+            List.of(upTo(AudioCodec.EAC3, 2), upTo(AudioCodec.AC3, 6)),
+            "ac3",
+            6),
+        Arguments.of("an AC-3 entry alone", List.of(upTo(AudioCodec.AC3, 6)), "ac3", 6),
+        Arguments.of("an AAC entry of 6 channels", List.of(upTo(AudioCodec.AAC, 6)), "aac", 6));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("declarationsCoveringTheAc3TrackWithoutAFlacEntryOfMoreThan5Channels")
+  @DisplayName(
+      "Should copy the AC-3 track as the default when it shares the TrueHD track's language, the"
+          + " declaration covers it, and no FLAC entry accepts more than 5 channels")
+  void shouldCopyTheAc3TrackAsTheDefaultWhenItSharesTheLanguageWithoutAFlacEntryOfMoreThan5(
+      String scenario, List<AudioCapabilityEntry> entries) {
+    var session =
+        rig.createSession(
+            file(englishAc3())
+                .declaration(declaring(entries.toArray(AudioCapabilityEntry[]::new))));
+
+    assertThat(defaultStream(session)).isEqualTo(AC3_STREAM);
+    assertThat(session.getTranscodeDecision().audioDecision())
+        .extracting(AudioDecision::mode, AudioDecision::codec, AudioDecision::channels)
+        .containsExactly(AudioMode.COPY, "ac3", 6);
+  }
+
+  static Stream<Arguments> declarationsCoveringTheAc3TrackWithoutAFlacEntryOfMoreThan5Channels() {
+    return Stream.of(
+        Arguments.of("an AC-3 entry alone", List.of(upTo(AudioCodec.AC3, 6))),
+        Arguments.of(
+            "E-AC-3 and AC-3 entries", List.of(upTo(AudioCodec.EAC3, 6), upTo(AudioCodec.AC3, 6))),
+        Arguments.of(
+            "a FLAC entry of 5 channels and an AC-3 entry",
+            List.of(upTo(AudioCodec.FLAC, 5), upTo(AudioCodec.AC3, 6))));
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the TrueHD track and list the AC-3 track for a replacement when the declaration"
+          + " has a TrueHD entry")
+  void
+      shouldCopyTheTrueHdTrackAndListTheAc3TrackForAReplacementWhenTheDeclarationHasATrueHdEntry() {
+    var copy = rig.createSession(file(englishAc3()).declaration(declaringTrueHd()));
+
+    assertThat(sessionCodec(copy)).isEqualTo("truehd");
+    assertThat(defaultStream(copy)).isEqualTo(TRUEHD_STREAM);
+    assertThat(renditions(copy))
+        .containsExactly(tuple(TRUEHD_STREAM, AudioMode.COPY, "truehd", 8, Optional.empty()));
+    assertThat(copy.getReplacementAudioTracks())
+        .containsExactly(
+            ReplacementAudioTrack.builder()
+                .position(AC3_POSITION)
+                .name(AC3_TITLE)
+                .languageTag(Optional.of("en"))
+                .mediaEnd(MEDIA_END)
+                .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the AC-3 track as the default and encode the TrueHD track to AC-3 at the"
+          + " viewer's position when the viewer switches to the AC-3 track")
+  void shouldCopyTheAc3TrackAndEncodeTheTrueHdTrackToAc3WhenTheViewerSwitchesToTheAc3Track() {
+    var started = start(file(englishAc3()).declaration(declaringTrueHd()));
+
+    var switched = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
+
+    var replacement = readySession(switched);
+    assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(sessionCodec(replacement)).isEqualTo("ac3");
+    assertThat(defaultStream(replacement)).isEqualTo(AC3_STREAM);
+    assertThat(renditions(replacement))
+        .containsExactly(
+            tuple(TRUEHD_STREAM, AudioMode.TRANSCODE, "ac3", 6, Optional.empty()),
+            tuple(AC3_STREAM, AudioMode.COPY, "ac3", 6, Optional.empty()));
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the TrueHD track for a replacement back to its copy when the viewer switched to"
+          + " the AC-3 track")
+  void shouldListTheTrueHdTrackForAReplacementBackToItsCopyWhenTheViewerSwitchedToTheAc3Track() {
+    var started = start(file(englishAc3()).declaration(declaringTrueHd()));
+
+    var switched = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
+
+    assertThat(readySession(switched).getReplacementAudioTracks())
+        .containsExactly(
+            ReplacementAudioTrack.builder()
+                .position(TRUEHD_POSITION)
+                .name("English · TrueHD 7.1 2")
+                .languageTag(Optional.of("en"))
+                .mediaEnd(MEDIA_END)
+                .build());
+  }
+
+  // ADR 0114 builds both of the TrueHD track's entries from its source format, so the replacement,
+  // which comes after the rendition, takes the number.
+  @Test
+  @DisplayName(
+      "Should name the TrueHD track's AC-3 rendition apart from its replacement when the viewer"
+          + " switched to the AC-3 track")
+  void shouldNameTheTrueHdTracksAc3RenditionApartFromItsReplacementWhenTheViewerSwitchedToAc3() {
+    var started = start(file(englishAc3()).declaration(declaringTrueHd()));
+
+    var switched = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
+
+    var playlist = playlists.generateMultivariantPlaylist(readySession(switched), "t");
+    assertThat(playlist)
+        .contains(",NAME=\"English · TrueHD 7.1\",")
+        .contains(",NAME=\"" + AC3_TITLE + "\",")
+        .doesNotContain("TrueHD 7.1 2");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copyableTracksThatAnAc3SessionEncodes")
+  @DisplayName(
+      "Should list a TrueHD or DTS track for a replacement when the session encodes it and its own"
+          + " session would copy it")
+  void shouldListATrueHdOrDtsTrackForAReplacementWhenTheSessionEncodesItAndItsOwnSessionCopiesIt(
+      String scenario, StreamInfo.StreamInfoBuilder track, AudioCodec entry) {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    track.isDefault(true).endTime(Optional.of(MEDIA_END)),
+                    englishAc3().endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .probe(defaultProbeBuilder().duration(MEDIA_END))
+                .audioTrackPosition(OptionalInt.of(AC3_POSITION))
+                .declaration(declaring(upTo(entry, 8), upTo(AudioCodec.AC3, 6))));
+
+    assertThat(delivery(session).renditions())
+        .extracting(
+            AudioRendition::streamIndex,
+            rendition -> rendition.decision().mode(),
+            rendition -> rendition.decision().codec())
+        .containsExactly(
+            tuple(TRUEHD_STREAM, AudioMode.TRANSCODE, "ac3"),
+            tuple(AC3_STREAM, AudioMode.COPY, "ac3"));
+    assertThat(session.getReplacementAudioTracks())
+        .extracting(ReplacementAudioTrack::position)
+        .containsExactly(TRUEHD_POSITION);
+  }
+
+  static Stream<Arguments> copyableTracksThatAnAc3SessionEncodes() {
+    return Stream.of(
+        Arguments.of(
+            "a TrueHD 7.1 track",
+            english("truehd", SEVEN_ONE).bitDepth(OptionalInt.of(24)),
+            AudioCodec.TRUEHD),
+        Arguments.of(
+            "a DTS-HD MA 7.1 track",
+            english("dts", SEVEN_ONE)
+                .audioProfile(Optional.of("DTS-HD MA"))
+                .bitDepth(OptionalInt.of(24)),
+            AudioCodec.DTS));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list no replacement for a second TrueHD track when the TrueHD session copies it")
+  void shouldListNoReplacementForASecondTrueHdTrackWhenTheTrueHdSessionCopiesIt() {
+    var session =
+        rig.createSession(
+            file(english("truehd", SEVEN_ONE).language(Optional.of("fre")))
+                .declaration(declaringTrueHd()));
+
+    assertThat(renditions(session))
+        .containsExactly(
+            tuple(TRUEHD_STREAM, AudioMode.COPY, "truehd", 8, Optional.empty()),
+            tuple(AC3_STREAM, AudioMode.COPY, "truehd", 8, Optional.empty()));
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list no replacement for the TrueHD track when the session encodes it because no"
+          + " entry covers its copy")
+  void shouldListNoReplacementForTheTrueHdTrackWhenNoEntryCoversItsCopy() {
+    var session =
+        rig.createSession(
+            file(englishAc3())
+                .audioTrackPosition(OptionalInt.of(AC3_POSITION))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 8), upTo(AudioCodec.AC3, 6))));
+
+    assertThat(renditions(session))
+        .containsExactly(
+            tuple(TRUEHD_STREAM, AudioMode.TRANSCODE, "ac3", 6, Optional.empty()),
+            tuple(AC3_STREAM, AudioMode.COPY, "ac3", 6, Optional.empty()));
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  // Beside the video copy's 5,000 kb/s, the TrueHD copy's 4,000 kb/s exceeds the 6,000 kb/s
+  // maximum, so the session steps the default track down to an encode.
+  @Test
+  @DisplayName(
+      "Should list no replacement for the TrueHD default track when the viewer's maximum bitrate"
+          + " steps its copy down to an encode")
+  void shouldListNoReplacementForTheTrueHdDefaultTrackWhenTheMaximumBitrateStepsItsCopyDown() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("truehd", SEVEN_ONE)
+                        .isDefault(true)
+                        .bitDepth(OptionalInt.of(24))
+                        .bitrate(OptionalLong.of(4_000_000))
+                        .endTime(Optional.of(MEDIA_END)),
+                    french().endTime(Optional.of(MEDIA_END)))
+                .videoEnd(Optional.of(MEDIA_END))
+                .videoBitrate(OptionalLong.of(5_000_000))
+                .probe(defaultProbeBuilder().duration(MEDIA_END))
+                .options(
+                    StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(6_000_000))
+                .declaration(declaring(upTo(AudioCodec.TRUEHD, 8), upTo(AudioCodec.EAC3, 6))));
+
+    assertThat(session.getTranscodeDecision().audioDecision())
+        .extracting(AudioDecision::mode, AudioDecision::codec)
+        .containsExactly(AudioMode.TRANSCODE, "eac3");
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the TrueHD track again without spending a format attempt when the viewer"
+          + " switches back to it")
+  void shouldCopyTheTrueHdTrackAgainWithoutSpendingAFormatAttemptWhenTheViewerSwitchesBackToIt() {
+    var started = start(file(englishAc3()).declaration(declaringTrueHd()));
+    var ac3 = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
+
+    var back = accepted(playback.switchAudioTrack(switchingTo(ac3, TRUEHD_POSITION)));
+
+    var copy = readySession(back);
+    assertThat(streamIdOf(back)).isNotEqualTo(streamIdOf(ac3));
+    assertThat(sessionCodec(copy)).isEqualTo("truehd");
+    assertThat(defaultStream(copy)).isEqualTo(TRUEHD_STREAM);
+    assertThat(back.formatAttemptCount()).isEqualTo(1);
+  }
+
+  private PlaybackSessionSnapshot start(SessionRequest.SessionRequestBuilder file) {
+    var request = file.build();
+    return accepted(
+        playback.start(
+            StartPlaybackSessionCommand.builder()
+                .mediaFileId(rig.storeFile(request))
+                .identity(viewer)
+                .options(request.options().build())
+                .capabilityDeclaration(request.declaration())
+                .build()));
+  }
+
+  private SwitchPlaybackAudioTrackCommand switchingTo(
+      PlaybackSessionSnapshot snapshot, int trackPosition) {
+    return SwitchPlaybackAudioTrackCommand.builder()
+        .playbackSessionId(snapshot.playbackSessionId())
+        .streamSessionId(streamIdOf(snapshot))
+        .identity(viewer)
+        .audioTrackPosition(trackPosition)
+        .position(VIEWER_POSITION)
+        .build();
+  }
+
+  private static UUID streamIdOf(PlaybackSessionSnapshot snapshot) {
+    return snapshot.currentFormatAttempt().streamSessionId();
+  }
+
+  private static StreamSession readySession(PlaybackSessionSnapshot snapshot) {
+    assertThat(snapshot.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    return ((PlaybackFormatAttempt.Ready) snapshot.currentFormatAttempt()).session();
+  }
+
+  private static SessionRequest.SessionRequestBuilder file(StreamInfo.StreamInfoBuilder ac3Track) {
+    return sessionWith(
+            english("truehd", SEVEN_ONE)
+                .isDefault(true)
+                .bitDepth(OptionalInt.of(24))
+                .endTime(Optional.of(MEDIA_END)),
+            ac3Track.endTime(Optional.of(MEDIA_END)))
+        .videoEnd(Optional.of(MEDIA_END))
+        .probe(defaultProbeBuilder().duration(MEDIA_END));
+  }
+
+  private static StreamInfo.StreamInfoBuilder french() {
+    return english("ac3", SURROUND).language(Optional.of("fre"));
+  }
+
+  private static StreamInfo.StreamInfoBuilder englishAc3() {
+    return english("ac3", SURROUND).title(Optional.of(AC3_TITLE));
+  }
+
+  private static ClientCapabilityDeclaration declaringTrueHd() {
+    return declaring(upTo(AudioCodec.FLAC, 8), upTo(AudioCodec.TRUEHD, 8), upTo(AudioCodec.AC3, 6));
+  }
+
+  private static String sessionCodec(StreamSession session) {
+    return session.getTranscodeDecision().audioDecision().codec();
+  }
+
+  private static int defaultStream(StreamSession session) {
+    return delivery(session).defaultTrackStreamIndex();
+  }
+
+  private static List<Tuple> renditions(StreamSession session) {
+    return delivery(session).renditions().stream().map(TrueHdSessionTest::described).toList();
+  }
+
+  private static Tuple described(AudioRendition rendition) {
+    var decision = rendition.decision();
+    return tuple(
+        rendition.streamIndex(),
+        decision.mode(),
+        decision.codec(),
+        decision.channels(),
+        decision.writtenSamples().map(WrittenSamples::bitDepth));
+  }
+
+  private static SessionAudioDelivery.Renditions delivery(StreamSession session) {
+    var delivery = session.getTranscodeDecision().audioDelivery();
+    assertThat(delivery).isInstanceOf(SessionAudioDelivery.Renditions.class);
+    return (SessionAudioDelivery.Renditions) delivery;
+  }
+}

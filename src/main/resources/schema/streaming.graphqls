@@ -151,8 +151,9 @@ type ReplacementSubtitleTrack {
 }
 
 """
-An audio track of the media file that an HLS stream session plays in no audio rendition, and that a stream
-session replacing it plays as its default track (ADR 0043).
+An audio track of the media file that a stream session replacing an HLS stream session plays as its default
+track (ADR 0043). The HLS stream session plays the track in no audio rendition, or it encodes a TrueHD or DTS
+track that the replacement copies.
 """
 type ReplacementAudioTrack {
     """
@@ -241,10 +242,11 @@ type HlsStreamSession implements StreamSession {
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
     """
-    The audio tracks that this stream session plays in no audio rendition, in stream order (ADR 0043). A
-    stream session that replaces this one plays such a track as its default track, and the mutation
-    switchPlaybackAudioTrack starts it. Empty when every audio track has a rendition, or when the stream
-    session multiplexes its audio with the video.
+    The audio tracks that this stream session plays in no audio rendition, and the TrueHD or DTS tracks that
+    it encodes while a stream session with the track as its default track copies it, in stream order (ADR
+    0043). A stream session that replaces this one plays such a track as its default track, and the mutation
+    switchPlaybackAudioTrack starts it. Empty when the stream session multiplexes its audio with the video, or
+    when every audio track has a rendition and none is such a TrueHD or DTS track.
     """
     replacementAudioTracks: [ReplacementAudioTrack!]!
     """
