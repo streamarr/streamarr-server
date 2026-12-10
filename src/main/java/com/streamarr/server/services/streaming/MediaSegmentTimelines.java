@@ -36,8 +36,16 @@ final class MediaSegmentTimelines {
    * they are known and open a segment. An encode's attempts seek to them when known.
    */
   static MediaSegmentTimeline of(StreamSession session, StreamingProperties properties) {
-    var grid = gridEndingAt(session.getMediaEnd(), properties);
-    return of(session.getMediaProbe(), grid, session.getTranscodeDecision().transcodeMode());
+    return of(
+        session.getMediaProbe(),
+        gridOf(session, properties),
+        session.getTranscodeDecision().transcodeMode());
+  }
+
+  /** The plain grid ending at the session's media end, on which an encode lists its segments. */
+  static MediaSegmentTimeline.PlainGrid gridOf(
+      StreamSession session, StreamingProperties properties) {
+    return gridEndingAt(session.getMediaEnd(), properties);
   }
 
   // A copied audio rendition gets no media segment after its last sample, so a copied default
