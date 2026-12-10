@@ -106,6 +106,9 @@ public final class RemoteSubtitleExtractor implements SubtitleExtractor {
     var request = SubtitleExtractionTrack.newBuilder().setRightToLeft(track.rightToLeft());
     switch (track.source()) {
       case SubtitleTrackSource.InFileStream(var streamIndex) -> request.setStreamIndex(streamIndex);
+      // The worker contract names a PGS track's stream by the same field.
+      case SubtitleTrackSource.InFilePgsStream(var streamIndex) ->
+          request.setStreamIndex(streamIndex);
       case SubtitleTrackSource.SubtitleFile(var uri) ->
           request.setSubtitleFile(sourceMapper.map(FilepathCodec.decode(uri.toString())));
       case SubtitleTrackSource.VideoStreamCaptions(var videoStreamIndex) ->

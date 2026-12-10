@@ -10,6 +10,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.transcode.v1.ExtractedSubtitleTrack;
 import com.streamarr.transcode.v1.SubtitleDocumentFormat;
@@ -91,7 +92,7 @@ final class SubtitleReportResults {
     var trackResults = new ArrayList<SubtitleTrackResult>(tracks.size());
     for (var position = 0; position < reported.size(); position++) {
       var formats = documents.formatsOf(position);
-      var rule = trackRule(reported.get(position), formats);
+      var rule = trackRule(reported.get(position), tracks.get(position), formats);
       if (rule.isPresent()) {
         return new SubtitleReportVerdict.Broken(rule.get());
       }
@@ -111,16 +112,22 @@ final class SubtitleReportResults {
   // The domain and the worker contract both name a track's result SubtitleTrackResult.
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static Optional<String> trackRule(
-      com.streamarr.transcode.v1.SubtitleTrackResult result, Set<SubtitleDocumentFormat> formats) {
+      com.streamarr.transcode.v1.SubtitleTrackResult result,
+      SubtitleExtractionTrack track,
+      Set<SubtitleDocumentFormat> formats) {
     return switch (result.getOutcomeCase()) {
       case OUTCOME_NOT_SET -> Optional.of("A track result states an outcome");
-      case EXTRACTED -> extractedRule(result.getExtracted(), formats);
+      case EXTRACTED ->
+          extractedRule(
+              result.getExtracted(),
+              track.source() instanceof SubtitleTrackSource.InFilePgsStream,
+              formats);
       case FAILURE -> failedTrackRule(formats);
     };
   }
 
   private static Optional<String> extractedRule(
-      ExtractedSubtitleTrack track, Set<SubtitleDocumentFormat> formats) {
+      ExtractedSubtitleTrack track, boolean pgsTrack, Set<SubtitleDocumentFormat> formats) {
     if (holdsNegativeCount(track.getCueCount())
         || holdsNegativeCount(track.getLostNotUtf8LineCount())
         || holdsNegativeCount(track.getLostAssDrawingLineCount())
@@ -129,11 +136,12 @@ final class SubtitleReportResults {
           "An extracted track's cue count and lost-line counts hold no negative value");
     }
 
-    if (!formats.contains(SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT)) {
-      return Optional.of("An extracted track holds a WebVTT document");
+    // A PGS track keeps its SUP document alone, so it needs no WebVTT document.
+    if (pgsTrack || formats.contains(SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_WEBVTT)) {
+      return Optional.empty();
     }
 
-    return Optional.empty();
+    return Optional.of("An extracted track holds a WebVTT document");
   }
 
   private static Optional<String> failedTrackRule(Set<SubtitleDocumentFormat> formats) {
@@ -206,6 +214,10 @@ final class SubtitleReportResults {
 
     if (formats.contains(SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_ASS)) {
       return Optional.of(OriginalDocumentFormat.ASS);
+    }
+
+    if (formats.contains(SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_PGS)) {
+      return Optional.of(OriginalDocumentFormat.PGS);
     }
 
     return Optional.empty();

@@ -30,6 +30,7 @@ public final class SubtitleExtractionFixture {
   public static final SourceFileSnapshot SNAPSHOT =
       new SourceFileSnapshot(4_200_000_000L, Instant.parse("2026-12-01T10:00:00.123456789Z"));
   public static final int EXTRACTION_VERSION = 1;
+  public static final int PGS_EXTRACTION_VERSION = 3;
 
   public static final int ASS_TRACK = 0;
   public static final int RIGHT_TO_LEFT_SUBRIP_TRACK = 1;
@@ -38,6 +39,10 @@ public final class SubtitleExtractionFixture {
   public static final int IMAGE_TRACK = 4;
   public static final int DELIVERED_FONT_STREAM = 7;
   public static final int UNREADABLE_FONT_STREAM = 8;
+
+  public static final int PGS_TRACK = 0;
+  public static final int EMPTY_PGS_TRACK = 1;
+  public static final int TEXT_TRACK_BESIDE_PGS = 2;
 
   private SubtitleExtractionFixture() {}
 
@@ -107,6 +112,38 @@ public final class SubtitleExtractionFixture {
             new SubtitleExtractionOutcome.Failed(SubtitleExtractionFailureReason.EXECUTION_FAILED));
   }
 
+  /**
+   * An extraction of version 3 that holds a PGS track with its SUP document, a PGS track whose SUP
+   * document was empty, and a SubRip track.
+   */
+  public static SubtitleExtraction.SubtitleExtractionBuilder withPgsTracksBuilder(
+      UUID mediaFileId) {
+    var tracks =
+        List.of(
+            new SubtitleTrackResult(
+                pgsTrack(PGS_TRACK, 2).languageTag(Optional.of("en")).build(),
+                SubtitleTrackOutcome.Extracted.builder()
+                    .originalDocument(Optional.of(OriginalDocumentFormat.PGS))
+                    .build()),
+            new SubtitleTrackResult(
+                pgsTrack(EMPTY_PGS_TRACK, 3).languageTag(Optional.of("de")).build(),
+                SubtitleTrackOutcome.Extracted.builder().build()),
+            new SubtitleTrackResult(
+                inFileTrack(TEXT_TRACK_BESIDE_PGS, 4).languageTag(Optional.of("fr")).build(),
+                SubtitleTrackOutcome.Extracted.builder()
+                    .cueCount(25)
+                    .originalDocument(Optional.of(OriginalDocumentFormat.SUBRIP))
+                    .build()));
+    return baseBuilder(mediaFileId, tracks.stream().map(SubtitleTrackResult::track).toList())
+        .extractionVersion(PGS_EXTRACTION_VERSION)
+        .inputsDigest(
+            inputsOf(tracks.stream().map(SubtitleTrackResult::track).toList())
+                .extractionVersion(PGS_EXTRACTION_VERSION)
+                .build()
+                .digest())
+        .outcome(new SubtitleExtractionOutcome.Extracted(tracks, List.of()));
+  }
+
   /** The extraction of a media file without a text track. */
   public static SubtitleExtraction.SubtitleExtractionBuilder withoutTracksBuilder(
       UUID mediaFileId) {
@@ -137,19 +174,28 @@ public final class SubtitleExtractionFixture {
         .source(new SubtitleTrackSource.VideoStreamCaptions(videoStreamIndex));
   }
 
+  public static SubtitleExtractionTrack.SubtitleExtractionTrackBuilder pgsTrack(
+      int trackNumber, int streamIndex) {
+    return SubtitleExtractionTrack.builder()
+        .trackNumber(trackNumber)
+        .source(new SubtitleTrackSource.InFilePgsStream(streamIndex));
+  }
+
   private static SubtitleExtraction.SubtitleExtractionBuilder baseBuilder(
       UUID mediaFileId, List<SubtitleExtractionTrack> tracks) {
-    var inputs =
-        SubtitleExtractionInputs.builder()
-            .snapshot(SNAPSHOT)
-            .extractionVersion(EXTRACTION_VERSION)
-            .tracks(tracks)
-            .build();
     return SubtitleExtraction.builder()
         .mediaFileId(mediaFileId)
         .attemptId(UUID.randomUUID())
         .snapshot(SNAPSHOT)
         .extractionVersion(EXTRACTION_VERSION)
-        .inputsDigest(inputs.digest());
+        .inputsDigest(inputsOf(tracks).build().digest());
+  }
+
+  private static SubtitleExtractionInputs.SubtitleExtractionInputsBuilder inputsOf(
+      List<SubtitleExtractionTrack> tracks) {
+    return SubtitleExtractionInputs.builder()
+        .snapshot(SNAPSHOT)
+        .extractionVersion(EXTRACTION_VERSION)
+        .tracks(tracks);
   }
 }

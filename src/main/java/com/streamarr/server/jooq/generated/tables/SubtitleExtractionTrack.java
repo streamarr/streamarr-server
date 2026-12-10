@@ -125,6 +125,12 @@ public class SubtitleExtractionTrack extends TableImpl<SubtitleExtractionTrackRe
      */
     public final TableField<SubtitleExtractionTrackRecord, Integer> CAPTION_VIDEO_STREAM_INDEX = createField(DSL.name("caption_video_stream_index"), SQLDataType.INTEGER, this, "");
 
+    /**
+     * The column
+     * <code>public.subtitle_extraction_track.pgs_stream_index</code>.
+     */
+    public final TableField<SubtitleExtractionTrackRecord, Integer> PGS_STREAM_INDEX = createField(DSL.name("pgs_stream_index"), SQLDataType.INTEGER, this, "");
+
     private SubtitleExtractionTrack(Name alias, Table<SubtitleExtractionTrackRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -201,7 +207,7 @@ public class SubtitleExtractionTrack extends TableImpl<SubtitleExtractionTrackRe
 
     @Override
     public List<UniqueKey<SubtitleExtractionTrackRecord>> getUniqueKeys() {
-        return Arrays.asList(Keys.SUBTITLE_EXTRACTION_TRACK_CAPTIONS_KEY, Keys.SUBTITLE_EXTRACTION_TRACK_FILE_KEY, Keys.SUBTITLE_EXTRACTION_TRACK_STATUS_KEY, Keys.SUBTITLE_EXTRACTION_TRACK_STREAM_KEY);
+        return Arrays.asList(Keys.SUBTITLE_EXTRACTION_TRACK_CAPTIONS_KEY, Keys.SUBTITLE_EXTRACTION_TRACK_FILE_KEY, Keys.SUBTITLE_EXTRACTION_TRACK_PGS_STREAM_KEY, Keys.SUBTITLE_EXTRACTION_TRACK_STATUS_KEY, Keys.SUBTITLE_EXTRACTION_TRACK_STREAM_KEY);
     }
 
     @Override
@@ -241,14 +247,16 @@ public class SubtitleExtractionTrack extends TableImpl<SubtitleExtractionTrackRe
             Internal.createCheck(this, DSL.name("extracted_track_counts_its_cues"), "(((status = 'EXTRACTED'::text) = (cue_count IS NOT NULL)))", true),
             Internal.createCheck(this, DSL.name("failed_track_has_no_original_document"), "(((status = 'EXTRACTED'::text) OR (original_document_format IS NULL)))", true),
             Internal.createCheck(this, DSL.name("failed_track_names_its_reason"), "(((status = 'FAILED'::text) = (failure_reason IS NOT NULL)))", true),
+            Internal.createCheck(this, DSL.name("original_document_matches_the_source"), "(((original_document_format IS NULL) OR ((original_document_format = 'PGS'::text) = (pgs_stream_index IS NOT NULL))))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_caption_video_stream_index_check"), "((caption_video_stream_index >= 0))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_cue_count_check"), "((cue_count >= 0))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_failure_reason_check"), "((failure_reason = ANY (ARRAY['SOURCE_UNAVAILABLE'::text, 'NOT_A_SUBTITLE_STREAM'::text, 'IMAGE_SUBTITLE_CODEC'::text, 'UNSUPPORTED_CODEC'::text, 'EXTRACTION_FAILED'::text, 'DOCUMENT_TOO_LARGE'::text])))", true),
-            Internal.createCheck(this, DSL.name("subtitle_extraction_track_original_document_format_check"), "((original_document_format = ANY (ARRAY['SUBRIP'::text, 'ASS'::text])))", true),
+            Internal.createCheck(this, DSL.name("subtitle_extraction_track_original_document_format_check"), "((original_document_format = ANY (ARRAY['SUBRIP'::text, 'ASS'::text, 'PGS'::text])))", true),
+            Internal.createCheck(this, DSL.name("subtitle_extraction_track_pgs_stream_index_check"), "((pgs_stream_index >= 0))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_status_check"), "((status = ANY (ARRAY['EXTRACTED'::text, 'FAILED'::text])))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_stream_index_check"), "((stream_index >= 0))", true),
             Internal.createCheck(this, DSL.name("subtitle_extraction_track_track_number_check"), "((track_number >= 0))", true),
-            Internal.createCheck(this, DSL.name("track_names_one_source"), "((num_nonnulls(stream_index, subtitle_file_uri, caption_video_stream_index) = 1))", true)
+            Internal.createCheck(this, DSL.name("track_names_one_source"), "((num_nonnulls(stream_index, subtitle_file_uri, caption_video_stream_index, pgs_stream_index) = 1))", true)
         );
     }
 

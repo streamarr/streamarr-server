@@ -17,7 +17,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Opens the files that a client's subtitle layer reads from a stream session of either delivery: a
- * text subtitle track's original document and the media file's fonts (ADR 0112).
+ * text subtitle track's original document, a PGS track's SUP document, and the media file's fonts
+ * (ADR 0112).
  */
 @Service
 @RequiredArgsConstructor
@@ -27,9 +28,9 @@ public class SubtitleLayerFiles {
   private final SubtitleDocumentStore documents;
 
   /**
-   * Opens the original document of the stream session's text subtitle track, checking playback
-   * authority and touching the session as each stream request does. Empty when that check fails or
-   * the session serves no original document of the track.
+   * Opens the original document of the stream session's subtitle track — a text track's rendition
+   * or a PGS track's kept SUP document — checking playback authority and touching the session as
+   * each stream request does. Empty when that check fails or the session serves no document.
    */
   public Optional<OpenedOriginalDocument> openOriginalDocument(
       @NonNull UUID streamSessionId, @NonNull AuthenticatedIdentity identity, int trackNumber) {
@@ -49,6 +50,12 @@ public class SubtitleLayerFiles {
 
   private Optional<OpenedOriginalDocument> openOriginalDocument(
       StreamSession session, int trackNumber) {
+    return openRenditionDocument(session, trackNumber)
+        .or(() -> openPgsDocument(session, trackNumber));
+  }
+
+  private Optional<OpenedOriginalDocument> openRenditionDocument(
+      StreamSession session, int trackNumber) {
     return session
         .findSubtitleRendition(trackNumber)
         .flatMap(SubtitleRendition::originalDocument)
@@ -56,6 +63,19 @@ public class SubtitleLayerFiles {
             format ->
                 open(session, new SubtitleAttemptFile.OriginalDocument(trackNumber, format))
                     .map(file -> new OpenedOriginalDocument(format, file)));
+  }
+
+  // A PGS track keeps its SUP document but no rendition, so the session's kept documents name it.
+  private Optional<OpenedOriginalDocument> openPgsDocument(StreamSession session, int trackNumber) {
+    return session
+        .getSubtitles()
+        .findPgsDocument(trackNumber)
+        .map(
+            document ->
+                new SubtitleAttemptFile.OriginalDocument(
+                    document.trackNumber(), OriginalDocumentFormat.PGS))
+        .flatMap(document -> open(session, document))
+        .map(file -> new OpenedOriginalDocument(OriginalDocumentFormat.PGS, file));
   }
 
   private Optional<OpenedFont> openFont(StreamSession session, int attachmentIndex) {
@@ -93,7 +113,7 @@ public class SubtitleLayerFiles {
         .findFirst();
   }
 
-  /** A text subtitle track's original document, opened for one request, and its format. */
+  /** A subtitle track's original document or PGS SUP document, opened, and its format. */
   public record OpenedOriginalDocument(
       @NonNull OriginalDocumentFormat format, @NonNull SubtitleLayerFile file) {}
 

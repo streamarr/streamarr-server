@@ -9,6 +9,9 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.EMPTY_PGS_TRACK;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.PGS_TRACK;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.TEXT_TRACK_BESIDE_PGS;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -119,6 +122,10 @@ class SubtitleLayerFilesTest {
   private static final String ASS_DOCUMENT = "[Script Info]\r\nTitle: Café at Noon\r\n";
   private static final String SUBRIP_DOCUMENT =
       "1\n00:00:01,000 --> 00:00:02,000\n<i>Bonjour à tous</i>\n";
+  // A SUP document's magic, then bytes that are not UTF-8, which a text read would change.
+  private static final byte[] SUP_DOCUMENT = {
+    0x50, 0x47, 0x00, 0x00, (byte) 0x8C, (byte) 0xA0, 0x16
+  };
   // Bytes that are not UTF-8, which a text read would change.
   private static final byte[] NAMED_FONT = {0x4F, 0x54, 0x54, 0x4F, (byte) 0xFF, (byte) 0xFE, 0x00};
   private static final byte[] UNNAMED_FONT = {0x00, 0x01, 0x00, 0x00, (byte) 0x80, (byte) 0xC3};
@@ -182,6 +189,37 @@ class SubtitleLayerFilesTest {
         Named.of("a WebVTT track, which has no original document", WEBVTT_TRACK),
         Named.of("a track whose extraction failed", FAILED_TRACK),
         Named.of("a track number that the extraction does not hold", UNKNOWN_TRACK));
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should open a PGS track's SUP document byte for byte when a stream session started on the"
+          + " extraction")
+  void shouldOpenAPgsTracksSupDocumentByteForByteWhenAStreamSessionStartedOnTheExtraction(
+      StreamDelivery delivery) {
+    var file = probedPgsFile();
+    storePgsExtraction(file);
+
+    var session = startSession(delivery, file);
+
+    assertThat(readOriginalBytes(session, PGS_TRACK))
+        .contains(new ReadBytes(OriginalDocumentFormat.PGS, hex(SUP_DOCUMENT)));
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should open no SUP document of a PGS track whose extraction found no image when a stream"
+          + " session started on the extraction")
+  void shouldOpenNoSupDocumentOfAPgsTrackWhoseExtractionFoundNoImageWhenASessionStartedOnIt(
+      StreamDelivery delivery) {
+    var file = probedPgsFile();
+    storePgsExtraction(file);
+
+    var session = startSession(delivery, file);
+
+    assertThat(readOriginalBytes(session, EMPTY_PGS_TRACK)).isEmpty();
   }
 
   @ParameterizedTest
@@ -384,6 +422,16 @@ class SubtitleLayerFilesTest {
   // H.264 video at stream 0 and stereo AAC at stream 1 in Matroska, which plays directly, then an
   // ASS, a SubRip, a WebVTT and a second SubRip subtitle stream at streams 2 to 5.
   private MediaFile probedFile() {
+    return probedFile(List.of("ass", "subrip", "webvtt", "subrip"));
+  }
+
+  // The streams that SubtitleExtractionFixture's PGS extraction reads: two PGS streams at streams 2
+  // and 3, then a SubRip stream at stream 4.
+  private MediaFile probedPgsFile() {
+    return probedFile(List.of("hdmv_pgs_subtitle", "hdmv_pgs_subtitle", "subrip"));
+  }
+
+  private MediaFile probedFile(List<String> subtitleCodecs) {
     var mediaFile =
         mediaFiles.save(
             MediaFile.builder()
@@ -414,8 +462,7 @@ class SubtitleLayerFilesTest {
             .channels(OptionalInt.of(2))
             .language(Optional.of("eng"))
             .build());
-    Stream.of("ass", "subrip", "webvtt", "subrip")
-        .forEach(codec -> streams.add(subtitleStream(streams.size(), codec)));
+    subtitleCodecs.forEach(codec -> streams.add(subtitleStream(streams.size(), codec)));
     probes.publish(
         ProbePublication.builder()
             .mediaFileId(mediaFile.getId())
@@ -486,6 +533,26 @@ class SubtitleLayerFilesTest {
     writeFiles(folderOf(extraction), assDocument);
     assertThat(extractions.publish(extraction)).isTrue();
     return extraction;
+  }
+
+  // The PGS track's SUP document, and the SubRip track's WebVTT and original documents.
+  private void storePgsExtraction(MediaFile file) {
+    var extraction = SubtitleExtractionFixture.withPgsTracksBuilder(file.getId()).build();
+    var folder = folderOf(extraction);
+    write(
+        folder,
+        new SubtitleAttemptFile.OriginalDocument(PGS_TRACK, OriginalDocumentFormat.PGS),
+        SUP_DOCUMENT);
+    write(
+        folder,
+        new SubtitleAttemptFile.WebVttDocument(TEXT_TRACK_BESIDE_PGS),
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA cue\n".getBytes(StandardCharsets.UTF_8));
+    write(
+        folder,
+        new SubtitleAttemptFile.OriginalDocument(
+            TEXT_TRACK_BESIDE_PGS, OriginalDocumentFormat.SUBRIP),
+        SUBRIP_DOCUMENT.getBytes(StandardCharsets.UTF_8));
+    assertThat(extractions.publish(extraction)).isTrue();
   }
 
   private static SubtitleTrackResult extractedTrack(
@@ -573,6 +640,13 @@ class SubtitleLayerFilesTest {
                     opened.format(), new String(bytesOf(opened.file()), StandardCharsets.UTF_8)));
   }
 
+  private Optional<ReadBytes> readOriginalBytes(StreamSession session, int trackNumber) {
+    return layerFiles
+        .openOriginalDocument(
+            session.getSessionId(), identityFor(session.getAuthority()), trackNumber)
+        .map(opened -> new ReadBytes(opened.format(), hex(bytesOf(opened.file()))));
+  }
+
   private Optional<ReadFont> readFont(StreamSession session, int attachmentIndex) {
     return layerFiles
         .openFont(session.getSessionId(), identityFor(session.getAuthority()), attachmentIndex)
@@ -639,6 +713,9 @@ class SubtitleLayerFilesTest {
 
   /** An opened original document, read to its end. */
   private record ReadDocument(OriginalDocumentFormat format, String text) {}
+
+  /** An opened original document, read to its end, with its bytes in hexadecimal. */
+  private record ReadBytes(OriginalDocumentFormat format, String bytes) {}
 
   /** An opened font, read to its end, with its bytes in hexadecimal. */
   private record ReadFont(Optional<String> mediaType, String bytes) {}

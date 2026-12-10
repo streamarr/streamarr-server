@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.PgsDocument;
 import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.RenditionNames;
@@ -27,8 +28,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Names each extracted track of a stored subtitle extraction as a rendition of its subtitle group
- * (ADR 0114), with the media file's fonts. A failed track has no rendition; a damaged text track
- * and one without cues do.
+ * (ADR 0114), with the media file's fonts and the SUP documents of its PGS tracks, which keep no
+ * rendition. A failed track has no rendition; a damaged text track and one without cues do.
  */
 @Service
 @RequiredArgsConstructor
@@ -54,7 +55,22 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
 
     return StreamSessionSubtitles.of(
             extraction.attemptId(), renditionsOf(results, mediaFile, probe))
-        .withFonts(fonts);
+        .withFonts(fonts)
+        .withPgsDocuments(pgsDocumentsOf(results));
+  }
+
+  // A PGS track keeps its SUP document in the attempt's folder, so the session names it by number.
+  private static List<PgsDocument> pgsDocumentsOf(List<SubtitleTrackResult> results) {
+    return results.stream()
+        .filter(StoredSubtitleRenditions::holdsPgsDocument)
+        .map(result -> new PgsDocument(result.track().trackNumber()))
+        .toList();
+  }
+
+  private static boolean holdsPgsDocument(SubtitleTrackResult result) {
+    return result.track().source() instanceof SubtitleTrackSource.InFilePgsStream
+        && result.outcome() instanceof SubtitleTrackOutcome.Extracted extracted
+        && extracted.originalDocument().isPresent();
   }
 
   private List<SubtitleRendition> renditionsOf(
@@ -86,7 +102,8 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
   private static int positionOf(
       KeptTrack kept, List<StreamInfo> inFileTracks, List<SubtitleExtractionTrack> beyondTheProbe) {
     return switch (kept.track().source()) {
-      case SubtitleTrackSource.InFileStream _ -> inFileTracks.indexOf(kept.stream());
+      case SubtitleTrackSource.InFileStream _, SubtitleTrackSource.InFilePgsStream _ ->
+          inFileTracks.indexOf(kept.stream());
       case SubtitleTrackSource.VideoStreamCaptions _, SubtitleTrackSource.SubtitleFile _ ->
           inFileTracks.size() + beyondTheProbe.indexOf(kept.track());
     };
@@ -116,7 +133,8 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
           Optional.of(new KeptTrack(track, subtitleFileStream(mediaFile, uri), originalDocument));
       case SubtitleTrackSource.VideoStreamCaptions _ when extracted.cueCount() > 0 ->
           Optional.of(new KeptTrack(track, captionsOf(track), originalDocument));
-      case SubtitleTrackSource.VideoStreamCaptions _ -> Optional.empty();
+      case SubtitleTrackSource.InFilePgsStream _, SubtitleTrackSource.VideoStreamCaptions _ ->
+          Optional.empty();
     };
   }
 

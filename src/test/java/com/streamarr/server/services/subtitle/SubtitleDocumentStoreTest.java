@@ -107,15 +107,22 @@ class SubtitleDocumentStoreTest {
     var webVtt = new SubtitleAttemptFile.WebVttDocument(3);
     var subRip = new SubtitleAttemptFile.OriginalDocument(3, OriginalDocumentFormat.SUBRIP);
     var ass = new SubtitleAttemptFile.OriginalDocument(3, OriginalDocumentFormat.ASS);
+    var sup = new SubtitleAttemptFile.OriginalDocument(3, OriginalDocumentFormat.PGS);
     var font = new SubtitleAttemptFile.Font(3);
 
     write(attempt, webVtt, "webvtt");
     write(attempt, subRip, "subrip");
     write(attempt, ass, "ass");
+    write(attempt, sup, "sup");
     write(attempt, font, "font");
 
-    assertThat(List.of(read(attempt, webVtt), read(attempt, subRip), read(attempt, ass)))
-        .containsExactly("webvtt", "subrip", "ass");
+    assertThat(
+            List.of(
+                read(attempt, webVtt),
+                read(attempt, subRip),
+                read(attempt, ass),
+                read(attempt, sup)))
+        .containsExactly("webvtt", "subrip", "ass", "sup");
     assertThat(read(attempt, font)).isEqualTo("font");
   }
 
@@ -327,6 +334,7 @@ class SubtitleDocumentStoreTest {
         new SubtitleAttemptFile.WebVttDocument(0),
         new SubtitleAttemptFile.OriginalDocument(0, OriginalDocumentFormat.SUBRIP),
         new SubtitleAttemptFile.OriginalDocument(1, OriginalDocumentFormat.ASS),
+        new SubtitleAttemptFile.OriginalDocument(2, OriginalDocumentFormat.PGS),
         new SubtitleAttemptFile.Font(7));
   }
 

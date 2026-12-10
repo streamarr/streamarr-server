@@ -25,10 +25,12 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.subtitle.LostLineReason;
+import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionInputs;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.domain.subtitle.SubtitleTrackFailureReason;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
@@ -534,6 +536,20 @@ class TextSubtitleRenditionsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should list no subtitle rendition of a PGS track when the extraction kept the track's SUP"
+          + " document")
+  void shouldListNoSubtitleRenditionOfAPgsTrackWhenTheExtractionKeptTheTracksSupDocument() {
+    var file = probedFileWith(subtitle("eng"), imageSubtitle("deu"));
+    storeExtraction(file, extracted(0), pgsExtracted(1));
+
+    var multivariant = playlists.generateMultivariantPlaylist(startSession(file), TOKEN);
+
+    assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
+        .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
+  }
+
+  @Test
   @DisplayName("Should list no subtitle rendition when the probe has no source snapshot")
   void shouldListNoSubtitleRenditionWhenTheProbeHasNoSourceSnapshot() {
     var file = probedFileWith(subtitle("eng"));
@@ -632,6 +648,15 @@ class TextSubtitleRenditionsTest {
         .captionLanguageTag(Optional.empty());
   }
 
+  private static ExtractedTrack.ExtractedTrackBuilder pgsExtracted(int trackNumber) {
+    return extracted(trackNumber)
+        .pgsStream(true)
+        .outcome(
+            SubtitleTrackOutcome.Extracted.builder()
+                .originalDocument(Optional.of(OriginalDocumentFormat.PGS))
+                .build());
+  }
+
   private static ExtractedTrack.ExtractedTrackBuilder captions(int trackNumber) {
     return extracted(trackNumber).videoStreamCaptions(true).captionLanguageTag(Optional.of("en"));
   }
@@ -692,19 +717,22 @@ class TextSubtitleRenditionsTest {
     return mediaFile;
   }
 
-  // Track n reads text subtitle stream n of the file. Each extracted track's WebVTT document holds
-  // one cue from 1 s to 2 s that names the track.
+  // Each extracted track's WebVTT document holds one cue from 1 s to 2 s that names the track.
   private SubtitleExtraction storeExtraction(
       MediaFile file, ExtractedTrack.ExtractedTrackBuilder... tracks) {
+    var builtTracks = Stream.of(tracks).map(ExtractedTrack.ExtractedTrackBuilder::build).toList();
+    var readStreams = streamsReadBy(file, builtTracks);
     var results =
-        Stream.of(tracks)
-            .map(ExtractedTrack.ExtractedTrackBuilder::build)
-            .map(track -> new SubtitleTrackResult(extractionTrackOf(file, track), track.outcome()))
+        builtTracks.stream()
+            .map(
+                track ->
+                    new SubtitleTrackResult(extractionTrackOf(readStreams, track), track.outcome()))
             .toList();
+    var version = versionOf(results);
     var inputs =
         SubtitleExtractionInputs.builder()
             .snapshot(SNAPSHOT)
-            .extractionVersion(1)
+            .extractionVersion(version)
             .tracks(results.stream().map(SubtitleTrackResult::track).toList())
             .build();
     var extraction =
@@ -712,19 +740,29 @@ class TextSubtitleRenditionsTest {
             .mediaFileId(file.getId())
             .attemptId(UUID.randomUUID())
             .snapshot(SNAPSHOT)
-            .extractionVersion(1)
+            .extractionVersion(version)
             .inputsDigest(inputs.digest())
             .outcome(new SubtitleExtractionOutcome.Extracted(results, List.of()))
             .build();
     assertThat(extractions.publish(extraction)).isTrue();
     results.stream()
         .filter(result -> result.outcome() instanceof SubtitleTrackOutcome.Extracted)
-        .forEach(result -> writeDocument(extraction, result.track().trackNumber()));
+        .forEach(result -> writeDocumentOf(extraction, result.track()));
     return extraction;
   }
 
+  // Track n reads stream n of these: the file's text subtitle streams, with its PGS streams among
+  // them when the extraction reads a PGS track.
+  private List<StreamInfo> streamsReadBy(MediaFile file, List<ExtractedTrack> tracks) {
+    var readsPgs = tracks.stream().anyMatch(ExtractedTrack::pgsStream);
+    return subtitleStreams.get(file.getId()).stream()
+        .filter(stream -> readsPgs || !stream.codec().equals(Optional.of("hdmv_pgs_subtitle")))
+        .toList();
+  }
+
   // The language tag is the one that the extraction's inputs give the stream, or the captions'.
-  private SubtitleExtractionTrack extractionTrackOf(MediaFile file, ExtractedTrack track) {
+  private static SubtitleExtractionTrack extractionTrackOf(
+      List<StreamInfo> readStreams, ExtractedTrack track) {
     if (track.videoStreamCaptions()) {
       return SubtitleExtractionTrack.builder()
           .trackNumber(track.trackNumber())
@@ -740,16 +778,45 @@ class TextSubtitleRenditionsTest {
           .build();
     }
 
-    var stream =
-        subtitleStreams.get(file.getId()).stream()
-            .filter(candidate -> !candidate.codec().equals(Optional.of("hdmv_pgs_subtitle")))
-            .toList()
-            .get(track.trackNumber());
+    var stream = readStreams.get(track.trackNumber());
+    SubtitleTrackSource source = new SubtitleTrackSource.InFileStream(stream.index());
+    if (track.pgsStream()) {
+      source = new SubtitleTrackSource.InFilePgsStream(stream.index());
+    }
+
     return SubtitleExtractionTrack.builder()
         .trackNumber(track.trackNumber())
-        .source(new SubtitleTrackSource.InFileStream(stream.index()))
+        .source(source)
         .languageTag(stream.language().flatMap(Language::ofFileCode).map(Language::tag))
         .build();
+  }
+
+  private static int versionOf(List<SubtitleTrackResult> results) {
+    if (results.stream()
+        .anyMatch(
+            result -> result.track().source() instanceof SubtitleTrackSource.InFilePgsStream)) {
+      return SubtitleExtractionVersion.PGS_TRACKS;
+    }
+
+    return SubtitleExtractionVersion.TEXT_SUBTITLES;
+  }
+
+  // A PGS track's only document is its SUP document.
+  private void writeDocumentOf(SubtitleExtraction extraction, SubtitleExtractionTrack track) {
+    if (!(track.source() instanceof SubtitleTrackSource.InFilePgsStream)) {
+      writeDocument(extraction, track.trackNumber());
+      return;
+    }
+
+    try (var output =
+        documents.create(
+            folderOf(extraction),
+            new SubtitleAttemptFile.OriginalDocument(
+                track.trackNumber(), OriginalDocumentFormat.PGS))) {
+      output.write(new byte[] {0x50, 0x47});
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private void writeDocument(SubtitleExtraction extraction, int trackNumber) {
@@ -832,8 +899,8 @@ class TextSubtitleRenditionsTest {
       StreamInfo.StreamInfoBuilder stream, Map<String, String> attributes) {}
 
   /**
-   * Track {@code trackNumber} of an extraction, which read text subtitle stream {@code
-   * trackNumber}, the subtitle file beside the media file, or the captions of the video stream.
+   * Track {@code trackNumber} of an extraction, which read a subtitle stream as text or PGS, the
+   * subtitle file beside the media file, or the captions of the video at stream 0.
    */
   @Builder
   private record ExtractedTrack(
@@ -841,5 +908,6 @@ class TextSubtitleRenditionsTest {
       SubtitleTrackOutcome outcome,
       Optional<URI> subtitleFile,
       boolean videoStreamCaptions,
+      boolean pgsStream,
       Optional<String> captionLanguageTag) {}
 }

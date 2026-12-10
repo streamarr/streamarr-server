@@ -128,6 +128,19 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should read back each PGS track at version 3 when an extraction lists a file's PGS streams")
+  void shouldReadBackEachPgsTrackAtVersion3WhenAnExtractionListsAFilesPgsStreams() {
+    var file = probedMediaFile(SNAPSHOT);
+    var extraction = SubtitleExtractionFixture.withPgsTracksBuilder(file.getId()).build();
+
+    var published = repository.publish(extraction);
+
+    assertThat(published).isTrue();
+    assertThat(repository.findCurrent(file.getId(), SNAPSHOT)).contains(extraction);
+  }
+
+  @Test
   @DisplayName("Should read back the failure when an extraction that failed is published")
   void shouldReadBackTheFailureWhenAnExtractionThatFailedIsPublished() {
     var file = probedMediaFile(SNAPSHOT);
@@ -724,6 +737,53 @@ class SubtitleExtractionRepositoryIT extends AbstractIntegrationTest {
                     .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "EXTRACTED")
                     .set(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT, 0L)
                     .set(SUBTITLE_EXTRACTION_TRACK.CAPTION_VIDEO_STREAM_INDEX, 0)),
+        new BrokenRow(
+            "a track that names both a stream index and a PGS stream",
+            "track_names_one_source",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.PGS_STREAM_INDEX, 3)),
+        new BrokenRow(
+            "a PGS track of a negative stream index",
+            "subtitle_extraction_track_pgs_stream_index_check",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.PGS_STREAM_INDEX, -1)),
+        new BrokenRow(
+            "two PGS tracks of one stream",
+            "subtitle_extraction_track_pgs_stream_key",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.PGS_STREAM_INDEX, 3)
+                    .newRecord()
+                    .set(SUBTITLE_EXTRACTION_TRACK.MEDIA_FILE_ID, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.TRACK_NUMBER, 1)
+                    .set(SUBTITLE_EXTRACTION_TRACK.RIGHT_TO_LEFT, false)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STATUS, "EXTRACTED")
+                    .set(SUBTITLE_EXTRACTION_TRACK.CUE_COUNT, 0L)
+                    .set(SUBTITLE_EXTRACTION_TRACK.PGS_STREAM_INDEX, 3)),
+        new BrokenRow(
+            "a SUP document of a text track",
+            "original_document_matches_the_source",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.ORIGINAL_DOCUMENT_FORMAT, "PGS")),
+        new BrokenRow(
+            "a SubRip document of a PGS track",
+            "original_document_matches_the_source",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.PGS_STREAM_INDEX, 3)
+                    .set(SUBTITLE_EXTRACTION_TRACK.ORIGINAL_DOCUMENT_FORMAT, "SUBRIP")),
+        new BrokenRow(
+            "an original document of an unknown format",
+            "subtitle_extraction_track_original_document_format_check",
+            (context, mediaFileId) ->
+                extractedTrack(context, mediaFileId)
+                    .set(SUBTITLE_EXTRACTION_TRACK.STREAM_INDEX, 2)
+                    .set(SUBTITLE_EXTRACTION_TRACK.ORIGINAL_DOCUMENT_FORMAT, "VOBSUB")),
         new BrokenRow(
             "a track that names no source",
             "track_names_one_source",

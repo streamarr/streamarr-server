@@ -8,6 +8,7 @@ import com.streamarr.server.domain.subtitle.SubtitleFont;
 import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackOutcome;
 import com.streamarr.server.domain.subtitle.SubtitleTrackResult;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.repositories.ServerSettingsRepository;
 import java.io.IOException;
@@ -265,6 +266,7 @@ public class SubtitleDocumentStore {
     return switch (format) {
       case SUBRIP -> ".srt";
       case ASS -> ".ass";
+      case PGS -> ".sup";
     };
   }
 
@@ -287,6 +289,12 @@ public class SubtitleDocumentStore {
     }
 
     var trackNumber = result.track().trackNumber();
+    // A PGS track keeps its SUP document alone, never a WebVTT rendition.
+    if (result.track().source() instanceof SubtitleTrackSource.InFilePgsStream) {
+      return extracted.originalDocument().stream()
+          .map(format -> new SubtitleAttemptFile.OriginalDocument(trackNumber, format));
+    }
+
     return Stream.<SubtitleAttemptFile>concat(
         Stream.of(new SubtitleAttemptFile.WebVttDocument(trackNumber)),
         extracted.originalDocument().stream()

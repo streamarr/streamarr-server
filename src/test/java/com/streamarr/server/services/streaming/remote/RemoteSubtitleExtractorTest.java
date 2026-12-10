@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.captionTrack;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrack;
+import static com.streamarr.server.fixtures.SubtitleExtractionFixture.pgsTrack;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -276,6 +277,68 @@ class RemoteSubtitleExtractorTest {
                       .build());
           worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
         }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should send each PGS track by its stream index at version 3 when a worker of version 3 takes"
+          + " an attempt that lists one")
+  void shouldSendEachPgsTrackByItsStreamIndexAtVersion3WhenAWorkerOfVersion3TakesAnAttempt()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker =
+          extractingWorker(
+              server,
+              List.of(
+                  SubtitleExtractionVersion.TEXT_SUBTITLES,
+                  SubtitleExtractionVersion.CAPTIONS,
+                  SubtitleExtractionVersion.PGS_TRACKS))) {
+        var extractor = extractor(server);
+        var attempt =
+            attemptAt(
+                SubtitleExtractionVersion.PGS_TRACKS,
+                inFileTrack(0, 2).languageTag(Optional.of("en")).build(),
+                pgsTrack(1, 3).languageTag(Optional.of("de")).build());
+
+        try (var _ = BoundedTask.start(() -> extractor.extract(attempt))) {
+          var request = worker.nextResponse().getStartSubtitleExtraction().getRequest();
+
+          assertThat(request.getSubtitleExtractionVersion())
+              .isEqualTo(SubtitleExtractionVersion.PGS_TRACKS);
+          assertThat(request.getTracksList())
+              .containsExactly(
+                  protoTrack().setStreamIndex(2).setLanguage("en").build(),
+                  protoTrack().setStreamIndex(3).setLanguage("de").build());
+          worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave an attempt that lists a PGS track untaken without a command when the only"
+          + " worker advertises versions 1 and 2")
+  void shouldLeaveAnAttemptThatListsAPgsTrackUntakenWhenTheOnlyWorkerAdvertisesVersions1And2()
+      throws Exception {
+    try (var server = server(serverConfigurationBuilder().build())) {
+      server.start();
+      try (var worker =
+          extractingWorker(
+              server,
+              List.of(
+                  SubtitleExtractionVersion.TEXT_SUBTITLES, SubtitleExtractionVersion.CAPTIONS))) {
+        var extractor = extractor(server);
+        var attempt = attemptAt(SubtitleExtractionVersion.PGS_TRACKS, pgsTrack(0, 2).build());
+
+        try (var extraction = BoundedTask.start(() -> extractor.extract(attempt))) {
+          assertThat(extraction.await(BOUND)).isEmpty();
+        }
+
+        assertThat(worker.hasNoResponse()).isTrue();
       }
     }
   }

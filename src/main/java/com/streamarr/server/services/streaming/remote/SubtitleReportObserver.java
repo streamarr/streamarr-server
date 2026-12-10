@@ -2,6 +2,8 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
+import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
+import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
@@ -157,15 +159,16 @@ final class SubtitleReportObserver
       return;
     }
 
+    var track = tracks.get(position);
     var format = header.getFormat();
-    var attemptFile = documentFile(tracks.get(position).trackNumber(), format);
+    var attemptFile = documentFile(track, format);
     if (attemptFile.isEmpty()) {
-      breakRule("A document is a WebVTT, SubRip or ASS document");
+      breakRule(documentRuleOf(track));
       return;
     }
 
-    if (!holdsAllowedLength(header.getContentLengthBytes(), limits.documentLengthLimitBytes())) {
-      breakRule("A document holds at least 1 byte and at most the document length limit");
+    if (!holdsAllowedLength(header.getContentLengthBytes(), lengthLimitOf(format))) {
+      breakRule("A document holds at least 1 byte and at most its format's length limit");
       return;
     }
 
@@ -184,20 +187,57 @@ final class SubtitleReportObserver
     open(attemptFile.get(), header.getContentLengthBytes());
   }
 
+  // A PGS track keeps its SUP document alone; every other track keeps text documents.
+  private static String documentRuleOf(SubtitleExtractionTrack track) {
+    if (isPgsTrack(track)) {
+      return "A PGS track's document is its SUP document alone";
+    }
+
+    return "A document is a WebVTT, SubRip or ASS document";
+  }
+
+  private long lengthLimitOf(SubtitleDocumentFormat format) {
+    if (format == SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_PGS) {
+      return limits.pgsDocumentLengthLimitBytes();
+    }
+
+    return limits.documentLengthLimitBytes();
+  }
+
   private static Optional<SubtitleAttemptFile> documentFile(
-      int trackNumber, SubtitleDocumentFormat format) {
+      SubtitleExtractionTrack track, SubtitleDocumentFormat format) {
+    if (isPgsTrack(track)) {
+      return supDocumentFile(track.trackNumber(), format);
+    }
+
     return switch (format) {
       case SUBTITLE_DOCUMENT_FORMAT_WEBVTT ->
-          Optional.of(new SubtitleAttemptFile.WebVttDocument(trackNumber));
+          Optional.of(new SubtitleAttemptFile.WebVttDocument(track.trackNumber()));
       case SUBTITLE_DOCUMENT_FORMAT_SUBRIP ->
           Optional.of(
-              new SubtitleAttemptFile.OriginalDocument(trackNumber, OriginalDocumentFormat.SUBRIP));
+              new SubtitleAttemptFile.OriginalDocument(
+                  track.trackNumber(), OriginalDocumentFormat.SUBRIP));
       case SUBTITLE_DOCUMENT_FORMAT_ASS ->
           Optional.of(
-              new SubtitleAttemptFile.OriginalDocument(trackNumber, OriginalDocumentFormat.ASS));
+              new SubtitleAttemptFile.OriginalDocument(
+                  track.trackNumber(), OriginalDocumentFormat.ASS));
       case SUBTITLE_DOCUMENT_FORMAT_PGS, SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED, UNRECOGNIZED ->
           Optional.empty();
     };
+  }
+
+  private static Optional<SubtitleAttemptFile> supDocumentFile(
+      int trackNumber, SubtitleDocumentFormat format) {
+    if (format != SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_PGS) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        new SubtitleAttemptFile.OriginalDocument(trackNumber, OriginalDocumentFormat.PGS));
+  }
+
+  private static boolean isPgsTrack(SubtitleExtractionTrack track) {
+    return track.source() instanceof SubtitleTrackSource.InFilePgsStream;
   }
 
   private static boolean isSecondOriginal(
