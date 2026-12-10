@@ -77,6 +77,90 @@ class PlaybackSession {
     }
   }
 
+  /**
+   * The streaming service started the pending format attempt's stream session, which becomes
+   * current. False when another format attempt or the close replaced it meanwhile.
+   */
+  Settled streamSessionStarted(StreamSession session, PlayingChoice choiceWhenEncoding) {
+    return locked(
+        () -> {
+          if (!pending(session.getSessionId())) {
+            return Settled.REFUSED;
+          }
+
+          adopt(session, choiceWhenEncoding);
+          return new Settled(true, continueAfterAHardwareFailureAsItStarted(session));
+        });
+  }
+
+  record Settled(boolean adopted, Optional<FormatAttemptReservation> continuation) {
+    static final Settled REFUSED = new Settled(false, Optional.empty());
+  }
+
+  /** The streaming service refused the pending format attempt's stream session. */
+  boolean streamSessionRefused(UUID streamSessionId, CreateStreamSessionRejection rejection) {
+    return locked(
+        () ->
+            failWhilePending(
+                streamSessionId, new PlaybackSessionFailure.CreationRejected(rejection)));
+  }
+
+  /** The pending format attempt's stream session failed to start. */
+  boolean streamSessionFailedToStart(UUID streamSessionId) {
+    return locked(
+        () -> failWhilePending(streamSessionId, new PlaybackSessionFailure.StartupFailed()));
+  }
+
+  private boolean failWhilePending(UUID childId, PlaybackSessionFailure reason) {
+    if (!pending(childId)) {
+      return false;
+    }
+
+    current = new PlaybackFormatAttempt.Failed(childId, reason);
+    streamOwners.remove(childId, this);
+    return true;
+  }
+
+  boolean isPending(UUID childId) {
+    return locked(() -> pending(childId));
+  }
+
+  boolean pending(UUID childId) {
+    return !closed
+        && current instanceof PlaybackFormatAttempt.Pending(var currentId)
+        && currentId.equals(childId);
+  }
+
+  void adopt(StreamSession session, PlayingChoice choiceWhenEncoding) {
+    current = new PlaybackFormatAttempt.Ready(session);
+    knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session);
+    readyAttempts.add(session);
+    decisions.add(PlaybackDecision.of(startedFormatAttempts, session, pendingAttemptCause));
+    // A direct-play stream session sends the source as it is and holds no transcode decision.
+    if (session.getDelivery() == StreamDelivery.HLS
+        && !session.getTranscodeDecision().transcodeMode().copiesVideo()) {
+      choice = choiceWhenEncoding;
+    }
+  }
+
+  /** The command that starts {@code planned} on what the playback session holds now. */
+  CreateStreamSessionCommand commandFor(PlannedStreamSession planned) {
+    return locked(
+        () -> {
+          // The retired format attempt can take a report until it is destroyed, just before this.
+          forgetTheStartPositionOncePlaybackMoved();
+          return FormatAttemptPlanner.commandFor(planned, stateOf());
+        });
+  }
+
+  // Once the player reports that playback moved from the start position in any format attempt, the
+  // client seeks the replacement itself, so the replacement starts at the beginning of the media.
+  void forgetTheStartPositionOncePlaybackMoved() {
+    if (readyAttempts.stream().anyMatch(StreamSession::hasPlaybackMovedFromTheStartPosition)) {
+      viewerChoices = viewerChoices.withoutStartPosition();
+    }
+  }
+
   /** The client reported that its player could not play the format of a stream session. */
   Optional<FormatAttemptReservation> clientReportedAFormatError(
       StreamSessionFailure.ClientReportedFormatError failure) {
@@ -653,12 +737,6 @@ class PlaybackSession {
         .retiredStreamId(failedId)
         .next(Optional.of(next))
         .build();
-  }
-
-  private boolean pending(UUID childId) {
-    return !closed
-        && current instanceof PlaybackFormatAttempt.Pending(var currentId)
-        && currentId.equals(childId);
   }
 
   boolean isCurrentAttempt(UUID streamId) {

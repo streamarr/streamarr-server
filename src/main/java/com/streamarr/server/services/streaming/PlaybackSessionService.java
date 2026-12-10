@@ -109,7 +109,7 @@ public class PlaybackSessionService implements AutoCloseable {
             UUID.randomUUID(), requestedQuality(command));
     var playback = register(command, first);
     try {
-      var outcome = streamingService.createSession(commandFor(playback, first));
+      var outcome = streamingService.createSession(playback.commandFor(first));
       return switch (outcome) {
         case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
           streamingService.destroySession(session.getSessionId());
@@ -544,7 +544,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var trackSwitch = playback.trackSwitches.find(id).orElseThrow();
     playback.trackSwitches.replace(trackSwitch.refused(rejection));
     var refusedId = trackSwitch.planned().streamSessionId();
-    if (!pending(playback, refusedId)) {
+    if (!playback.pending(refusedId)) {
       return Optional.empty();
     }
 
@@ -765,7 +765,7 @@ public class PlaybackSessionService implements AutoCloseable {
     streamOwners.remove(trackSwitch.replacedId(), playback);
     var encodeChoice = trackSwitch.planned().playsWhenEncoding();
     playback.encodeChoice = encodeChoice;
-    adopt(playback, session, encodeChoice);
+    playback.adopt(session, encodeChoice);
     playback.trackSwitches.replace(trackSwitch.completed());
     return new EndedReplacement.Completed(
         trackSwitch.replacedId(), playback.continueAfterAHardwareFailureAsItStarted(session));
@@ -1147,15 +1147,6 @@ public class PlaybackSessionService implements AutoCloseable {
         new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.streamSessionId()));
   }
 
-  // Once the player reports that playback moved from the start position in any format attempt, the
-  // client seeks the replacement itself, so the replacement starts at the beginning of the media.
-  private static void forgetTheStartPositionOncePlaybackMoved(PlaybackSession playback) {
-    if (playback.readyAttempts.stream()
-        .anyMatch(StreamSession::hasPlaybackMovedFromTheStartPosition)) {
-      playback.viewerChoices = playback.viewerChoices.withoutStartPosition();
-    }
-  }
-
   private boolean endedNormally(UUID reportedStreamId) {
     return streamingService
         .findSession(reportedStreamId)
@@ -1214,7 +1205,9 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void failAsRefused(
       PlaybackSession playback, UUID refusedId, CreateStreamSessionRejection rejection) {
-    failCurrent(playback, refusedId, new PlaybackSessionFailure.CreationRejected(rejection));
+    if (playback.streamSessionRefused(refusedId, rejection)) {
+      changed(playback);
+    }
   }
 
   private void startFormatAttempt(
@@ -1233,14 +1226,14 @@ public class PlaybackSessionService implements AutoCloseable {
 
       streamingService.destroySession(work.retiredStreamId());
       var pendingAttempt =
-          work.next().filter(attempt -> isPending(work.playback(), attempt.streamSessionId()));
+          work.next().filter(attempt -> work.playback().isPending(attempt.streamSessionId()));
       if (pendingAttempt.isEmpty()) {
         return;
       }
 
       var next = pendingAttempt.orElseThrow();
       var streamId = next.streamSessionId();
-      var outcome = streamingService.createSession(commandFor(work.playback(), next));
+      var outcome = streamingService.createSession(work.playback().commandFor(next));
       switch (outcome) {
         case Outcome.Accepted(var session) ->
             settle(work.playback(), session, next.playsWhenEncoding());
@@ -1261,8 +1254,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private void failFormatAttempt(
       FormatAttemptReservation work, RuntimeException failure, boolean retireOld) {
     var nextId = work.next().map(PlannedStreamSession::streamSessionId);
-    nextId.ifPresent(
-        id -> failCurrent(work.playback(), id, new PlaybackSessionFailure.StartupFailed()));
+    nextId.ifPresent(id -> failedToStart(work.playback(), id));
     var children = new HashSet<UUID>();
     nextId.ifPresent(children::add);
     if (retireOld) {
@@ -1278,28 +1270,10 @@ public class PlaybackSessionService implements AutoCloseable {
     log.warn("Format attempt failed for playback session {}", work.playback().id, failure);
   }
 
-  private void failCurrent(PlaybackSession playback, UUID childId, PlaybackSessionFailure reason) {
-    boolean failed =
-        locked(
-            playback,
-            () -> {
-              if (!pending(playback, childId)) {
-                return false;
-              }
-
-              playback.current = new PlaybackFormatAttempt.Failed(childId, reason);
-              streamOwners.remove(childId, playback);
-              return true;
-            });
-    if (failed) {
+  private void failedToStart(PlaybackSession playback, UUID streamSessionId) {
+    if (playback.streamSessionFailedToStart(streamSessionId)) {
       changed(playback);
     }
-  }
-
-  private CreateStreamSessionCommand commandFor(
-      PlaybackSession playback, PlannedStreamSession planned) {
-    return commandFromTheStateOf(
-        playback, state -> FormatAttemptPlanner.commandFor(planned, state));
   }
 
   private CreateStreamSessionCommand commandFromTheStateOf(
@@ -1308,7 +1282,7 @@ public class PlaybackSessionService implements AutoCloseable {
         playback,
         () -> {
           // The retired format attempt can take a report until it is destroyed, just before this.
-          forgetTheStartPositionOncePlaybackMoved(playback);
+          playback.forgetTheStartPositionOncePlaybackMoved();
           return plan.apply(playback.stateOf());
         });
   }
@@ -1422,27 +1396,13 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void settle(
       PlaybackSession playback, StreamSession session, PlayingChoice choiceWhenEncoding) {
-    var settled =
-        locked(
-            playback,
-            () -> {
-              if (!pending(playback, session.getSessionId())) {
-                return Settled.REFUSED;
-              }
-
-              adopt(playback, session, choiceWhenEncoding);
-              return new Settled(true, playback.continueAfterAHardwareFailureAsItStarted(session));
-            });
+    var settled = playback.streamSessionStarted(session, choiceWhenEncoding);
     if (!settled.adopted()) {
       streamingService.destroySession(session.getSessionId());
       return;
     }
 
     settled.continuation().ifPresentOrElse(this::scheduleAfterChange, () -> changed(playback));
-  }
-
-  private record Settled(boolean adopted, Optional<FormatAttemptReservation> continuation) {
-    static final Settled REFUSED = new Settled(false, Optional.empty());
   }
 
   private void changed(PlaybackSession playback) {
@@ -1594,30 +1554,6 @@ public class PlaybackSessionService implements AutoCloseable {
         .ifPresent(
             playback ->
                 eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id)));
-  }
-
-  private static void adopt(
-      PlaybackSession playback, StreamSession session, PlayingChoice choiceWhenEncoding) {
-    playback.current = new PlaybackFormatAttempt.Ready(session);
-    playback.knownMediaEnds = playback.knownMediaEnds.withTheChosenEndOf(session);
-    playback.readyAttempts.add(session);
-    playback.decisions.add(
-        PlaybackDecision.of(playback.startedFormatAttempts, session, playback.pendingAttemptCause));
-    // A direct-play stream session sends the source as it is and holds no transcode decision.
-    if (session.getDelivery() == StreamDelivery.HLS
-        && !session.getTranscodeDecision().transcodeMode().copiesVideo()) {
-      playback.choice = choiceWhenEncoding;
-    }
-  }
-
-  private boolean isPending(PlaybackSession playback, UUID childId) {
-    return locked(playback, () -> pending(playback, childId));
-  }
-
-  private boolean pending(PlaybackSession playback, UUID childId) {
-    return owns(playback)
-        && playback.current instanceof PlaybackFormatAttempt.Pending(var currentId)
-        && currentId.equals(childId);
   }
 
   private static boolean owns(PlaybackSession playback) {
