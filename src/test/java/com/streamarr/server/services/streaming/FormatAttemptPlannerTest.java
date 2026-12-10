@@ -140,7 +140,7 @@ class FormatAttemptPlannerTest {
             .plan(
                 (id, _) ->
                     FormatAttemptPlanner.planTheFirstFormatAttempt(id, VideoQuality.HIGH_720P))
-            .constraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+            .constraint(FROM_THE_HISTORY)
             .softwareEncodeCodecFamily(Optional.empty())
             .build(),
         EntryPoint.builder()

@@ -25,7 +25,10 @@ final class FormatAttemptPlanner {
         .build();
   }
 
-  /** The command that starts {@code planned} on what the playback session holds as it starts. */
+  /**
+   * The command that starts {@code planned} on what the playback session holds as it starts. A
+   * failure that arrived after the plan still narrows what the command may do to the video.
+   */
   static CreateStreamSessionCommand commandFor(
       PlannedStreamSession planned, PlaybackSessionState state) {
     var command = state.command();
@@ -37,7 +40,8 @@ final class FormatAttemptPlanner {
         .identity(command.identity())
         .options(command.options().toBuilder().quality(state.playing().playbackChoice()).build())
         .capabilityDeclaration(command.capabilityDeclaration())
-        .videoFormatConstraint(planned.videoFormatConstraint())
+        .videoFormatConstraint(
+            planned.videoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
         .softwareEncodeCodecFamily(planned.softwareEncodeCodecFamily())
         .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
         .excludedEncodeFormats(history.excludedEncodeFormats())

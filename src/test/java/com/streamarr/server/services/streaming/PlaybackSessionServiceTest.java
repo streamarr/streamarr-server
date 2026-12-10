@@ -1913,6 +1913,34 @@ class PlaybackSessionServiceTest {
             next -> assertThat(next.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
   }
 
+  // A switch from an encode plans its stream session before the encode ends, and the failure
+  // arrives in between.
+  @Test
+  @DisplayName(
+      "Should encode only in an audio switch from an encode when the client reports the failure of"
+          + " the retired copy while the encode ends")
+  void shouldEncodeOnlyWhenTheClientReportsARetiredCopysFailureWhileAnAudioSwitchEndsTheEncode() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    streams.afterNextDestroy = () -> service.reportFormatFailure(report(copy, command).build());
+
+    var switched = accepted(service.switchAudioTrack(audioSwitch(encoding, command, 0)));
+
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next ->
+                assertThat(next.videoFormatConstraint())
+                    .isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
+  }
+
   // ADR 0107: a failure after the stream session found its normal end changes nothing.
   @Test
   @DisplayName(
