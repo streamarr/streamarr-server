@@ -6,4 +6,4 @@ import lombok.Builder;
 
 @Builder
 record FormatAttemptReservation(
-    PlaybackSession playback, UUID retiredStreamId, Optional<ReservedFormatAttempt> next) {}
+    PlaybackSession playback, UUID retiredStreamId, Optional<PlannedStreamSession> next) {}
