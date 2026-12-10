@@ -10,10 +10,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Found Media End Tests")
@@ -62,16 +65,28 @@ class FoundMediaEndTest {
     assertThat(session.getMediaEnd()).isEqualTo(FOUND_END);
   }
 
-  @Test
-  @DisplayName("Should start a finished resume when the viewer resumes past the found end")
-  void shouldStartAFinishedResumeWhenTheViewerResumesPastTheFoundEnd() {
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = VideoFormatConstraint.class,
+      names = {"COPY_OR_ENCODE", "ENCODE_ONLY"})
+  @DisplayName(
+      "Should start a finished resume without a free slot when the viewer resumes past the found"
+          + " end")
+  void shouldStartAFinishedResumeWithoutAFreeSlotWhenTheViewerResumesPastTheFoundEnd(
+      VideoFormatConstraint constraint) {
+    rig.transcodeExecutor().setAvailableSlots(0);
+    rig.transcodeExecutor().setEncodeSlots(Map.of("h264", 0));
+
     var session =
         rig.createSession(
             statedLongerThanItsStreams(english("aac", STEREO))
+                .videoFormatConstraint(constraint)
                 .startPosition(Optional.of(FOUND_END.plusSeconds(5)))
                 .foundMediaEnd(Optional.of(FOUND_END)));
 
     assertThat(session.isFinishedResume()).isTrue();
+    assertThat(session.getMediaEnd()).isEqualTo(FOUND_END);
+    assertThat(rig.transcodeExecutor().getStartedRequests()).isEmpty();
   }
 
   private static AudioSessionRig.SessionRequest.SessionRequestBuilder statedLongerThanItsStreams(
