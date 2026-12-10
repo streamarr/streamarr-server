@@ -1323,34 +1323,70 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
+    var failedId = failure.streamSessionId();
+    var returning = trackSwitchReturnedBy(playback, failure);
+    if (returning.isPresent()) {
+      return Optional.of(reserveTheReturnToTheEarlierChoice(playback, failedId, returning.get()));
+    }
+
     return switch (failure) {
-      case StreamSessionFailure.ClientReportedFormatError(var failedId, var reason) ->
-          returnToTheEarlierChoiceOrReserveFormatAttempt(
-              playback, failedId, new PlaybackSessionFailure.FixedFormatFailed(reason));
+      case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
+          Optional.of(failPlayback(playback, failedId, reason));
+      case StreamSessionFailure.CopiedStreamsWithoutSamples(
+              var _,
+              var _,
+              var namesCopiedVideoOrMultiplexedTrack)
+          when !namesCopiedVideoOrMultiplexedTrack ->
+          Optional.of(reserveAfterCopiedStreamsWithoutSamples(playback, failedId));
+      case StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
+          encodeOfTheCurrentAttempt(playback)
+              .map(encode -> reserveSoftwareContinuation(playback, failedId, encode));
       // Every playback choice falls back from a failed copy to another format attempt, so the
       // failure that this names ends playback only when none follows.
-      case StreamSessionFailure.CopyFailed(var failedId, var reason) ->
-          returnToTheEarlierChoiceOrReserveFormatAttempt(playback, failedId, reason);
-      case StreamSessionFailure.TranscodeFailedTerminally(var failedId, var reason) ->
+      case StreamSessionFailure.ClientReportedFormatError _,
+          StreamSessionFailure.CopyFailed _,
+          StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
+          failedFormatAttemptOf(playback, failure)
+              .flatMap(failed -> reserveAfterFailedFormatAttempt(playback, failedId, failed));
+    };
+  }
+
+  // A switch's stream session that fails before its first media segment returns to the earlier
+  // track (ADR 0106). Streams without samples and a failed hardware encoder recover as elsewhere.
+  private static Optional<StartingTrackSwitch> trackSwitchReturnedBy(
+      PlaybackSession playback, StreamSessionFailure failure) {
+    return switch (failure) {
+      case StreamSessionFailure.ClientReportedFormatError _,
+          StreamSessionFailure.CopyFailed _,
+          StreamSessionFailure.TranscodeFailedTerminally _ ->
+          startingTrackSwitchOf(playback, failure.streamSessionId());
+      case StreamSessionFailure.CopiedStreamsWithoutSamples _,
+          StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
+          Optional.empty();
+    };
+  }
+
+  // The failed format attempt that a failure of the current stream session names, if any.
+  private static Optional<FailedFormatAttempt> failedFormatAttemptOf(
+      PlaybackSession playback, StreamSessionFailure failure) {
+    return switch (failure) {
+      case StreamSessionFailure.ClientReportedFormatError(var _, var reason) ->
           Optional.of(
-              startingTrackSwitchOf(playback, failedId)
-                  .map(mark -> reserveTheReturnToTheEarlierChoice(playback, failedId, mark))
-                  .orElseGet(() -> failPlayback(playback, failedId, reason)));
+              failedAttempt(playback, new PlaybackSessionFailure.FixedFormatFailed(reason)));
+      case StreamSessionFailure.CopyFailed(var _, var reason) ->
+          Optional.of(failedAttempt(playback, reason));
       case StreamSessionFailure.CopiedStreamsWithoutSamples(
-              var failedId,
+              var _,
               var _,
               var namesCopiedVideoOrMultiplexedTrack)
           when namesCopiedVideoOrMultiplexedTrack ->
-          reserveAfterFailedFormatAttempt(
-              playback,
-              failedId,
+          Optional.of(
               new FailedFormatAttempt(
                   new PlaybackSessionFailure.OutputMismatch(), new FailedFormatAttempt.Copy()));
-      case StreamSessionFailure.CopiedStreamsWithoutSamples(var failedId, var _, var _) ->
-          Optional.of(reserveAfterCopiedStreamsWithoutSamples(playback, failedId));
-      case StreamSessionFailure.RequestedVariantHardwareEncoderFailed(var failedId) ->
-          encodeOfTheCurrentAttempt(playback)
-              .map(encode -> reserveSoftwareContinuation(playback, failedId, encode));
+      case StreamSessionFailure.TranscodeFailedTerminally _,
+          StreamSessionFailure.CopiedStreamsWithoutSamples _,
+          StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
+          Optional.empty();
     };
   }
 
@@ -1373,16 +1409,6 @@ public class PlaybackSessionService implements AutoCloseable {
           StreamSessionFailure.CopiedStreamsWithoutSamples(var _, var _, var _) ->
           false;
     };
-  }
-
-  private Optional<FormatAttemptReservation> returnToTheEarlierChoiceOrReserveFormatAttempt(
-      PlaybackSession playback, UUID failedId, PlaybackSessionFailure reason) {
-    return startingTrackSwitchOf(playback, failedId)
-        .map(mark -> reserveTheReturnToTheEarlierChoice(playback, failedId, mark))
-        .or(
-            () ->
-                reserveAfterFailedFormatAttempt(
-                    playback, failedId, failedAttempt(playback, reason)));
   }
 
   private Optional<FormatAttemptReservation> reserveAfterFailedFormatAttempt(
