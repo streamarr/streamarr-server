@@ -8,7 +8,6 @@ import com.streamarr.server.domain.streaming.AudioTrackFormat;
 import com.streamarr.server.domain.streaming.AudioTrackMarks;
 import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.RenditionName;
-import com.streamarr.server.domain.streaming.RenditionNames;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -30,12 +29,12 @@ final class AudioRenditionTags {
         renditions.renditions().stream()
             .map(rendition -> deliveredTrackOf(session, rendition))
             .toList();
-    var names =
-        RenditionNames.forAudioTracks(delivered.stream().map(DeliveredTrack::track).toList());
+    var names = renditions.audioGroupNames(session.getMediaProbe());
 
     var tags = new ArrayList<AudioRenditionTag>(delivered.size());
-    for (int index = 0; index < delivered.size(); index++) {
-      tags.add(tagOf(delivered.get(index), names.get(index), renditions.defaultTrackStreamIndex()));
+    for (var track : delivered) {
+      var name = names.get(track.rendition().streamIndex());
+      tags.add(tagOf(track, name, renditions.defaultTrackStreamIndex()));
     }
 
     return tags;

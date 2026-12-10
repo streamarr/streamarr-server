@@ -93,6 +93,7 @@ public class StreamingResolver {
   private static final String ITEM_ID = "itemId";
   private static final String PLAYBACK_SESSION_ID = "playbackSessionId";
   private static final String STREAM_SESSION_ID = "streamSessionId";
+  private static final String POSITION_SECONDS = "positionSeconds";
   private static final String MEDIA_FILE_GONE =
       "This video's file is no longer on the server. Go back to your library. If the video is still there, open it again.";
   private static final String INVALID_ITEM_ID = "Enter a valid item ID.";
@@ -284,6 +285,7 @@ public class StreamingResolver {
                 .streamSessionId(streamId)
                 .identity(authorizationService.currentIdentity())
                 .audioTrackPosition(input.audioTrackPosition())
+                .position(toPosition(input.positionSeconds()))
                 .build());
     return MutationPayloads.payload(
         outcome.map(this::toPlaybackDto),
@@ -298,9 +300,18 @@ public class StreamingResolver {
           new PlaybackSessionError.AudioTrackNotInFileError(
               "This video has no audio track there. Choose another audio track.",
               InputPath.of("audioTrackPosition"));
+      case AudioTrackSwitchRejection.AudioTrackEnded() ->
+          new PlaybackSessionError.AudioTrackEndedError(
+              "This audio track ends before this point. Choose another audio track.",
+              InputPath.of(POSITION_SECONDS));
       case AudioTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(
               "The audio track can't change now. Keep the current audio track, or try again later.");
+      case AudioTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.StartPositionOutOfRange()) ->
+          new CreateStreamSessionError.StartPositionOutOfRangeError(
+              "The audio track can't start at that point. Choose the audio track again.",
+              InputPath.of(POSITION_SECONDS));
       case AudioTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           createSessionError(refusal);
     };
@@ -356,7 +367,7 @@ public class StreamingResolver {
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
               "The subtitle track can't start at that point. Choose the subtitle track again.",
-              InputPath.of("positionSeconds"));
+              InputPath.of(POSITION_SECONDS));
       case SubtitleTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.MediaFileNotFound(_)) ->
           new CreateStreamSessionError.MediaFileNotFoundError(
@@ -605,6 +616,7 @@ public class StreamingResolver {
               .id(session.getSessionId().toString())
               .streamUrl(urls.of("multivariant.m3u8"))
               .subtitleTracks(subtitleTracks(session, urls))
+              .replacementAudioTracks(replacementAudioTracks(session))
               .session(session)
               .fonts(fonts(session, urls))
               .transcodeMode(session.getTranscodeDecision().transcodeMode().name())
@@ -677,6 +689,21 @@ public class StreamingResolver {
                     .fileName(font.fileName().orElse(null))
                     .mediaType(font.mediaType().orElse(null))
                     .url(urls.of("fonts/" + font.streamIndex()))
+                    .build())
+        .toList();
+  }
+
+  // GraphQL's null names a track without a language.
+  private static List<StreamSessionDto.ReplacementAudioTrack> replacementAudioTracks(
+      StreamSession session) {
+    return session.getReplacementAudioTracks().stream()
+        .map(
+            track ->
+                StreamSessionDto.ReplacementAudioTrack.builder()
+                    .position(track.position())
+                    .name(track.name())
+                    .language(track.languageTag().orElse(null))
+                    .mediaEndSeconds(track.mediaEnd().toNanos() / NANOSECONDS_PER_SECOND)
                     .build())
         .toList();
   }

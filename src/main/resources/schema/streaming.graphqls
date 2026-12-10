@@ -151,6 +151,27 @@ type ReplacementSubtitleTrack {
 }
 
 """
+An audio track of the media file that an HLS stream session plays in no audio rendition, and that a stream
+session replacing it plays as its default track (ADR 0043).
+"""
+type ReplacementAudioTrack {
+    """
+    Its position, counting from 0, among the file's audio tracks in stream order, as AudioTrack.position and
+    SwitchPlaybackAudioTrackInput.audioTrackPosition count.
+    """
+    position: Int!
+    "The name for an audio menu. No audio rendition of the stream session has the same name."
+    name: String!
+    "The track's language as a BCP 47 tag such as en or pt-BR. Null when the track has none."
+    language: String
+    """
+    The media end of a stream session that plays the track, in seconds from the start of the media. The
+    client dims the track in its audio menu when the viewer's position is at or past it.
+    """
+    mediaEndSeconds: Float!
+}
+
+"""
 The original document of a SubRip, ASS or SSA track (ADR 0112): the track as one whole document of UTF-8
 text that keeps the track's styling, with cue times in media time. It is not a copy of the source's bytes.
 """
@@ -219,6 +240,13 @@ type HlsStreamSession implements StreamSession {
     lists that extraction's tracks, and the stream session plays each one as a rendition.
     """
     replacementSubtitleTracks: [ReplacementSubtitleTrack!]!
+    """
+    The audio tracks that this stream session plays in no audio rendition, in stream order (ADR 0043). A
+    stream session that replaces this one plays such a track as its default track, and the mutation
+    switchPlaybackAudioTrack starts it. Empty when every audio track has a rendition, or when the stream
+    session multiplexes its audio with the video.
+    """
+    replacementAudioTracks: [ReplacementAudioTrack!]!
     """
     Where playback starts, in seconds from the start of the media. The multivariant playlist marks the
     same position with EXT-X-START and PRECISE=YES. Null when playback starts at the beginning of the

@@ -1,6 +1,9 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -46,6 +49,63 @@ public sealed interface SessionAudioDelivery {
     public boolean encodesAnyTrack() {
       return renditions.stream()
           .anyMatch(rendition -> rendition.decision().mode() == AudioMode.TRANSCODE);
+    }
+
+    /**
+     * The session's replacement audio tracks in stream order. Each one takes its name from the same
+     * audio group as the renditions (ADR 0114), so no rendition shares it.
+     */
+    public List<ReplacementAudioTrack> replacementAudioTracks(@NonNull MediaProbe source) {
+      var inStreamOrder = source.audioStreamsInStreamOrder();
+      var names = audioGroupNames(source);
+      return inStreamOrder.stream()
+          .filter(this::isReplacementAudioTrack)
+          .map(
+              stream ->
+                  ReplacementAudioTrack.builder()
+                      .position(inStreamOrder.indexOf(stream))
+                      .name(names.get(stream.index()).name())
+                      .languageTag(RenditionLanguage.of(stream).map(RenditionLanguage::tag))
+                      .mediaEnd(source.withSessionAudioStream(stream).mediaEnd())
+                      .build())
+          .toList();
+    }
+
+    /**
+     * The name of each audio rendition and replacement audio track, by stream index: they share one
+     * menu, so they share one set of names (ADR 0114).
+     */
+    public Map<Integer, RenditionName> audioGroupNames(@NonNull MediaProbe source) {
+      var group =
+          source.audioStreamsInStreamOrder().stream().filter(this::isInTheAudioGroup).toList();
+      var names = RenditionNames.forAudioTracks(group.stream().map(this::renditionTrack).toList());
+      var byStreamIndex = new HashMap<Integer, RenditionName>();
+      for (var member = 0; member < group.size(); member++) {
+        byStreamIndex.put(group.get(member).index(), names.get(member));
+      }
+
+      return Map.copyOf(byStreamIndex);
+    }
+
+    private boolean isInTheAudioGroup(StreamInfo stream) {
+      return renditionOf(stream).isPresent() || isReplacementAudioTrack(stream);
+    }
+
+    private boolean isReplacementAudioTrack(StreamInfo stream) {
+      return replacementAudioTrackStreamIndexes.contains(stream.index());
+    }
+
+    private Optional<AudioRendition> renditionOf(StreamInfo stream) {
+      return renditions.stream()
+          .filter(rendition -> rendition.streamIndex() == stream.index())
+          .findFirst();
+    }
+
+    // A replacement audio track has no rendition, so nothing copies it.
+    private AudioRenditionTrack renditionTrack(StreamInfo stream) {
+      var copied =
+          renditionOf(stream).filter(rendition -> rendition.decision().mode() == AudioMode.COPY);
+      return AudioRenditionTrack.builder().stream(stream).copied(copied.isPresent()).build();
     }
   }
 }

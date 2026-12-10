@@ -9,6 +9,9 @@ public sealed interface AudioTrackSwitchRejection {
 
   record AudioTrackNotInFile() implements AudioTrackSwitchRejection {}
 
+  /** The replacement audio track's media end is at or before the viewer's position (ADR 0043). */
+  record AudioTrackEnded() implements AudioTrackSwitchRejection {}
+
   /** The stream session for the chosen track failed before it played, so direct play goes on. */
   record StreamSessionFailed() implements AudioTrackSwitchRejection {}
 

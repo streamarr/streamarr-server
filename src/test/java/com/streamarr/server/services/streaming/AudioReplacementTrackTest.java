@@ -1,0 +1,539 @@
+package com.streamarr.server.services.streaming;
+
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
+import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.english;
+import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.AudioCodec;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * ADR 0043's replacement audio tracks: the tracks that get no audio rendition, which only a stream
+ * session that replaces the current one plays, as its default track. The switches run over a fake
+ * streaming service whose HLS stream sessions each play one track and list the other.
+ */
+@Tag("UnitTest")
+@DisplayName("Audio Replacement Track Tests")
+class AudioReplacementTrackTest {
+
+  private static final Duration VIDEO_END = Duration.ofSeconds(100);
+  private static final Duration LATE_END = Duration.ofSeconds(130);
+  private static final Duration LESS_LATE_END = Duration.ofSeconds(112);
+  private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
+  private static final int ENGLISH = 0;
+  private static final int FRENCH = 1;
+  private static final MediaProbe ENGLISH_AND_FRENCH =
+      defaultProbeBuilder()
+          .duration(LATE_END)
+          .streams(
+              List.of(
+                  audioStreamBuilder("ac3").index(1).language(Optional.of("eng")).build(),
+                  audioStreamBuilder("ac3").index(2).language(Optional.of("fre")).build()))
+          .build();
+
+  private final AudioSessionRig rig = new AudioSessionRig();
+  private final HlsPlaylistService playlists =
+      new HlsPlaylistService(
+          StreamingProperties.builder()
+              .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
+              .sessionTimeout(Duration.ofSeconds(60))
+              .build());
+  private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
+  private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
+  private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
+  private StartPlaybackSessionCommand command = startPlaybackBuilder().build();
+  private boolean frenchEncodes = false;
+
+  @BeforeEach
+  void deliverAudioRenditions() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    streams.shapeSessionsByCommand(this::playingOneTrackBesideTheOther);
+  }
+
+  @Test
+  @DisplayName(
+      "Should list a track that ends a segment or more after the video and the default track as a"
+          + " replacement audio track")
+  void shouldListATrackThatEndsASegmentOrMoreAfterTheVideoAndTheDefaultTrackAsAReplacement() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+                    track("fre").endTime(Optional.of(LATE_END)))
+                .videoEnd(Optional.of(VIDEO_END))
+                .probe(defaultProbeBuilder().duration(LATE_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(session.getReplacementAudioTracks())
+        .containsExactly(
+            ReplacementAudioTrack.builder()
+                .position(1)
+                .name("French")
+                .languageTag(Optional.of("fr"))
+                .mediaEnd(LATE_END)
+                .build());
+  }
+
+  // The stream session's own media end lies at the default track's end, so each replacement audio
+  // track names the end of a stream session that plays it instead.
+  @Test
+  @DisplayName(
+      "Should give each replacement audio track the media end of a stream session that plays it")
+  void shouldGiveEachReplacementAudioTrackTheMediaEndOfAStreamSessionThatPlaysIt() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+                    track("fre").endTime(Optional.of(LATE_END)),
+                    untagged().endTime(Optional.of(LESS_LATE_END)))
+                .videoEnd(Optional.of(VIDEO_END))
+                .probe(defaultProbeBuilder().duration(LATE_END))
+                .scannedEnds(true)
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(session.getMediaEnd()).isLessThan(LESS_LATE_END);
+    assertThat(session.getReplacementAudioTracks())
+        .containsExactly(
+            ReplacementAudioTrack.builder()
+                .position(1)
+                .name("French")
+                .languageTag(Optional.of("fr"))
+                .mediaEnd(LATE_END)
+                .build(),
+            ReplacementAudioTrack.builder()
+                .position(2)
+                .name("Unknown")
+                .languageTag(Optional.empty())
+                .mediaEnd(LESS_LATE_END)
+                .build());
+  }
+
+  // Without scanned ends, French ends a segment or more before the German track, so a stream
+  // session
+  // that plays French encodes its rendition and pads it up to the media end (ADR 0043).
+  @ParameterizedTest(name = "scanned ends: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should give a replacement audio track the media end of the stream session that plays it"
+          + " when the track ends before a later track")
+  void
+      shouldGiveAReplacementAudioTrackTheMediaEndOfTheStreamSessionThatPlaysItWhenTheTrackEndsBeforeALaterTrack(
+          boolean scannedEnds) {
+    var listed =
+        rig.createSession(frenchBeforeALaterGermanTrack(scannedEnds))
+            .getReplacementAudioTracks()
+            .getFirst();
+
+    var playingFrench =
+        rig.createSession(
+            frenchBeforeALaterGermanTrack(scannedEnds).audioTrackPosition(OptionalInt.of(FRENCH)));
+
+    assertThat(listed.position()).isEqualTo(FRENCH);
+    assertThat(playingFrench.getMediaEnd()).isEqualTo(listed.mediaEnd());
+  }
+
+  // The audio renditions and the replacement audio tracks share one menu, so they share one set of
+  // names (ADR 0114).
+  @Test
+  @DisplayName(
+      "Should name a replacement audio track apart from an audio rendition whose name it would"
+          + " share")
+  void shouldNameAReplacementAudioTrackApartFromAnAudioRenditionWhoseNameItWouldShare() {
+    var session = rig.createSession(englishBesideALaterEnglishTrack());
+
+    assertThat(session.getReplacementAudioTracks())
+        .extracting(ReplacementAudioTrack::name)
+        .containsExactly("English · AC-3 5.1 2");
+  }
+
+  @Test
+  @DisplayName(
+      "Should name an audio rendition apart from a replacement audio track whose name it would"
+          + " share")
+  void shouldNameAnAudioRenditionApartFromAReplacementAudioTrackWhoseNameItWouldShare() {
+    var session = rig.createSession(englishBesideALaterEnglishTrack());
+
+    var playlist = playlists.generateMultivariantPlaylist(session, "t");
+
+    assertThat(playlist).contains(",NAME=\"English · AC-3 5.1\",");
+  }
+
+  @Test
+  @DisplayName("Should list no replacement audio track when every audio track has a rendition")
+  void shouldListNoReplacementAudioTrackWhenEveryAudioTrackHasARendition() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+                    track("fre").endTime(Optional.of(VIDEO_END)))
+                .videoEnd(Optional.of(VIDEO_END))
+                .probe(defaultProbeBuilder().duration(VIDEO_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list no replacement audio track when the stream session multiplexes its audio")
+  void shouldListNoReplacementAudioTrackWhenTheStreamSessionMultiplexesItsAudio() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+                    track("fre").endTime(Optional.of(LATE_END)))
+                .videoEnd(Optional.of(VIDEO_END))
+                .probe(defaultProbeBuilder().duration(LATE_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  // A direct-play stream session sends every audio track of the file (ADR 0045).
+  @Test
+  @DisplayName("Should list no replacement audio track when the stream session plays directly")
+  void shouldListNoReplacementAudioTrackWhenTheStreamSessionPlaysDirectly() {
+    StreamSession directPlay = directPlaySessionBuilder().transcodeDecision(null).build();
+
+    assertThat(directPlay.getReplacementAudioTracks()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a stream session that plays the replacement audio track at the viewer's"
+          + " position")
+  void shouldStartAStreamSessionThatPlaysTheReplacementAudioTrackAtTheViewersPosition() {
+    var started = acceptedPlayback(playback.start(command));
+
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    assertThat(streamIdOf(switched)).isNotEqualTo(streamIdOf(started));
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
+  }
+
+  // The replaced stream session ends with its own track's copied audio, and the chosen track runs
+  // past that end.
+  @Test
+  @DisplayName(
+      "Should leave the media end of a replacement audio track's stream session to that stream"
+          + " session")
+  void shouldLeaveTheMediaEndOfAReplacementAudioTracksStreamSessionToThatStreamSession() {
+    var started = acceptedPlayback(playback.start(command));
+
+    accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    assertThat(creations.getLast().fixedMediaEnd()).isEmpty();
+  }
+
+  // The fixture allows two format attempts, so a switch that spent one would leave none for the
+  // failure that follows.
+  @Test
+  @DisplayName(
+      "Should count no format attempt when the viewer switches to a replacement audio track")
+  void shouldCountNoFormatAttemptWhenTheViewerSwitchesToAReplacementAudioTrack() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    failTheCopyOf(switched);
+
+    var recovered = current(started);
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+  }
+
+  @Test
+  @DisplayName("Should play the replacement audio track in every later format attempt")
+  void shouldPlayTheReplacementAudioTrackInEveryLaterFormatAttempt() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    failTheCopyOf(switched);
+
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0, 1})
+  @DisplayName(
+      "Should refuse a replacement audio track whose media end is at or before the viewer's"
+          + " position")
+  void shouldRefuseAReplacementAudioTrackWhoseMediaEndIsAtOrBeforeTheViewersPosition(
+      long secondsPastTheEnd) {
+    var started = acceptedPlayback(playback.start(command));
+
+    var outcome =
+        playback.switchAudioTrack(
+            switchTo(started, FRENCH).position(LATE_END.plusSeconds(secondsPastTheEnd)).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded()));
+    assertThat(playback.access(playbackRequest(started, command))).contains(started);
+    assertThat(creations).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("Should start a replacement audio track one second before its media end")
+  void shouldStartAReplacementAudioTrackOneSecondBeforeItsMediaEnd() {
+    var started = acceptedPlayback(playback.start(command));
+    var oneSecondBefore = LATE_END.minusSeconds(1);
+
+    var switched =
+        accepted(
+            playback.switchAudioTrack(switchTo(started, FRENCH).position(oneSecondBefore).build()));
+
+    assertThat(streamIdOf(switched)).isNotEqualTo(streamIdOf(started));
+    assertThat(creations.getLast().startPosition()).contains(oneSecondBefore);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the stream session when the viewer chooses a track that has a rendition")
+  void shouldKeepTheStreamSessionWhenTheViewerChoosesATrackThatHasARendition() {
+    var started = acceptedPlayback(playback.start(command));
+
+    var unchanged = accepted(playback.switchAudioTrack(switchTo(started, ENGLISH).build()));
+
+    assertThat(unchanged).isEqualTo(started);
+    assertThat(creations).hasSize(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 2})
+  @DisplayName("Should refuse an audio track that the file does not have during HLS")
+  void shouldRefuseAnAudioTrackThatTheFileDoesNotHaveDuringHls(int trackPosition) {
+    var started = acceptedPlayback(playback.start(command));
+
+    var outcome = playback.switchAudioTrack(switchTo(started, trackPosition).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackNotInFile()));
+    assertThat(creations).hasSize(1);
+  }
+
+  // An HLS stream session plays any audio track it lists, so no direct-play reason applies.
+  @Test
+  @DisplayName(
+      "Should name no direct-play reason in the decision of a replacement audio track's stream"
+          + " session")
+  void shouldNameNoDirectPlayReasonInTheDecisionOfAReplacementAudioTracksStreamSession() {
+    var started = acceptedPlayback(playback.start(command));
+
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    assertThat(switched.decisions().getLast().reasons())
+        .isEqualTo(streamSessionOf(switched).getTranscodeDecision().reasons());
+  }
+
+  // Original that reaches an encode plays it in Auto (ADR 0052). Auto plays an encode as it is.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("choicesWhenTheReplacementEncodes")
+  @DisplayName(
+      "Should play the choice that an encode allows when the replacement audio track's stream"
+          + " session encodes")
+  void shouldPlayTheChoiceThatAnEncodeAllowsWhenTheReplacementAudioTracksStreamSessionEncodes(
+      VideoQuality chosen, Optional<PlaybackFormatChange> formatChange) {
+    command =
+        startPlaybackBuilder().options(StreamingOptions.builder().quality(chosen).build()).build();
+    frenchEncodes = true;
+    var started = acceptedPlayback(playback.start(command));
+
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    assertThat(switched.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(switched.formatChange()).isEqualTo(formatChange);
+  }
+
+  private static Stream<Arguments> choicesWhenTheReplacementEncodes() {
+    return Stream.of(
+        Arguments.of(VideoQuality.AUTO, Optional.empty()),
+        Arguments.of(
+            VideoQuality.ORIGINAL, Optional.of(PlaybackFormatChange.AUDIO_TRACK_SWITCHED)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should end an encoding stream session before the replacement audio track starts when the"
+          + " worker has one slot")
+  void
+      shouldEndAnEncodingStreamSessionBeforeTheReplacementAudioTrackStartsWhenTheWorkerHasOneSlot() {
+    var encoding = startEncodingAfterAFailedCopy();
+    streams.limitEncodingStreamSessionsTo(1);
+
+    var switched = accepted(playback.switchAudioTrack(switchTo(encoding, FRENCH).build()));
+
+    assertThat(switched.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(creations.getLast().fixedMediaEnd()).isEmpty();
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the earlier audio track again when the replacement of an encode is refused")
+  void shouldStartTheEarlierAudioTrackAgainWhenTheReplacementOfAnEncodeIsRefused() {
+    var encoding = startEncodingAfterAFailedCopy();
+    var refusal = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+    streams.rejectNextCreation(refusal);
+
+    var outcome = playback.switchAudioTrack(switchTo(encoding, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionRefused(refusal)));
+    assertThat(creations.getLast().audioTrackPosition()).isEmpty();
+    assertThat(creations.getLast().fixedMediaEnd()).contains(VIDEO_END);
+    assertThat(current(encoding).currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+  }
+
+  // Each stream session plays the chosen track, English unless the command names another, and
+  // lists the other track as a replacement audio track. Its copied audio ends with the video.
+  private StreamSession.StreamSessionBuilder playingOneTrackBesideTheOther(
+      CreateStreamSessionCommand creation, StreamSession.StreamSessionBuilder session) {
+    creations.add(creation);
+    var played = creation.audioTrackPosition().orElse(ENGLISH);
+    var decision = session.build().getTranscodeDecision();
+    if (played == FRENCH && frenchEncodes) {
+      decision = fullTranscodeDecision("h264");
+    }
+
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(streamIndexAt(played))
+            .renditions(
+                List.of(new AudioRendition(streamIndexAt(played), decision.audioDecision())))
+            .replacementAudioTrackStreamIndexes(List.of(streamIndexAt(FRENCH - played)))
+            .build();
+    return session
+        .mediaProbe(ENGLISH_AND_FRENCH)
+        .fixedMediaEnd(Optional.of(VIDEO_END))
+        .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build());
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder
+      englishBesideALaterEnglishTrack() {
+    return sessionWith(
+            english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+            english("ac3", SURROUND).endTime(Optional.of(LATE_END)))
+        .videoEnd(Optional.of(VIDEO_END))
+        .probe(defaultProbeBuilder().duration(LATE_END))
+        .declaration(declaring(upTo(AudioCodec.AC3, 6)));
+  }
+
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder frenchBeforeALaterGermanTrack(
+      boolean scannedEnds) {
+    return sessionWith(
+            english("ac3", SURROUND).isDefault(true).endTime(Optional.of(VIDEO_END)),
+            track("fre").endTime(Optional.of(LESS_LATE_END)),
+            track("ger").endTime(Optional.of(LATE_END)))
+        .videoEnd(Optional.of(VIDEO_END))
+        .probe(defaultProbeBuilder().duration(LATE_END))
+        .scannedEnds(scannedEnds)
+        .declaration(declaring(upTo(AudioCodec.AC3, 6)));
+  }
+
+  private static int streamIndexAt(int trackPosition) {
+    return trackPosition + 1;
+  }
+
+  // The copy fails, and the format attempt after it encodes.
+  private PlaybackSessionSnapshot startEncodingAfterAFailedCopy() {
+    var started = acceptedPlayback(playback.start(command));
+    failTheCopyOf(started);
+    return current(started);
+  }
+
+  private SwitchPlaybackAudioTrackCommand.SwitchPlaybackAudioTrackCommandBuilder switchTo(
+      PlaybackSessionSnapshot snapshot, int trackPosition) {
+    return SwitchPlaybackAudioTrackCommand.builder()
+        .playbackSessionId(snapshot.playbackSessionId())
+        .streamSessionId(streamIdOf(snapshot))
+        .identity(command.identity())
+        .audioTrackPosition(trackPosition)
+        .position(VIEWER_POSITION);
+  }
+
+  private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(streamIdOf(snapshot), UUID.randomUUID(), "default"));
+  }
+
+  private PlaybackSessionSnapshot current(PlaybackSessionSnapshot snapshot) {
+    return playback.access(playbackRequest(snapshot, command)).orElseThrow();
+  }
+
+  private StreamSession streamSessionOf(PlaybackSessionSnapshot snapshot) {
+    return streams.getAllSessions().stream()
+        .filter(session -> session.getSessionId().equals(streamIdOf(snapshot)))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private List<UUID> liveStreamSessions() {
+    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+  }
+
+  private static UUID streamIdOf(PlaybackSessionSnapshot snapshot) {
+    return snapshot.currentFormatAttempt().streamSessionId();
+  }
+
+  private static PlaybackSessionSnapshot accepted(
+      Outcome<PlaybackSessionSnapshot, AudioTrackSwitchRejection> outcome) {
+    return outcome.fold(
+        snapshot -> snapshot,
+        rejections -> {
+          throw new AssertionError(rejections);
+        });
+  }
+
+  private static StreamInfo.StreamInfoBuilder track(String language) {
+    return english("ac3", SURROUND).language(Optional.of(language));
+  }
+
+  private static StreamInfo.StreamInfoBuilder untagged() {
+    return english("ac3", SURROUND).language(Optional.empty());
+  }
+}

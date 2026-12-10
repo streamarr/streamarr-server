@@ -5221,6 +5221,7 @@ class HlsStreamingServiceTest {
                     .streamSessionId(directPlay.currentFormatAttempt().streamSessionId())
                     .identity(command.identity())
                     .audioTrackPosition(1)
+                    .position(Duration.ZERO)
                     .build()));
 
     assertThat(switched.playbackChoice()).isEqualTo(VideoQuality.ORIGINAL);
@@ -5261,6 +5262,7 @@ class HlsStreamingServiceTest {
                 .streamSessionId(directPlay.currentFormatAttempt().streamSessionId())
                 .identity(command.identity())
                 .audioTrackPosition(1)
+                .position(Duration.ZERO)
                 .build());
 
     assertThat(outcome)

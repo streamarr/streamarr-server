@@ -459,13 +459,18 @@ union ReportPlaybackFormatFailureError = InvalidIdError | PlaybackSessionClosedE
 
 input SwitchPlaybackAudioTrackInput {
     playbackSessionId: ID!
-    "The direct-play stream session that plays now."
+    "The stream session that plays now."
     streamSessionId: ID!
     """
     The audio track that the viewer chose: its position, counting from 0, among the file's audio tracks in
-    stream order, as DirectPlayStreamSession.audioTrackPosition counts.
+    stream order, as DirectPlayStreamSession.audioTrackPosition and ReplacementAudioTrack.position count.
     """
     audioTrackPosition: Int!
+    """
+    Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
+    A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
+    """
+    positionSeconds: Float!
 }
 
 type SwitchPlaybackAudioTrackPayload {
@@ -473,10 +478,19 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioTrackNotInFileError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 "The file has no audio track at the position that the input names."
 type AudioTrackNotInFileError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+"""
+The replacement audio track that the input names ends at or before positionSeconds: its
+ReplacementAudioTrack.mediaEndSeconds is no later than the viewer's position (ADR 0043).
+"""
+type AudioTrackEndedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }

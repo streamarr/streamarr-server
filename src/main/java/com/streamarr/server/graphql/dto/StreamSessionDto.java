@@ -25,6 +25,7 @@ public sealed interface StreamSessionDto {
       String transcodeMode,
       String videoRange,
       List<SubtitleTrack> subtitleTracks,
+      List<ReplacementAudioTrack> replacementAudioTracks,
       StreamSession session,
       List<Font> fonts,
       Double mediaEndSeconds,
@@ -91,6 +92,11 @@ public sealed interface StreamSessionDto {
   @Builder
   record ReplacementSubtitleTrack(
       int position, String name, String language, boolean forced, boolean preferred) {}
+
+  /** {@code language} is null when the track has none. */
+  @Builder
+  record ReplacementAudioTrack(
+      int position, String name, String language, double mediaEndSeconds) {}
 
   record OriginalDocument(String format, String url) {
 

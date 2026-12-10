@@ -39,6 +39,8 @@ final class MediaSegmentTimelines {
     return of(session.getMediaProbe(), grid, session.getTranscodeDecision());
   }
 
+  // A copied audio rendition gets no media segment after its last sample, so a copied default
+  // rendition ends the stream session as a multiplexed copy does (ADR 0064).
   static Optional<Duration> endOfCopiedAudioSegment(
       MediaProbe probe, TranscodeDecision decision, StreamingProperties properties) {
     if (decision.defaultTrackAudio().mode() != AudioMode.COPY) {
