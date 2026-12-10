@@ -535,6 +535,32 @@ class TextSubtitleRenditionsTest {
         .contains(1);
   }
 
+  // The extraction reads both PGS tracks, as tracks 1 and 2. The captions still follow the three
+  // tracks inside the media file at position 3, and the German file follows them at position 4.
+  @Test
+  @DisplayName(
+      "Should keep the captions and a subtitle file at their positions when the extraction read the"
+          + " media file's PGS tracks")
+  void shouldKeepTheCaptionsAndASubtitleFileAtTheirPositionsWhenTheExtractionReadPgsTracks() {
+    var file = captionedFileWith(subtitle("eng"), imageSubtitle("spa"), imageSubtitle("ita"));
+    storeExtraction(
+        file,
+        extracted(0),
+        pgsExtracted(1),
+        pgsExtracted(2),
+        captions(3),
+        extracted(4).subtitleFile(Optional.of(subtitleFileBeside(file, ".de.srt"))));
+
+    var session =
+        accepted(
+            streaming.createSession(
+                createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID()).build()));
+
+    assertThat(session.getSubtitles().renditions())
+        .extracting(SubtitleRendition::trackNumber, SubtitleRendition::position)
+        .containsExactly(tuple(0, 0), tuple(3, 3), tuple(4, 4));
+  }
+
   @Test
   @DisplayName(
       "Should list no subtitle rendition of a PGS track when the extraction kept the track's SUP"

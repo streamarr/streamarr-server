@@ -93,8 +93,15 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
       List<SubtitleTrackResult> results) {
     return results.stream()
         .map(SubtitleTrackResult::track)
-        .filter(track -> !(track.source() instanceof SubtitleTrackSource.InFileStream))
+        .filter(track -> liesBeyondTheProbe(track.source()))
         .toList();
+  }
+
+  private static boolean liesBeyondTheProbe(SubtitleTrackSource source) {
+    return switch (source) {
+      case SubtitleTrackSource.InFileStream _, SubtitleTrackSource.InFilePgsStream _ -> false;
+      case SubtitleTrackSource.VideoStreamCaptions _, SubtitleTrackSource.SubtitleFile _ -> true;
+    };
   }
 
   // A video stream's captions and the subtitle files beside the media file follow every subtitle
