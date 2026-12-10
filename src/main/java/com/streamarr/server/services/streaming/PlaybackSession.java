@@ -60,6 +60,7 @@ class PlaybackSession {
   // continuation (ADR 0044), which the format-failure history does not count against the budget.
   private int startedFormatAttempts = 1;
   private final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
+  private boolean pendingAttemptSpentAFormatAttempt;
 
   private final Set<UUID> streamIds = new HashSet<>();
   // Each stream session that a track switch replaced while it played. A failure report reaches the
@@ -182,9 +183,9 @@ class PlaybackSession {
       @NonNull UUID streamSessionId, @NonNull PlaybackSessionFailure failure) {}
 
   /**
-   * The streaming service refused the pending software continuation of a PQ, HLG or 10-bit SDR
-   * encode. That encode failed as after a format error during it, so what follows is what follows
-   * such a failure (ADR 0100). Empty when the refused stream session is no such continuation.
+   * The streaming service refused the pending format attempt while it continues a PQ, HLG or 10-bit
+   * SDR encode in software: the continuation, or a recovery or return after it. That encode failed
+   * as after a format error during it (ADR 0100). Empty for any other format attempt.
    */
   Optional<FormatAttemptReservation> softwareContinuationRefused(
       UUID streamSessionId, CreateStreamSessionRejection rejection) {
@@ -195,7 +196,7 @@ class PlaybackSession {
   }
 
   // An 8-bit SDR encode has no range to give up, so its refused continuation ends playback. The
-  // refused continuation made no decision, so the format attempt that follows takes its number.
+  // refused format attempt never started, so the next one takes its number and its format attempt.
   private Optional<FormatAttemptReservation> reserveAfterTheFailedContinuation(
       UUID failedId, PlaybackSessionFailure failure) {
     var continuation =
@@ -205,6 +206,10 @@ class PlaybackSession {
     }
 
     startedFormatAttempts--;
+    if (pendingAttemptSpentAFormatAttempt) {
+      formatFailureHistory.giveBackFormatAttempt();
+    }
+
     var failedEncode =
         new FailedFormatAttempt.Encode(
             continuation.get().codecFamily(), continuation.get().format());
@@ -1104,7 +1109,8 @@ class PlaybackSession {
     softwareContinuation = next.softwareContinuation();
     lastAccessedAt = clock.instant();
     current = new PlaybackFormatAttempt.Pending(childId);
-    if (Boolean.TRUE.equals(next.spendsAFormatAttempt())) {
+    pendingAttemptSpentAFormatAttempt = Boolean.TRUE.equals(next.spendsAFormatAttempt());
+    if (pendingAttemptSpentAFormatAttempt) {
       formatFailureHistory.spendFormatAttempt();
     }
 

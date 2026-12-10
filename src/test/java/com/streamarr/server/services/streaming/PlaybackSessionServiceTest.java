@@ -2032,6 +2032,95 @@ class PlaybackSessionServiceTest {
     return service.access(request(initial, command)).orElseThrow();
   }
 
+  // ADR 0100: the recovery after a software continuation encodes in software too, so its refusal
+  // fails the PQ or HLG encode as the continuation's refusal does. The refused recovery never
+  // started, so the SDR encode after it takes its format attempt.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("hdrEncodeFormats")
+  @DisplayName(
+      "Should play SDR in the recovery's format attempt when the worker refuses Auto's recovery"
+          + " from copied audio without samples after a PQ or HLG software continuation")
+  void shouldPlaySdrInTheRecoverysFormatAttemptWhenAutosRecoveryAfterAnHdrContinuationIsRefused(
+      EncodeFormat hdr) {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var command = startCommand().build();
+    var continued = continueAutosEncodeInSoftware(command, hdr);
+    streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3));
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    service.onCopiedStreamsWithoutSamples(withoutSamples(continued, Set.of(2)));
+
+    var sdr = service.access(request(continued, command)).orElseThrow();
+    assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(sdr.formatAttemptCount()).isEqualTo(2);
+    assertThat(sdr.decisions())
+        .extracting(PlaybackDecision::formatAttempt)
+        .containsExactly(1, 2, 3);
+    assertThat(sdr.decisions().getLast().reasons()).startsWith(DecisionReason.ENCODE_FAILED);
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.softwareContinuation()).isEmpty();
+              assertThat(next.excludedEncodeFormats()).containsExactly(hdr);
+              assertThat(next.streamsEndingEarly()).containsExactly(2);
+            });
+  }
+
+  // ADR 0106 returns a refused switch to the earlier track, which encodes in software as the
+  // software continuation did. The return's refusal fails the PQ or HLG encode in the same way.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("hdrEncodeFormats")
+  @DisplayName(
+      "Should play SDR on the earlier track when the worker refuses Auto's audio switch and then"
+          + " the return to the earlier track after a PQ or HLG software continuation")
+  void shouldPlaySdrOnTheEarlierTrackWhenTheReturnAfterAnHdrContinuationIsRefused(
+      EncodeFormat hdr) {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var continued = continueAutosEncodeInSoftware(command, hdr);
+    var lackOfCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3);
+    streams.nextRejections.add(lackOfCapacity);
+    streams.nextRejections.add(lackOfCapacity);
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    service.switchAudioTrack(audioSwitch(continued, command, 1));
+
+    var sdr = service.access(request(continued, command)).orElseThrow();
+    assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(sdr.formatAttemptCount()).isEqualTo(2);
+    assertThat(streams.createdCommands)
+        .hasSize(5)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.softwareContinuation()).isEmpty();
+              assertThat(next.excludedEncodeFormats()).containsExactly(hdr);
+              assertThat(next.audioTrackPosition()).isEmpty();
+            });
+  }
+
+  static Stream<Arguments> hdrEncodeFormats() {
+    return Stream.of(
+        Arguments.of(Named.of("PQ", EncodeFormat.hdr(VideoRange.PQ))),
+        Arguments.of(Named.of("HLG", EncodeFormat.hdr(VideoRange.HLG))));
+  }
+
+  // Auto encodes in this format on a hardware HEVC encoder. That encoder fails, so the encode
+  // continues on the software encoder.
+  private PlaybackSessionSnapshot continueAutosEncodeInSoftware(
+      StartPlaybackSessionCommand command, EncodeFormat format) {
+    streams.copiesTheSource = false;
+    streams.encodedCodecFamily = "hevc";
+    streams.encodeFormat = format;
+    var initial = accepted(service.start(command));
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+    return service.access(request(initial, command)).orElseThrow();
+  }
+
   // ADR 0100: the hardware encoder of a switch's stream session can fail before the playback
   // session adopts that stream session. The failure counts, and the switch continues in software.
   @ParameterizedTest(name = "{0}")

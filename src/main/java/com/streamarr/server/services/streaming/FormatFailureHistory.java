@@ -10,7 +10,7 @@ import lombok.NonNull;
 
 /**
  * What a playback session learned from its failures, which no new stream session resets (ADR 0052).
- * It only grows: no method removes or replaces an entry.
+ * Its entries only grow: no method removes or replaces an entry.
  */
 final class FormatFailureHistory {
   private final Set<FailedEntry> failedFormatAttempts = new HashSet<>();
@@ -44,6 +44,11 @@ final class FormatFailureHistory {
    */
   void spendFormatAttempt() {
     formatAttemptsSpent++;
+  }
+
+  /** A refused format attempt never started, so it gives back the format attempt that it spent. */
+  void giveBackFormatAttempt() {
+    formatAttemptsSpent--;
   }
 
   int formatAttemptsSpent() {
