@@ -782,11 +782,22 @@ public class PlaybackSessionService implements AutoCloseable {
         && session
             .getBurnedInSubtitle()
             .equals(burnedInFor(session, playback.subtitleTrackChoice, chosenAudio))) {
-      playback.audioTrackPosition = chosenAudio;
+      keepRenditionAudioTrack(playback, session, chosenAudio);
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
     return Outcome.accepted(reserveTrackSwitch(playback, session, track));
+  }
+
+  // ADR 0064: later format attempts keep the end of the stream session only for its own audio
+  // track. One for another track chooses that track's end.
+  private static void keepRenditionAudioTrack(
+      PlaybackSession playback, StreamSession playing, OptionalInt chosenAudio) {
+    playback.audioTrackPosition = chosenAudio;
+    playback.fixedMediaEnd = Optional.empty();
+    if (playing.getMediaProbe().sessionAudioTrackPosition().equals(chosenAudio)) {
+      playback.fixedMediaEnd = playing.getFixedMediaEnd();
+    }
   }
 
   // The replaced stream session stays the current format attempt until the replacement completes,
@@ -1838,15 +1849,13 @@ public class PlaybackSessionService implements AutoCloseable {
   // while the replacement still waits in the executor's queue. Authorization stays outside the
   // lock.
   private void retainCurrentMediaEnd(PlaybackSession playback, UUID streamId) {
-    var mediaEnd =
-        streamingService
-            .accessSession(
-                PlaybackRequest.builder()
-                    .streamSessionId(streamId)
-                    .identity(playback.command.identity())
-                    .delivery(StreamDelivery.HLS)
-                    .build())
-            .flatMap(StreamSession::getFixedMediaEnd);
+    var failed =
+        streamingService.accessSession(
+            PlaybackRequest.builder()
+                .streamSessionId(streamId)
+                .identity(playback.command.identity())
+                .delivery(StreamDelivery.HLS)
+                .build());
     locked(
         playback,
         () -> {
@@ -1854,9 +1863,20 @@ public class PlaybackSessionService implements AutoCloseable {
             return false;
           }
 
-          playback.fixedMediaEnd = playback.fixedMediaEnd.or(() -> mediaEnd);
+          playback.fixedMediaEnd =
+              playback.fixedMediaEnd.or(
+                  () ->
+                      failed
+                          .filter(session -> playsTheChosenAudio(playback, session))
+                          .flatMap(StreamSession::getFixedMediaEnd));
           return true;
         });
+  }
+
+  // Recovery keeps the end of a failed stream session only for the audio track that it played.
+  private static boolean playsTheChosenAudio(PlaybackSession playback, StreamSession session) {
+    return playback.audioTrackPosition.isEmpty()
+        || playback.audioTrackPosition.equals(session.getMediaProbe().sessionAudioTrackPosition());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
