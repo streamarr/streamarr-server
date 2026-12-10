@@ -882,7 +882,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var track = replacement.track();
     keepChosenTrack(playback, track);
     playback.pendingAttemptCause = causeOf(playback, track);
-    playback.videoFormatConstraint = replacement.videoFormatConstraint();
+    playback.videoFormatConstraint = constraintAfter(replacement);
     playback.startedFormatAttempts++;
     playback.lastAccessedAt = clock.instant();
     streamOwners.remove(replacement.replacedId(), playback);
@@ -890,6 +890,21 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.encodeChoice = encodeChoice;
     adopt(playback, session, encodeChoice);
     return Optional.of(new EndedReplacement(replacement, Optional.empty()));
+  }
+
+  // A copy that failed while its replacement started plays in no later format attempt. A
+  // replacement never starts beside an encode, and never direct-plays.
+  private static VideoFormatConstraint constraintAfter(PendingReplacement completed) {
+    if (completed.heldBackRecovery().isEmpty()) {
+      return completed.videoFormatConstraint();
+    }
+
+    return switch (completed.replacedOutput()) {
+      case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
+          VideoFormatConstraint.ENCODE_ONLY;
+      case FailedFormatAttempt.DirectPlay _, FailedFormatAttempt.Encode _ ->
+          completed.videoFormatConstraint();
+    };
   }
 
   /**

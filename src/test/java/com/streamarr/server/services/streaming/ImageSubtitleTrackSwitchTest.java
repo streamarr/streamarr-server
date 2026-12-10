@@ -151,6 +151,25 @@ class ImageSubtitleTrackSwitchTest {
     assertThat(rig.streamingService().getAllSessions()).containsExactly(encode);
   }
 
+  // The copy failed before the encode replaced it, so no later stream session may copy again.
+  @Test
+  @DisplayName(
+      "Should encode without a burned-in track and spend no format attempt when the viewer turns"
+          + " subtitles off after the worker failed the replaced copy while the encode started")
+  void shouldEncodeWithoutABurnedInTrackWhenSubtitlesTurnOffAfterTheReplacedCopyFailedMeanwhile() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    whileTheNextStreamSessionStarts = () -> failTheCopyOf(copy);
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    var replacement = readySession(off);
+    assertThat(replacement.getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.Encode.class);
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
+    assertThat(off.formatAttemptCount()).isEqualTo(1);
+  }
+
   @Test
   @DisplayName("Should burn in the listed track when the viewer switches to the track's position")
   void shouldBurnInTheListedTrackWhenTheViewerSwitchesToTheTracksPosition() {
