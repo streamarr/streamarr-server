@@ -503,6 +503,45 @@ class AudioRenditionBandwidthTest {
         .isEqualTo(audioRenditionsDeliverable);
   }
 
+  // The 48 kHz stereo track is encoded to FLAC at 998,400 b/s beside the container's 7,390,208 b/s,
+  // which reaches the 8,388,608 b/s cap rate exactly; its 2,646 b/s of framing takes it over.
+  @ParameterizedTest(name = "audio renditions delivered: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should count a FLAC-encoded default track's framing in an unmeasured segment's estimate"
+          + " whether or not a worker delivers audio renditions")
+  void shouldCountAFlacEncodedDefaultTracksFramingInAnUnmeasuredSegmentsEstimate(
+      boolean audioRenditionsDeliverable) {
+    var source =
+        StreamSessionFixture.defaultProbeBuilder()
+            .duration(Duration.ofSeconds(74))
+            .keyframes(new KeyframeKnowledge.Known(StreamMeasurementFixture.positions(900_000)))
+            .audioCodec("pcm_s16le")
+            .streams(
+                List.of(
+                    english("pcm_s16le", STEREO)
+                        .index(1)
+                        .isDefault(true)
+                        .bitDepth(OptionalInt.of(16))
+                        .build()))
+            .bitrate(8_388_608L - 998_400L)
+            .build();
+
+    var decision =
+        decisionService
+            .decide(
+                TranscodeDecisionRequest.builder()
+                    .source(source)
+                    .capabilityDeclaration(declaring(upTo(AudioCodec.FLAC, 2)))
+                    .encodableVideoCodecFamilies(Set.of("h264"))
+                    .audioRenditionsDeliverable(audioRenditionsDeliverable)
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode().copiesVideo()).isFalse();
+    assertThat(decision.reasons()).contains(DecisionReason.SEGMENT_EXCEEDS_CAP);
+  }
+
   // Both AC-3 tracks are copied at 640,000 b/s. Beside 7,747,608 b/s of video the second copy takes
   // the estimate from 8,387,608 to 9,027,608 b/s, over the cap; without the video's own bitrate,
   // the container's 8,387,608 b/s already holds both copies.

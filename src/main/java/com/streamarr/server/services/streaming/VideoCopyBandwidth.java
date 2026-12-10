@@ -208,8 +208,8 @@ final class VideoCopyBandwidth {
 
   /**
    * Whether, without a video measurement, a segment's estimate exceeds the cap (ADR 0037): the copy
-   * with its default rendition, the first, plus each other rendition's count (ADR 0043), file size
-   * standing in for a missing container bitrate.
+   * plus every rendition's count, the default rendition's first (ADR 0043), file size standing in
+   * for a missing container bitrate.
    */
   static boolean estimateExceedsSegmentCap(
       @NonNull MediaProbe source,
@@ -228,7 +228,7 @@ final class VideoCopyBandwidth {
     var cost =
         unmeasuredCost(
             defaultTrack.probe(),
-            defaultTrack.decision(),
+            AudioCount.of(defaultTrack),
             containerOrFileBitrate(source, playlist));
     return estimateExceedsSegmentCapAt(saturatedSum(cost, others), playlist);
   }
