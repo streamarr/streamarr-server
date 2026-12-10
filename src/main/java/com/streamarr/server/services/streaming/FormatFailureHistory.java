@@ -62,11 +62,11 @@ final class FormatFailureHistory {
   }
 
   /**
-   * What a stream session after the first may do to the video: each failed format attempt rules out
-   * the outputs that the recovery policy moves past, whether it failed now or long ago.
+   * What the failed format attempts leave a stream session to do with the video: each rules out the
+   * outputs that the recovery policy moves past, whether it failed now or long ago.
    */
   VideoFormatConstraint videoFormatConstraint() {
-    var constraint = VideoFormatConstraint.COPY_OR_ENCODE;
+    var constraint = VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
     for (var entry : failedFormatAttempts) {
       constraint =
           constraint.narrowerOf(
@@ -82,8 +82,8 @@ final class FormatFailureHistory {
       case NextFormatAttempt.Encode _ -> VideoFormatConstraint.ENCODE_ONLY;
       case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode _ ->
           VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE;
-      case NextFormatAttempt.CopyOrEncode _, NextFormatAttempt.Fail _ ->
-          VideoFormatConstraint.COPY_OR_ENCODE;
+      case NextFormatAttempt.CopyOrEncode _ -> VideoFormatConstraint.COPY_OR_ENCODE;
+      case NextFormatAttempt.Fail _ -> VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
     };
   }
 

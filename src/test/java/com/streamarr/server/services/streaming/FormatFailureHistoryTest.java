@@ -132,9 +132,10 @@ class FormatFailureHistoryTest {
   }
 
   @Test
-  @DisplayName("Should allow a copy or an encode but no direct play when nothing has failed")
-  void shouldAllowACopyOrAnEncodeButNoDirectPlayWhenNothingHasFailed() {
-    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+  @DisplayName("Should allow direct play, a copy or an encode when nothing has failed")
+  void shouldAllowDirectPlayACopyOrAnEncodeWhenNothingHasFailed() {
+    assertThat(history.videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE);
   }
 
   @Test
@@ -239,11 +240,12 @@ class FormatFailureHistoryTest {
 
   // A fixed quality's failed encode ends playback, so no format attempt follows it to narrow.
   @Test
-  @DisplayName("Should still allow a copy or an encode when an encode fails in a fixed quality")
-  void shouldStillAllowACopyOrAnEncodeWhenAnEncodeFailsInAFixedQuality() {
+  @DisplayName("Should rule out no video output when an encode fails in a fixed quality")
+  void shouldRuleOutNoVideoOutputWhenAnEncodeFailsInAFixedQuality() {
     history.addFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), HIGH_720P);
 
-    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+    assertThat(history.videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE);
   }
 
   private static FailedFormatAttempt failedEncode(String codecFamily, EncodeFormat format) {

@@ -172,9 +172,10 @@ final class FormatAttemptPlanner {
   }
 
   // Every stream session after the first, except a software continuation, may do what the history
-  // leaves possible.
+  // leaves possible, short of direct play (ADR 0045).
   private static VideoFormatConstraint constraintAfterTheFirst(PlaybackSessionState state) {
-    return state.formatFailureHistory().videoFormatConstraint();
+    return VideoFormatConstraint.COPY_OR_ENCODE.narrowerOf(
+        state.formatFailureHistory().videoFormatConstraint());
   }
 
   private static PlayingChoice encodeChoiceAfter(PlayingChoice playing, ChosenTrack track) {
