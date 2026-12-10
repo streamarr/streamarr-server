@@ -711,7 +711,7 @@ public class StreamingResolver {
   // GraphQL's null names a track without an original document.
   private static StreamSessionDto.SubtitleTrack subtitleTrack(
       SubtitleRendition track, StreamUrls urls) {
-    var originalUrl = urls.of("subtitles/" + track.trackNumber() + "/original");
+    var originalUrl = originalDocumentUrl(urls, track.trackNumber());
     return StreamSessionDto.SubtitleTrack.builder()
         .number(track.trackNumber())
         .name(track.name().name())
@@ -723,6 +723,10 @@ public class StreamingResolver {
                 .map(format -> new StreamSessionDto.OriginalDocument(format.name(), originalUrl))
                 .orElse(null))
         .build();
+  }
+
+  private static String originalDocumentUrl(StreamUrls urls, int trackNumber) {
+    return urls.of("subtitles/" + trackNumber + "/original");
   }
 
   private static List<StreamSessionDto.Font> fonts(StreamSession session, StreamUrls urls) {
