@@ -23,7 +23,7 @@ public sealed interface SessionAudioDelivery {
   /**
    * One audio rendition for each delivered track, in stream order, and the stream index of the
    * default track. A replacement audio track plays as the default track of a new stream session. It
-   * has no rendition here unless it is a TrueHD or DTS track that the new one copies (ADR 0043).
+   * has no rendition here unless it is a copyable TrueHD or DTS track (ADR 0043).
    */
   @Builder
   record Renditions(

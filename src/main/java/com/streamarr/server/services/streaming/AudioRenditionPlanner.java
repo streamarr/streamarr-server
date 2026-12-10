@@ -50,7 +50,7 @@ final class AudioRenditionPlanner {
 
       var rendition = renditionForTrack(plan, defaultRendition.get(), track);
       rendition.ifPresent(renditions::add);
-      if (rendition.isEmpty() || copiesOnlyInAReplacement(plan, track, rendition.get())) {
+      if (rendition.isEmpty() || isCopyableOnlyInAReplacement(plan, track, rendition.get())) {
         replacementAudioTracks.add(track.index());
       }
     }
@@ -62,9 +62,9 @@ final class AudioRenditionPlanner {
         .build();
   }
 
-  // ADR 0043: a TrueHD or DTS track that this session encodes is listed too when a session with it
-  // as the default track would copy it, since no session encodes into those codecs.
-  private static boolean copiesOnlyInAReplacement(
+  // ADR 0043: a TrueHD or DTS track that this session encodes is listed too when its decision as
+  // the default track copies it, before the viewer's limits. No session encodes into those codecs.
+  private static boolean isCopyableOnlyInAReplacement(
       AudioRenditionPlan plan, StreamInfo track, AudioRendition rendition) {
     var defaultTrack = plan.source().audioStreams().getFirst();
     if (track.index() == defaultTrack.index()
