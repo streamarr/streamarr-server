@@ -1255,14 +1255,16 @@ public class PlaybackSessionService implements AutoCloseable {
         playback, failedId, planAfterCopiedStreamsWithoutSamples(playback, failedOutput));
   }
 
-  // The streaming service holds a stream session from before its job starts, so the stream session
-  // that it found tells a copy from an encode before the playback session adopts it. One that it no
-  // longer holds keeps the encode choice of the current format attempt.
+  // The playback session holds its ready stream session, and the streaming service holds a pending
+  // one from before its job starts. A pending one that it no longer holds keeps the encode choice.
   private static PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
-      PlaybackSession playback, Optional<FailedFormatAttempt.Output> failedOutput) {
+      PlaybackSession playback, Optional<FailedFormatAttempt.Output> found) {
     var next = UUID.randomUUID();
     var state = stateOf(playback);
-    if (failedOutput.filter(PlaybackSessionService::isACopy).isEmpty()) {
+    if (outputOfTheReadyAttempt(playback)
+        .or(() -> found)
+        .filter(PlaybackSessionService::isACopy)
+        .isEmpty()) {
       return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(next, state);
     }
 
