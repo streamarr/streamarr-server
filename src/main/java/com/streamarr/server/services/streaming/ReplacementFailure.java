@@ -1,0 +1,15 @@
+package com.streamarr.server.services.streaming;
+
+/** Why a replacement did not complete. Each switch names it in a rejection of its own. */
+sealed interface ReplacementFailure {
+  record PlaybackSessionClosed() implements ReplacementFailure {}
+
+  record StreamSessionFailed() implements ReplacementFailure {}
+
+  record StreamSessionRefused(CreateStreamSessionRejection rejection)
+      implements ReplacementFailure {}
+
+  record TrackNotServed() implements ReplacementFailure {}
+
+  record PlaybackSessionFailed(PlaybackSessionFailure failure) implements ReplacementFailure {}
+}

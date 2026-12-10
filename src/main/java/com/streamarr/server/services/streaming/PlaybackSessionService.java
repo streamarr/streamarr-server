@@ -32,11 +32,8 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -100,100 +97,6 @@ public class PlaybackSessionService implements AutoCloseable {
 
     this.executor = executor;
     this.ownedExecutor = Optional.empty();
-  }
-
-  @Builder
-  private static class PlaybackSession {
-    private final UUID id;
-    private final StartPlaybackSessionCommand command;
-    private final VideoQuality requestedChoice;
-    // Every later format attempt follows the playback choice that plays now (ADR 0052).
-    private PlayingChoice choice;
-    // The choice that the last format attempt that began plays when it encodes, which the
-    // kept-video recovery repeats.
-    private PlayingChoice encodeChoice;
-    private PlaybackFormatAttempt current;
-    // Every format attempt starts at the start position until playback moves from it.
-    private Optional<Duration> startPosition;
-    @Builder.Default private Optional<Duration> fixedMediaEnd = Optional.empty();
-    // Where every source stream ended, once a copy found it. No track plays past it (ADR 0064).
-    @Builder.Default private Optional<Duration> sourceEnd = Optional.empty();
-    private Instant lastAccessedAt;
-    // The audio track that the viewer switched to during direct play, which every later format
-    // attempt plays.
-    @Builder.Default private OptionalInt audioTrackPosition = OptionalInt.empty();
-
-    // The subtitle choice that the viewer made, which every later format attempt starts on.
-    @Builder.Default
-    private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
-
-    // The video operations of the current format attempt, which its replacement keeps.
-    @Builder.Default
-    private VideoFormatConstraint videoFormatConstraint =
-        VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
-
-    @Builder.Default private Optional<String> softwareEncodeCodecFamily = Optional.empty();
-    // The stream session that a track switch starts while the one it replaces stays current.
-    @Builder.Default private Optional<PendingReplacement> replacement = Optional.empty();
-    @Builder.Default private List<VideoQuality> offeredChoices = List.of();
-    @Builder.Default private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
-    // The format attempts that count against the budget. A track switch's format attempt does
-    // not (ADR 0043), nor does a software continuation after a hardware encoder failure (ADR 0044),
-    // so it differs from startedFormatAttempts, which numbers each decision.
-    @Builder.Default private int formatAttemptCount = 1;
-    @Builder.Default private int startedFormatAttempts = 1;
-    private final Set<String> excludedEncodeCodecFamilies = new HashSet<>();
-    private final Set<EncodeFormat> excludedEncodeFormats = new HashSet<>();
-    // The streams that copied-streams-without-samples failures named, which every later format
-    // attempt's decision treats as ending early (ADR 0094).
-    private final Set<Integer> streamsEndingEarly = new HashSet<>();
-
-    private final Set<UUID> streamIds = new HashSet<>();
-    // A retired format attempt can still take a timeline report until its stream session ends.
-    private final List<StreamSession> readyAttempts = new ArrayList<>();
-    private final List<PlaybackDecision> decisions = new ArrayList<>();
-    // The reason that the format attempt before the pending one gives it: its failure, or a track
-    // switch that its player could not make in direct play.
-    @Builder.Default private Optional<DecisionReason> pendingAttemptCause = Optional.empty();
-    // Each track switch whose new stream session has not stored its first media segment, by that
-    // stream session: the current one, and a replacement that starts beside it (ADR 0106).
-    private final Map<UUID, StartingTrackSwitch> startingTrackSwitches = new HashMap<>();
-    // The switch that returned to the earlier track, named while its stream session is current.
-    @Builder.Default private Optional<ReturnedTrackSwitch> returnedTrackSwitch = Optional.empty();
-    // Each switch's stream session that failed and returned, to the stream session its return
-    // started, so that a switch whose call still runs answers with its own return's outcome.
-    private final Map<UUID, UUID> earlierChoiceStreamIds = new HashMap<>();
-  }
-
-  @Builder
-  private record FormatAttemptReservation(
-      PlaybackSession playback, UUID retiredStreamId, Optional<ReservedFormatAttempt> next) {}
-
-  @Builder
-  private record JobFailure(
-      @NonNull UUID streamSessionId,
-      @NonNull Set<Integer> streamsWithoutSamples,
-      @NonNull Function<PlaybackSession, Optional<FormatAttemptReservation>> reserve) {}
-
-  /**
-   * The format attempt a reservation starts: its stream session and the video operations it may
-   * use. It plays {@code choice}, or {@code choiceWhenEncoding} once it turns out to encode.
-   */
-  @Builder
-  private record ReservedFormatAttempt(
-      @NonNull UUID streamId,
-      @NonNull VideoFormatConstraint videoFormatConstraint,
-      @NonNull PlayingChoice choice,
-      @NonNull PlayingChoice choiceWhenEncoding,
-      @NonNull Optional<String> softwareEncodeCodecFamily,
-      boolean spendsAFormatAttempt) {
-
-    // Lombok builder defaults — its generated setters assign them
-    @SuppressWarnings("java:S9438")
-    private static class ReservedFormatAttemptBuilder {
-      private Optional<String> softwareEncodeCodecFamily = Optional.empty();
-      private boolean spendsAFormatAttempt = true;
-    }
   }
 
   /**
@@ -409,49 +312,6 @@ public class PlaybackSessionService implements AutoCloseable {
                   case ReplacementFailure.PlaybackSessionFailed(var failure) ->
                       new SubtitleTrackSwitchRejection.PlaybackSessionFailed(failure);
                 }));
-  }
-
-  /** What a track switch does to the playback session, decided under its lock. */
-  private sealed interface TrackSwitch {
-    record Unchanged() implements TrackSwitch {}
-
-    /** The replacement starts beside the stream session that it replaces, which plays on. */
-    record StartsBeside(PendingReplacement pending) implements TrackSwitch {}
-
-    /**
-     * The replaced stream session ends, and the replacement starts as the next format attempt. The
-     * {@code earlier} choice returns when the replacement does not play the track.
-     */
-    record StartsAfter(FormatAttemptReservation replacement, ChosenTrack track, TrackChoice earlier)
-        implements TrackSwitch {}
-  }
-
-  /** The tracks that later format attempts play, as a switch found them. */
-  private record TrackChoice(
-      OptionalInt audioTrackPosition,
-      SubtitleTrackChoice subtitleTrackChoice,
-      Optional<Duration> fixedMediaEnd) {
-
-    static TrackChoice of(PlaybackSession playback) {
-      return new TrackChoice(
-          playback.audioTrackPosition, playback.subtitleTrackChoice, playback.fixedMediaEnd);
-    }
-
-    // Puts back only what the switch changed for its own track, and only while the viewer still
-    // chooses the switched track.
-    void restoreTo(PlaybackSession playback, ChosenTrack track) {
-      if (!isStillChosen(playback, track)) {
-        return;
-      }
-
-      switch (track) {
-        case ChosenTrack.Audio _ -> {
-          playback.audioTrackPosition = audioTrackPosition;
-          playback.fixedMediaEnd = fixedMediaEnd;
-        }
-        case ChosenTrack.Subtitle _ -> playback.subtitleTrackChoice = subtitleTrackChoice;
-      }
-    }
   }
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startTrackSwitch(
@@ -710,71 +570,6 @@ public class PlaybackSessionService implements AutoCloseable {
     return true;
   }
 
-  /**
-   * The stream session {@code streamId} that the viewer's choice of {@code track} starts to replace
-   * {@code replacedId}, which plays {@code replacedOutput}. {@code failure} keeps it from
-   * completing, and {@code heldBackRecovery} recovers from a failure of the replaced one meanwhile.
-   */
-  @Builder(toBuilder = true)
-  private record PendingReplacement(
-      UUID streamId,
-      UUID replacedId,
-      FailedFormatAttempt.Output replacedOutput,
-      ChosenTrack track,
-      VideoFormatConstraint videoFormatConstraint,
-      Optional<String> softwareEncodeCodecFamily,
-      Optional<ReplacementFailure> failure,
-      Optional<Function<PlaybackSession, Optional<FormatAttemptReservation>>> heldBackRecovery) {
-
-    PendingReplacement failedWith(ReplacementFailure reason) {
-      return toBuilder().failure(Optional.of(reason)).build();
-    }
-
-    PendingReplacement holdingBack(
-        Function<PlaybackSession, Optional<FormatAttemptReservation>> recovery) {
-      return toBuilder().heldBackRecovery(Optional.of(recovery)).build();
-    }
-  }
-
-  /** The track that the viewer chose, which a replacement and every later format attempt play. */
-  private sealed interface ChosenTrack {
-    /** The viewer's position, where the replacement starts. */
-    Duration position();
-
-    /**
-     * The audio track at {@code trackPosition} among the file's audio tracks, counting from 0. The
-     * replacement starts at the viewer's {@code position}.
-     */
-    record Audio(int trackPosition, Duration position) implements ChosenTrack {}
-
-    /**
-     * The subtitle track that {@code choice} names, or none when it is Off. The replacement starts
-     * at the viewer's {@code position}.
-     */
-    record Subtitle(SubtitleTrackChoice choice, Duration position) implements ChosenTrack {}
-  }
-
-  // A track switch whose new stream session has not stored its first media segment. The switch
-  // returns to the earlier choice when that stream session fails before it does (ADR 0106).
-  private record StartingTrackSwitch(UUID streamId, ChosenTrack track, TrackChoice earlier) {}
-
-  // A switch that returned to the earlier track after its new stream session failed (ADR 0106).
-  private record ReturnedTrackSwitch(UUID attemptStreamId, SwitchedTrack track) {}
-
-  /** Why a replacement did not complete. Each switch names it in a rejection of its own. */
-  private sealed interface ReplacementFailure {
-    record PlaybackSessionClosed() implements ReplacementFailure {}
-
-    record StreamSessionFailed() implements ReplacementFailure {}
-
-    record StreamSessionRefused(CreateStreamSessionRejection rejection)
-        implements ReplacementFailure {}
-
-    record TrackNotServed() implements ReplacementFailure {}
-
-    record PlaybackSessionFailed(PlaybackSessionFailure failure) implements ReplacementFailure {}
-  }
-
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackSwitch(
       PlaybackSession playback, SwitchPlaybackAudioTrackCommand command) {
     if (playback.replacement.isPresent()
@@ -1012,13 +807,6 @@ public class PlaybackSessionService implements AutoCloseable {
     };
   }
 
-  /**
-   * A replacement that ended. {@code recovery} is the format attempt that recovers from a failure
-   * of the replaced stream session, which a replacement that did not complete held back.
-   */
-  private record EndedReplacement(
-      PendingReplacement replacement, Optional<FormatAttemptReservation> recovery) {}
-
   private static EndedReplacement withTheRecoveryItHeldBack(
       PlaybackSession playback, PendingReplacement replacement) {
     var recovery = replacement.heldBackRecovery().flatMap(heldBack -> heldBack.apply(playback));
@@ -1055,14 +843,6 @@ public class PlaybackSessionService implements AutoCloseable {
       case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _) ->
           playsTrackAt(playback, replacement, trackPosition);
       case ChosenTrack.Audio _, ChosenTrack.Subtitle _ -> true;
-    };
-  }
-
-  private static boolean isStillChosen(PlaybackSession playback, ChosenTrack track) {
-    return switch (track) {
-      case ChosenTrack.Audio(var trackPosition, var _) ->
-          playback.audioTrackPosition.equals(OptionalInt.of(trackPosition));
-      case ChosenTrack.Subtitle(var choice, var _) -> playback.subtitleTrackChoice.equals(choice);
     };
   }
 
