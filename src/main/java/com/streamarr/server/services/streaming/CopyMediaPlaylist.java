@@ -6,6 +6,8 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.properties.StreamingProperties;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.Builder;
@@ -19,16 +21,18 @@ import lombok.NonNull;
 public record CopyMediaPlaylist(
     @NonNull List<Segment> segments, int targetDurationSeconds, @NonNull Fraction startTimeBase) {
 
+  private static final Fraction WHOLE_SECONDS = new Fraction(1, 1);
+
   /** The media playlist of a source that a stream copy cannot open at its keyframes. */
-  static final CopyMediaPlaylist UNKNOWN = new CopyMediaPlaylist(List.of(), 0, new Fraction(1, 1));
+  static final CopyMediaPlaylist UNKNOWN = new CopyMediaPlaylist(List.of(), 0, WHOLE_SECONDS);
 
   public CopyMediaPlaylist {
     segments = List.copyOf(segments);
   }
 
   /**
-   * A media segment that opens at the keyframe at {@code openingKeyframeIndex} of the source's
-   * keyframe positions, that starts {@code startTicks} into the media, and that lasts {@code
+   * A media segment that opens in the keyframe interval at {@code openingKeyframeIndex}, at its
+   * keyframe for a stream copy, starts {@code startTicks} into the media and lasts {@code
    * extinfSeconds} as the media playlist writes it.
    */
   @Builder
@@ -67,6 +71,54 @@ public record CopyMediaPlaylist(
 
     return new CopyMediaPlaylist(
         segments, ExtinfDurations.targetDurationSeconds(timeline, durations), starts.timeBase());
+  }
+
+  /**
+   * The media playlist of a copied track beside an encode of the source: the encode's segments on
+   * the plain grid, each opening in the keyframe interval that holds its start.
+   */
+  static CopyMediaPlaylist ofEncode(
+      @NonNull MediaProbe source, @NonNull MediaSegmentTimeline.PlainGrid grid) {
+    return source
+        .keyframes()
+        .usablePositions()
+        .map(positions -> onGrid(grid, positions))
+        .orElse(UNKNOWN);
+  }
+
+  private static CopyMediaPlaylist onGrid(
+      MediaSegmentTimeline.PlainGrid grid, KeyframePositions positions) {
+    var durations = ExtinfDurations.of(grid);
+    var segments = new ArrayList<Segment>();
+    var interval = 0;
+    for (var index = 0; index < durations.size(); index++) {
+      var startSeconds = grid.mediaSegmentStartSeconds(index);
+      interval = intervalHolding(positions, Duration.ofSeconds(startSeconds), interval);
+      segments.add(
+          Segment.builder()
+              .openingKeyframeIndex(interval)
+              .startTicks(startSeconds)
+              .extinfSeconds(durations.get(index))
+              .build());
+    }
+
+    return new CopyMediaPlaylist(
+        segments, ExtinfDurations.targetDurationSeconds(grid, durations), WHOLE_SECONDS);
+  }
+
+  // Rounding up keeps out a keyframe that presents a fraction of a nanosecond after the start.
+  private static int intervalHolding(KeyframePositions positions, Duration start, int from) {
+    var keyframes = positions.keyframes();
+    var interval = from;
+    while (interval + 1 < keyframes.size()
+        && positions
+                .timeOf(keyframes.get(interval + 1).presentationTime(), RoundingMode.CEILING)
+                .compareTo(start)
+            <= 0) {
+      interval++;
+    }
+
+    return interval;
   }
 
   int segmentCount() {
