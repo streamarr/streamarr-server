@@ -6,6 +6,10 @@ import java.util.UUID;
 
 /** Plans each stream session of a playback session, with one entry point for each reason. */
 final class FormatAttemptPlanner {
+  // Only the first format attempt may play the file directly (ADR 0045, ADR 0052).
+  private static final VideoFormatConstraint WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT =
+      VideoFormatConstraint.COPY_OR_ENCODE;
+
   private FormatAttemptPlanner() {}
 
   /**
@@ -17,7 +21,7 @@ final class FormatAttemptPlanner {
     var playing = PlayingChoice.requested(requested);
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
-        .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
+        .widestVideoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE)
         .softwareEncodeCodecFamily(Optional.empty())
         .playsWhenCopying(playing)
         .playsWhenEncoding(inAutoWhenOriginal(playing, PlaybackFormatChange.STARTED_WITH_ENCODE))
@@ -25,7 +29,10 @@ final class FormatAttemptPlanner {
         .build();
   }
 
-  /** The command that starts {@code planned} on what the playback session holds as it starts. */
+  /**
+   * The command that starts {@code planned} on what the playback session holds as it starts. A
+   * failure that arrived after the plan still narrows what the command may do to the video.
+   */
   static CreateStreamSessionCommand commandFor(
       PlannedStreamSession planned, PlaybackSessionState state) {
     var command = state.command();
@@ -37,7 +44,8 @@ final class FormatAttemptPlanner {
         .identity(command.identity())
         .options(command.options().toBuilder().quality(state.playing().playbackChoice()).build())
         .capabilityDeclaration(command.capabilityDeclaration())
-        .videoFormatConstraint(planned.videoFormatConstraint())
+        .videoFormatConstraint(
+            planned.widestVideoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
         .softwareEncodeCodecFamily(planned.softwareEncodeCodecFamily())
         .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
         .excludedEncodeFormats(history.excludedEncodeFormats())
@@ -72,7 +80,7 @@ final class FormatAttemptPlanner {
   /** The encode that the recovery policy chose after a failed format attempt. */
   static PlannedStreamSession planAnEncodeAfterAFailure(
       UUID streamSessionId, NextFormatAttempt.Encode next) {
-    return afterAFailure(streamSessionId, VideoFormatConstraint.ENCODE_ONLY)
+    return afterAFailure(streamSessionId)
         .playsWhenCopying(next.choice())
         .playsWhenEncoding(next.choice())
         .build();
@@ -81,7 +89,7 @@ final class FormatAttemptPlanner {
   /** The copy or encode that the recovery policy chose after a failed direct play. */
   static PlannedStreamSession planACopyOrEncodeAfterAFailure(
       UUID streamSessionId, NextFormatAttempt.CopyOrEncode next) {
-    return afterAFailure(streamSessionId, VideoFormatConstraint.COPY_OR_ENCODE)
+    return afterAFailure(streamSessionId)
         .playsWhenCopying(next.whenCopying())
         .playsWhenEncoding(next.whenEncoding())
         .build();
@@ -90,8 +98,7 @@ final class FormatAttemptPlanner {
   /** The copy with Dolby Vision stripped, or the encode, after a failed Dolby Vision copy. */
   static PlannedStreamSession planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
       UUID streamSessionId, NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode next) {
-    return afterAFailure(
-            streamSessionId, VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE)
+    return afterAFailure(streamSessionId)
         .playsWhenCopying(next.whenCopying())
         .playsWhenEncoding(next.whenEncoding())
         .build();
@@ -100,10 +107,10 @@ final class FormatAttemptPlanner {
   // A format attempt after a failure spends one (ADR 0052). The failed software continuation ends,
   // and the history keeps its codec family off hardware encoders (ADR 0100).
   private static PlannedStreamSession.PlannedStreamSessionBuilder afterAFailure(
-      UUID streamSessionId, VideoFormatConstraint constraint) {
+      UUID streamSessionId) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
-        .videoFormatConstraint(constraint)
+        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareEncodeCodecFamily(Optional.empty())
         .spendsAFormatAttempt(true);
   }
@@ -116,7 +123,7 @@ final class FormatAttemptPlanner {
       UUID streamSessionId, PlaybackSessionState state) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
-        .videoFormatConstraint(state.videoFormatConstraint().withoutDirectPlay())
+        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(state.encodeChoice())
@@ -146,7 +153,7 @@ final class FormatAttemptPlanner {
       UUID streamSessionId, PlaybackSessionState state, ChosenTrack track) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
-        .videoFormatConstraint(state.videoFormatConstraint())
+        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
@@ -162,7 +169,7 @@ final class FormatAttemptPlanner {
       UUID streamSessionId, PlaybackSessionState state, ChosenTrack track) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
-        .videoFormatConstraint(state.videoFormatConstraint().withoutDirectPlay())
+        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
@@ -198,7 +205,7 @@ final class FormatAttemptPlanner {
       UUID streamSessionId, PlaybackSessionState state, FailedFormatAttempt.Encode failed) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
-        .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareEncodeCodecFamily(Optional.of(failed.codecFamily()))
         .playsWhenCopying(state.playing())
         .playsWhenEncoding(state.playing())

@@ -32,10 +32,6 @@ class PlaybackSession {
   @Builder.Default KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
   Instant lastAccessedAt;
 
-  // The video operations of the current format attempt, which its replacement keeps.
-  @Builder.Default
-  VideoFormatConstraint videoFormatConstraint = VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
-
   @Builder.Default Optional<String> softwareEncodeCodecFamily = Optional.empty();
   // The stream session that a track switch starts while the one it replaces stays current.
   @Builder.Default Optional<PendingReplacement> replacement = Optional.empty();
@@ -47,6 +43,9 @@ class PlaybackSession {
   final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
 
   final Set<UUID> streamIds = new HashSet<>();
+  // Each stream session that a track switch replaced while it played. A failure report reaches the
+  // playback session through it until the playback session closes.
+  final Map<UUID, RetiredStreamSession> retiredStreamSessions = new HashMap<>();
   // A retired format attempt can still take a timeline report until its stream session ends.
   final List<StreamSession> readyAttempts = new ArrayList<>();
   final List<PlaybackDecision> decisions = new ArrayList<>();

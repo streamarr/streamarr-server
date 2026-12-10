@@ -464,7 +464,7 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.get(1).softwareEncodeCodecFamily()).contains("h264");
     assertThat(creations.getLast().softwareEncodeCodecFamily()).contains("h264");
     assertThat(creations.getLast().videoFormatConstraint())
-        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+        .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
   }
 

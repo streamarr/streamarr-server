@@ -6,14 +6,23 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Format Failure History Tests")
 class FormatFailureHistoryTest {
   private static final PlayingChoice AUTO = PlayingChoice.requested(VideoQuality.AUTO);
+  private static final PlayingChoice ORIGINAL = PlayingChoice.requested(VideoQuality.ORIGINAL);
+  private static final PlayingChoice HIGH_720P = PlayingChoice.requested(VideoQuality.HIGH_720P);
+  private static final PlaybackSessionFailure CLIENT_DECODE_ERROR =
+      new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR);
+  private static final FailedFormatAttempt.Output DOLBY_VISION_COPY =
+      new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase();
   private static final EncodeFormat PQ_10_BIT = new EncodeFormat(VideoRange.PQ, 10);
 
   private final FormatFailureHistory history = new FormatFailureHistory();
@@ -120,6 +129,123 @@ class FormatFailureHistoryTest {
     history.addStreamsEndingEarly(Set.of(2, 4));
 
     assertThat(history.streamsEndingEarly()).containsExactlyInAnyOrder(1, 2, 4);
+  }
+
+  @Test
+  @DisplayName("Should allow direct play, a copy or an encode when nothing has failed")
+  void shouldAllowDirectPlayACopyOrAnEncodeWhenNothingHasFailed() {
+    assertThat(history.videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE);
+  }
+
+  @Test
+  @DisplayName("Should allow a copy or an encode when direct play fails on Original")
+  void shouldAllowACopyOrAnEncodeWhenDirectPlayFailsOnOriginal() {
+    history.addFailedFormatAttempt(
+        new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.DirectPlay()),
+        ORIGINAL);
+
+    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+  }
+
+  @Test
+  @DisplayName("Should allow only an encode when a copy fails")
+  void shouldAllowOnlyAnEncodeWhenACopyFails() {
+    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), ORIGINAL);
+
+    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresThatTheStrippedCopyAvoids")
+  @DisplayName(
+      "Should allow the copy with Dolby Vision stripped or an encode when the client or the"
+          + " conversion fails the Dolby Vision copy")
+  void shouldAllowTheStrippedCopyOrAnEncodeWhenTheClientOrTheConversionFailsTheDolbyVisionCopy(
+      PlaybackSessionFailure reason) {
+    history.addFailedFormatAttempt(new FailedFormatAttempt(reason, DOLBY_VISION_COPY), ORIGINAL);
+
+    assertThat(history.videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
+  }
+
+  static Stream<PlaybackSessionFailure> failuresThatTheStrippedCopyAvoids() {
+    return Stream.of(CLIENT_DECODE_ERROR, new PlaybackSessionFailure.DolbyVisionConversionFailed());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresThatTheStrippedCopyRepeats")
+  @DisplayName(
+      "Should allow only an encode when the Dolby Vision copy fails in a way that the stripped"
+          + " copy repeats")
+  void shouldAllowOnlyAnEncodeWhenTheDolbyVisionCopyFailsInAWayThatTheStrippedCopyRepeats(
+      PlaybackSessionFailure reason) {
+    history.addFailedFormatAttempt(new FailedFormatAttempt(reason, DOLBY_VISION_COPY), ORIGINAL);
+
+    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+  }
+
+  static Stream<PlaybackSessionFailure> failuresThatTheStrippedCopyRepeats() {
+    return Stream.of(
+        new PlaybackSessionFailure.OutputMismatch(),
+        new PlaybackSessionFailure.InvalidSpecification(),
+        new PlaybackSessionFailure.FirstSegmentOpenedLate());
+  }
+
+  @Test
+  @DisplayName(
+      "Should allow only an encode when the stripped copy fails after the Dolby Vision copy")
+  void shouldAllowOnlyAnEncodeWhenTheStrippedCopyFailsAfterTheDolbyVisionCopy() {
+    history.addFailedFormatAttempt(
+        new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
+    history.addFailedFormatAttempt(
+        new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.Copy()), ORIGINAL);
+
+    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep allowing only an encode when the Dolby Vision copy's failure arrives after a"
+          + " copy failed")
+  void shouldKeepAllowingOnlyAnEncodeWhenTheDolbyVisionCopysFailureArrivesAfterACopyFailed() {
+    history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), ORIGINAL);
+    history.addFailedFormatAttempt(
+        new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
+
+    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+  }
+
+  @Test
+  @DisplayName(
+      "Should allow the stripped copy when the Dolby Vision copy fails after direct play failed")
+  void shouldAllowTheStrippedCopyWhenTheDolbyVisionCopyFailsAfterDirectPlayFailed() {
+    history.addFailedFormatAttempt(
+        new FailedFormatAttempt(CLIENT_DECODE_ERROR, new FailedFormatAttempt.DirectPlay()),
+        ORIGINAL);
+    history.addFailedFormatAttempt(
+        new FailedFormatAttempt(CLIENT_DECODE_ERROR, DOLBY_VISION_COPY), ORIGINAL);
+
+    assertThat(history.videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE);
+  }
+
+  @Test
+  @DisplayName("Should allow only an encode when an encode fails in Auto")
+  void shouldAllowOnlyAnEncodeWhenAnEncodeFailsInAuto() {
+    history.addFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO);
+
+    assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+  }
+
+  // A fixed quality's failed encode ends playback, so no format attempt follows it to narrow.
+  @Test
+  @DisplayName("Should rule out no video output when an encode fails in a fixed quality")
+  void shouldRuleOutNoVideoOutputWhenAnEncodeFailsInAFixedQuality() {
+    history.addFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), HIGH_720P);
+
+    assertThat(history.videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE);
   }
 
   private static FailedFormatAttempt failedEncode(String codecFamily, EncodeFormat format) {

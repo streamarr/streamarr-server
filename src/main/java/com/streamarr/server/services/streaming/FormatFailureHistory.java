@@ -3,9 +3,7 @@ package com.streamarr.server.services.streaming;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.NonNull;
@@ -15,7 +13,7 @@ import lombok.NonNull;
  * It only grows: no method removes or replaces an entry.
  */
 final class FormatFailureHistory {
-  private final List<FailedEntry> failedFormatAttempts = new ArrayList<>();
+  private final Set<FailedEntry> failedFormatAttempts = new HashSet<>();
   private final Set<Integer> streamsEndingEarly = new HashSet<>();
   private final Set<String> failedHardwareEncoderCodecFamilies = new HashSet<>();
   // The first format attempt counts against the budget.
@@ -59,6 +57,32 @@ final class FormatFailureHistory {
   /** The codec families that no later format attempt encodes on a hardware encoder (ADR 0100). */
   Set<String> excludedHardwareEncodeCodecFamilies() {
     return Set.copyOf(failedHardwareEncoderCodecFamilies);
+  }
+
+  /**
+   * What the failed format attempts leave a stream session to do with the video: each rules out the
+   * outputs that the recovery policy moves past, whether it failed now or long ago.
+   */
+  VideoFormatConstraint videoFormatConstraint() {
+    var constraint = VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
+    for (var entry : failedFormatAttempts) {
+      constraint =
+          constraint.narrowerOf(
+              constraintAfter(FormatRecoveryPolicy.nextAfter(entry.playing(), entry.failed())));
+    }
+
+    return constraint;
+  }
+
+  // A failure that ends playback leaves no format attempt to narrow.
+  private static VideoFormatConstraint constraintAfter(NextFormatAttempt next) {
+    return switch (next) {
+      case NextFormatAttempt.Encode _ -> VideoFormatConstraint.ENCODE_ONLY;
+      case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode _ ->
+          VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE;
+      case NextFormatAttempt.CopyOrEncode _ -> VideoFormatConstraint.COPY_OR_ENCODE;
+      case NextFormatAttempt.Fail _ -> VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
+    };
   }
 
   /** The codec family of each failed 8-bit SDR encode, which no later format attempt encodes. */
