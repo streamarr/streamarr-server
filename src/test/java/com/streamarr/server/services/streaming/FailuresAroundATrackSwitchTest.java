@@ -1312,34 +1312,32 @@ class FailuresAroundATrackSwitchTest {
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_CURRENT, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
-            .plays(A_LATER_ONE, AV1_ENCODE, THE_CHOSEN_TRACK)
-            .spends(2)
-            .shows(AUTO, STARTED_WITH_ENCODE)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE, SwitchedTrack.SUBTITLE)
             .keepsLive(1)
             .lastCommand(
-                ENCODE_ONLY,
-                Learned.builder()
-                    .excludedCodecFamily("h264")
-                    .heldToSoftwareCodecFamily("h264")
-                    .build(),
-                THE_VIDEOS_END)
-            .wrongUntilPullRequest(11, "the earlier track returns"),
-        row(TEXT_AFTER_AN_ENCODE)
-            .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
-            .fails(AN_INVALID_SPECIFICATION, THE_CURRENT, AFTER_THE_SWITCH_ANSWERED)
-            .answers(ACCEPTED)
-            .endsWith(new PlaybackSessionFailure.InvalidSpecification())
-            .spends(1)
-            .shows(AUTO, STARTED_WITH_ENCODE)
-            .keepsLive(0)
-            .lastCommand(
-                ENCODE_ONLY,
+                COPY_OR_ENCODE,
                 Learned.builder()
                     .softwareOnlyCodecFamily(Optional.of("h264"))
                     .heldToSoftwareCodecFamily("h264")
                     .build(),
-                THE_VIDEOS_END)
-            .wrongUntilPullRequest(11, "the earlier track returns"),
+                THE_VIDEOS_END),
+        row(TEXT_AFTER_AN_ENCODE)
+            .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
+            .fails(AN_INVALID_SPECIFICATION, THE_CURRENT, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE, SwitchedTrack.SUBTITLE)
+            .keepsLive(1)
+            .lastCommand(
+                COPY_OR_ENCODE,
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
+                THE_VIDEOS_END),
         row(TEXT_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
@@ -1697,6 +1695,21 @@ class FailuresAroundATrackSwitchTest {
             .keepsLive(1)
             .lastCommand(
                 ENCODE_ONLY,
+                Learned.builder()
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
+                    .heldToSoftwareCodecFamily("h264")
+                    .build(),
+                THE_VIDEOS_END),
+        row(IMAGE_BESIDE_A_COPY)
+            .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
+            .fails(THE_CLIENTS_FORMAT_ERROR, THE_CURRENT, AFTER_THE_SWITCH_ANSWERED)
+            .answers(ACCEPTED)
+            .plays(A_LATER_ONE, COPY, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(AUTO, SUBTITLE_TRACK_SWITCHED, SwitchedTrack.SUBTITLE)
+            .keepsLive(1)
+            .lastCommand(
+                COPY_OR_ENCODE,
                 Learned.builder()
                     .softwareOnlyCodecFamily(Optional.of("h264"))
                     .heldToSoftwareCodecFamily("h264")
@@ -2883,18 +2896,17 @@ class FailuresAroundATrackSwitchTest {
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_CURRENT, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
-            .plays(A_LATER_ONE, AV1_ENCODE, THE_CHOSEN_TRACK)
-            .spends(2)
-            .shows(AUTO, STARTED_WITH_ENCODE)
+            .plays(A_LATER_ONE, H264_ENCODE, THE_EARLIER_TRACK)
+            .spends(1)
+            .shows(AUTO, STARTED_WITH_ENCODE, SwitchedTrack.AUDIO)
             .keepsLive(1)
             .lastCommand(
-                ENCODE_ONLY,
+                COPY_OR_ENCODE,
                 Learned.builder()
-                    .excludedCodecFamily("h264")
+                    .softwareOnlyCodecFamily(Optional.of("h264"))
                     .heldToSoftwareCodecFamily("h264")
                     .build(),
-                THE_VIDEOS_END)
-            .wrongUntilPullRequest(11, "the earlier track returns"),
+                THE_VIDEOS_END),
         row(AUDIO_AFTER_AN_ENCODE)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)

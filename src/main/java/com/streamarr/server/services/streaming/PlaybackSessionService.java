@@ -1635,11 +1635,11 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, UUID failedId, FailedFormatAttempt.Encode encode) {
     playback.formatFailureHistory.addFailedHardwareEncoder(encode.codecFamily());
     playback.pendingAttemptCause = Optional.of(DecisionReason.HARDWARE_ENCODER_FAILED);
-    return reserveNextFormatAttempt(
-        playback,
-        failedId,
+    var continuation =
         FormatAttemptPlanner.planASoftwareContinuation(
-            UUID.randomUUID(), stateOf(playback), encode));
+            UUID.randomUUID(), stateOf(playback), encode);
+    playback.trackSwitches.continuedInSoftware(failedId, continuation);
+    return reserveNextFormatAttempt(playback, failedId, continuation);
   }
 
   private static Optional<FailedFormatAttempt.Encode> encodeOfTheCurrentAttempt(
