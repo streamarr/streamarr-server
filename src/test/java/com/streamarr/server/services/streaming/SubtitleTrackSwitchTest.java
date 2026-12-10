@@ -1646,6 +1646,36 @@ class SubtitleTrackSwitchTest {
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
+  // A worker can store the continuation's first media segment and disconnect before the
+  // continuation's creation returns, so the first segment closes the switch before that failure.
+  @Test
+  @DisplayName(
+      "Should end playback as a failed start when the replacement's software continuation stores"
+          + " its first media segment before no worker runs it")
+  void
+      shouldEndPlaybackAsAFailedStartWhenTheContinuationStoresItsFirstSegmentBeforeNoWorkerRunsIt() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
+    whileTheNextStreamSessionStarts =
+        () -> {
+          storeTheFirstMediaSegmentOf(current(encoding));
+          noWorkerRunsTheStreamSession();
+        };
+
+    playback.onRequestedVariantHardwareEncoderFailed(
+        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+
+    var ended = current(encoding);
+    assertThat(ended.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            failed ->
+                assertThat(failed.reason()).isEqualTo(new PlaybackSessionFailure.StartupFailed()));
+    assertThat(ended.trackSwitchFailure()).isEmpty();
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
   // The stored extraction loses the chosen track before the continuation starts, so the
   // continuation plays on with the earlier choice, as the switch's first stream session would.
   @Test

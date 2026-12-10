@@ -1795,14 +1795,15 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void startFormatAttempt(FormatAttemptReservation work) {
     var playback = work.playback();
-    var continuedSwitch =
+    var continuationId =
         locked(
             playback,
             () ->
                 work.next()
-                    .flatMap(next -> startingTrackSwitchOf(playback, next.streamSessionId())));
-    if (continuedSwitch.isPresent()) {
-      startTheSoftwareContinuation(work, continuedSwitch.get().id());
+                    .map(PlannedStreamSession::streamSessionId)
+                    .filter(id -> startingTrackSwitchOf(playback, id).isPresent()));
+    if (continuationId.isPresent()) {
+      startTheSoftwareContinuation(work, continuationId.get());
       return;
     }
 
@@ -1812,18 +1813,31 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // A switch's software continuation that cannot start returns the earlier choices, as the
   // switch's first stream session does (ADR 0106).
-  private void startTheSoftwareContinuation(FormatAttemptReservation work, TrackSwitchId id) {
+  private void startTheSoftwareContinuation(FormatAttemptReservation work, UUID continuationId) {
     var playback = work.playback();
     startFormatAttempt(
         work,
         (refusedId, rejection) -> {
-          if (!tryToStartTheReturnToTheEarlierChoice(playback, id)) {
+          if (!tryToStartTheReturnFrom(playback, continuationId)) {
             failAsRefused(playback, refusedId, rejection);
           }
         },
         failure ->
             failure instanceof TranscodeException
-                && tryToStartTheReturnToTheEarlierChoice(playback, id));
+                && tryToStartTheReturnFrom(playback, continuationId));
+  }
+
+  // The continuation's first media segment can close the switch while the continuation starts, so
+  // the return finds the switch in the critical section that reserves the return.
+  private boolean tryToStartTheReturnFrom(PlaybackSession playback, UUID continuationId) {
+    var returned =
+        locked(
+            playback,
+            () ->
+                startingTrackSwitchOf(playback, continuationId)
+                    .flatMap(trackSwitch -> returnToTheEarlierChoice(playback, trackSwitch.id())));
+    returned.ifPresent(this::startFormatAttempt);
+    return returned.isPresent();
   }
 
   private void failAsRefused(
