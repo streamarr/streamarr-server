@@ -5,6 +5,7 @@ import static com.streamarr.server.domain.streaming.ImageSubtitleFormat.PGS;
 import static com.streamarr.server.domain.streaming.ImageSubtitleFormat.VOBSUB;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.streamarr.server.fixtures.StreamSessionFixture;
@@ -146,5 +147,13 @@ class ImageSubtitleTrackTest {
 
   private static StreamInfo.StreamInfoBuilder subtitle(String codec) {
     return StreamInfo.builder().codecType("subtitle").codec(Optional.of(codec));
+  }
+
+  @Test
+  @DisplayName("Should refuse to list the image tracks when it is given no probe")
+  void shouldRefuseToListTheImageTracksWhenItIsGivenNoProbe() {
+    assertThatNullPointerException()
+        .isThrownBy(() -> ImageSubtitleTrack.allOf(null))
+        .withMessage("probe is marked non-null but is null");
   }
 }

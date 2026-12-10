@@ -307,6 +307,26 @@ class ImageSubtitleTrackSwitchTest {
     assertThat(off.formatAttemptCount()).isEqualTo(1);
   }
 
+  // Direct play failed while the encode replaced it, which leaves later stream sessions free to
+  // copy.
+  @Test
+  @DisplayName(
+      "Should copy the video over HLS when the viewer turns subtitles off after the client reported"
+          + " that the replaced direct play failed while the encode started")
+  void shouldCopyOverHlsWhenSubtitlesTurnOffAfterTheReplacedDirectPlayFailedMeanwhile() {
+    var directPlay = start(directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    whileTheNextStreamSessionStarts = () -> reportADecodeErrorOf(directPlay);
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(directPlay, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(burnedIn).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_2);
+    assertThat(readySession(off).getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+  }
+
   // A worker copies far ahead of the viewer, so the end is known long before playback reaches it.
   @Test
   @DisplayName(
