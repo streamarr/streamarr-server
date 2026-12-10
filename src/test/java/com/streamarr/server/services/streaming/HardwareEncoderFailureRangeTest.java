@@ -512,6 +512,33 @@ class HardwareEncoderFailureRangeTest {
     assertThat(workers.getStartedRequests()).hasSize(1);
   }
 
+  // ADR 0100: a refusal for lack of capacity ends playback in place of the spent budget.
+  @Test
+  @DisplayName(
+      "Should end playback for lack of capacity when the hardware encoder fails in Auto's last"
+          + " format attempt and the only software encoder that writes PQ runs on a full worker")
+  void shouldEndPlaybackForLackOfCapacityWhenAutosLastFormatAttemptFindsThePqWorkerFull() {
+    playback = playbackWithFormatAttempts(1);
+    connectTheFailingWorker(NO_ENCODE_FEATURE);
+    connectAnotherWorker(EVERY_ENCODE_FEATURE);
+    workers.limitJobSlots(OTHER_WORKER, 0);
+    probes.setDefaultProbe(sourceOf(CompatibleBase.PQ));
+    var hardware = accepted(playback.start(start(options(VideoQuality.AUTO, null))));
+
+    var failed = failTheHardwareEncoderOf(hardware);
+
+    assertThat(failed.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            attempt ->
+                assertThat(attempt.reason())
+                    .isEqualTo(
+                        new PlaybackSessionFailure.CreationRejected(
+                            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(
+                                PROPERTIES.maxConcurrentTranscodes()))));
+    assertThat(workers.getStartedRequests()).hasSize(1);
+  }
+
   // ADR 0100: the software encode runs on any worker with room, the failed worker first.
   @Test
   @DisplayName(

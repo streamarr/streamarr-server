@@ -1,11 +1,19 @@
 package com.streamarr.server.services.streaming;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Format Recovery Policy Tests")
@@ -28,5 +36,36 @@ class FormatRecoveryPolicyTest {
     var choice = PlayingChoice.requested(VideoQuality.HIGH_720P);
 
     assertThatNullPointerException().isThrownBy(() -> policy.after(choice, null, 1));
+  }
+
+  // ADR 0100: a refusal for lack of capacity ends playback in place of the spent budget.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresOfAutosLastFormatAttempt")
+  @DisplayName(
+      "Should end playback with the server's own failure in place of the spent budget when Auto's"
+          + " last format attempt fails")
+  void shouldEndPlaybackWithTheServersOwnFailureInPlaceOfTheSpentBudgetWhenAutosLastAttemptFails(
+      PlaybackSessionFailure reason, PlaybackSessionFailure expected) {
+    var failed =
+        new FailedFormatAttempt(
+            reason, new FailedFormatAttempt.Encode("hevc", EncodeFormat.hdr(VideoRange.PQ)));
+
+    var next = policy.after(PlayingChoice.requested(VideoQuality.AUTO), failed, 4);
+
+    assertThat(next).isEqualTo(new NextFormatAttempt.Fail(expected));
+  }
+
+  static Stream<Arguments> failuresOfAutosLastFormatAttempt() {
+    var lackOfCapacity =
+        new PlaybackSessionFailure.CreationRejected(
+            new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3));
+    var noVideoFormat =
+        new PlaybackSessionFailure.CreationRejected(
+            new CreateStreamSessionRejection.NoEligibleVideoFormat());
+    return Stream.of(
+        Arguments.of(Named.of("a refusal for lack of capacity", lackOfCapacity), lackOfCapacity),
+        Arguments.of(
+            Named.of("a refusal without a video format", noVideoFormat),
+            new PlaybackSessionFailure.AttemptsExhausted()));
   }
 }
