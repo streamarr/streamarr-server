@@ -472,6 +472,40 @@ public interface MediaFileContainerInfoRepositoryContract {
     assertThat(repository().findChapterKnowledge(List.of(mediaFileId))).isEmpty();
   }
 
+  @Test
+  @DisplayName("Should keep the probed forced disposition when only a subtitle's title says forced")
+  default void shouldKeepTheProbedForcedDispositionWhenOnlyASubtitlesTitleSaysForced() {
+    var mediaFileId = createMediaFile();
+    var base = success("h264", "aac");
+    var subtitle =
+        StreamInfo.builder()
+            .index(2)
+            .codecType("subtitle")
+            .codec(Optional.of("hdmv_pgs_subtitle"))
+            .language(Optional.of("eng"))
+            .title(Optional.of("Forced"))
+            .build();
+    var streams = Stream.concat(base.streams().stream(), Stream.of(subtitle)).toList();
+    repository()
+        .publish(
+            publicationBuilder(mediaFileId)
+                .outcome(new ProbeOutcome.Success(base.container(), streams, base.keyframes()))
+                .build());
+
+    var read =
+        stored(mediaFileId)
+            .orElseThrow()
+            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+
+    assertThat(read)
+        .isInstanceOfSatisfying(
+            ProbeOutcome.Success.class,
+            success ->
+                assertThat(success.streams().getLast())
+                    .extracting(StreamInfo::forcedDisposition, StreamInfo::isForced)
+                    .containsExactly(false, true));
+  }
+
   private static ProbePublication.ProbePublicationBuilder chapterPublicationBuilder(
       UUID mediaFileId, ChapterKnowledge chapters) {
     var outcome = success("h264", "aac");

@@ -97,7 +97,8 @@ class RenditionNamesTest {
     @Test
     @DisplayName("Should add Forced to the language when an untitled track is forced")
     void shouldAddForcedToTheLanguageWhenAnUntitledTrackIsForced() {
-      var names = subtitleNames(subtitle("eng").build(), subtitle("eng").isForced(true).build());
+      var names =
+          subtitleNames(subtitle("eng").build(), subtitle("eng").forcedDisposition(true).build());
 
       assertThat(names).containsExactly("English", "English Forced");
     }
@@ -122,6 +123,39 @@ class RenditionNamesTest {
               subtitle("fre").title(Optional.of("Director's Commentary")).build());
 
       assertThat(names).containsExactly("English Commentary", "French Commentary");
+    }
+
+    @Test
+    @DisplayName("Should add Forced to the language when a shared title says forced")
+    void shouldAddForcedToTheLanguageWhenASharedTitleSaysForced() {
+      var names =
+          subtitleNames(
+              subtitle("eng").title(Optional.of("Forced")).build(),
+              subtitle("fre").title(Optional.of("Forced")).build());
+
+      assertThat(names).containsExactly("English Forced", "French Forced");
+    }
+
+    @Test
+    @DisplayName("Should add Forced to the language when an untitled track's handler says forced")
+    void shouldAddForcedToTheLanguageWhenAnUntitledTracksHandlerSaysForced() {
+      var names =
+          subtitleNames(
+              subtitle("eng").handlerName(Optional.of("Forced")).build(),
+              subtitle("fre").handlerName(Optional.of("Forced")).build());
+
+      assertThat(names).containsExactly("English Forced", "French Forced");
+    }
+
+    @Test
+    @DisplayName("Should add no Forced to the language when a shared title negates forced")
+    void shouldAddNoForcedToTheLanguageWhenASharedTitleNegatesForced() {
+      var names =
+          subtitleNames(
+              subtitle("eng").title(Optional.of("Non-Forced")).build(),
+              subtitle("fre").title(Optional.of("Non-Forced")).build());
+
+      assertThat(names).containsExactly("English", "French");
     }
 
     @Test
@@ -151,7 +185,7 @@ class RenditionNamesTest {
           Named.of(
               "hearing-impaired flag unset",
               subtitle("eng").hearingImpaired(Optional.of(false)).build()),
-          Named.of("forced", subtitle("eng").isForced(true).build()),
+          Named.of("forced", subtitle("eng").forcedDisposition(true).build()),
           Named.of("comment disposition", subtitle("eng").comment(Optional.of(true)).build()));
     }
 
@@ -312,8 +346,8 @@ class RenditionNamesTest {
     void shouldPutSdhAfterForcedWhenAForcedSdhTrackKeepsItsToken() {
       var names =
           subtitleNames(
-              subtitle("eng").isForced(true).build(),
-              subtitle("eng").isForced(true).hearingImpaired(Optional.of(true)).build());
+              subtitle("eng").forcedDisposition(true).build(),
+              subtitle("eng").forcedDisposition(true).hearingImpaired(Optional.of(true)).build());
 
       assertThat(names).containsExactly("English Forced", "English Forced SDH");
     }
@@ -323,9 +357,9 @@ class RenditionNamesTest {
     void shouldPutCommentaryBeforeForcedAndSdhWhenATrackHasEveryFlag() {
       var names =
           subtitleNames(
-              subtitle("eng").isForced(true).comment(Optional.of(true)).build(),
+              subtitle("eng").forcedDisposition(true).comment(Optional.of(true)).build(),
               subtitle("eng")
-                  .isForced(true)
+                  .forcedDisposition(true)
                   .comment(Optional.of(true))
                   .hearingImpaired(Optional.of(true))
                   .build());
@@ -352,7 +386,7 @@ class RenditionNamesTest {
       var names =
           subtitleNames(
               subtitle("eng").title(Optional.of("SDH")).build(),
-              subtitle("fre").title(Optional.of("(SDH)")).isForced(true).build());
+              subtitle("fre").title(Optional.of("(SDH)")).forcedDisposition(true).build());
 
       assertThat(names).containsExactly("English", "French Forced");
     }
@@ -998,7 +1032,7 @@ class RenditionNamesTest {
         strings = {"und", "qaa", "", " ", "und-US", "qaa-US", "und-Latn", "qaa-Latn-US", "xx-US"})
     @DisplayName("Should name the language Unknown when a track's tag names no language")
     void shouldNameTheLanguageUnknownWhenATracksTagNamesNoLanguage(String tag) {
-      var names = subtitleNames(subtitle(tag).isForced(true).build());
+      var names = subtitleNames(subtitle(tag).forcedDisposition(true).build());
 
       assertThat(names).containsExactly("Unknown Forced");
     }

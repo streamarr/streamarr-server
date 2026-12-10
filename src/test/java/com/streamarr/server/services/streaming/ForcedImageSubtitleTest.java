@@ -1014,7 +1014,7 @@ class ForcedImageSubtitleTest {
   }
 
   private static StreamInfo.StreamInfoBuilder forced(String codec, String language) {
-    return subtitleTrack(codec).language(Optional.of(language)).isForced(true);
+    return subtitleTrack(codec).language(Optional.of(language)).forcedDisposition(true);
   }
 
   private static StreamInfo.StreamInfoBuilder vobSub() {

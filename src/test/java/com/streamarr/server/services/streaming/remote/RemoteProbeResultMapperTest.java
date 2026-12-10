@@ -373,7 +373,7 @@ class RemoteProbeResultMapperTest {
             .language(Optional.of("eng"))
             .bitrate(OptionalLong.of(512_000))
             .isDefault(true)
-            .isForced(true)
+            .forcedDisposition(true)
             .build();
     var unknown = StreamInfo.builder().index(11).codecType("unknown").build();
     assertThat(outcome)

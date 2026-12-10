@@ -189,7 +189,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
         .language(name.language())
         .title(name.title())
         .isDefault(name.isDefault())
-        .isForced(name.isForced())
+        .forcedDisposition(name.isForced())
         .hearingImpaired(Optional.of(name.hearingImpaired()))
         .build();
   }

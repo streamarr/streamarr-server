@@ -215,7 +215,7 @@ public class MediaFileStreamInfo {
         .bitrate(bitrate == null ? OptionalLong.empty() : OptionalLong.of(bitrate))
         .language(Optional.ofNullable(language))
         .isDefault(isDefault)
-        .isForced(isForced)
+        .forcedDisposition(isForced)
         .dynamicRange(dynamicRange())
         .bitDepth(optionalInt(bitDepth))
         .chromaSubsampling(Optional.ofNullable(chromaSubsampling))
@@ -398,7 +398,7 @@ public class MediaFileStreamInfo {
       bitrate = info.bitrate().isPresent() ? info.bitrate().getAsLong() : null;
       language = info.language().orElse(null);
       isDefault = info.isDefault();
-      isForced = info.isForced();
+      isForced = info.forcedDisposition();
       info.dynamicRange().ifPresent(this::dynamicRange);
       bitDepth = nullableInt(info.bitDepth());
       chromaSubsampling = info.chromaSubsampling().orElse(null);
