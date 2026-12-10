@@ -19,6 +19,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.PgsDocument;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -573,6 +574,22 @@ class TextSubtitleRenditionsTest {
 
     assertThat(valuesOf(URI_ATTRIBUTE, subtitleRenditionLines(multivariant)))
         .containsExactly("subtitles/0/stream.m3u8?t=" + TOKEN);
+  }
+
+  @Test
+  @DisplayName("Should keep no SUP document of a PGS track when the extraction failed that track")
+  void shouldKeepNoSupDocumentOfAPgsTrackWhenTheExtractionFailedThatTrack() {
+    var file = probedFileWith(imageSubtitle("eng"), imageSubtitle("deu"));
+    storeExtraction(
+        file,
+        pgsExtracted(0),
+        pgsExtracted(1)
+            .outcome(
+                new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)));
+
+    var session = startSession(file);
+
+    assertThat(session.getSubtitles().pgsDocuments()).containsExactly(new PgsDocument(0));
   }
 
   @Test
