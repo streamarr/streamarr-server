@@ -71,6 +71,7 @@ class ForcedImageSubtitleTest {
 
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(90);
   private static final Duration END_AFTER_THE_VIEWER = Duration.ofSeconds(120);
+  private static final int FRENCH_STREAM_INDEX = 2;
   private static final BurnedInSubtitle PGS_AT_INDEX_2 =
       new BurnedInSubtitle(2, ImageSubtitleFormat.PGS);
   private static final BurnedInSubtitle PGS_AT_INDEX_3 =
@@ -446,18 +447,14 @@ class ForcedImageSubtitleTest {
     assertThat(replacement.getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
   }
 
-  // Every source stream ended where the copy found the end, so no audio track plays past it
-  // (ADR 0107).
   @Test
   @DisplayName(
       "Should end a later stream session where the copy ended when the viewer picked another audio"
           + " rendition after a track switch")
   void shouldEndALaterStreamSessionWhereTheCopyEndedWhenTheViewerPickedAnotherAudioRendition() {
-    var copy = start(englishAndFrenchWith(subtitleTrack("hdmv_pgs_subtitle")));
-    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
-    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
-    var french = accepted(playback.switchAudioTrack(changingAudioTo(burnedIn, FRENCH_AUDIO)));
-    assertThat(french.currentFormatAttempt()).isEqualTo(burnedIn.currentFormatAttempt());
+    var french =
+        pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
+            englishAndFrenchWith(subtitleTrack("hdmv_pgs_subtitle")));
 
     var off = accepted(switcher.switchSubtitleTrack(turningOff(french)));
 
@@ -466,13 +463,12 @@ class ForcedImageSubtitleTest {
     assertThat(later.getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
   }
 
-  // A switch that fails before its first media segment returns to the earlier audio track (ADR
-  // 0106), which every source stream also ended before.
   @Test
   @DisplayName(
       "Should end the earlier audio track where the copy ended when the audio change's burn-in"
           + " encode fails before its first media segment")
-  void shouldEndTheEarlierAudioTrackWhereTheCopyEndedWhenTheAudioChangesEncodeFailsBeforeIt() {
+  void
+      shouldEndTheEarlierAudioTrackWhereTheCopyEndedWhenTheAudioChangesEncodeFailsBeforeItsFirstMediaSegment() {
     var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
     readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
     var french = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
@@ -836,6 +832,19 @@ class ForcedImageSubtitleTest {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
             snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+  }
+
+  private PlaybackSessionSnapshot pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
+      SessionRequest.SessionRequestBuilder file) {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var copy = start(file);
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+    assertThat(readySession(burnedIn).getTranscodeDecision().audioRenditionStreamIndexes())
+        .contains(FRENCH_STREAM_INDEX);
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(burnedIn, FRENCH_AUDIO)));
+    assertThat(french.currentFormatAttempt()).isEqualTo(burnedIn.currentFormatAttempt());
+    return french;
   }
 
   private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
