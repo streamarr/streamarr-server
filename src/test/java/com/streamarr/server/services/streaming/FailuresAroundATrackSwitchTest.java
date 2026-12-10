@@ -214,7 +214,8 @@ class FailuresAroundATrackSwitchTest {
   }
 
   // The playback session handles a copied variant that ran short and a segment over the cap as it
-  // handles a copy output mismatch, so each runs again every row of a lone copy output mismatch.
+  // handles a copy output mismatch, so each runs again every row of a lone copy output mismatch
+  // that it can meet.
   private static Stream<Row> copyFailuresHandledAsAnOutputMismatch() {
     return Stream.of(
             withoutATrackSwitch(), textSubtitleSwitches(), imageSubtitleSwitches(), audioSwitches())
@@ -223,7 +224,8 @@ class FailuresAroundATrackSwitchTest {
         .flatMap(
             row ->
                 Stream.of(Failure.A_COPIED_VARIANT_THAT_RAN_SHORT, Failure.A_SEGMENT_OVER_THE_CAP)
-                    .map(failure -> row.replacing(Failure.A_COPY_OUTPUT_MISMATCH, failure)));
+                    .map(failure -> row.replacing(Failure.A_COPY_OUTPUT_MISMATCH, failure)))
+        .filter(twin -> !twin.runsShortBeforeAMediaSegment());
   }
 
   private static Stream<Row> withoutATrackSwitch() {
@@ -3095,9 +3097,11 @@ class FailuresAroundATrackSwitchTest {
       case A_COPY_OUTPUT_MISMATCH ->
           playback.onVideoCopyOutputMismatch(
               new VideoCopyOutputMismatchEvent(id, UUID.randomUUID(), VARIANT));
-      case A_COPIED_VARIANT_THAT_RAN_SHORT ->
-          playback.onCopiedVariantRanShort(
-              new CopiedVariantRanShortEvent(id, UUID.randomUUID(), VARIANT));
+      case A_COPIED_VARIANT_THAT_RAN_SHORT -> {
+        playback.onMediaSegmentStored(new MediaSegmentStoredEvent(id, "segment0.m4s"));
+        playback.onCopiedVariantRanShort(
+            new CopiedVariantRanShortEvent(id, UUID.randomUUID(), VARIANT));
+      }
       case COPIED_AUDIO_WITHOUT_SAMPLES ->
           playback.onCopiedStreamsWithoutSamples(withoutSamples(id, audioStreamOf(id), false));
       case COPIED_VIDEO_WITHOUT_SAMPLES ->
@@ -3822,6 +3826,17 @@ class FailuresAroundATrackSwitchTest {
 
     boolean failsOnlyWith(Failure failure) {
       return !thenTurnsSubtitlesOff && failures.size() == 1 && has(failure);
+    }
+
+    // A copy runs short only after it stores a media segment, and the switch's stream session
+    // stores its first one at the switch's first media segment.
+    boolean runsShortBeforeAMediaSegment() {
+      return failures.stream()
+          .anyMatch(
+              timed ->
+                  timed.failure() == Failure.A_COPIED_VARIANT_THAT_RAN_SHORT
+                      && timed.target() == Role.THE_SWITCHS
+                      && timed.moment() != Moment.AFTER_THE_FIRST_SEGMENT);
     }
 
     boolean failsAt(Moment moment) {
