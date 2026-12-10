@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NonNull;
@@ -143,6 +144,21 @@ public class StreamSession {
     }
 
     return transcodeDecision.burnedInSubtitle();
+  }
+
+  /**
+   * The position of the image subtitle track that the stream session draws into the video, as
+   * {@link MediaProbe#subtitleTrackAt} counts it; empty when the stream session draws none.
+   */
+  public OptionalInt getBurnedInSubtitleTrackPosition() {
+    var subtitleTracks = mediaProbe.subtitleTracksInStreamOrder();
+    return getBurnedInSubtitle().stream()
+        .flatMapToInt(
+            burnedIn ->
+                IntStream.range(0, subtitleTracks.size())
+                    .filter(
+                        position -> subtitleTracks.get(position).index() == burnedIn.streamIndex()))
+        .findFirst();
   }
 
   /**

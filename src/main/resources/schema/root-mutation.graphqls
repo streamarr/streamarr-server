@@ -35,7 +35,10 @@ type Mutation {
     """
     Replaces a playback session's stream session with one that plays the subtitle track that the viewer chose.
     A client calls it with the position of a track in StreamSession.replacementSubtitleTracks, or of an image
-    track in PlaybackSession.imageSubtitleTracks. After
+    track in PlaybackSession.imageSubtitleTracks. During an HLS stream session that burns in an image track,
+    named by HlsStreamSession.burnedInSubtitleTrackPosition, a client also calls it with the position of a
+    text track in StreamSession.subtitleTracks, because that track's rendition would show under the burned-in
+    track. After
     playbackSubtitleExtractionFinished delivers, it calls it with the track marked preferred, so that the
     viewer's subtitle preferences apply. The new stream session plays over HLS, serves the media file's text
     subtitle tracks as renditions, starts at positionSeconds, and names the track it starts on in

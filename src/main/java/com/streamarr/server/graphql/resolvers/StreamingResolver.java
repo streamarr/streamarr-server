@@ -675,6 +675,7 @@ public class StreamingResolver {
                       .getStartingSubtitleRendition()
                       .map(StreamingResolver::subtitleRendition)
                       .orElse(null))
+              .burnedInSubtitleTrackPosition(nullable(session.getBurnedInSubtitleTrackPosition()))
               .build();
       case DIRECT_PLAY -> directPlayDto(session, urls);
     };
@@ -692,7 +693,7 @@ public class StreamingResolver {
         .sourceContainer(container.name())
         .videoRange(session.getVideoRange().name())
         .startPositionSeconds(startPositionSeconds(session))
-        .audioTrackPosition(audioTrackPosition(session))
+        .audioTrackPosition(nullable(session.getDirectPlayAudioTrackPosition()))
         .audioTracks(audioTracks(session.getMediaProbe()))
         .build();
   }
@@ -717,6 +718,7 @@ public class StreamingResolver {
     var originalUrl = originalDocumentUrl(urls, track.trackNumber());
     return StreamSessionDto.SubtitleTrack.builder()
         .number(track.trackNumber())
+        .position(track.position())
         .name(track.name().name())
         .language(track.languageTag().orElse(null))
         .forced(track.forced())
@@ -791,9 +793,8 @@ public class StreamingResolver {
         .toList();
   }
 
-  // GraphQL's null names a file without audio.
-  private static Integer audioTrackPosition(StreamSession session) {
-    var position = session.getDirectPlayAudioTrackPosition();
+  // GraphQL's null names an absent position.
+  private static Integer nullable(OptionalInt position) {
     if (position.isEmpty()) {
       return null;
     }
