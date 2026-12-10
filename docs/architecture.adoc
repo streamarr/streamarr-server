@@ -348,8 +348,9 @@ A version 8 result measured the rate over 1 to 24 consecutive picture intervals,
 Version 9 adds where the chosen video stream and each audio stream ends, which a keyframe packet scan reads from the stream's packets and reports beside the keyframe positions.
 Multiplexed HLS that copies a selected audio track with a header or scanned end ends at the end of the segment containing its last audio, bounded by the otherwise selected media end and fixed across format recovery (https://github.com/streamarr/streamarr-adr/blob/main/adr/0064-copied-audio-ends-playback-at-its-last-segment.adoc[ADR 0064]).
 Other sessions use the latest scanned end among the streams they deliver, with the container-duration fallback until every delivered stream's end is known.
+Version 10 adds whether the chosen video stream carries CEA-608 or CEA-708 caption data, from a read of the keyframes among the stream's first 1800 packets: present when one of them carries it, absent when the read decodes keyframes and none carries it, and unknown when the read fails, prints more than its output limit or decodes no keyframe.
 Version 2 is unused.
-The server requests version 9.
+The server requests version 10.
 After the version rises, the server scans each library that holds a result of an earlier version at startup.
 Playback keeps using a file's earlier result until the scan stores the file's new result.
 

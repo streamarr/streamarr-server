@@ -6,7 +6,9 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.ProbeInputs;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeState;
@@ -35,17 +37,13 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.convention.TestBean;
 
 @Tag("IntegrationTest")
-@DisplayName("Probe Version 9 Upgrade Integration Tests")
-@Import(ProbeVersion9UpgradeIT.UpgradeConfiguration.class)
+@DisplayName("Probe Version 10 Upgrade Integration Tests")
+@Import(ProbeVersion10UpgradeIT.UpgradeConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
+class ProbeVersion10UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
 
-  private static final int VERSION_8 = ProbeVersion.FIRST_TO_REPORT_SCANNED_STREAM_ENDS - 1;
-  private static final int VERSION_9 = ProbeVersion.FIRST_TO_REPORT_SCANNED_STREAM_ENDS;
-  // A keyframe packet scan stores the stream ends that version 9 adds, after the probe. The two
-  // probes here read different durations, so the test can tell which result a session plays from.
-  private static final Duration VERSION_8_DURATION = Duration.ofSeconds(12);
-  private static final Duration VERSION_9_DURATION = Duration.ofSeconds(11);
+  private static final int VERSION_9 = ProbeVersion.FIRST_TO_REPORT_CAPTION_DATA - 1;
+  private static final int VERSION_10 = ProbeVersion.FIRST_TO_REPORT_CAPTION_DATA;
 
   private static final FakeFfprobeService PROBE = new FakeFfprobeService();
   private static final CountDownLatch RELEASE_LATER_PROBES = new CountDownLatch(1);
@@ -54,9 +52,9 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
   @TestBean FfprobeService ffprobeService;
 
   // The first probe stores its result at once and every later probe waits, so the test observes
-  // one file on its version 9 result while the other still has only its version 8 result.
+  // one file on its version 10 result while the other still has only its version 9 result.
   static FfprobeService ffprobeService() {
-    PROBE.answerWith(probeOutcome(VERSION_9_DURATION));
+    PROBE.answerWith(probeOutcome(Presence.PRESENT));
     PROBE.runDuringProbe(
         () -> {
           if (STARTED_PROBES.incrementAndGet() > 1) {
@@ -74,11 +72,12 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     }
   }
 
-  private static ProbeOutcome.Success probeOutcome(Duration duration) {
+  private static ProbeOutcome.Success probeOutcome(Presence captionData) {
     var probe = completeProbe();
     return ProbeOutcome.Success.builder()
-        .container(probe.container().toBuilder().duration(Optional.of(duration)).build())
-        .streams(List.of(retainedVideo(probe.streams().getFirst()).build()))
+        .container(probe.container())
+        .streams(
+            List.of(retainedVideo(probe.streams().getFirst()).captionData(captionData).build()))
         .keyframes(probe.keyframes())
         .chosenVideoStream(probe.chosenVideoStream())
         .streamTitlesOmitted(Optional.of(false))
@@ -87,9 +86,9 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should play each file from its version 8 result until its version 9 result is stored when the server starts after upgrading")
+      "Should play each file from its version 9 result until its version 10 result is stored when the server starts after upgrading")
   void
-      shouldPlayEachFileFromItsVersion8ResultUntilItsVersion9ResultIsStoredWhenTheServerStartsAfterUpgrading()
+      shouldPlayEachFileFromItsVersion9ResultUntilItsVersion10ResultIsStoredWhenTheServerStartsAfterUpgrading()
           throws InterruptedException {
     var mediaFileIds = fixture.mediaFileIds();
     // Nothing signals that the startup scan has requested its probes, so the test polls for them.
@@ -101,8 +100,8 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
                     .hasSize(2)
                     .allSatisfy(
                         state -> {
-                          assertThat(requestedVersion(state)).contains(VERSION_9);
-                          assertThat(storedVersion(state)).contains(VERSION_8);
+                          assertThat(requestedVersion(state)).contains(VERSION_10);
+                          assertThat(storedVersion(state)).contains(VERSION_9);
                         }));
     assertThat(jdbc.queryForList("SELECT kind::text FROM library_operation", String.class))
         .containsExactly("SCAN", "SCAN");
@@ -111,29 +110,30 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     assertThat(PROBE.probeCount()).isZero();
     mediaFileIds.forEach(
         mediaFileId ->
-            assertThat(playedDuration(mediaFileId))
-                .as("the version 8 result")
-                .isEqualTo(VERSION_8_DURATION));
+            assertThat(playedCaptionData(mediaFileId))
+                .as("the version 9 result")
+                .containsExactly(Presence.UNSPECIFIED));
 
     var scheduler = startProbeScheduler();
     try {
       progress.awaitProbeAttemptsEnded(1);
       var states = outcomes.findProbeStates(mediaFileIds);
-      var reprobed = fileStoredAt(states, VERSION_9);
-      var waiting = fileStoredAt(states, VERSION_8);
-      assertThat(playedDuration(reprobed))
-          .as("the re-probed file's version 9 result")
-          .isEqualTo(VERSION_9_DURATION);
-      assertThat(playedDuration(waiting))
-          .as("the waiting file's version 8 result")
-          .isEqualTo(VERSION_8_DURATION);
+      var reprobed = fileStoredAt(states, VERSION_10);
+      var waiting = fileStoredAt(states, VERSION_9);
+      assertThat(playedCaptionData(reprobed))
+          .as("the re-probed file's version 10 result")
+          .containsExactly(Presence.PRESENT);
+      assertThat(playedCaptionData(waiting))
+          .as("the waiting file's version 9 result")
+          .containsExactly(Presence.UNSPECIFIED);
 
       RELEASE_LATER_PROBES.countDown();
       progress.awaitProbeAttemptsEnded(1);
       assertThat(outcomes.findProbeStates(mediaFileIds))
-          .allSatisfy(state -> assertThat(storedVersion(state)).contains(VERSION_9));
+          .allSatisfy(state -> assertThat(storedVersion(state)).contains(VERSION_10));
       mediaFileIds.forEach(
-          mediaFileId -> assertThat(playedDuration(mediaFileId)).isEqualTo(VERSION_9_DURATION));
+          mediaFileId ->
+              assertThat(playedCaptionData(mediaFileId)).containsExactly(Presence.PRESENT));
       assertThat(PROBE.probeCount()).isEqualTo(2);
       progress.awaitScansEnded(mediaFileIds.size());
       assertThat(jdbc.queryForList("SELECT status::text FROM library", String.class))
@@ -163,8 +163,8 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
     return files.getFirst();
   }
 
-  private Duration playedDuration(UUID mediaFileId) {
-    return playedProbe(mediaFileId).duration();
+  private List<Presence> playedCaptionData(UUID mediaFileId) {
+    return playedProbe(mediaFileId).streams().stream().map(StreamInfo::captionData).toList();
   }
 
   @TestConfiguration(proxyBeanMethods = false)
@@ -173,20 +173,21 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
 
     @Bean
     ProbeUpgradeFixture upgradeFixture() throws IOException {
-      return ProbeUpgradeFixture.create(List.of(VERSION_8, VERSION_8));
+      return ProbeUpgradeFixture.create(List.of(VERSION_9, VERSION_9));
     }
 
     @Bean
-    FlywayMigrationStrategy storeVersion8Results(ProbeUpgradeFixture fixture) {
+    FlywayMigrationStrategy storeVersion9Results(ProbeUpgradeFixture fixture) {
       return flyway -> {
         flyway.migrate();
-        fixture.seed(flyway.getConfiguration().getDataSource(), ProbeVersion9UpgradeIT::seedResult);
+        fixture.seed(
+            flyway.getConfiguration().getDataSource(), ProbeVersion10UpgradeIT::seedResult);
       };
     }
   }
 
-  // The version 8 results go through the repository's own request and publication writes, so they
-  // are stored exactly as a version 8 probe stored them.
+  // The version 9 results go through the repository's own request and publication writes, so they
+  // are stored exactly as a version 9 probe stored them.
   private static void seedResult(
       Connection connection, ProbeUpgradeFixture.UpgradeFile file, SourceFileSnapshot snapshot) {
     var repository =
@@ -201,7 +202,7 @@ class ProbeVersion9UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
                     .mediaFileId(file.mediaFileId())
                     .snapshot(snapshot)
                     .probeVersion(file.probeVersion())
-                    .outcome(probeOutcome(VERSION_8_DURATION))
+                    .outcome(probeOutcome(Presence.UNSPECIFIED))
                     .build()))
         .isTrue();
   }

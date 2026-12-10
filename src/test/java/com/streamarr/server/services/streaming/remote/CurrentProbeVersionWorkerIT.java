@@ -87,12 +87,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** The checks that need a pinned worker image that answers probe version 9. */
+/** The checks that need a pinned worker image that answers the current probe version. */
 @Tag("IntegrationTest")
 @EnableDgsTest
 @WithProfileContext
-@DisplayName("Probe Version 9 Worker Integration Tests")
-class ProbeVersion9WorkerIT extends AbstractIntegrationTest {
+@DisplayName("Current Probe Version Worker Integration Tests")
+class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
 
   private static final UUID SOURCE_NAMESPACE_ID =
       UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");

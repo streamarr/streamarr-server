@@ -9,7 +9,7 @@ public final class ProbeVersion {
   // Each version adds facts to every earlier version's; docs/architecture.adoc lists them. Version
   // 2 is unused. V097 deleted every result before version 4; an earlier result stays playable until
   // the re-scan stores the file's current result.
-  public static final int CURRENT = 9;
+  public static final int CURRENT = 10;
 
   // Every version from this one through CURRENT counts keyframe positions from the same media time
   // zero (ADR 0032), so scanned positions stay valid across them. A version that moves media time
