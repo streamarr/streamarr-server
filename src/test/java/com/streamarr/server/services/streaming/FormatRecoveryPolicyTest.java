@@ -62,10 +62,31 @@ class FormatRecoveryPolicyTest {
     var noVideoFormat =
         new PlaybackSessionFailure.CreationRejected(
             new CreateStreamSessionRejection.NoEligibleVideoFormat());
+    var startupFailed = new PlaybackSessionFailure.StartupFailed();
+    var spentBudget = new PlaybackSessionFailure.AttemptsExhausted();
     return Stream.of(
         Arguments.of(Named.of("a refusal for lack of capacity", lackOfCapacity), lackOfCapacity),
+        Arguments.of(Named.of("a failed start", startupFailed), startupFailed),
+        Arguments.of(Named.of("a refusal without a video format", noVideoFormat), spentBudget),
         Arguments.of(
-            Named.of("a refusal without a video format", noVideoFormat),
-            new PlaybackSessionFailure.AttemptsExhausted()));
+            Named.of("an output mismatch", new PlaybackSessionFailure.OutputMismatch()),
+            spentBudget),
+        Arguments.of(
+            Named.of("an invalid specification", new PlaybackSessionFailure.InvalidSpecification()),
+            spentBudget),
+        Arguments.of(
+            Named.of("a late first segment", new PlaybackSessionFailure.FirstSegmentOpenedLate()),
+            spentBudget),
+        Arguments.of(
+            Named.of(
+                "a failed Dolby Vision conversion",
+                new PlaybackSessionFailure.DolbyVisionConversionFailed()),
+            spentBudget),
+        Arguments.of(
+            Named.of(
+                "a format error",
+                new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR)),
+            spentBudget),
+        Arguments.of(Named.of("a spent budget", spentBudget), spentBudget));
   }
 }

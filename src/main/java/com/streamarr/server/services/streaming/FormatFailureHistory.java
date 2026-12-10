@@ -46,7 +46,7 @@ final class FormatFailureHistory {
     formatAttemptsSpent++;
   }
 
-  /** A refused format attempt never started, so it gives back the format attempt that it spent. */
+  /** A format attempt that never started gives back the format attempt that it spent. */
   void giveBackFormatAttempt() {
     formatAttemptsSpent--;
   }

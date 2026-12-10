@@ -103,8 +103,8 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
     };
   }
 
-  // A refusal for lack of capacity tells the viewer to try again later, and the spent budget blames
-  // the device, so the refusal ends playback when no format attempt is left (ADR 0100).
+  // A refusal for lack of capacity or a failed start tells the viewer to try again later, and the
+  // spent budget blames the device, so that failure ends playback when no format attempt is left.
   private NextFormatAttempt withinBudget(
       NextFormatAttempt next, FailedFormatAttempt failed, int formatAttemptCount) {
     var exhausted = exhaustedBy(formatAttemptCount);
@@ -112,16 +112,26 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
       return next;
     }
 
-    if (isForLackOfCapacity(failed.reason())) {
+    if (isTheServersOwn(failed.reason())) {
       return new NextFormatAttempt.Fail(failed.reason());
     }
 
     return new NextFormatAttempt.Fail(exhausted.get());
   }
 
-  private static boolean isForLackOfCapacity(PlaybackSessionFailure reason) {
-    return reason instanceof PlaybackSessionFailure.CreationRejected(var rejection)
-        && rejection instanceof CreateStreamSessionRejection.TranscodeCapacityUnavailable;
+  private static boolean isTheServersOwn(PlaybackSessionFailure reason) {
+    return switch (reason) {
+      case PlaybackSessionFailure.CreationRejected(var rejection) ->
+          rejection instanceof CreateStreamSessionRejection.TranscodeCapacityUnavailable;
+      case PlaybackSessionFailure.StartupFailed _ -> true;
+      case PlaybackSessionFailure.OutputMismatch _,
+          PlaybackSessionFailure.InvalidSpecification _,
+          PlaybackSessionFailure.FirstSegmentOpenedLate _,
+          PlaybackSessionFailure.DolbyVisionConversionFailed _,
+          PlaybackSessionFailure.FixedFormatFailed _,
+          PlaybackSessionFailure.AttemptsExhausted _ ->
+          false;
+    };
   }
 
   Optional<PlaybackSessionFailure> exhaustedBy(int formatAttemptCount) {

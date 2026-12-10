@@ -578,8 +578,8 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * Continues the requested variant's encode in its range on the same family's software encoder, in
-   * a format attempt that spends no budget. The client reopens it at the same position. A refused
-   * continuation of a PQ, HLG or 10-bit SDR encode fails that encode (ADR 0100).
+   * a format attempt that spends no budget. The client reopens it at the same position. A PQ, HLG
+   * or 10-bit SDR encode fails when its continuation is refused or fails to start (ADR 0100).
    */
   @EventListener
   public void onRequestedVariantHardwareEncoderFailed(
@@ -636,13 +636,37 @@ public class PlaybackSessionService implements AutoCloseable {
         }
       }
     } catch (RuntimeException failure) {
-      if (failure instanceof TranscodeException
-          && returnedToTheEarlierChoice(playback, switchStreamSessionId)) {
+      if (failure instanceof TranscodeException startFailure
+          && recoveredFromAFailedStart(work, switchStreamSessionId, startFailure)) {
         return;
       }
 
       failFormatAttempt(work, failure, false);
     }
+  }
+
+  // A switch's stream session returns to the earlier choices (ADR 0106), and a software encode of
+  // PQ, HLG or 10-bit SDR fails as when the streaming service refuses it (ADR 0100).
+  private boolean recoveredFromAFailedStart(
+      FormatAttemptReservation work,
+      Optional<UUID> switchStreamSessionId,
+      TranscodeException failure) {
+    var playback = work.playback();
+    if (returnedToTheEarlierChoice(playback, switchStreamSessionId)) {
+      return true;
+    }
+
+    var afterTheFailedEncode =
+        work.next()
+            .map(PlannedStreamSession::streamSessionId)
+            .flatMap(playback::softwareContinuationFailedToStart);
+    if (afterTheFailedEncode.isEmpty()) {
+      return false;
+    }
+
+    log.warn("A software encode failed to start for playback session {}", playback.id(), failure);
+    scheduleAfterChange(afterTheFailedEncode.get());
+    return true;
   }
 
   // The stream session of a switch whose encode ended, or of a switch's software continuation, that

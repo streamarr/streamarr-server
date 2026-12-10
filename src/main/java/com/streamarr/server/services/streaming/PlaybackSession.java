@@ -195,8 +195,20 @@ class PlaybackSession {
                 streamSessionId, new PlaybackSessionFailure.CreationRejected(rejection)));
   }
 
-  // An 8-bit SDR encode has no range to give up, so its refused continuation ends playback. The
-  // refused format attempt never started, so the next one takes its number and its format attempt.
+  /**
+   * The job of the pending format attempt failed to start while it continues a PQ, HLG or 10-bit
+   * SDR encode in software. That encode failed as when the streaming service refuses such a format
+   * attempt (ADR 0100). Empty for any other format attempt.
+   */
+  Optional<FormatAttemptReservation> softwareContinuationFailedToStart(UUID streamSessionId) {
+    return locked(
+        () ->
+            reserveAfterTheFailedContinuation(
+                streamSessionId, new PlaybackSessionFailure.StartupFailed()));
+  }
+
+  // An 8-bit SDR encode has no range to give up, so its failed continuation ends playback. The
+  // failed format attempt never started, so the next one takes its number and its format attempt.
   private Optional<FormatAttemptReservation> reserveAfterTheFailedContinuation(
       UUID failedId, PlaybackSessionFailure failure) {
     var continuation =

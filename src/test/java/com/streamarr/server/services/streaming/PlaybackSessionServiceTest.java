@@ -2102,6 +2102,115 @@ class PlaybackSessionServiceTest {
             });
   }
 
+  // ADR 0100: a continuation whose job fails to start fails the encode as a refused continuation
+  // does, so Auto gives up the range or the bit depth rather than ending playback.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("formatsThatAFailedContinuationGivesUp")
+  @DisplayName(
+      "Should play 8-bit SDR when the job of Auto's PQ, HLG or 10-bit SDR software continuation"
+          + " fails to start")
+  void shouldPlay8BitSdrWhenTheJobOfAutosSoftwareContinuationFailsToStart(EncodeFormat format) {
+    streams.copiesTheSource = false;
+    streams.encodedCodecFamily = "hevc";
+    streams.encodeFormat = format;
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.beforeNextCreation =
+        _ -> {
+          throw noWorkerRunsTheSoftwareEncode();
+        };
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+
+    var sdr = service.access(request(initial, command)).orElseThrow();
+    assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(sdr.formatAttemptCount()).isEqualTo(2);
+    assertThat(sdr.decisions()).extracting(PlaybackDecision::formatAttempt).containsExactly(1, 2);
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.softwareContinuation()).isEmpty();
+              assertThat(next.excludedEncodeFormats()).containsExactly(format);
+            });
+  }
+
+  static Stream<Arguments> formatsThatAFailedContinuationGivesUp() {
+    return Stream.of(
+        Arguments.of(Named.of("PQ", EncodeFormat.hdr(VideoRange.PQ))),
+        Arguments.of(Named.of("HLG", EncodeFormat.hdr(VideoRange.HLG))),
+        Arguments.of(Named.of("10-bit SDR", EncodeFormat.SDR_10_BIT)));
+  }
+
+  // An 8-bit SDR encode has no range to give up, and Auto's last format attempt leaves no other
+  // format attempt, so playback ends as a failed start (ADR 0100).
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("continuationsWhoseFailedStartEndsPlayback")
+  @DisplayName(
+      "Should end playback as a failed start when the job of a software continuation fails to start"
+          + " and no other format attempt can follow")
+  void shouldEndPlaybackAsAFailedStartWhenAContinuationFailsToStartWithoutAnotherFormatAttempt(
+      EncodeFormat format, int maximumFormatAttempts) {
+    streams.copiesTheSource = false;
+    streams.encodeFormat = format;
+    var playback =
+        serviceRunning(Runnable::run).maximumFormatAttempts(maximumFormatAttempts).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    streams.beforeNextCreation =
+        _ -> {
+          throw noWorkerRunsTheSoftwareEncode();
+        };
+
+    playback.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+
+    var failed = playback.access(request(initial, command)).orElseThrow();
+    assertThat(failed.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Failed.class,
+            attempt ->
+                assertThat(attempt.reason()).isEqualTo(new PlaybackSessionFailure.StartupFailed()));
+    assertThat(streams.createdCommands).hasSize(2);
+  }
+
+  static Stream<Arguments> continuationsWhoseFailedStartEndsPlayback() {
+    return Stream.of(
+        Arguments.of(Named.of("an 8-bit SDR encode", EncodeFormat.SDR_8_BIT), 2),
+        Arguments.of(
+            Named.of("a PQ encode in Auto's last format attempt", EncodeFormat.hdr(VideoRange.PQ)),
+            1));
+  }
+
+  @Test
+  @DisplayName(
+      "Should play SDR in the recovery's format attempt when the job of Auto's recovery from"
+          + " copied audio without samples after a PQ software continuation fails to start")
+  void shouldPlaySdrInTheRecoverysFormatAttemptWhenAutosRecoveryAfterAPqContinuationFailsToStart() {
+    streams.audioDelivery = copiedRenditions(1, 2);
+    var command = startCommand().build();
+    var continued = continueAutosEncodeInSoftware(command, EncodeFormat.hdr(VideoRange.PQ));
+    streams.beforeNextCreation =
+        _ -> {
+          throw noWorkerRunsTheSoftwareEncode();
+        };
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    service.onCopiedStreamsWithoutSamples(withoutSamples(continued, Set.of(2)));
+
+    var sdr = service.access(request(continued, command)).orElseThrow();
+    assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(sdr.formatAttemptCount()).isEqualTo(2);
+    assertThat(streams.createdCommands.getLast().softwareContinuation()).isEmpty();
+  }
+
+  private static TranscodeException noWorkerRunsTheSoftwareEncode() {
+    return new TranscodeException("No connected transcode worker runs this software encode");
+  }
+
   static Stream<Arguments> hdrEncodeFormats() {
     return Stream.of(
         Arguments.of(Named.of("PQ", EncodeFormat.hdr(VideoRange.PQ))),
