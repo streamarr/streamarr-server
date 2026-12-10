@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -73,8 +74,12 @@ final class AudioRenditionPlanner {
     }
 
     var asTheDefaultTrack = plan.trackAudioDecision().apply(track);
-    return asTheDefaultTrack.mode() == AudioMode.COPY
-        && !AudioDecision.deliverableCodecs().contains(asTheDefaultTrack.codec());
+    if (asTheDefaultTrack.mode() != AudioMode.COPY
+        || AudioDecision.deliverableCodecs().contains(asTheDefaultTrack.codec())) {
+      return false;
+    }
+
+    return plan.keepsItsCopyAsTheDefaultTrack().test(track);
   }
 
   // Empty when the track becomes a replacement audio track instead of a rendition.
@@ -211,9 +216,9 @@ final class AudioRenditionPlanner {
     return track.audioProperties().filter(AudioStreamProperties::dependent).isPresent();
   }
 
-  // trackAudioDecision gives the decision that the server would make for a track as the session's
-  // audio track, and lastSegmentStart where the session's last media segment starts when its
-  // default track's rendition takes the given audio.
+  // trackAudioDecision gives the server's decision for a track as the session's audio track, and
+  // keepsItsCopyAsTheDefaultTrack whether that copy survives the viewer's maximum bitrate.
+  // lastSegmentStart gives where the last media segment starts when the default track takes audio.
   @Builder
   record AudioRenditionPlan(
       @NonNull MediaProbe source,
@@ -223,5 +228,6 @@ final class AudioRenditionPlanner {
       @NonNull Duration segment,
       @NonNull Function<AudioDecision, Duration> lastSegmentStart,
       @NonNull Function<StreamInfo, AudioDecision> trackAudioDecision,
+      @NonNull Predicate<StreamInfo> keepsItsCopyAsTheDefaultTrack,
       boolean audioRenditionsDeliverable) {}
 }

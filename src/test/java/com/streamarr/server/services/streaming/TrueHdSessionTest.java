@@ -33,6 +33,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -382,6 +383,49 @@ class TrueHdSessionTest {
     assertThat(session.getReplacementAudioTracks()).isEmpty();
   }
 
+  // A stream session with the TrueHD track as its default track would step the 4,000 kb/s copy
+  // down beside the video copy's 5,000 kb/s, so only an encode would play there.
+  @Test
+  @DisplayName(
+      "Should list no replacement for the TrueHD track when the viewer's maximum bitrate would step"
+          + " its copy down in its own stream session")
+  void shouldListNoReplacementForTheTrueHdTrackWhenTheMaximumBitrateWouldStepItsCopyDown() {
+    var session = rig.createSession(playingAc3After(6_000_000, trueHdAt4000Kbps().isDefault(true)));
+
+    assertThat(defaultStream(session)).isEqualTo(AC3_STREAM);
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  // Planning either TrueHD track's own stream session asks about the other TrueHD track, so the
+  // question ends only because that planning lists no audio renditions.
+  @Test
+  @DisplayName(
+      "Should list neither TrueHD track when the viewer's maximum bitrate would step both copies"
+          + " down in their own stream sessions")
+  void shouldListNeitherTrueHdTrackWhenTheMaximumBitrateWouldStepBothCopiesDown() {
+    var session =
+        rig.createSession(
+            playingAc3After(
+                6_000_000,
+                trueHdAt4000Kbps().isDefault(true),
+                trueHdAt4000Kbps().language(Optional.of("fre"))));
+
+    assertThat(session.getReplacementAudioTracks()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the TrueHD track for a replacement when its copy fits the viewer's maximum"
+          + " bitrate in its own stream session")
+  void shouldListTheTrueHdTrackForAReplacementWhenItsCopyFitsTheViewersMaximumBitrate() {
+    var session =
+        rig.createSession(playingAc3After(10_000_000, trueHdAt4000Kbps().isDefault(true)));
+
+    assertThat(session.getReplacementAudioTracks())
+        .extracting(ReplacementAudioTrack::position)
+        .containsExactly(TRUEHD_POSITION);
+  }
+
   // Beside the video copy's 5,000 kb/s, the TrueHD copy's 4,000 kb/s exceeds the 6,000 kb/s
   // maximum, so the session steps the default track down to an encode.
   @Test
@@ -469,6 +513,29 @@ class TrueHdSessionTest {
             ac3Track.endTime(Optional.of(MEDIA_END)))
         .videoEnd(Optional.of(MEDIA_END))
         .probe(defaultProbeBuilder().duration(MEDIA_END));
+  }
+
+  // The AC-3 track plays as the default track after the TrueHD tracks, beside a 5,000 kb/s video.
+  private static SessionRequest.SessionRequestBuilder playingAc3After(
+      int maxBitrate, StreamInfo.StreamInfoBuilder... trueHdTracks) {
+    var tracks = new ArrayList<>(List.of(trueHdTracks));
+    tracks.add(englishAc3().bitrate(OptionalLong.of(640_000)).endTime(Optional.of(MEDIA_END)));
+    return sessionWith(tracks.toArray(StreamInfo.StreamInfoBuilder[]::new))
+        .videoEnd(Optional.of(MEDIA_END))
+        .videoBitrate(OptionalLong.of(5_000_000))
+        .probe(defaultProbeBuilder().duration(MEDIA_END))
+        .audioTrackPosition(OptionalInt.of(trueHdTracks.length))
+        .options(StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(maxBitrate))
+        .declaration(
+            declaring(
+                upTo(AudioCodec.TRUEHD, 8), upTo(AudioCodec.AC3, 6), upTo(AudioCodec.EAC3, 6)));
+  }
+
+  private static StreamInfo.StreamInfoBuilder trueHdAt4000Kbps() {
+    return english("truehd", SEVEN_ONE)
+        .bitDepth(OptionalInt.of(24))
+        .bitrate(OptionalLong.of(4_000_000))
+        .endTime(Optional.of(MEDIA_END));
   }
 
   private static StreamInfo.StreamInfoBuilder french() {

@@ -352,8 +352,22 @@ public class TranscodeDecisionService {
                             declaration,
                             request.streamsEndingEarly())
                         .decision())
+            .keepsItsCopyAsTheDefaultTrack(track -> keepsItsCopyAsTheDefaultTrack(request, track))
             .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
             .build());
+  }
+
+  // Whether a stream session with the track as its default track still copies it after the step
+  // that the viewer's maximum bitrate takes (ADR 0050). That session is planned without audio
+  // renditions, so planning it never asks this about another track.
+  private boolean keepsItsCopyAsTheDefaultTrack(
+      TranscodeDecisionRequest request, StreamInfo track) {
+    var asTheDefaultTrack =
+        request.toBuilder()
+            .source(request.source().withSessionAudioStream(track))
+            .audioRenditionsDeliverable(false)
+            .build();
+    return deliveredAudio(asTheDefaultTrack).mode() == AudioMode.COPY;
   }
 
   /**
