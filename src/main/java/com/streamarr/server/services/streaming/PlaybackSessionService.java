@@ -485,20 +485,17 @@ public class PlaybackSessionService implements AutoCloseable {
         (_, rejection) ->
             locked(playback, () -> refuse(playback, id, rejection))
                 .ifPresent(this::startFormatAttempt),
-        failure -> {
-          if (!(failure instanceof TranscodeException)) {
-            return false;
-          }
-
-          var returned = locked(playback, () -> returnToTheEarlierChoice(playback, id));
-          if (returned.isEmpty()) {
-            return false;
-          }
-
-          startFormatAttempt(returned.get());
-          return true;
-        });
+        failure ->
+            failure instanceof TranscodeException
+                && tryToStartTheReturnToTheEarlierChoice(playback, id));
     return locked(playback, () -> answerAfterTheEncode(playback, id));
+  }
+
+  private boolean tryToStartTheReturnToTheEarlierChoice(
+      PlaybackSession playback, TrackSwitchId id) {
+    var returned = locked(playback, () -> returnToTheEarlierChoice(playback, id));
+    returned.ifPresent(this::startFormatAttempt);
+    return returned.isPresent();
   }
 
   // The encode ends even when the switch returned to the earlier choice before its start, because

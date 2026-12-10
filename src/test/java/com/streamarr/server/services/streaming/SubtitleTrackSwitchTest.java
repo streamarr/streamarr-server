@@ -1159,10 +1159,7 @@ class SubtitleTrackSwitchTest {
   void shouldRefuseTheSwitchAndKeepTheStreamSessionWhenTheReplacementsTranscodeCannotStart() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
-    whileTheNextStreamSessionStarts =
-        () -> {
-          throw new TranscodeException("No connected transcode worker can run this variant");
-        };
+    whileTheNextStreamSessionStarts = SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
 
     var outcome = switchTo(started, OptionalInt.of(0));
 
@@ -1316,10 +1313,7 @@ class SubtitleTrackSwitchTest {
   void shouldStartTheEarlierSubtitleChoiceAgainWhenTheReplacementOfAnEncodeCannotStart() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
-    whileTheNextStreamSessionStarts =
-        () -> {
-          throw new TranscodeException("No connected transcode worker can run this variant");
-        };
+    whileTheNextStreamSessionStarts = SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1339,7 +1333,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           streams.rejectNextCreation(noCapacity);
-          throw new TranscodeException("No connected transcode worker can run this variant");
+          noWorkerRunsTheStreamSession();
         };
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1768,6 +1762,10 @@ class SubtitleTrackSwitchTest {
       streams.beforeNextDestroy(
           () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacementId)));
     };
+  }
+
+  private static void noWorkerRunsTheStreamSession() {
+    throw new TranscodeException("No connected transcode worker can run this variant");
   }
 
   private void assertThatTheEarlierSubtitleChoicePlaysAgain(PlaybackSessionSnapshot before) {
