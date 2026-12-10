@@ -123,6 +123,19 @@ record OpenTrackSwitch(
     };
   }
 
+  /**
+   * The software continuation of its starting stream session becomes the switch's stream session,
+   * so a failure of the continuation before its first segment returns the earlier choices too.
+   */
+  OpenTrackSwitch afterTheSoftwareContinuationOf(
+      UUID streamSessionId, PlannedStreamSession continuation) {
+    if (!startsOn(streamSessionId)) {
+      return this;
+    }
+
+    return toBuilder().planned(continuation).build();
+  }
+
   /** Its stream session beside the replaced one became the current format attempt. */
   OpenTrackSwitch completed() {
     if (!(stage instanceof StartingBeside beside)) {

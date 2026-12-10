@@ -479,26 +479,25 @@ public class PlaybackSessionService implements AutoCloseable {
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startAfterTheEncode(
       PlaybackSession playback, TrackSwitchId id) {
     var replacement = locked(playback, () -> formatAttemptOf(playback, id));
+    var replacementId = replacement.next().orElseThrow().streamSessionId();
     changed(playback);
     startFormatAttempt(
         replacement,
         (_, rejection) ->
             locked(playback, () -> refuse(playback, id, rejection))
                 .ifPresent(this::startFormatAttempt),
-        failure -> {
-          if (!(failure instanceof TranscodeException)) {
-            return false;
-          }
-
-          var returned = locked(playback, () -> returnToTheEarlierChoice(playback, id));
-          if (returned.isEmpty()) {
-            return false;
-          }
-
-          startFormatAttempt(returned.get());
-          return true;
-        });
+        failure ->
+            failure instanceof TranscodeException
+                && tryToStartTheReturnToTheEarlierChoice(playback, replacementId));
     return locked(playback, () -> answerAfterTheEncode(playback, id));
+  }
+
+  // A software continuation's first media segment can close its switch while the continuation
+  // starts, so the return finds the switch in the critical section that reserves the return.
+  private boolean tryToStartTheReturnToTheEarlierChoice(PlaybackSession playback, UUID failedId) {
+    var returned = locked(playback, () -> returnToTheEarlierChoice(playback, failedId));
+    returned.ifPresent(this::startFormatAttempt);
+    return returned.isPresent();
   }
 
   // The encode ends even when the switch returned to the earlier choice before its start, because
@@ -577,16 +576,13 @@ public class PlaybackSessionService implements AutoCloseable {
   // A switch's new stream session that failed before storing its first media segment returns
   // playback to the earlier track at the viewer's position, spending no format attempt (ADR 0106).
   private Optional<FormatAttemptReservation> returnToTheEarlierChoice(
-      PlaybackSession playback, TrackSwitchId id) {
-    var trackSwitch = playback.trackSwitches.find(id).orElseThrow();
-    var failedId = trackSwitch.planned().streamSessionId();
-    if (!(trackSwitch.stage() instanceof OpenTrackSwitch.Starting)
-        || !isCurrentAttempt(playback, failedId)
-        || endedNormally(playback)) {
+      PlaybackSession playback, UUID failedId) {
+    if (!isCurrentAttempt(playback, failedId) || endedNormally(playback)) {
       return Optional.empty();
     }
 
-    return Optional.of(reserveTheReturnToTheEarlierChoice(playback, failedId, trackSwitch));
+    return startingTrackSwitchOf(playback, failedId)
+        .map(trackSwitch -> reserveTheReturnToTheEarlierChoice(playback, failedId, trackSwitch));
   }
 
   private FormatAttemptReservation reserveTheReturnToTheEarlierChoice(
@@ -1635,11 +1631,11 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, UUID failedId, FailedFormatAttempt.Encode encode) {
     playback.formatFailureHistory.addFailedHardwareEncoder(encode.codecFamily());
     playback.pendingAttemptCause = Optional.of(DecisionReason.HARDWARE_ENCODER_FAILED);
-    return reserveNextFormatAttempt(
-        playback,
-        failedId,
+    var continuation =
         FormatAttemptPlanner.planASoftwareContinuation(
-            UUID.randomUUID(), stateOf(playback), encode));
+            UUID.randomUUID(), stateOf(playback), encode);
+    playback.trackSwitches.continuedInSoftware(failedId, continuation);
+    return reserveNextFormatAttempt(playback, failedId, continuation);
   }
 
   private static Optional<FailedFormatAttempt.Encode> encodeOfTheCurrentAttempt(
@@ -1797,13 +1793,42 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void startFormatAttempt(FormatAttemptReservation work) {
+    var playback = work.playback();
+    var continuationId =
+        locked(
+            playback,
+            () ->
+                work.next()
+                    .map(PlannedStreamSession::streamSessionId)
+                    .filter(id -> startingTrackSwitchOf(playback, id).isPresent()));
+    if (continuationId.isPresent()) {
+      startTheSoftwareContinuation(work, continuationId.get());
+      return;
+    }
+
+    startFormatAttempt(
+        work, (refusedId, rejection) -> failAsRefused(playback, refusedId, rejection));
+  }
+
+  // A switch's software continuation that cannot start returns the earlier choices, as the
+  // switch's first stream session does (ADR 0106).
+  private void startTheSoftwareContinuation(FormatAttemptReservation work, UUID continuationId) {
+    var playback = work.playback();
     startFormatAttempt(
         work,
-        (refusedId, rejection) ->
-            failCurrent(
-                work.playback(),
-                refusedId,
-                new PlaybackSessionFailure.CreationRejected(rejection)));
+        (refusedId, rejection) -> {
+          if (!tryToStartTheReturnToTheEarlierChoice(playback, continuationId)) {
+            failAsRefused(playback, refusedId, rejection);
+          }
+        },
+        failure ->
+            failure instanceof TranscodeException
+                && tryToStartTheReturnToTheEarlierChoice(playback, continuationId));
+  }
+
+  private void failAsRefused(
+      PlaybackSession playback, UUID refusedId, CreateStreamSessionRejection rejection) {
+    failCurrent(playback, refusedId, new PlaybackSessionFailure.CreationRejected(rejection));
   }
 
   private void startFormatAttempt(

@@ -29,6 +29,7 @@ class OpenTrackSwitchTest {
   private static final KnownMediaEnds LATER_ENDS =
       new KnownMediaEnds(Optional.of(Duration.ofSeconds(121)), Optional.of(Duration.ofSeconds(98)));
   private static final UUID RETURN_ID = UUID.randomUUID();
+  private static final UUID CONTINUATION_ID = UUID.randomUUID();
   private static final CreateStreamSessionRejection NO_CAPACITY =
       new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
   private static final StreamSessionFailure REPLACED_COPY_FAILED =
@@ -109,6 +110,43 @@ class OpenTrackSwitchTest {
     assertThat(starting.afterTheFirstMediaSegmentOf(replacedId)).isEqualTo(starting);
     assertThat(starting.afterTheFirstMediaSegmentOf(switchStreamId).stage())
         .isEqualTo(new OpenTrackSwitch.Started());
+  }
+
+  @Test
+  @DisplayName(
+      "Should start on the software continuation when its stream session continues in software"
+          + " before its first segment")
+  void shouldStartOnTheSoftwareContinuationWhenItsStreamSessionContinuesBeforeItsFirstSegment() {
+    var continued = starting().afterTheSoftwareContinuationOf(switchStreamId, continuation());
+
+    assertThat(continued.stage()).isEqualTo(new OpenTrackSwitch.Starting());
+    assertThat(continued.startsOn(CONTINUATION_ID)).isTrue();
+    assertThat(continued.startsOn(switchStreamId)).isFalse();
+    assertThat(continued.formatAttemptStreamSessionId()).contains(CONTINUATION_ID);
+    assertThat(continued.afterTheFirstMediaSegmentOf(CONTINUATION_ID).stage())
+        .isEqualTo(new OpenTrackSwitch.Started());
+  }
+
+  @Test
+  @DisplayName("Should keep its stream session when another stream session continues in software")
+  void shouldKeepItsStreamSessionWhenAnotherStreamSessionContinuesInSoftware() {
+    var starting = starting();
+
+    assertThat(starting.afterTheSoftwareContinuationOf(replacedId, continuation()))
+        .isEqualTo(starting);
+  }
+
+  @ParameterizedTest
+  @MethodSource("stagesOutsideItsStart")
+  @DisplayName(
+      "Should keep its stream session when that one continues in software outside the switch's"
+          + " start")
+  void shouldKeepItsStreamSessionWhenThatOneContinuesInSoftwareOutsideTheSwitchsStart(
+      OpenTrackSwitch.Stage stage) {
+    var trackSwitch = audioSwitch().stage(stage).build();
+
+    assertThat(trackSwitch.afterTheSoftwareContinuationOf(switchStreamId, continuation()))
+        .isEqualTo(trackSwitch);
   }
 
   @Test
@@ -311,6 +349,10 @@ class OpenTrackSwitchTest {
         new OpenTrackSwitch.GaveWayToTheRecovery());
   }
 
+  private static Stream<OpenTrackSwitch.Stage> stagesOutsideItsStart() {
+    return Stream.concat(Stream.of(besideACopy()), stagesAfterItsStreamSessionStarted());
+  }
+
   private static Stream<OpenTrackSwitch.Stage> stagesWithoutAReturn() {
     return Stream.of(
         besideACopy(),
@@ -352,6 +394,17 @@ class OpenTrackSwitchTest {
                 .playsWhenEncoding(PlayingChoice.requested(VideoQuality.ORIGINAL))
                 .spendsAFormatAttempt(false)
                 .build());
+  }
+
+  private static PlannedStreamSession continuation() {
+    return PlannedStreamSession.builder()
+        .streamSessionId(CONTINUATION_ID)
+        .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+        .softwareEncodeCodecFamily(Optional.of("h264"))
+        .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
+        .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
+        .spendsAFormatAttempt(false)
+        .build();
   }
 
   private static PlaybackFormatAttempt.Ready ready(UUID streamSessionId) {

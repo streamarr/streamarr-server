@@ -51,6 +51,11 @@ final class OpenTrackSwitches {
     forgetWhatNoReaderFinds(current);
   }
 
+  void continuedInSoftware(UUID streamSessionId, PlannedStreamSession continuation) {
+    switches.replaceAll(
+        trackSwitch -> trackSwitch.afterTheSoftwareContinuationOf(streamSessionId, continuation));
+  }
+
   void answered(TrackSwitchId id, PlaybackFormatAttempt current) {
     find(id).ifPresent(trackSwitch -> replace(trackSwitch.answeredByItsCall()));
     forgetWhatNoReaderFinds(current);

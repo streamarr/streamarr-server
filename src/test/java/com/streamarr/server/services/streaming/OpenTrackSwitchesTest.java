@@ -24,6 +24,9 @@ class OpenTrackSwitchesTest {
   private final PlaybackFormatAttempt onTheSwitch =
       new PlaybackFormatAttempt.Pending(switchStreamId);
   private final PlaybackFormatAttempt onTheReturn = new PlaybackFormatAttempt.Pending(returnId);
+  private final UUID continuationId = UUID.randomUUID();
+  private final PlaybackFormatAttempt onTheContinuation =
+      new PlaybackFormatAttempt.Pending(continuationId);
 
   @Test
   @DisplayName("Should find the switch whose stream session starts beside the current one")
@@ -86,6 +89,35 @@ class OpenTrackSwitchesTest {
         .map(OpenTrackSwitch::stage)
         .contains(new OpenTrackSwitch.Started());
     assertThat(switches.startingOn(switchStreamId)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep an answered switch until its first segment when its stream session continued"
+          + " in software")
+  void shouldKeepAnAnsweredSwitchUntilItsFirstSegmentWhenItsStreamSessionContinuedInSoftware() {
+    var starting = besideTheReplaced().completed();
+    switches.open(starting, onTheSwitch);
+    var continuation =
+        PlannedStreamSession.builder()
+            .streamSessionId(continuationId)
+            .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .softwareEncodeCodecFamily(Optional.of("h264"))
+            .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
+            .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
+            .spendsAFormatAttempt(false)
+            .build();
+
+    switches.continuedInSoftware(switchStreamId, continuation);
+    switches.answered(starting.id(), onTheContinuation);
+
+    assertThat(switches.startingOn(continuationId))
+        .map(OpenTrackSwitch::id)
+        .contains(starting.id());
+
+    switches.storedFirstMediaSegment(continuationId, onTheContinuation);
+
+    assertThat(switches.find(starting.id())).isEmpty();
   }
 
   @Test
