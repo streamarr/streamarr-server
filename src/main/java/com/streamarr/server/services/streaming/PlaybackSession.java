@@ -50,8 +50,9 @@ class PlaybackSession {
   private Instant lastAccessedAt;
 
   private Optional<SoftwareContinuation> softwareContinuation;
-  // Each format attempt that follows a refused software continuation, with that refusal.
-  private final Map<UUID, CreateStreamSessionRejection> refusedContinuationBefore = new HashMap<>();
+  // Only the pending format attempt can be refused, so only the one after the latest failed
+  // software continuation can still end playback with that continuation's failure.
+  private Optional<AfterAFailedContinuation> afterAFailedContinuation = Optional.empty();
   private List<VideoQuality> offeredChoices = List.of();
   private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
 
@@ -159,23 +160,26 @@ class PlaybackSession {
   /** The streaming service refused the pending format attempt's stream session. */
   boolean streamSessionRefused(UUID streamSessionId, CreateStreamSessionRejection rejection) {
     return locked(
-        () ->
-            failWhilePending(
-                streamSessionId,
-                new PlaybackSessionFailure.CreationRejected(
-                    refusalThatEnds(streamSessionId, rejection))));
+        () -> failWhilePending(streamSessionId, failureThatEnds(streamSessionId, rejection)));
   }
 
   // The client plays the format that the refused continuation before this format attempt gave up,
   // so the client's declaration is not why playback ends (ADR 0100).
-  private CreateStreamSessionRejection refusalThatEnds(
+  private PlaybackSessionFailure failureThatEnds(
       UUID refusedId, CreateStreamSessionRejection rejection) {
+    var refusal = new PlaybackSessionFailure.CreationRejected(rejection);
     if (!(rejection instanceof CreateStreamSessionRejection.NoEligibleVideoFormat)) {
-      return rejection;
+      return refusal;
     }
 
-    return refusedContinuationBefore.getOrDefault(refusedId, rejection);
+    return afterAFailedContinuation
+        .filter(after -> after.streamSessionId().equals(refusedId))
+        .map(AfterAFailedContinuation::failure)
+        .orElse(refusal);
   }
+
+  private record AfterAFailedContinuation(
+      @NonNull UUID streamSessionId, @NonNull PlaybackSessionFailure failure) {}
 
   /**
    * The streaming service refused the pending software continuation of a PQ, HLG or 10-bit SDR
@@ -184,16 +188,19 @@ class PlaybackSession {
    */
   Optional<FormatAttemptReservation> softwareContinuationRefused(
       UUID streamSessionId, CreateStreamSessionRejection rejection) {
-    return locked(() -> reserveAfterTheRefusedContinuation(streamSessionId, rejection));
+    return locked(
+        () ->
+            reserveAfterTheFailedContinuation(
+                streamSessionId, new PlaybackSessionFailure.CreationRejected(rejection)));
   }
 
   // An 8-bit SDR encode has no range to give up, so its refused continuation ends playback. The
   // refused continuation made no decision, so the format attempt that follows takes its number.
-  private Optional<FormatAttemptReservation> reserveAfterTheRefusedContinuation(
-      UUID refusedId, CreateStreamSessionRejection rejection) {
+  private Optional<FormatAttemptReservation> reserveAfterTheFailedContinuation(
+      UUID failedId, PlaybackSessionFailure failure) {
     var continuation =
         softwareContinuation.filter(encode -> !encode.format().equals(EncodeFormat.SDR_8_BIT));
-    if (continuation.isEmpty() || !pending(refusedId)) {
+    if (continuation.isEmpty() || !pending(failedId)) {
       return Optional.empty();
     }
 
@@ -202,13 +209,11 @@ class PlaybackSession {
         new FailedFormatAttempt.Encode(
             continuation.get().codecFamily(), continuation.get().format());
     var reservation =
-        reserveAfterFailedFormatAttempt(
-            refusedId,
-            new FailedFormatAttempt(
-                new PlaybackSessionFailure.CreationRejected(rejection), failedEncode));
-    reservation
-        .flatMap(FormatAttemptReservation::next)
-        .ifPresent(next -> refusedContinuationBefore.put(next.streamSessionId(), rejection));
+        reserveAfterFailedFormatAttempt(failedId, new FailedFormatAttempt(failure, failedEncode));
+    afterAFailedContinuation =
+        reservation
+            .flatMap(FormatAttemptReservation::next)
+            .map(next -> new AfterAFailedContinuation(next.streamSessionId(), failure));
     return reservation;
   }
 
