@@ -56,6 +56,8 @@ class PlaybackSession {
   // Each starting stream session whose hardware encoder failed before the playback session adopted
   // it. Its encode continues in software once the playback session adopts it (ADR 0100).
   final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
+  // Once the service discards the playback session, every later event changes nothing.
+  boolean closed;
   private final ReentrantLock lock = new ReentrantLock();
 
   <T> T locked(Supplier<T> action) {

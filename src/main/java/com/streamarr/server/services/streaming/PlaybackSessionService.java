@@ -2016,6 +2016,7 @@ public class PlaybackSessionService implements AutoCloseable {
             return Set.of();
           }
 
+          playback.closed = true;
           sessions.remove(playback.id, playback);
           playback.streamIds.forEach(id -> streamOwners.remove(id, playback));
           playback
@@ -2252,8 +2253,8 @@ public class PlaybackSessionService implements AutoCloseable {
         && currentId.equals(childId);
   }
 
-  private boolean owns(PlaybackSession playback) {
-    return sessions.get(playback.id) == playback;
+  private static boolean owns(PlaybackSession playback) {
+    return !playback.closed;
   }
 
   private Optional<PlaybackSessionSnapshot> snapshot(PlaybackSession playback) {
