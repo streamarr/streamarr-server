@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
+import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -115,6 +116,8 @@ public class PlaybackSessionService implements AutoCloseable {
     // Every format attempt starts at the start position until playback moves from it.
     private Optional<Duration> startPosition;
     @Builder.Default private Optional<Duration> fixedMediaEnd = Optional.empty();
+    // Where every source stream ended, once a copy found it. No track plays past it (ADR 0064).
+    @Builder.Default private Optional<Duration> sourceEnd = Optional.empty();
     private Instant lastAccessedAt;
     // The audio track that the viewer switched to during direct play, which every later format
     // attempt plays.
@@ -472,6 +475,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // slot would refuse that replacement every time, so the encode ends before it starts.
   private TrackSwitch reserveTrackSwitch(
       PlaybackSession playback, StreamSession replaced, ChosenTrack track) {
+    playback.sourceEnd = endWhereEverySourceStreamEnded(replaced).or(() -> playback.sourceEnd);
     if (!(outputOf(replaced) instanceof FailedFormatAttempt.Encode)) {
       return new TrackSwitch.StartsBeside(reserveReplacement(playback, replaced, track));
     }
@@ -800,6 +804,13 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
+  private static Optional<Duration> endWhereEverySourceStreamEnded(StreamSession session) {
+    return session
+        .getShortCopy()
+        .filter(ShortCopy::everySourceStreamEnded)
+        .map(ShortCopy::mediaEnd);
+  }
+
   // The replaced stream session stays the current format attempt until the replacement completes,
   // so the reaper and a closing client act on it as on any other.
   private PendingReplacement reserveReplacement(
@@ -877,7 +888,7 @@ public class PlaybackSessionService implements AutoCloseable {
           command
               .audioTrackPosition(OptionalInt.of(trackPosition))
               .startPosition(Optional.of(position))
-              .fixedMediaEnd(Optional.empty());
+              .fixedMediaEnd(playback.sourceEnd);
       case ChosenTrack.Subtitle(var choice, var position) ->
           command.subtitleTrackChoice(choice).startPosition(Optional.of(position));
     };
@@ -1037,7 +1048,7 @@ public class PlaybackSessionService implements AutoCloseable {
     switch (track) {
       case ChosenTrack.Audio(var trackPosition, var position) -> {
         playback.audioTrackPosition = OptionalInt.of(trackPosition);
-        playback.fixedMediaEnd = Optional.empty();
+        playback.fixedMediaEnd = playback.sourceEnd;
         startLaterFormatAttemptsAt(playback, position);
       }
       case ChosenTrack.Subtitle(var choice, var position) -> {

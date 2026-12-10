@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -64,12 +65,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 class ForcedImageSubtitleTest {
 
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(90);
+  private static final Duration END_AFTER_THE_VIEWER = Duration.ofSeconds(120);
   private static final BurnedInSubtitle PGS_AT_INDEX_2 =
       new BurnedInSubtitle(2, ImageSubtitleFormat.PGS);
   private static final BurnedInSubtitle PGS_AT_INDEX_3 =
       new BurnedInSubtitle(3, ImageSubtitleFormat.PGS);
   private static final int ENGLISH_AUDIO = 0;
   private static final int FRENCH_AUDIO = 1;
+  private static final int GERMAN_AUDIO = 2;
   private static final AudioTrackSwitchRejection REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT =
       new AudioTrackSwitchRejection.StreamSessionRefused(
           new CreateStreamSessionRejection.NoEligibleVideoFormat());
@@ -351,6 +354,51 @@ class ForcedImageSubtitleTest {
         .containsExactly(
             tuple(1, readySession(copy).getSessionId()), tuple(2, replacement.getSessionId()));
     assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
+  }
+
+  // Every source stream ended there, so the encode has no picture to draw the track on after it.
+  @Test
+  @DisplayName(
+      "Should end the burn-in replacement where the copy ended when an audio change brings a forced"
+          + " track before that end")
+  void shouldEndTheBurnInReplacementWhereTheCopyEndedWhenAnAudioChangeBringsAForcedTrack() {
+    var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+
+    var switched = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    assertThat(readySession(copy).getMediaEnd()).isGreaterThan(END_AFTER_THE_VIEWER);
+    assertThat(readySession(switched).getTranscodeDecision().burnedInSubtitle())
+        .contains(PGS_AT_INDEX_3);
+    assertThat(readySession(switched).getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
+  }
+
+  // A copy found where every source stream ended, and no encode after it reports that end again.
+  @Test
+  @DisplayName(
+      "Should end each later burn-in replacement where the copy ended when audio changes follow one"
+          + " another")
+  void shouldEndEachLaterBurnInReplacementWhereTheCopyEndedWhenAudioChangesFollowOneAnother() {
+    var copy =
+        start(
+            sessionWith(
+                    english("aac", STEREO).isDefault(true),
+                    english("aac", STEREO).language(Optional.of("fra")),
+                    english("aac", STEREO).language(Optional.of("deu")),
+                    forced("hdmv_pgs_subtitle", "fra"),
+                    forced("hdmv_pgs_subtitle", "deu"))
+                .declaration(declaring()));
+    readySession(copy).tryMarkShortCopy(new ShortCopy(19, END_AFTER_THE_VIEWER, true));
+    var french = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+
+    var german = accepted(playback.switchAudioTrack(changingAudioTo(french, GERMAN_AUDIO)));
+
+    var replacement = readySession(german);
+    assertThat(replacement.getMediaProbe().sessionAudioTrackPosition()).hasValue(GERMAN_AUDIO);
+    assertThat(replacement.getTranscodeDecision().burnedInSubtitle())
+        .isPresent()
+        .isNotEqualTo(readySession(french).getTranscodeDecision().burnedInSubtitle());
+    assertThat(replacement.getMediaEnd()).isEqualTo(END_AFTER_THE_VIEWER);
   }
 
   @Test

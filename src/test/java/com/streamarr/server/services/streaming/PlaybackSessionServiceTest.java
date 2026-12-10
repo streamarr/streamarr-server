@@ -2974,6 +2974,24 @@ class PlaybackSessionServiceTest {
     assertThat(readySession(french).getFixedMediaEnd()).contains(FRENCH_END);
   }
 
+  // Every source stream ended there, so no audio track plays past it.
+  @Test
+  @DisplayName(
+      "Should keep the end where every source stream ended when an audio change replaces the"
+          + " stream session")
+  void shouldKeepTheEndWhereEverySourceStreamEndedWhenAnAudioChangeReplacesTheStreamSession() {
+    var command = startCommand().build();
+    streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
+    streams.fixedMediaEnd = Optional.of(ENGLISH_END);
+    var english = accepted(service.start(command));
+    var normalEnd = Duration.ofMinutes(19);
+    readySession(english).tryMarkShortCopy(new ShortCopy(189, normalEnd, true));
+
+    accepted(service.switchAudioTrack(audioSwitch(english, command, 1)));
+
+    assertThat(streams.createdCommands.getLast().fixedMediaEnd()).contains(normalEnd);
+  }
+
   // A finished resume ends at the media end of its own audio track, which another track can run
   // past (ADR 0064).
   @Test
