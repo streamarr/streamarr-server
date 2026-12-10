@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -174,6 +175,7 @@ final class AudioSessionRig {
             .subtitleTrackPosition(request.subtitleTrackPosition())
             .softwareEncodeCodecFamily(request.softwareEncodeCodecFamily())
             .fixedMediaEnd(request.fixedMediaEnd())
+            .streamsEndingEarly(request.streamsEndingEarly())
             .build());
   }
 
@@ -299,6 +301,7 @@ final class AudioSessionRig {
       @NonNull Optional<String> softwareEncodeCodecFamily,
       @NonNull Duration keyframeInterval,
       @NonNull Optional<Duration> fixedMediaEnd,
+      @NonNull Set<Integer> streamsEndingEarly,
       boolean scannedEnds) {
 
     // Lombok builder defaults — its generated setters assign them
@@ -317,6 +320,7 @@ final class AudioSessionRig {
       private Optional<String> softwareEncodeCodecFamily = Optional.empty();
       private Duration keyframeInterval = Duration.ofSeconds(2);
       private Optional<Duration> fixedMediaEnd = Optional.empty();
+      private Set<Integer> streamsEndingEarly = Set.of();
     }
   }
 }

@@ -24,5 +24,11 @@ public enum TranscodeFailure {
    * output frame at or after that segment's start, so pictures before its opening keyframe are
    * missing. Every attempt that reads the source the same way misses them too (ADR 0037, seek).
    */
-  FIRST_SEGMENT_OPENED_LATE
+  FIRST_SEGMENT_OPENED_LATE,
+  /**
+   * A copied stream without samples: every replacement attempt copies the same packets and reports
+   * the same streams, while an encoded stream is padded, which a replacement attempt can do (ADR
+   * 0094).
+   */
+  COPIED_STREAMS_WITHOUT_SAMPLES
 }

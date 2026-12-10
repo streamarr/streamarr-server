@@ -192,5 +192,10 @@ public enum DecisionReason {
    * The hardware encoder of an earlier format attempt failed, so this one encodes the same codec
    * family with the software encoder (ADR 0044).
    */
-  HARDWARE_ENCODER_FAILED
+  HARDWARE_ENCODER_FAILED,
+  /**
+   * A copied audio rendition of the format attempt before this one delivered no sample, so this one
+   * encodes that track or leaves it out, and keeps the video output (ADR 0094).
+   */
+  COPIED_AUDIO_WITHOUT_SAMPLES
 }

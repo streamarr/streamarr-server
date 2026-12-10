@@ -853,6 +853,18 @@ class MediaProbeTest {
         .withMessageContaining("margin");
   }
 
+  @Test
+  @DisplayName(
+      "Should refuse to find whether the session's audio stream ends early when no streams ending"
+          + " early are given")
+  void shouldRefuseToFindWhetherTheSessionsAudioStreamEndsEarlyWhenNoStreamsEndingEarlyAreGiven() {
+    var probe = probeLasting(Duration.ofSeconds(16), video(), audio(1));
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> probe.sessionAudioStreamEndsEarly(null))
+        .withMessageContaining("streamsEndingEarly");
+  }
+
   static Stream<Arguments> sessionAudioEnds() {
     return Stream.of(
         Arguments.of(

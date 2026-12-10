@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
@@ -751,6 +752,64 @@ class AudioRenditionDecisionTest {
     assertThat(audio.delivery()).isEqualTo(PlaybackDelivery.ENCODE);
     assertThat(audio.output().codec()).isEqualTo("ac3");
     assertThat(audio.output().channels()).hasValue(6);
+  }
+
+  // ADR 0094: a stream that the format attempt before delivered no sample of ends early.
+  @Test
+  @DisplayName(
+      "Should encode a copyable track in the session's codec when an earlier format attempt's copy"
+          + " of it delivered no sample")
+  void
+      shouldEncodeACopyableTrackInTheSessionsCodecWhenAnEarlierFormatAttemptsCopyOfItDeliveredNoSample() {
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", SURROUND).isDefault(true), track("fre", "ac3", SURROUND))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .streamsEndingEarly(Set.of(2)));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.copied(1, "ac3", 6), Delivered.encoded(2, "ac3", 6));
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the default track's rendition and copy the video to its end when an earlier"
+          + " format attempt's copy of the default track delivered no sample")
+  void
+      shouldEncodeTheDefaultTracksRenditionAndCopyTheVideoToItsEndWhenAnEarlierFormatAttemptsCopyOfTheDefaultTrackDeliveredNoSample() {
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", SURROUND).isDefault(true), track("fre", "ac3", SURROUND))
+                .videoEnd(Optional.of(MEDIA_END))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .streamsEndingEarly(Set.of(1)));
+
+    assertThat(plannedAudio(session).renditions())
+        .containsExactly(Delivered.encoded(1, "ac3", 6), Delivered.copied(2, "ac3", 6));
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(session.getMediaEnd()).isEqualTo(MEDIA_END);
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the multiplexed audio when an earlier format attempt's copy of the default"
+          + " track delivered no sample")
+  void
+      shouldEncodeTheMultiplexedAudioWhenAnEarlierFormatAttemptsCopyOfTheDefaultTrackDeliveredNoSample() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var session =
+        rig.createSession(
+            sessionWith(english("ac3", SURROUND).isDefault(true))
+                .declaration(declaring(upTo(AudioCodec.AC3, 6)))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .streamsEndingEarly(Set.of(1)));
+
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+    assertThat(session.getTranscodeDecision().audioDecision().mode())
+        .isEqualTo(AudioMode.TRANSCODE);
   }
 
   @Test

@@ -157,6 +157,7 @@ public class HlsStreamingService implements StreamingService {
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .fixedMediaEnd(command.fixedMediaEnd())
+            .streamsEndingEarly(command.streamsEndingEarly())
             .build();
     var request = withRankedDefaultTrack(command, unranked);
     var rankedProbe = request.source();
@@ -629,6 +630,11 @@ public class HlsStreamingService implements StreamingService {
       return;
     }
     destroySession(sessionId);
+  }
+
+  @Override
+  public Optional<StreamSession> findSession(UUID sessionId) {
+    return runtimeRegistry.findById(sessionId);
   }
 
   @Override

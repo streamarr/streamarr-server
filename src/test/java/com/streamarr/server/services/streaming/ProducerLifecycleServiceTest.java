@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import com.streamarr.server.domain.media.LearnedStreamEnd;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ExactSegmentStarts;
@@ -33,6 +34,7 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -2829,6 +2831,20 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should send the scanned end of each audio rendition's stream when a session that delivers"
+          + " audio renditions starts")
+  void
+      shouldSendTheScannedEndOfEachAudioRenditionsStreamWhenASessionThatDeliversRenditionsStarts() {
+    startedSession(deliveringRenditionsOfStreams1And2(remuxDecision()), probeWithAudioEnds());
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .singleElement()
+        .extracting(TranscodeRequest::audioStreamEnds)
+        .isEqualTo(List.of(new SourceStreamEnd(1, Duration.ofSeconds(7_100)), audioStream2End()));
+  }
+
+  @Test
   @DisplayName("Should send no audio stream end when the job names no audio stream")
   void shouldSendNoAudioStreamEndWhenTheJobNamesNoAudioStream() {
     var session = startedSession(fullTranscodeDecision("h264"), probeWithAudioEnds());
@@ -2840,6 +2856,19 @@ class ProducerLifecycleServiceTest {
 
   private static TranscodeDecision namingAudioStream2(TranscodeDecision decision) {
     return decision.toBuilder().audioStreamIndex(OptionalInt.of(2)).build();
+  }
+
+  private static TranscodeDecision deliveringRenditionsOfStreams1And2(TranscodeDecision decision) {
+    var copy = decision.audioDecision();
+    return decision.toBuilder()
+        .audioStreamIndex(OptionalInt.of(1))
+        .audioDelivery(
+            SessionAudioDelivery.Renditions.builder()
+                .defaultTrackStreamIndex(1)
+                .renditions(List.of(new AudioRendition(1, copy), new AudioRendition(2, copy)))
+                .replacementAudioTrackStreamIndexes(List.of())
+                .build())
+        .build();
   }
 
   private static SourceStreamEnd audioStream2End() {
