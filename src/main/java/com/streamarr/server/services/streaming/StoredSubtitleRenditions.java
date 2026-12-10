@@ -56,21 +56,32 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
     return StreamSessionSubtitles.of(
             extraction.attemptId(), renditionsOf(results, mediaFile, probe))
         .withFonts(fonts)
-        .withPgsDocuments(pgsDocumentsOf(results));
+        .withPgsDocuments(pgsDocumentsOf(results, probe));
   }
 
-  // A PGS track keeps its SUP document in the attempt's folder, so the session names it by number.
-  private static List<PgsDocument> pgsDocumentsOf(List<SubtitleTrackResult> results) {
+  // A PGS track keeps its SUP document in the attempt's folder, which the session names by number,
+  // and a client finds the track by its position.
+  private static List<PgsDocument> pgsDocumentsOf(
+      List<SubtitleTrackResult> results, MediaProbe probe) {
     return results.stream()
-        .filter(StoredSubtitleRenditions::holdsPgsDocument)
-        .map(result -> new PgsDocument(result.track().trackNumber()))
+        .filter(StoredSubtitleRenditions::holdsOriginalDocument)
+        .flatMap(result -> pgsDocumentOf(result.track(), probe).stream())
         .toList();
   }
 
-  private static boolean holdsPgsDocument(SubtitleTrackResult result) {
-    return result.track().source() instanceof SubtitleTrackSource.InFilePgsStream
-        && result.outcome() instanceof SubtitleTrackOutcome.Extracted extracted
+  private static boolean holdsOriginalDocument(SubtitleTrackResult result) {
+    return result.outcome() instanceof SubtitleTrackOutcome.Extracted extracted
         && extracted.originalDocument().isPresent();
+  }
+
+  private static Optional<PgsDocument> pgsDocumentOf(
+      SubtitleExtractionTrack track, MediaProbe probe) {
+    if (!(track.source() instanceof SubtitleTrackSource.InFilePgsStream(var streamIndex))) {
+      return Optional.empty();
+    }
+
+    var position = probe.subtitleTracksInStreamOrder().indexOf(probedStream(probe, streamIndex));
+    return Optional.of(new PgsDocument(track.trackNumber(), position));
   }
 
   private List<SubtitleRendition> renditionsOf(

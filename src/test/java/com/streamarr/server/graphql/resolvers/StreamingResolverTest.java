@@ -53,6 +53,7 @@ import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.PgsDocument;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeError;
@@ -734,6 +735,36 @@ class StreamingResolverTest {
                     .formatted(streamRootOf(created), playbackTokenOf(created))));
   }
 
+  // ADR 0112: a PGS track has only its original document, for a subtitle layer that draws PGS.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should list each PGS track's original document with the track's position when the stream"
+          + " session serves PGS tracks")
+  void shouldListEachPgsTracksOriginalDocumentWithItsPositionWhenTheSessionServesPgsTracks(
+      StreamDelivery delivery) {
+    STUB_SERVICE.setNextResult(
+        sessionDelivering(
+            delivery,
+            StreamSessionSubtitles.of(UUID.randomUUID(), List.of())
+                .withPgsDocuments(List.of(new PgsDocument(1, 2), new PgsDocument(3, 5)))));
+
+    var created = startPlaybackReadingTheSubtitleLayersFiles();
+
+    assertThat(created.<Object>read(CREATED_STREAM_SESSION + ".pgsTracks"))
+        .isEqualTo(
+            json(
+                """
+                [
+                  {"position": 2,
+                   "originalDocument": {"format": "PGS", "url": "%1$s/subtitles/1/original?t=%2$s"}},
+                  {"position": 5,
+                   "originalDocument": {"format": "PGS", "url": "%1$s/subtitles/3/original?t=%2$s"}}
+                ]
+                """
+                    .formatted(streamRootOf(created), playbackTokenOf(created))));
+  }
+
   // ADR 0112: a font belongs to the media file, and a font that failed has no bytes to serve.
   @ParameterizedTest(name = "{0}")
   @EnumSource(StreamDelivery.class)
@@ -1310,6 +1341,7 @@ class StreamingResolverTest {
                   streamSession {
                     id streamUrl
                     subtitleTracks { number name language forced originalDocument { format url } }
+                    pgsTracks { position originalDocument { format url } }
                     fonts { fileName mediaType url }
                   }
                 }

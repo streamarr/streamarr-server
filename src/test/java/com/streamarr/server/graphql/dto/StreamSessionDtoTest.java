@@ -8,6 +8,7 @@ import com.streamarr.server.graphql.dto.StreamSessionDto.DirectPlayStreamSession
 import com.streamarr.server.graphql.dto.StreamSessionDto.Font;
 import com.streamarr.server.graphql.dto.StreamSessionDto.HlsStreamSession;
 import com.streamarr.server.graphql.dto.StreamSessionDto.OriginalDocument;
+import com.streamarr.server.graphql.dto.StreamSessionDto.PgsTrack;
 import com.streamarr.server.graphql.dto.StreamSessionDto.SubtitleTrack;
 import java.util.List;
 import java.util.stream.Stream;
@@ -51,6 +52,7 @@ class StreamSessionDtoTest {
         named("a font's builder", fontBuilder().toString()),
         named("a subtitle track", trackBuilder().build().toString()),
         named("a subtitle track's builder", trackBuilder().toString()),
+        named("a PGS track", pgsTrack().toString()),
         named("an HLS stream session", hlsSessionBuilder().build().toString()),
         named("an HLS stream session's builder", hlsSessionBuilder().toString()),
         named("a direct-play stream session", directPlaySessionBuilder().build().toString()),
@@ -60,6 +62,7 @@ class StreamSessionDtoTest {
   private static Stream<Arguments> renderingsWithTheirPlainFields() {
     return Stream.of(
         arguments(named("an original document", originalDocument().toString()), List.of("ASS")),
+        arguments(named("a PGS track", pgsTrack().toString()), List.of("position=2", "PGS")),
         arguments(
             named("a font", fontBuilder().build().toString()),
             List.of("Example Serif Bold.otf", "font/otf")),
@@ -92,11 +95,16 @@ class StreamSessionDtoTest {
     return SubtitleTrack.builder().number(0).name("English").originalDocument(originalDocument());
   }
 
+  private static PgsTrack pgsTrack() {
+    return new PgsTrack(2, new OriginalDocument("PGS", ORIGINAL_URL));
+  }
+
   private static HlsStreamSession.HlsStreamSessionBuilder hlsSessionBuilder() {
     return HlsStreamSession.builder()
         .id(SESSION_ID)
         .streamUrl(STREAM_URL)
         .subtitleTracks(List.of(trackBuilder().build()))
+        .pgsTracks(List.of(pgsTrack()))
         .fonts(List.of(fontBuilder().build()));
   }
 
@@ -105,6 +113,7 @@ class StreamSessionDtoTest {
         .id(SESSION_ID)
         .streamUrl(STREAM_URL)
         .subtitleTracks(List.of(trackBuilder().build()))
+        .pgsTracks(List.of(pgsTrack()))
         .fonts(List.of(fontBuilder().build()));
   }
 }
