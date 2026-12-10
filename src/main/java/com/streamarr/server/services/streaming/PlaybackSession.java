@@ -44,6 +44,9 @@ class PlaybackSession {
   // The choice that the last format attempt that began plays when it encodes, which the
   // kept-video recovery repeats.
   private PlayingChoice encodeChoice;
+  // A failed switch's stream session named HDR_NOT_KEPT and stored no media segment, so that SDR
+  // never played. The next format attempt that starts keeps the name only if it plays SDR too.
+  private boolean hdrNotKeptNeverPlayed;
   private PlaybackFormatAttempt current;
   // The tracks that every later format attempt plays, and the start position where it starts
   // until playback moves from it.
@@ -279,6 +282,7 @@ class PlaybackSession {
       choice = choiceWhenEncoding;
     }
 
+    takeBackTheHdrNotKeptThatNeverPlayed();
     // The format change stays until the playback session ends (ADR 0106), so a later encode keeps
     // it even where it plays PQ or HLG again.
     if (choice.formatChange().isEmpty() && playsSdrWhereHdrWasKept()) {
@@ -287,6 +291,19 @@ class PlaybackSession {
               choice.playbackChoice(), Optional.of(PlaybackFormatChange.HDR_NOT_KEPT));
       encodeChoice = choice;
     }
+  }
+
+  // A failed switch names no format change (ADR 0106), so the format attempt after it takes back
+  // the HDR_NOT_KEPT that the switch's unplayed SDR named, unless it plays SDR as well.
+  private void takeBackTheHdrNotKeptThatNeverPlayed() {
+    var takesItBack = hdrNotKeptNeverPlayed && !playsSdrWhereHdrWasKept();
+    hdrNotKeptNeverPlayed = false;
+    if (!takesItBack) {
+      return;
+    }
+
+    choice = choice.withoutHdrNotKept();
+    encodeChoice = encodeChoice.withoutHdrNotKept();
   }
 
   // The adopted format attempt plays SDR of a source whose base is PQ, HLG or none, although the
@@ -1108,11 +1125,18 @@ class PlaybackSession {
   private FormatAttemptReservation reserveTheEarlierTrack(
       UUID endedId, OpenTrackSwitch trackSwitch) {
     returnToTheEarlierTrack(trackSwitch);
+    hdrNotKeptNeverPlayed = namedHdrNotKeptSinceItOpened(trackSwitch);
     startLaterFormatAttemptsAt(trackSwitch.track().position());
     return reserveAtTheViewersPosition(
         endedId,
         FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
             UUID.randomUUID(), stateOf(), trackSwitch.track()));
+  }
+
+  private boolean namedHdrNotKeptSinceItOpened(OpenTrackSwitch trackSwitch) {
+    var hdrNotKept = Optional.of(PlaybackFormatChange.HDR_NOT_KEPT);
+    return choice.formatChange().equals(hdrNotKept)
+        && !trackSwitch.earlierFormatChange().equals(hdrNotKept);
   }
 
   private FormatAttemptReservation reserveTheReturnToTheEarlierChoice(
@@ -1258,7 +1282,8 @@ class PlaybackSession {
         .id(TrackSwitchId.random())
         .track(track)
         .earlierChoices(viewerChoices)
-        .earlierEnds(knownMediaEnds);
+        .earlierEnds(knownMediaEnds)
+        .earlierFormatChange(choice.formatChange());
   }
 
   // The subtitle track a stream session like this one would show for the choice once it plays the

@@ -446,6 +446,7 @@ class OpenTrackSwitchTest {
         .track(new ChosenTrack.Audio(1, VIEWER_POSITION))
         .earlierChoices(EARLIER)
         .earlierEnds(EARLIER_ENDS)
+        .earlierFormatChange(Optional.empty())
         .replacedId(replacedId)
         .planned(
             PlannedStreamSession.builder()

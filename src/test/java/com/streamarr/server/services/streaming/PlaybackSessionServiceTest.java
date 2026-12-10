@@ -1982,6 +1982,158 @@ class PlaybackSessionServiceTest {
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
   }
 
+  // ADR 0106: a switch's stream session that fails before its first media segment never played
+  // its SDR, so HDR_NOT_KEPT stays only when the format attempt on the earlier track plays SDR too.
+  // The name stays while that format attempt starts, so a client shows no gap in it.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("returnsFromASwitchsSdrEncode")
+  @DisplayName(
+      "Should name HDR_NOT_KEPT only while SDR plays when an audio switch after a PQ encode plays"
+          + " SDR and fails before its first media segment")
+  void shouldNameHdrNotKeptOnlyWhileSdrPlaysWhenAnSdrSwitchAfterAPqEncodeReturnsBeforeItPlays(
+      EncodeFormat returnFormat, Optional<PlaybackFormatChange> expectedChange) {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = false;
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    var command = startCommand().build();
+    var pq = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+    service.switchAudioTrack(audioSwitch(pq, command, 1));
+    var sdr = service.access(request(pq, command)).orElseThrow();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.encodeFormat = returnFormat;
+    var whileTheReturnStarts = new AtomicReference<PlaybackSessionSnapshot>();
+    streams.beforeNextCreation =
+        _ -> whileTheReturnStarts.set(service.access(request(pq, command)).orElseThrow());
+
+    service.reportFormatFailure(report(sdr, command).build());
+
+    var returned = service.access(request(pq, command)).orElseThrow();
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(whileTheReturnStarts.get().formatChange())
+        .contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(returned.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(returned.decisions().getLast().video().output().videoRange())
+        .isEqualTo(returnFormat.range());
+    assertThat(returned.formatChange()).isEqualTo(expectedChange);
+    assertThat(streams.createdCommands.getLast().audioTrackPosition()).isEmpty();
+  }
+
+  static Stream<Arguments> returnsFromASwitchsSdrEncode() {
+    return Stream.of(
+        Arguments.of(
+            Named.of("a return that plays PQ", EncodeFormat.hdr(VideoRange.PQ)), Optional.empty()),
+        Arguments.of(
+            Named.of("a return that plays SDR", EncodeFormat.SDR_8_BIT),
+            Optional.of(PlaybackFormatChange.HDR_NOT_KEPT)));
+  }
+
+  // ADR 0106: SDR played before the switch, so the playback session keeps HDR_NOT_KEPT until it
+  // ends, even where the format attempt on the earlier track plays PQ again.
+  @Test
+  @DisplayName(
+      "Should keep HDR_NOT_KEPT when an audio switch after SDR replaced a PQ encode fails before its"
+          + " first media segment and the earlier track plays PQ again")
+  void shouldKeepHdrNotKeptWhenASwitchAfterSdrReplacedAPqEncodeReturnsToPq() {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = false;
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    var command = startCommand().build();
+    var pq = accepted(service.start(command));
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+    var sdr = service.reportFormatFailure(report(pq, command).build()).orElseThrow();
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    service.switchAudioTrack(audioSwitch(sdr, command, 1));
+    var switched = service.access(request(pq, command)).orElseThrow();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+
+    service.reportFormatFailure(report(switched, command).build());
+
+    var returned = service.access(request(pq, command)).orElseThrow();
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(returned.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(returned.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.PQ);
+    assertThat(returned.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+  }
+
+  // The switch beside a Dolby Vision copy on a PQ base ends that copy when its SDR encode starts,
+  // and its failure before its first media segment returns to the copy (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should name HDR_NOT_KEPT when an audio switch beside a PQ copy encodes SDR, and take it back"
+          + " when the encode fails before its first media segment and the copy plays again")
+  void shouldTakeBackHdrNotKeptWhenASwitchsSdrEncodeBesideAPqCopyFailsBeforeItsFirstSegment() {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.copiedDolbyVision = Optional.of(DolbyVisionProfile.PROFILE_8_1);
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    service.switchAudioTrack(audioSwitch(copy, command, 1));
+    var sdr = service.access(request(copy, command)).orElseThrow();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = true;
+
+    service.reportFormatFailure(report(sdr, command).build());
+
+    var returned = service.access(request(copy, command)).orElseThrow();
+    assertThat(sdr.decisions().getLast().video().output().videoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(returned.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(returned.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.PQ);
+    assertThat(returned.formatChange()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should name COPY_FAILED when a fixed quality's return to its PQ copy after a switch's"
+          + " unplayed SDR encode mismatches before creation returns and the encode after it plays"
+          + " PQ")
+  void shouldNameCopyFailedWhenAFixedQualitysReturnAfterAnUnplayedSdrSwitchMismatches() {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.copiedDolbyVision = Optional.of(DolbyVisionProfile.PROFILE_8_1);
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
+    var copy = accepted(playback.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    playback.switchAudioTrack(audioSwitch(copy, command, 1));
+    drain(work);
+    var sdr = playback.access(request(copy, command)).orElseThrow();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = true;
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    streams.duringNextCreation =
+        child ->
+            playback.onVideoCopyOutputMismatch(
+                new VideoCopyOutputMismatchEvent(
+                    child.streamSessionId(), UUID.randomUUID(), "default"));
+
+    playback.reportFormatFailure(report(sdr, command).build());
+    drain(work);
+
+    var recovered = playback.access(request(copy, command)).orElseThrow();
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(recovered.playbackChoice()).isEqualTo(VideoQuality.HIGH_720P);
+    assertThat(recovered.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.PQ);
+    assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
+  }
+
+  private static MediaProbe pqSourceWithTwoAudioTracks() {
+    return pqSource().toBuilder().streams(probeWithTwoAudioTracks().streams()).build();
+  }
+
   // An HDR10 source without Dolby Vision.
   private static MediaProbe pqSource() {
     return defaultProbeBuilder()

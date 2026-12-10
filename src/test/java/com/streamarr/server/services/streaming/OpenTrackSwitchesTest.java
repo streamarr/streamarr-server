@@ -169,6 +169,7 @@ class OpenTrackSwitchesTest {
             new ViewerChoices(
                 OptionalInt.of(0), new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
         .earlierEnds(KnownMediaEnds.none())
+        .earlierFormatChange(Optional.empty())
         .replacedId(replacedId)
         .planned(
             PlannedStreamSession.builder()
