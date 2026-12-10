@@ -51,7 +51,7 @@ final class WrittenNames {
   }
 
   // A negated forced word marks nothing (ADR 0114), yet a plain forced word in the same name does.
-  static boolean isForced(String name) {
+  static boolean isForced(@NonNull String name) {
     return FORCED.matcher(NEGATED_FORCED.matcher(name).replaceAll(" ")).find();
   }
 
