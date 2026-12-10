@@ -1247,10 +1247,11 @@ public class PlaybackSessionService implements AutoCloseable {
 
     try {
       if (allowsRecovery(playback)) {
-        retainCurrentMediaEnd(playback, failedId);
+        var failedStreamSession = findFailedStreamSession(playback, failedId);
         var jobFailure =
             JobFailure.builder()
                 .streamSessionId(failedId)
+                .failedStreamSession(failedStreamSession)
                 .streamsWithoutSamples(streamsWithoutSamples)
                 .reserve(reserve)
                 .build();
@@ -1265,6 +1266,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveAfterJobFailure(
       PlaybackSession playback, JobFailure jobFailure) {
+    keepTheChosenEndOfTheFailedStreamSession(playback, jobFailure);
     if (endedNormally(jobFailure.streamSessionId())) {
       return Optional.empty();
     }
@@ -1682,31 +1684,30 @@ public class PlaybackSessionService implements AutoCloseable {
         });
   }
 
-  // Retain the end before reserving recovery: creation can return and retire the old session
-  // while the replacement still waits in the executor's queue. Authorization stays outside the
-  // lock.
-  private void retainCurrentMediaEnd(PlaybackSession playback, UUID streamId) {
-    var failed =
-        streamingService.accessSession(
-            PlaybackRequest.builder()
-                .streamSessionId(streamId)
-                .identity(playback.command.identity())
-                .delivery(StreamDelivery.HLS)
-                .build());
-    locked(
-        playback,
-        () -> {
-          if (!isCurrentAttempt(playback, streamId)) {
-            return false;
-          }
+  // Find the failed stream session before the lock, because the access check can call the
+  // authorization service.
+  private Optional<StreamSession> findFailedStreamSession(PlaybackSession playback, UUID streamId) {
+    return streamingService.accessSession(
+        PlaybackRequest.builder()
+            .streamSessionId(streamId)
+            .identity(playback.command.identity())
+            .delivery(StreamDelivery.HLS)
+            .build());
+  }
 
-          failed
-              .filter(session -> playsTheChosenAudio(playback, session))
-              .ifPresent(
-                  session ->
-                      playback.knownMediaEnds = playback.knownMediaEnds.orTheChosenEndOf(session));
-          return true;
-        });
+  // Keep the end before reserving recovery: creation can return and retire the old session while
+  // the replacement still waits in the executor's queue.
+  private void keepTheChosenEndOfTheFailedStreamSession(
+      PlaybackSession playback, JobFailure jobFailure) {
+    if (!isCurrentAttempt(playback, jobFailure.streamSessionId())) {
+      return;
+    }
+
+    jobFailure
+        .failedStreamSession()
+        .filter(session -> playsTheChosenAudio(playback, session))
+        .ifPresent(
+            session -> playback.knownMediaEnds = playback.knownMediaEnds.orTheChosenEndOf(session));
   }
 
   // Recovery keeps the end of a failed stream session only for the audio track that it played.
