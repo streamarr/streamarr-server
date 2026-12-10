@@ -4,7 +4,6 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,9 +29,7 @@ class PlaybackSession {
   // The tracks that every later format attempt plays, and the start position where it starts
   // until playback moves from it.
   ViewerChoices viewerChoices;
-  @Builder.Default Optional<Duration> fixedMediaEnd = Optional.empty();
-  // Where every source stream ended, once a copy found it. No track plays past it (ADR 0064).
-  @Builder.Default Optional<Duration> sourceEnd = Optional.empty();
+  @Builder.Default KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
   Instant lastAccessedAt;
 
   // The video operations of the current format attempt, which its replacement keeps.

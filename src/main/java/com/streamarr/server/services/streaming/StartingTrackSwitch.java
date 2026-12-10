@@ -1,7 +1,5 @@
 package com.streamarr.server.services.streaming;
 
-import java.time.Duration;
-import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -13,4 +11,4 @@ record StartingTrackSwitch(
     @NonNull UUID streamId,
     @NonNull ChosenTrack track,
     @NonNull ViewerChoices earlierChoices,
-    @NonNull Optional<Duration> earlierFixedMediaEnd) {}
+    @NonNull KnownMediaEnds earlierEnds) {}
