@@ -103,6 +103,7 @@ import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -8688,20 +8689,22 @@ class HlsStreamingServiceTest {
   }
 
   // A worker runs a software encode only on a software encoder of its codec family (ADR 0044). The
-  // failed hardware encoder still writes what the client plays, so the client's declaration is not
-  // what refuses the stream session: no worker can take its encode (ADR 0100).
-  @Test
+  // failed hardware encoder, offered or withdrawn, tells nothing about what that software encoder
+  // writes, so the stream session waits for one in every range the client plays (ADR 0100).
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("clientsOfAHeldAv1FamilyWithoutASoftwareEncoder")
   @DisplayName(
       "Should refuse for lack of capacity when the codec family's hardware encoder failed earlier"
           + " in the playback session and no worker has a software encoder of the family")
-  void
-      shouldRefuseForLackOfCapacityWhenNoWorkerHasASoftwareEncoderOfTheFamilyWhoseHardwareFailed() {
+  void shouldRefuseForLackOfCapacityWhenNoWorkerHasASoftwareEncoderOfTheFamilyWhoseHardwareFailed(
+      List<WorkerVerifiedEncoder> av1Encoders, CompatibleBase clientBase) {
     useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
+    transcodeExecutor.setTargetEncoders(AV1_WORKER, av1Encoders);
 
     var outcome =
         service.createSession(
             createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.SDR)))
+                .capabilityDeclaration(av1Declaration(List.of(clientBase)))
                 .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
                 .build());
 
@@ -8712,8 +8715,8 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
-  // The client played the encode that the continuation continues, and a worker stops offering a
-  // hardware encoder that failed before it reports the failure (ADR 0044).
+  // The client played the encode that the continuation continues. A worker stops offering a
+  // hardware encoder that failed (ADR 0100), and it may do so before it reports the failure.
   @ParameterizedTest(name = "{0}")
   @MethodSource("av1EncodersOfAWorkerWithoutASoftwareAv1Encoder")
   @DisplayName(
@@ -8739,28 +8742,46 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
-  static Stream<Arguments> av1EncodersOfAWorkerWithoutASoftwareAv1Encoder() {
-    return Stream.of(
-        Arguments.of(
-            Named.of("the worker still offers the failed hardware encoder", List.of(av1Nvenc()))),
-        Arguments.of(Named.of("the worker withdrew the failed hardware encoder", List.of())));
+  static Stream<Arguments> clientsOfAHeldAv1FamilyWithoutASoftwareEncoder() {
+    return Stream.of(CompatibleBase.SDR, CompatibleBase.PQ)
+        .flatMap(
+            base ->
+                failedAv1EncoderOfferedOrWithdrawn()
+                    .map(
+                        encoders ->
+                            Arguments.of(
+                                Named.of(
+                                    "a client of AV1 in " + base + ", and " + encoders.getName(),
+                                    encoders.getPayload()),
+                                base)));
   }
 
-  // The failed hardware encoder writes no PQ, so it could not encode for a client that takes AV1
-  // only in PQ either.
+  static Stream<Arguments> av1EncodersOfAWorkerWithoutASoftwareAv1Encoder() {
+    return failedAv1EncoderOfferedOrWithdrawn().map(Arguments::of);
+  }
+
+  private static Stream<Named<List<WorkerVerifiedEncoder>>> failedAv1EncoderOfferedOrWithdrawn() {
+    return Stream.of(
+        Named.of("the worker still offers the failed hardware encoder", List.of(av1Nvenc())),
+        Named.of("the worker withdrew the failed hardware encoder", List.of()));
+  }
+
+  // The history's failed formats still bind a codec family that waits for a software encoder, so a
+  // client that plays it only in a failed range has nothing to wait for.
   @Test
   @DisplayName(
-      "Should refuse for no eligible video format when the codec family's hardware encoder failed"
-          + " earlier in the playback session and that encoder cannot write what the client plays")
-  void
-      shouldRefuseForNoEligibleVideoFormatWhenTheFailedHardwareEncoderCannotWriteWhatTheClientPlays() {
+      "Should refuse for no eligible video format when no worker has a software encoder of the held"
+          + " codec family and the only range the client plays failed earlier")
+  void shouldRefuseForNoEligibleVideoFormatWhenTheOnlyRangeTheClientPlaysFailedEarlier() {
     useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
+    transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of());
 
     var outcome =
         service.createSession(
             createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
                 .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.PQ)))
                 .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
+                .excludedEncodeFormats(Set.of(EncodeFormat.hdr(VideoRange.PQ)))
                 .build());
 
     assertThat(outcome)

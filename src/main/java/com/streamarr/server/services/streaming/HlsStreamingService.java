@@ -502,10 +502,10 @@ public class HlsStreamingService implements StreamingService {
       return refuseForLackOfCapacity(CapacityRefusal.NO_ENCODER_WITH_FREE_SLOT);
     }
 
-    // A codec family that encodes in software may have no software encoder on a connected worker
-    // while its failed hardware encoder writes what the client plays. Then capacity refuses it.
+    // A codec family that encodes in software may have no software encoder on a connected worker.
+    // When the client plays that family, capacity refuses the stream session (ADR 0100).
     if (isContinuationWithoutASoftwareEncoder(request)
-        || encodeCandidateWithoutTheMissingSoftwareEncoder(request).isPresent()) {
+        || verifiedEncodeCandidate(request.withTheAwaitedSoftwareEncoders()).isPresent()) {
       return refuseForLackOfCapacity(CapacityRefusal.NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE);
     }
 
@@ -520,26 +520,6 @@ public class HlsStreamingService implements StreamingService {
         .softwareEncodeCodecFamily()
         .filter(family -> hasNoEncoderOf(request.verifiedVideoEncoders(), family))
         .isPresent();
-  }
-
-  // The encode that the verified encoders could run if each codec family without a software encoder
-  // encoded on its other verified encoders, such as the hardware encoder that failed. The request
-  // lists none of that family's encoders, so the workers' encoders are read again.
-  private Optional<TranscodeDecision> encodeCandidateWithoutTheMissingSoftwareEncoder(
-      TranscodeDecisionRequest request) {
-    var verified = request.verifiedVideoEncoders();
-    var standIns =
-        transcodeExecutor.verifiedVideoEncoders().stream()
-            .filter(encoder -> hasNoEncoderOf(verified, encoder.backend().codecFamily()))
-            .toList();
-    if (standIns.isEmpty()) {
-      return Optional.empty();
-    }
-
-    return verifiedEncodeCandidate(
-        request.toBuilder()
-            .verifiedVideoEncoders(Stream.concat(verified.stream(), standIns.stream()).toList())
-            .build());
   }
 
   private static boolean hasNoEncoderOf(List<WorkerVerifiedEncoder> encoders, String codecFamily) {

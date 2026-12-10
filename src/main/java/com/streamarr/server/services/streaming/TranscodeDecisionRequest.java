@@ -3,10 +3,13 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -67,6 +70,43 @@ public record TranscodeDecisionRequest(
   boolean encodesInSoftware(@NonNull String codecFamily) {
     return softwareEncodeCodecFamily.isPresent()
         || excludedHardwareEncodeCodecFamilies.contains(codecFamily);
+  }
+
+  /**
+   * This request with a software encoder of every encode feature for each held codec family that
+   * lists none: the encoder that a refusal for lack of capacity waits for (ADR 0100).
+   */
+  TranscodeDecisionRequest withTheAwaitedSoftwareEncoders() {
+    var awaited =
+        excludedHardwareEncodeCodecFamilies.stream()
+            .filter(
+                family ->
+                    verifiedVideoEncoders.stream()
+                        .noneMatch(encoder -> encoder.backend().codecFamily().equals(family)))
+            .map(TranscodeDecisionRequest::aSoftwareEncoderOfEveryFeature)
+            .toList();
+    return toBuilder()
+        .verifiedVideoCodecFamilies(
+            Stream.concat(
+                    verifiedVideoCodecFamilies.stream(),
+                    awaited.stream().map(encoder -> encoder.backend().codecFamily()))
+                .collect(Collectors.toUnmodifiableSet()))
+        .verifiedVideoEncoders(
+            Stream.concat(verifiedVideoEncoders.stream(), awaited.stream()).toList())
+        .build();
+  }
+
+  private static WorkerVerifiedEncoder aSoftwareEncoderOfEveryFeature(String codecFamily) {
+    return WorkerVerifiedEncoder.builder()
+        .backend(
+            EncoderBackend.builder()
+                .codecFamily(codecFamily)
+                .encoder(codecFamily)
+                .kind(EncoderBackend.Kind.SOFTWARE)
+                .build())
+        .keyframeVerified(true)
+        .encodeFeatures(EnumSet.allOf(VideoEncodeFeature.class))
+        .build();
   }
 
   // Lombok builder defaults — its generated setters assign them
