@@ -160,6 +160,7 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
   private static StreamInfo captionsOf(SubtitleExtractionTrack track) {
     return StreamInfo.builder()
         .codecType("subtitle")
+        .codec(Optional.of("eia_608"))
         .language(track.languageTag())
         .hearingImpaired(Optional.of(true))
         .build();
@@ -177,15 +178,15 @@ public class StoredSubtitleRenditions implements SubtitleRenditionSource {
   }
 
   // The extraction listed the subtitle file because its name belongs to the media file, whose path
-  // never changes. The name gives the track's language, title and flags.
+  // never changes. The name gives the track's format, language, title and flags.
   private static StreamInfo subtitleFileStream(MediaFile mediaFile, URI uri) {
+    var fileName = FilepathCodec.filenameOf(uri.toString());
     var name =
-        SubtitleFileName.belongingTo(
-                FilepathCodec.filenameOf(mediaFile.getFilepathUri()),
-                FilepathCodec.filenameOf(uri.toString()))
+        SubtitleFileName.belongingTo(FilepathCodec.filenameOf(mediaFile.getFilepathUri()), fileName)
             .orElseThrow();
     return StreamInfo.builder()
         .codecType("subtitle")
+        .codec(SubtitleFileName.codecOf(fileName))
         .language(name.language())
         .title(name.title())
         .isDefault(name.isDefault())

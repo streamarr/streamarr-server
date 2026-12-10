@@ -29,7 +29,8 @@ public record SubtitleFileName(
     boolean isDefault,
     boolean hearingImpaired) {
 
-  private static final Set<String> TEXT_SUBTITLE_EXTENSIONS = Set.of("srt", "ass", "ssa", "vtt");
+  private static final Map<String, String> CODECS_BY_EXTENSION =
+      Map.of("srt", "subrip", "ass", "ass", "ssa", "ssa", "vtt", "webvtt");
   private static final String FORCED_TOKEN = "forced";
   private static final String DEFAULT_TOKEN = "default";
   private static final Set<String> HEARING_IMPAIRED_TOKENS = Set.of("sdh", "cc", "hi");
@@ -75,8 +76,17 @@ public record SubtitleFileName(
 
   /** Whether the file name ends in the extension of a SubRip, ASS, SSA or WebVTT file. */
   public static boolean isSubtitleFileName(@NonNull String fileName) {
+    return codecOf(fileName).isPresent();
+  }
+
+  /** The FFmpeg codec of a SubRip, ASS, SSA or WebVTT file, which its extension names. */
+  public static Optional<String> codecOf(@NonNull String fileName) {
     var dot = fileName.lastIndexOf('.');
-    return dot > 0 && TEXT_SUBTITLE_EXTENSIONS.contains(lowerCase(fileName.substring(dot + 1)));
+    if (dot <= 0) {
+      return Optional.empty();
+    }
+
+    return Optional.ofNullable(CODECS_BY_EXTENSION.get(lowerCase(fileName.substring(dot + 1))));
   }
 
   /**
