@@ -1825,6 +1825,8 @@ class PlaybackSessionServiceTest {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(playback, command);
     var copy = accepted(playback.switchAudioTrack(audioSwitch(directPlay, command, 1)));
+    playback.onMediaSegmentStored(
+        new MediaSegmentStoredEvent(copy.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
 
     var encode = playback.reportFormatFailure(report(copy, command).build()).orElseThrow();
 
@@ -1883,6 +1885,8 @@ class PlaybackSessionServiceTest {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(playback, command);
     var copy = accepted(playback.switchAudioTrack(audioSwitch(directPlay, command, 1)));
+    playback.onMediaSegmentStored(
+        new MediaSegmentStoredEvent(copy.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
 
     var encode = playback.reportFormatFailure(report(copy, command).build()).orElseThrow();
 

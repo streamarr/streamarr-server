@@ -25,6 +25,7 @@ import com.streamarr.server.graphql.dto.PlaybackFormatAttemptDto;
 import com.streamarr.server.graphql.dto.PlaybackSessionDto;
 import com.streamarr.server.graphql.dto.StreamSessionDto;
 import com.streamarr.server.graphql.dto.StreamingOptionsInput;
+import com.streamarr.server.graphql.dto.TrackSwitchFailureDto;
 import com.streamarr.server.graphql.mutation.InputPath;
 import com.streamarr.server.graphql.mutation.MutationError;
 import com.streamarr.server.graphql.mutation.MutationPayloads;
@@ -69,6 +70,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackSwitchRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
+import com.streamarr.server.services.streaming.SwitchedTrack;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -98,6 +100,10 @@ public class StreamingResolver {
       "This video's file is no longer on the server. Go back to your library. If the video is still there, open it again.";
   private static final String INVALID_ITEM_ID = "Enter a valid item ID.";
   private static final String ITEM_NOT_FOUND = "This item no longer exists.";
+  private static final String AUDIO_TRACK_SWITCH_FAILED =
+      "The audio track can't change now. Keep the current audio track, or try again later.";
+  private static final String SUBTITLE_TRACK_SWITCH_FAILED =
+      "The subtitle track can't change now. Keep watching, or try again later.";
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000d;
 
   private final PlaybackSessionService playbackSessions;
@@ -305,8 +311,8 @@ public class StreamingResolver {
               "This audio track ends before this point. Choose another audio track.",
               InputPath.of(POSITION_SECONDS));
       case AudioTrackSwitchRejection.StreamSessionFailed() ->
-          new PlaybackSessionError.PlaybackStartupFailedError(
-              "The audio track can't change now. Keep the current audio track, or try again later.");
+          new PlaybackSessionError.PlaybackStartupFailedError(AUDIO_TRACK_SWITCH_FAILED);
+      case AudioTrackSwitchRejection.PlaybackSessionFailed(var failure) -> playbackFailure(failure);
       case AudioTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
@@ -361,8 +367,9 @@ public class StreamingResolver {
               "This subtitle track isn't available. Choose another subtitle track.",
               InputPath.of("subtitleTrackPosition"));
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
-          new PlaybackSessionError.PlaybackStartupFailedError(
-              "The subtitle track can't change now. Keep watching, or try again later.");
+          new PlaybackSessionError.PlaybackStartupFailedError(SUBTITLE_TRACK_SWITCH_FAILED);
+      case SubtitleTrackSwitchRejection.PlaybackSessionFailed(var failure) ->
+          playbackFailure(failure);
       case SubtitleTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
@@ -483,7 +490,19 @@ public class StreamingResolver {
         .offeredChoices(snapshot.offeredChoices().stream().map(Enum::name).toList())
         .currentFormatAttempt(attempt)
         .decisions(snapshot.decisions().stream().map(PlaybackDecisionDto::from).toList())
+        .trackSwitchFailure(
+            snapshot
+                .trackSwitchFailure()
+                .map(track -> new TrackSwitchFailureDto(track.name(), messageOfTrack(track)))
+                .orElse(null))
         .build();
+  }
+
+  private static String messageOfTrack(SwitchedTrack track) {
+    return switch (track) {
+      case AUDIO -> AUDIO_TRACK_SWITCH_FAILED;
+      case SUBTITLE -> SUBTITLE_TRACK_SWITCH_FAILED;
+    };
   }
 
   private MutationError playbackFailure(PlaybackSessionFailure failure) {

@@ -22,4 +22,5 @@ public record PlaybackSessionSnapshot(
     @NonNull Optional<PlaybackFormatChange> formatChange,
     @NonNull List<VideoQuality> offeredChoices,
     @NonNull PlaybackFormatAttempt currentFormatAttempt,
-    @NonNull List<PlaybackDecision> decisions) {}
+    @NonNull List<PlaybackDecision> decisions,
+    @NonNull Optional<SwitchedTrack> trackSwitchFailure) {}

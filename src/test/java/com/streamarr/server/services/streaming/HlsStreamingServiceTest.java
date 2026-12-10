@@ -139,6 +139,7 @@ import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.language.LanguagePreferenceService;
 import com.streamarr.server.services.language.SetLanguageOverrideCommand;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -5283,6 +5284,131 @@ class HlsStreamingServiceTest {
         .singleElement()
         .extracting(StreamSession::getDelivery)
         .isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
+  // The player waits on the first segment of the switch's HLS stream session, which the worker
+  // fails. That request ends, so the client's status check reads the playback session (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should end the held segment request and name the audio control when the worker fails the"
+          + " HLS stream session of an audio switch before its first media segment")
+  void shouldEndTheHeldRequestAndNameTheAudioControlWhenTheWorkerFailsTheAudioSwitchsSession()
+      throws Exception {
+    var failed = failTheAudioSwitchWhileASegmentRequestWaits();
+
+    failed.playback().onTerminalTranscodeFailure(invalidSpecificationOf(failed.switchedId()));
+
+    assertThat(failed.ended()).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThatTheEarlierAudioTrackPlaysWithTheFailureNamed(
+        failed, failed.playback().access(failed.status()).orElseThrow());
+  }
+
+  // The worker wakes the held request before the playback session hears of the failure, so the
+  // client's status read can still find the failed stream session and report it (ADR 0052).
+  @Test
+  @DisplayName(
+      "Should name the audio control in the answer to the client's report when the client reads"
+          + " the playback session before it hears of the worker's failure")
+  void shouldNameTheAudioControlWhenTheClientReportsTheFailedSwitchBeforeTheFailureArrives()
+      throws Exception {
+    var failed = failTheAudioSwitchWhileASegmentRequestWaits();
+    var playback = failed.playback();
+    var read = playback.access(failed.status()).orElseThrow();
+
+    var reported =
+        playback
+            .reportFormatFailure(
+                ReportPlaybackFormatFailureCommand.builder()
+                    .playbackSessionId(failed.status().playbackSessionId())
+                    .streamSessionId(read.currentFormatAttempt().streamSessionId())
+                    .identity(failed.status().identity())
+                    .reason(PlaybackFormatFailure.DECODE_ERROR)
+                    .build())
+            .orElseThrow();
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(failed.switchedId()));
+
+    assertThat(read.currentFormatAttempt().streamSessionId()).isEqualTo(failed.switchedId());
+    assertThatTheEarlierAudioTrackPlaysWithTheFailureNamed(failed, reported);
+    var following = playback.access(failed.status()).orElseThrow();
+    assertThat(following.currentFormatAttempt().streamSessionId())
+        .isEqualTo(reported.currentFormatAttempt().streamSessionId());
+    assertThat(following.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(service.getAllSessions())
+        .singleElement()
+        .extracting(StreamSession::getSessionId)
+        .isEqualTo(reported.currentFormatAttempt().streamSessionId());
+  }
+
+  // Direct play switches to the second audio track, and the worker fails that switch's HLS stream
+  // session while the player waits on its first segment.
+  private FailedAudioSwitch failTheAudioSwitchWhileASegmentRequestWaits() throws Exception {
+    probeResults.setDefaultProbe(directPlayableProbeWithAudioIn("eng", "fra"));
+    var playback = logicalPlayback();
+    var command =
+        logicalStart()
+            .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+            .capabilityDeclaration(
+                directPlayDeclarationBuilder().selectsAudioTrackInDirectPlay(false).build())
+            .build();
+    var directPlay = accepted(playback.start(command));
+    var switchedId =
+        accepted(
+                playback.switchAudioTrack(
+                    SwitchPlaybackAudioTrackCommand.builder()
+                        .playbackSessionId(directPlay.playbackSessionId())
+                        .streamSessionId(directPlay.currentFormatAttempt().streamSessionId())
+                        .identity(command.identity())
+                        .audioTrackPosition(1)
+                        .position(Duration.ZERO)
+                        .build()))
+            .currentFormatAttempt()
+            .streamSessionId();
+    var variant = StreamSession.defaultVariant();
+    var looks = transcodeExecutor.livenessChecks(switchedId, variant);
+    var held =
+        CompletableFuture.supplyAsync(
+            () -> coordinator.deliver(switchedId, variant, "segment0.m4s"));
+    transcodeExecutor.awaitLivenessCheckCount(switchedId, variant, looks + 1);
+
+    transcodeExecutor.failTerminally(switchedId, TranscodeFailure.INVALID_SPECIFICATION);
+    return FailedAudioSwitch.builder()
+        .playback(playback)
+        .status(
+            PlaybackSessionRequest.builder()
+                .playbackSessionId(directPlay.playbackSessionId())
+                .identity(command.identity())
+                .build())
+        .switchedId(switchedId)
+        .ended(held.get(2, TimeUnit.SECONDS))
+        .build();
+  }
+
+  @Builder
+  private record FailedAudioSwitch(
+      PlaybackSessionService playback,
+      PlaybackSessionRequest status,
+      UUID switchedId,
+      SegmentDelivery ended) {}
+
+  private static void assertThatTheEarlierAudioTrackPlaysWithTheFailureNamed(
+      FailedAudioSwitch failed, PlaybackSessionSnapshot snapshot) {
+    assertThat(snapshot.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(snapshot.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Ready.class,
+            ready -> {
+              assertThat(ready.session().getSessionId()).isNotEqualTo(failed.switchedId());
+              assertThat(ready.session().getMediaProbe().sessionAudioTrackPosition()).hasValue(0);
+            });
+  }
+
+  private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
+    return TerminalTranscodeFailureEvent.builder()
+        .streamSessionId(streamSessionId)
+        .jobAttemptId(UUID.randomUUID())
+        .variantLabel(StreamSession.defaultVariant())
+        .failure(TranscodeFailure.INVALID_SPECIFICATION)
+        .build();
   }
 
   private PlaybackSessionService logicalPlayback() {

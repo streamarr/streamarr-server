@@ -42,6 +42,27 @@ type PlaybackSession {
     overlay shows the last decision, and the earlier ones show what a fallback changed.
     """
     decisions: [PlaybackDecision!]!
+    """
+    The audio or subtitle switch whose new stream session failed before storing its first media segment, after
+    which the server started a stream session on the earlier track at the viewer's position (ADR 0106). It is
+    set while that stream session is the current format attempt and has not failed, and null otherwise. A
+    switch that the server refuses, or whose replaced stream session plays on, answers with its error alone.
+    """
+    trackSwitchFailure: TrackSwitchFailure
+}
+
+"An audio or subtitle switch whose new stream session failed before storing its first media segment (ADR 0106)."
+type TrackSwitchFailure {
+    "The switch that failed. The client shows the caution symbol on that track's control."
+    track: SwitchedTrack!
+    "Why the earlier track plays, as the caution symbol shows it to the viewer."
+    message: String!
+}
+
+"The track that a switch changes."
+enum SwitchedTrack {
+    AUDIO
+    SUBTITLE
 }
 
 extend type Subscription {
