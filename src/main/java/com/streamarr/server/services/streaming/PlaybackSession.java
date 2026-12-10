@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Clock;
 import java.time.Duration;
@@ -28,50 +29,50 @@ import lombok.Builder;
 import lombok.NonNull;
 
 class PlaybackSession {
-  final UUID id;
-  final StartPlaybackSessionCommand command;
-  final VideoQuality requestedChoice;
+  private final UUID id;
+  private final StartPlaybackSessionCommand command;
+  private final VideoQuality requestedChoice;
   private final Clock clock;
   private final FormatRecoveryPolicy recoveryPolicy;
   private final StreamSessionOwners streamOwners;
   private final UUID firstStreamSessionId;
   // Every later format attempt follows the playback choice that plays now (ADR 0052).
-  PlayingChoice choice;
+  private PlayingChoice choice;
   // The choice that the last format attempt that began plays when it encodes, which the
   // kept-video recovery repeats.
-  PlayingChoice encodeChoice;
-  PlaybackFormatAttempt current;
+  private PlayingChoice encodeChoice;
+  private PlaybackFormatAttempt current;
   // The tracks that every later format attempt plays, and the start position where it starts
   // until playback moves from it.
-  ViewerChoices viewerChoices;
-  KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
-  Instant lastAccessedAt;
+  private ViewerChoices viewerChoices;
+  private KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
+  private Instant lastAccessedAt;
 
-  Optional<String> softwareEncodeCodecFamily;
-  List<VideoQuality> offeredChoices = List.of();
-  List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
+  private Optional<String> softwareEncodeCodecFamily;
+  private List<VideoQuality> offeredChoices = List.of();
+  private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
 
   // Numbers each decision. It counts a track switch's format attempt (ADR 0043) and a software
   // continuation (ADR 0044), which the format-failure history does not count against the budget.
-  int startedFormatAttempts = 1;
-  final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
+  private int startedFormatAttempts = 1;
+  private final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
 
-  final Set<UUID> streamIds = new HashSet<>();
+  private final Set<UUID> streamIds = new HashSet<>();
   // Each stream session that a track switch replaced while it played. A failure report reaches the
   // playback session through it until the playback session closes.
-  final Map<UUID, RetiredStreamSession> retiredStreamSessions = new HashMap<>();
+  private final Map<UUID, RetiredStreamSession> retiredStreamSessions = new HashMap<>();
   // A retired format attempt can still take a timeline report until its stream session ends.
-  final List<StreamSession> readyAttempts = new ArrayList<>();
-  final List<PlaybackDecision> decisions = new ArrayList<>();
+  private final List<StreamSession> readyAttempts = new ArrayList<>();
+  private final List<PlaybackDecision> decisions = new ArrayList<>();
   // The reason that the format attempt before the pending one gives it: its failure, or a track
   // switch that its player could not make in direct play.
-  Optional<DecisionReason> pendingAttemptCause = Optional.empty();
-  final OpenTrackSwitches trackSwitches = new OpenTrackSwitches();
+  private Optional<DecisionReason> pendingAttemptCause = Optional.empty();
+  private final OpenTrackSwitches trackSwitches = new OpenTrackSwitches();
   // Each starting stream session whose hardware encoder failed before the playback session adopted
   // it. Its encode continues in software once the playback session adopts it (ADR 0100).
-  final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
+  private final Set<UUID> hardwareEncoderFailedAsItStarted = new HashSet<>();
   // Once the service discards the playback session, every later event changes nothing.
-  boolean closed;
+  private boolean closed;
   private final ReentrantLock lock = new ReentrantLock();
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -101,7 +102,7 @@ class PlaybackSession {
     streamIds.add(first.streamSessionId());
   }
 
-  <T> T locked(Supplier<T> action) {
+  private <T> T locked(Supplier<T> action) {
     lock.lock();
     try {
       return action.get();
@@ -323,6 +324,95 @@ class PlaybackSession {
   /** What the playback session plays now. Reading it counts as the client's access. */
   Optional<PlaybackSessionSnapshot> snapshot() {
     return locked(this::snapshotWhileOpen);
+  }
+
+  UUID id() {
+    return id;
+  }
+
+  AuthenticatedIdentity identity() {
+    return command.identity();
+  }
+
+  boolean isOpen() {
+    return locked(() -> !closed);
+  }
+
+  /** What the current format attempt plays, or empty once the playback session closed. */
+  Optional<PlaybackSessionActivity> activity() {
+    return locked(
+        () -> {
+          if (closed) {
+            return Optional.empty();
+          }
+
+          return Optional.of(
+              PlaybackSessionActivity.builder()
+                  .playbackSessionId(id)
+                  .authority(command.identity().playbackAuthority())
+                  .mediaFileId(command.mediaFileId())
+                  .currentFormatAttempt(current)
+                  .decision(lastDecision())
+                  .build());
+        });
+  }
+
+  // A decision belongs to the current format attempt only while that attempt is ready.
+  private Optional<PlaybackDecision> lastDecision() {
+    if (!(current instanceof PlaybackFormatAttempt.Ready) || decisions.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(decisions.getLast());
+  }
+
+  /**
+   * The client fetched the audio rendition at {@code streamIndex} of {@code streamSessionId}. True
+   * when the decision of that stream session changed to show it.
+   */
+  boolean fetchedAudioTrackChanged(UUID streamSessionId, int streamIndex) {
+    return locked(() -> replaceDecisionForFetchedTrack(streamSessionId, streamIndex));
+  }
+
+  // A decision that already shows the fetched track stays as it is, so fetching the same track
+  // twice announces the change once.
+  private boolean replaceDecisionForFetchedTrack(UUID streamSessionId, int streamIndex) {
+    if (closed) {
+      return false;
+    }
+
+    var position = positionOfDecision(streamSessionId);
+    if (position.isEmpty()) {
+      return false;
+    }
+
+    var index = position.getAsInt();
+    var decision = decisions.get(index);
+    var fetched =
+        readyAttemptOf(streamSessionId)
+            .flatMap(session -> decision.withFetchedAudioTrack(session, streamIndex));
+    if (fetched.isEmpty() || fetched.get().equals(decision)) {
+      return false;
+    }
+
+    decisions.set(index, fetched.get());
+    return true;
+  }
+
+  private OptionalInt positionOfDecision(UUID streamSessionId) {
+    for (var position = 0; position < decisions.size(); position++) {
+      if (decisions.get(position).streamSessionId().equals(streamSessionId)) {
+        return OptionalInt.of(position);
+      }
+    }
+
+    return OptionalInt.empty();
+  }
+
+  private Optional<StreamSession> readyAttemptOf(UUID streamSessionId) {
+    return readyAttempts.stream()
+        .filter(session -> session.getSessionId().equals(streamSessionId))
+        .findFirst();
   }
 
   /** Closes the playback session and names every stream session to end, or none once it closed. */

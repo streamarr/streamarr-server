@@ -26,7 +26,6 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -163,7 +162,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .recoveryPolicy(recoveryPolicy)
               .streamOwners(streamOwners)
               .build();
-      sessions.put(playback.id, playback);
+      sessions.put(playback.id(), playback);
       streamOwners.add(first.streamSessionId(), playback);
       return playback;
     }
@@ -354,7 +353,7 @@ public class PlaybackSessionService implements AutoCloseable {
     } catch (TranscodeException failure) {
       log.warn(
           "The stream session of a track switch failed to start for playback session {}",
-          playback.id,
+          playback.id(),
           failure);
       return Outcome.rejected(new ReplacementFailure.StreamSessionFailed());
     }
@@ -429,7 +428,7 @@ public class PlaybackSessionService implements AutoCloseable {
       throw new AuthenticationRequiredException();
     }
 
-    var owner = playback.command.identity().playbackAuthority();
+    var owner = playback.identity().playbackAuthority();
     if (!identity.playbackAuthority().equals(owner)) {
       return Optional.empty();
     }
@@ -573,7 +572,7 @@ public class PlaybackSessionService implements AutoCloseable {
       }
     } catch (RuntimeException exception) {
       discardAfterFailure(playback, exception);
-      log.warn("Playback recovery failed for session {}", playback.id, exception);
+      log.warn("Playback recovery failed for session {}", playback.id(), exception);
     }
   }
 
@@ -703,7 +702,7 @@ public class PlaybackSessionService implements AutoCloseable {
       suppress(failure, cleanupFailure);
     }
 
-    log.warn("Format attempt failed for playback session {}", work.playback().id, failure);
+    log.warn("Format attempt failed for playback session {}", work.playback().id(), failure);
   }
 
   private void failedToStart(PlaybackSession playback, UUID streamSessionId) {
@@ -718,20 +717,19 @@ public class PlaybackSessionService implements AutoCloseable {
     return streamingService.accessSession(
         PlaybackRequest.builder()
             .streamSessionId(streamId)
-            .identity(playback.command.identity())
+            .identity(playback.identity())
             .delivery(StreamDelivery.HLS)
             .build());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
-    boolean owned = locked(playback, () -> owns(playback));
-    if (!owned) {
+    if (!playback.isOpen()) {
       return false;
     }
 
     try {
       return switch (authorityGate.decide(
-          playback.command.identity(), playback.command.identity().playbackAuthority())) {
+          playback.identity(), playback.identity().playbackAuthority())) {
         case ALLOWED -> true;
         case DENIED, UNAVAILABLE -> {
           discard(playback);
@@ -769,7 +767,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // registry after its lock section.
   private Set<UUID> forgetClosed(PlaybackSession playback, Set<UUID> streamsToEnd) {
     if (!streamsToEnd.isEmpty()) {
-      sessions.remove(playback.id, playback);
+      sessions.remove(playback.id(), playback);
       changed(playback);
     }
 
@@ -814,46 +812,20 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void changed(PlaybackSession playback) {
-    eventPublisher.publishEvent(new PlaybackSessionChangedEvent(playback.id));
+    eventPublisher.publishEvent(new PlaybackSessionChangedEvent(playback.id()));
   }
 
   /** The activity of every open playback session. Reading it keeps no playback session open. */
   public List<PlaybackSessionActivity> activity() {
-    return sessions.values().stream().map(this::activityOf).flatMap(Optional::stream).toList();
+    return sessions.values().stream()
+        .map(PlaybackSession::activity)
+        .flatMap(Optional::stream)
+        .toList();
   }
 
   /** The activity of the playback session, or empty once it ended. */
   public Optional<PlaybackSessionActivity> activity(@NonNull UUID playbackSessionId) {
-    return Optional.ofNullable(sessions.get(playbackSessionId)).flatMap(this::activityOf);
-  }
-
-  private Optional<PlaybackSessionActivity> activityOf(PlaybackSession playback) {
-    return locked(
-        playback,
-        () -> {
-          if (!owns(playback)) {
-            return Optional.empty();
-          }
-
-          return Optional.of(
-              PlaybackSessionActivity.builder()
-                  .playbackSessionId(playback.id)
-                  .authority(playback.command.identity().playbackAuthority())
-                  .mediaFileId(playback.command.mediaFileId())
-                  .currentFormatAttempt(playback.current)
-                  .decision(lastDecisionOf(playback))
-                  .build());
-        });
-  }
-
-  // A decision belongs to the current format attempt only while that attempt is ready.
-  private static Optional<PlaybackDecision> lastDecisionOf(PlaybackSession playback) {
-    if (!(playback.current instanceof PlaybackFormatAttempt.Ready)
-        || playback.decisions.isEmpty()) {
-      return Optional.empty();
-    }
-
-    return Optional.of(playback.decisions.getLast());
+    return Optional.ofNullable(sessions.get(playbackSessionId)).flatMap(PlaybackSession::activity);
   }
 
   /** A client's timeline report changed what its playback session plays. */
@@ -901,53 +873,9 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var playback = owner.get();
-    var replaced = locked(playback, () -> replaceDecisionForFetchedTrack(playback, event));
-    if (replaced) {
+    if (playback.fetchedAudioTrackChanged(event.streamSessionId(), event.streamIndex())) {
       changed(playback);
     }
-  }
-
-  // A decision that already shows the fetched track stays as it is, so fetching the same track
-  // twice announces the change once.
-  private boolean replaceDecisionForFetchedTrack(
-      PlaybackSession playback, FetchedAudioTrackChangedEvent event) {
-    if (!owns(playback)) {
-      return false;
-    }
-
-    var position = positionOfDecision(playback, event.streamSessionId());
-    if (position.isEmpty()) {
-      return false;
-    }
-
-    var index = position.getAsInt();
-    var current = playback.decisions.get(index);
-    var fetched =
-        readyAttemptOf(playback, event.streamSessionId())
-            .flatMap(session -> current.withFetchedAudioTrack(session, event.streamIndex()));
-    if (fetched.isEmpty() || fetched.get().equals(current)) {
-      return false;
-    }
-
-    playback.decisions.set(index, fetched.get());
-    return true;
-  }
-
-  private static OptionalInt positionOfDecision(PlaybackSession playback, UUID streamSessionId) {
-    for (var position = 0; position < playback.decisions.size(); position++) {
-      if (playback.decisions.get(position).streamSessionId().equals(streamSessionId)) {
-        return OptionalInt.of(position);
-      }
-    }
-
-    return OptionalInt.empty();
-  }
-
-  private static Optional<StreamSession> readyAttemptOf(
-      PlaybackSession playback, UUID streamSessionId) {
-    return playback.readyAttempts.stream()
-        .filter(session -> session.getSessionId().equals(streamSessionId))
-        .findFirst();
   }
 
   private void announceProducedRangeMayHaveMoved(UUID streamSessionId) {
@@ -955,14 +883,6 @@ public class PlaybackSessionService implements AutoCloseable {
         .ownerOf(streamSessionId)
         .ifPresent(
             playback ->
-                eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id)));
-  }
-
-  private static boolean owns(PlaybackSession playback) {
-    return !playback.closed;
-  }
-
-  private static <T> T locked(PlaybackSession playback, Supplier<T> action) {
-    return playback.locked(action);
+                eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id())));
   }
 }
