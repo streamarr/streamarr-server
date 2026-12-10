@@ -2030,6 +2030,48 @@ class PlaybackSessionServiceTest {
             Optional.of(PlaybackFormatChange.HDR_NOT_KEPT)));
   }
 
+  // ADR 0106: a switch's stream session that fails before its first media segment never played
+  // its PQ, so an SDR return names HDR_NOT_KEPT only when PQ played before the switch.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("formatsBeforeASwitchsUnplayedPqEncode")
+  @DisplayName(
+      "Should name HDR_NOT_KEPT after an SDR return only when PQ played before an audio switch whose"
+          + " PQ encode fails before its first media segment")
+  void shouldNameHdrNotKeptAfterAnSdrReturnOnlyWhenPqPlayedBeforeASwitchsUnplayedPqEncode(
+      EncodeFormat earlierFormat, Optional<PlaybackFormatChange> expectedChange) {
+    streams.sourceProbe = pqSourceWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = false;
+    streams.encodeFormat = earlierFormat;
+    var command = startCommand().build();
+    var earlier = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
+    service.switchAudioTrack(audioSwitch(earlier, command, 1));
+    var pq = service.access(request(earlier, command)).orElseThrow();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    service.reportFormatFailure(report(pq, command).build());
+
+    var returned = service.access(request(earlier, command)).orElseThrow();
+    assertThat(earlier.formatChange()).isEmpty();
+    assertThat(pq.decisions().getLast().video().output().videoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(pq.formatChange()).isEmpty();
+    assertThat(returned.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(returned.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.SDR);
+    assertThat(returned.formatChange()).isEqualTo(expectedChange);
+  }
+
+  static Stream<Arguments> formatsBeforeASwitchsUnplayedPqEncode() {
+    return Stream.of(
+        Arguments.of(Named.of("SDR before the switch", EncodeFormat.SDR_8_BIT), Optional.empty()),
+        Arguments.of(
+            Named.of("PQ before the switch", EncodeFormat.hdr(VideoRange.PQ)),
+            Optional.of(PlaybackFormatChange.HDR_NOT_KEPT)));
+  }
+
   // ADR 0106: SDR played before the switch, so the playback session keeps HDR_NOT_KEPT until it
   // ends, even where the format attempt on the earlier track plays PQ again.
   @Test

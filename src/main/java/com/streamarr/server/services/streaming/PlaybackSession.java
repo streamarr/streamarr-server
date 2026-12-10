@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -74,6 +76,8 @@ class PlaybackSession {
   // A retired format attempt can still take a timeline report until its stream session ends.
   private final List<StreamSession> readyAttempts = new ArrayList<>();
   private final List<PlaybackDecision> decisions = new ArrayList<>();
+  // The positions in decisions of a failed switch's stream sessions, which never played.
+  private final BitSet decisionsThatNeverPlayed = new BitSet();
   // The reason that the format attempt before the pending one gives it: its failure, or a track
   // switch that its player could not make in direct play.
   private Optional<DecisionReason> pendingAttemptCause = Optional.empty();
@@ -326,8 +330,10 @@ class PlaybackSession {
   }
 
   private boolean anEarlierFormatAttemptPlayedHdr() {
-    return decisions.subList(0, decisions.size() - 1).stream()
-        .anyMatch(decision -> decision.video().output().videoRange() != VideoRange.SDR);
+    return IntStream.range(0, decisions.size() - 1)
+        .filter(position -> !decisionsThatNeverPlayed.get(position))
+        .anyMatch(
+            position -> decisions.get(position).video().output().videoRange() != VideoRange.SDR);
   }
 
   /** The command that starts {@code planned} on what the playback session holds now. */
@@ -1126,6 +1132,7 @@ class PlaybackSession {
       UUID endedId, OpenTrackSwitch trackSwitch) {
     returnToTheEarlierTrack(trackSwitch);
     hdrNotKeptNeverPlayed = namedHdrNotKeptSinceItOpened(trackSwitch);
+    decisionsThatNeverPlayed.set(trackSwitch.earlierDecisionCount(), decisions.size());
     startLaterFormatAttemptsAt(trackSwitch.track().position());
     return reserveAtTheViewersPosition(
         endedId,
@@ -1283,7 +1290,8 @@ class PlaybackSession {
         .track(track)
         .earlierChoices(viewerChoices)
         .earlierEnds(knownMediaEnds)
-        .earlierFormatChange(choice.formatChange());
+        .earlierFormatChange(choice.formatChange())
+        .earlierDecisionCount(decisions.size());
   }
 
   // The subtitle track a stream session like this one would show for the choice once it plays the
