@@ -3,9 +3,7 @@ package com.streamarr.server.services.streaming;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.NonNull;
@@ -15,7 +13,7 @@ import lombok.NonNull;
  * It only grows: no method removes or replaces an entry.
  */
 final class FormatFailureHistory {
-  private final List<FailedEntry> failedFormatAttempts = new ArrayList<>();
+  private final Set<FailedEntry> failedFormatAttempts = new HashSet<>();
   private final Set<Integer> streamsEndingEarly = new HashSet<>();
   private final Set<String> failedHardwareEncoderCodecFamilies = new HashSet<>();
   // The first format attempt counts against the budget.
