@@ -1890,6 +1890,57 @@ class PlaybackSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should keep the codec family off hardware encoders and spend no format attempt when the"
+          + " hardware encoder of the encode that an audio switch replaced fails")
+  void shouldKeepTheCodecFamilyOffHardwareEncodersWhenTheEncodeThatAnAudioSwitchReplacedFails() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = false;
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    var switched = accepted(service.switchAudioTrack(audioSwitch(initial, command, 1)));
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+
+    var returned = accepted(service.switchAudioTrack(audioSwitch(switched, command, 0)));
+
+    assertThat(returned.formatAttemptCount()).isEqualTo(1);
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next -> assertThat(next.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
+  }
+
+  // ADR 0107: a failure after the stream session found its normal end changes nothing.
+  @Test
+  @DisplayName(
+      "Should allow a copy in a later audio switch when the client reports a failure of the copy"
+          + " that ended normally before an audio switch replaced it")
+  void shouldAllowACopyInALaterAudioSwitchWhenTheReplacedCopyEndedNormallyBeforeItsFailure() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    endNormally(initial);
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    var switched = accepted(service.switchAudioTrack(audioSwitch(initial, command, 1)));
+    service.reportFormatFailure(report(initial, command).build());
+
+    accepted(service.switchAudioTrack(audioSwitch(switched, command, 0)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(3)
+        .last()
+        .satisfies(
+            next ->
+                assertThat(next.videoFormatConstraint())
+                    .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE));
+  }
+
+  @Test
+  @DisplayName(
       "Should continue the encode in software when its hardware encoder fails while the playback"
           + " session starts")
   void shouldContinueTheEncodeInSoftwareWhenItsHardwareEncoderFailsWhileThePlaybackSessionStarts() {

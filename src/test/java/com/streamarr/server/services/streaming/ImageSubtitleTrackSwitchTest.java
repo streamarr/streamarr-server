@@ -53,6 +53,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * ADR 0097: the viewer's switch to an image subtitle track replaces the stream session with one
@@ -177,6 +179,56 @@ class ImageSubtitleTrackSwitchTest {
         .isInstanceOf(PlannedVideoOutput.Encode.class);
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
     assertThat(off.formatAttemptCount()).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @EnumSource(LateCopyFailure.class)
+  @DisplayName(
+      "Should encode with subtitles off when the replaced copy failed after the track switch"
+          + " completed")
+  void shouldEncodeWithSubtitlesOffWhenTheReplacedCopyFailedAfterTheTrackSwitchCompleted(
+      LateCopyFailure failure) {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+    report(failure, copy);
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(current(burnedIn))));
+
+    assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.Encode.class);
+    assertThat(off.formatAttemptCount()).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @EnumSource(LateCopyFailure.class)
+  @DisplayName(
+      "Should keep the burned-in encode and spend no format attempt when the replaced copy fails"
+          + " after the track switch completed")
+  void shouldKeepTheBurnedInEncodeWhenTheReplacedCopyFailsAfterTheTrackSwitchCompleted(
+      LateCopyFailure failure) {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    report(failure, copy);
+
+    var after = current(burnedIn);
+    assertThat(after.currentFormatAttempt().streamSessionId())
+        .isEqualTo(burnedIn.currentFormatAttempt().streamSessionId());
+    assertThat(after.formatAttemptCount()).isEqualTo(1);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(burnedIn));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep playing when the stream session that a completed track switch replaced closes")
+  void shouldKeepPlayingWhenTheStreamSessionThatACompletedTrackSwitchReplacedCloses() {
+    var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    playback.closeOwningStream(copy.currentFormatAttempt().streamSessionId());
+
+    assertThat(current(burnedIn).currentFormatAttempt().streamSessionId())
+        .isEqualTo(burnedIn.currentFormatAttempt().streamSessionId());
   }
 
   // ADR 0052 puts the copy with Dolby Vision stripped before the encode.
@@ -589,6 +641,18 @@ class ImageSubtitleTrackSwitchTest {
     playback.onRequestedVariantHardwareEncoderFailed(
         new RequestedVariantHardwareEncoderFailedEvent(
             snapshot.currentFormatAttempt().streamSessionId(), "default"));
+  }
+
+  private enum LateCopyFailure {
+    THE_WORKERS_OUTPUT_MISMATCH,
+    THE_CLIENTS_DECODE_ERROR
+  }
+
+  private void report(LateCopyFailure failure, PlaybackSessionSnapshot copy) {
+    switch (failure) {
+      case THE_WORKERS_OUTPUT_MISMATCH -> failTheCopyOf(copy);
+      case THE_CLIENTS_DECODE_ERROR -> reportADecodeErrorOf(copy);
+    }
   }
 
   private void reportADecodeErrorOf(PlaybackSessionSnapshot snapshot) {

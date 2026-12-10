@@ -63,6 +63,9 @@ public class PlaybackSessionService implements AutoCloseable {
   private final ApplicationEventPublisher eventPublisher;
   private final ConcurrentHashMap<UUID, PlaybackSession> sessions = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<UUID, PlaybackSession> streamOwners = new ConcurrentHashMap<>();
+  // Only a failure report resolves the playback session of a retired stream session.
+  private final ConcurrentHashMap<UUID, PlaybackSession> retiredStreamOwners =
+      new ConcurrentHashMap<>();
   private final MutexFactory<UUID> mutexes = new MutexFactory<>();
   private final Object registration = new Object();
   private boolean closed;
@@ -353,6 +356,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return new TrackSwitch.StartsBeside(reserveReplacement(playback, replaced, track));
     }
 
+    retire(playback, replaced);
     var starting = startingFromTheEarlierChoices(playback, track);
     keepChosenTrack(playback, track);
     var replacement =
@@ -804,6 +808,7 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.pendingAttemptCause = causeOf(playback, track);
     playback.startedFormatAttempts++;
     playback.lastAccessedAt = clock.instant();
+    retireTheReplacedStreamSession(playback);
     streamOwners.remove(replacement.replacedId(), playback);
     var encodeChoice = replacement.planned().playsWhenEncoding();
     playback.encodeChoice = encodeChoice;
@@ -811,6 +816,26 @@ public class PlaybackSessionService implements AutoCloseable {
     return Optional.of(
         new EndedReplacement(
             replacement, continueAfterAHardwareFailureAsItStarted(playback, session)));
+  }
+
+  // The replaced stream session is still current as its replacement ends.
+  private void retireTheReplacedStreamSession(PlaybackSession playback) {
+    if (playback.current instanceof PlaybackFormatAttempt.Ready(var replaced)) {
+      retire(playback, replaced);
+    }
+  }
+
+  // A stream session that a track switch replaced can still report a failure, which enters the
+  // history. A failure after the stream session found its normal end changes nothing (ADR 0107).
+  private void retire(PlaybackSession playback, StreamSession replaced) {
+    if (replaced.getNormalEnd().isPresent()) {
+      return;
+    }
+
+    var replacedId = replaced.getSessionId();
+    playback.retiredStreamSessions.put(
+        replacedId, new RetiredStreamSession(outputOf(replaced), playback.choice));
+    retiredStreamOwners.put(replacedId, playback);
   }
 
   private EndedReplacement withTheRecoveryItHeldBack(
@@ -973,6 +998,13 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveOrHoldBack(
       PlaybackSession playback, StreamSessionFailure failure) {
+    var retired =
+        Optional.ofNullable(playback.retiredStreamSessions.get(failure.streamSessionId()));
+    if (retired.isPresent()) {
+      learnTheLateFailure(playback, retired.get(), failure);
+      return Optional.empty();
+    }
+
     learnTheFailedFormatAttempt(playback, failure);
     if (deferToReplacement(playback, failure)) {
       return Optional.empty();
@@ -993,6 +1025,20 @@ public class PlaybackSessionService implements AutoCloseable {
         .ifPresent(
             failed ->
                 playback.formatFailureHistory.addFailedFormatAttempt(failed, playback.choice));
+  }
+
+  // The failure of a retired stream session enters the history and starts no format attempt.
+  private static void learnTheLateFailure(
+      PlaybackSession playback, RetiredStreamSession retired, StreamSessionFailure failure) {
+    var history = playback.formatFailureHistory;
+    history.addStreamsEndingEarly(streamsWithoutSamplesOf(failure));
+    if (failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
+        && retired.output() instanceof FailedFormatAttempt.Encode encode) {
+      history.addFailedHardwareEncoder(encode.codecFamily());
+    }
+
+    failedFormatAttemptOf(failure, Optional.of(retired.output()))
+        .ifPresent(failed -> history.addFailedFormatAttempt(failed, retired.playing()));
   }
 
   private void forgetStream(PlaybackSession playback, UUID streamId) {
@@ -1199,7 +1245,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void handleJobFailure(StreamSessionFailure failure) {
     var failedId = failure.streamSessionId();
-    var playback = streamOwners.get(failedId);
+    var playback = streamOwners.getOrDefault(failedId, retiredStreamOwners.get(failedId));
     if (playback == null) {
       return;
     }
@@ -1382,8 +1428,8 @@ public class PlaybackSessionService implements AutoCloseable {
           Optional.of(
               new FailedFormatAttempt(
                   new PlaybackSessionFailure.OutputMismatch(), new FailedFormatAttempt.Copy()));
-      // A terminal failure outlives playback only when a track switch held it back, and a track
-      // switch starts only beside a ready stream session.
+      // A terminal failure outlives playback only when a track switch held it back or retired its
+      // stream session, and a track switch starts only beside a ready stream session.
       case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
           readyOutput.map(output -> new FailedFormatAttempt(reason, output));
       case StreamSessionFailure.CopiedStreamsWithoutSamples _,
@@ -1834,6 +1880,10 @@ public class PlaybackSessionService implements AutoCloseable {
 
           sessions.remove(playback.id, playback);
           playback.streamIds.forEach(id -> streamOwners.remove(id, playback));
+          playback
+              .retiredStreamSessions
+              .keySet()
+              .forEach(id -> retiredStreamOwners.remove(id, playback));
           return Set.copyOf(playback.streamIds);
         });
   }

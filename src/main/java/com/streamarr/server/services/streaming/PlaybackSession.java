@@ -43,6 +43,9 @@ class PlaybackSession {
   final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
 
   final Set<UUID> streamIds = new HashSet<>();
+  // Each stream session that a track switch replaced while it played. A failure report reaches the
+  // playback session through it until the playback session closes.
+  final Map<UUID, RetiredStreamSession> retiredStreamSessions = new HashMap<>();
   // A retired format attempt can still take a timeline report until its stream session ends.
   final List<StreamSession> readyAttempts = new ArrayList<>();
   final List<PlaybackDecision> decisions = new ArrayList<>();

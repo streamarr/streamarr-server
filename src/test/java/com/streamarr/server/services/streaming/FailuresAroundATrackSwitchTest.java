@@ -1623,12 +1623,11 @@ class FailuresAroundATrackSwitchTest {
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, AFTER_THE_SWITCH_ANSWERED)
             .thenTheViewerTurnsSubtitlesOff()
             .answers(ACCEPTED)
-            .plays(A_LATER_ONE, COPY, A_TRACK_CHOSEN_SINCE)
+            .plays(A_LATER_ONE, H264_ENCODE, A_TRACK_CHOSEN_SINCE)
             .spends(1)
             .shows(AUTO, SUBTITLE_TRACK_SWITCHED)
             .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
-            .wrongUntilPullRequest(6, "the failed copy does not start again: an encode plays"),
+            .lastCommand(ENCODE_ONLY, NOTHING_LEARNED, THE_VIDEOS_END),
         row(IMAGE_BESIDE_A_COPY)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)
