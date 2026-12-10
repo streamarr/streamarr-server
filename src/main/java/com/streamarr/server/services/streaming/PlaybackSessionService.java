@@ -60,10 +60,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private final Clock clock;
   private final ApplicationEventPublisher eventPublisher;
   private final ConcurrentHashMap<UUID, PlaybackSession> sessions = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<UUID, PlaybackSession> streamOwners = new ConcurrentHashMap<>();
-  // Only a failure report resolves the playback session of a retired stream session.
-  private final ConcurrentHashMap<UUID, PlaybackSession> retiredStreamOwners =
-      new ConcurrentHashMap<>();
+  private final StreamSessionOwners streamOwners = new StreamSessionOwners();
   private final Object registration = new Object();
   private boolean closed;
 
@@ -195,7 +192,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .build();
       playback.streamIds.add(childId);
       sessions.put(playback.id, playback);
-      streamOwners.put(childId, playback);
+      streamOwners.add(childId, playback);
       return playback;
     }
   }
@@ -705,7 +702,7 @@ public class PlaybackSessionService implements AutoCloseable {
                     .build())
             .build();
     playback.streamIds.add(planned.streamSessionId());
-    streamOwners.put(planned.streamSessionId(), playback);
+    streamOwners.add(planned.streamSessionId(), playback);
     playback.trackSwitches.open(trackSwitch, playback.current);
     return trackSwitch.id();
   }
@@ -839,7 +836,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .playing(playback.choice)
             .startingTrackSwitch(startingTrackSwitchOf(playback, replacedId).isPresent())
             .build());
-    retiredStreamOwners.put(replacedId, playback);
+    streamOwners.addRetired(replacedId, playback);
   }
 
   // The switch answers with its failure unless the failure that it held back recovers in its place.
@@ -1182,13 +1179,14 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   public void closeOwningStream(@NonNull UUID streamSessionId) {
-    var playback = streamOwners.get(streamSessionId);
-    if (playback == null) {
+    var owner = streamOwners.ownerOf(streamSessionId);
+    if (owner.isEmpty()) {
       return;
     }
 
     destroyChildren(
-        removeIf(playback, current -> current.current.streamSessionId().equals(streamSessionId)));
+        removeIf(
+            owner.get(), current -> current.current.streamSessionId().equals(streamSessionId)));
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {
@@ -1324,7 +1322,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void handleJobFailure(StreamSessionFailure failure) {
     var failedId = failure.streamSessionId();
-    var owner = ownerOfTheFailedStreamSession(failedId);
+    var owner = streamOwners.ownerOfAFailedStreamSession(failedId);
     if (owner.isEmpty()) {
       return;
     }
@@ -1340,13 +1338,6 @@ public class PlaybackSessionService implements AutoCloseable {
       discardAfterFailure(playback, exception);
       log.warn("Playback recovery failed for session {}", playback.id, exception);
     }
-  }
-
-  // A track switch or a recovery adds the retired owner before it removes the current one, so a
-  // lookup in this order finds the owner while it moves.
-  private Optional<PlaybackSession> ownerOfTheFailedStreamSession(UUID failedId) {
-    return Optional.ofNullable(streamOwners.get(failedId))
-        .or(() -> Optional.ofNullable(retiredStreamOwners.get(failedId)));
   }
 
   private Optional<FormatAttemptReservation> reserveAfterJobFailure(
@@ -1735,7 +1726,7 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.startedFormatAttempts++;
     playback.streamIds.add(childId);
     streamOwners.remove(failedId, playback);
-    streamOwners.put(childId, playback);
+    streamOwners.add(childId, playback);
     return FormatAttemptReservation.builder()
         .playback(playback)
         .retiredStreamId(failedId)
@@ -2022,7 +2013,7 @@ public class PlaybackSessionService implements AutoCloseable {
           playback
               .retiredStreamSessions
               .keySet()
-              .forEach(id -> retiredStreamOwners.remove(id, playback));
+              .forEach(id -> streamOwners.removeRetired(id, playback));
           return Set.copyOf(playback.streamIds);
         });
   }
@@ -2124,10 +2115,7 @@ public class PlaybackSessionService implements AutoCloseable {
   /** A client's timeline report changed what its playback session plays. */
   @EventListener
   public void onStreamSessionTimelineReported(@NonNull StreamSessionTimelineReportedEvent event) {
-    var playback = streamOwners.get(event.streamSessionId());
-    if (playback != null) {
-      changed(playback);
-    }
+    streamOwners.ownerOf(event.streamSessionId()).ifPresent(this::changed);
   }
 
   /**
@@ -2143,11 +2131,12 @@ public class PlaybackSessionService implements AutoCloseable {
   // A switch's new stream session stores its first media segment, so it counts as started and a
   // later failure of it no longer returns to the earlier track (ADR 0106).
   private void clearTheStartingSwitch(UUID streamSessionId) {
-    var playback = streamOwners.get(streamSessionId);
-    if (playback == null) {
+    var owner = streamOwners.ownerOf(streamSessionId);
+    if (owner.isEmpty()) {
       return;
     }
 
+    var playback = owner.get();
     locked(
         playback,
         () -> {
@@ -2168,11 +2157,12 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onFetchedAudioTrackChanged(@NonNull FetchedAudioTrackChangedEvent event) {
-    var playback = streamOwners.get(event.streamSessionId());
-    if (playback == null) {
+    var owner = streamOwners.ownerOf(event.streamSessionId());
+    if (owner.isEmpty()) {
       return;
     }
 
+    var playback = owner.get();
     var replaced = locked(playback, () -> replaceDecisionForFetchedTrack(playback, event));
     if (replaced) {
       changed(playback);
@@ -2223,10 +2213,11 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void announceProducedRangeMayHaveMoved(UUID streamSessionId) {
-    var playback = streamOwners.get(streamSessionId);
-    if (playback != null) {
-      eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id));
-    }
+    streamOwners
+        .ownerOf(streamSessionId)
+        .ifPresent(
+            playback ->
+                eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id)));
   }
 
   private static void adopt(
