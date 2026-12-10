@@ -128,31 +128,35 @@ final class FormatAttemptPlanner {
   }
 
   /**
-   * The format attempt of a track switch whose encode ended to make room. It keeps what the encode
-   * may do and plays, and spends no format attempt (ADR 0043).
+   * The format attempt of a switch to {@code track} whose encode ended to make room. It keeps what
+   * the encode may do and plays, and spends no format attempt (ADR 0043).
    */
   static PlannedStreamSession planATrackSwitchAfterTheEncode(
-      @NonNull UUID streamSessionId, @NonNull PlaybackSessionState state) {
-    return inPlaceOfTheCurrentStreamSession(streamSessionId, state);
+      @NonNull UUID streamSessionId,
+      @NonNull PlaybackSessionState state,
+      @NonNull ChosenTrack track) {
+    return inPlaceOfTheCurrentStreamSession(streamSessionId, state, track);
   }
 
   /**
-   * The format attempt on the earlier track after a track switch's stream session failed as it
-   * started (ADR 0106). It keeps what the failed one may do and plays, and spends none.
+   * The format attempt on the earlier track after the stream session of a switch to {@code track}
+   * failed as it started (ADR 0106). It keeps what the failed one may do, and spends none.
    */
   static PlannedStreamSession planTheReturnToTheEarlierTrack(
-      @NonNull UUID streamSessionId, @NonNull PlaybackSessionState state) {
-    return inPlaceOfTheCurrentStreamSession(streamSessionId, state);
+      @NonNull UUID streamSessionId,
+      @NonNull PlaybackSessionState state,
+      @NonNull ChosenTrack track) {
+    return inPlaceOfTheCurrentStreamSession(streamSessionId, state, track);
   }
 
   private static PlannedStreamSession inPlaceOfTheCurrentStreamSession(
-      UUID streamSessionId, PlaybackSessionState state) {
+      UUID streamSessionId, PlaybackSessionState state, ChosenTrack track) {
     return PlannedStreamSession.builder()
         .streamSessionId(streamSessionId)
         .videoFormatConstraint(state.videoFormatConstraint())
         .softwareEncodeCodecFamily(state.softwareEncodeCodecFamily())
         .playsWhenCopying(state.playing())
-        .playsWhenEncoding(state.encodeChoice())
+        .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
         .spendsAFormatAttempt(false)
         .build();
   }

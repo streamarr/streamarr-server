@@ -272,7 +272,8 @@ class FormatAttemptPlannerTest {
   void shouldKeepWhatTheEncodeMayDoAndPlaysWhenATrackSwitchEndsTheEncodeFirst() {
     var state = encodingStateBuilder().build();
 
-    var planned = FormatAttemptPlanner.planATrackSwitchAfterTheEncode(streamSessionId, state);
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchAfterTheEncode(streamSessionId, state, AN_AUDIO_TRACK);
 
     assertThat(planned)
         .isEqualTo(
@@ -293,7 +294,9 @@ class FormatAttemptPlannerTest {
   void shouldKeepWhatTheFailedStreamSessionMayDoAndPlaysWhenPlaybackReturnsToTheEarlierTrack() {
     var state = encodingStateBuilder().build();
 
-    var planned = FormatAttemptPlanner.planTheReturnToTheEarlierTrack(streamSessionId, state);
+    var planned =
+        FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
+            streamSessionId, state, A_SUBTITLE_TRACK);
 
     assertThat(planned)
         .isEqualTo(
@@ -305,6 +308,22 @@ class FormatAttemptPlannerTest {
                 .playsWhenEncoding(AUTO_STARTED_WITH_ENCODE)
                 .spendsAFormatAttempt(false)
                 .build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep Original when it copies and play Auto named after the switched track when it"
+          + " encodes, when playback returns to the earlier track from an Original copy")
+  void shouldPlayAutoNamedAfterTheSwitchedTrackWhenTheReturnFromAnOriginalCopyEncodes() {
+    var planned =
+        FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
+            streamSessionId, stateBuilder().build(), A_SUBTITLE_TRACK);
+
+    assertThat(planned.playsWhenCopying()).isEqualTo(ORIGINAL);
+    assertThat(planned.playsWhenEncoding())
+        .isEqualTo(
+            new PlayingChoice(
+                VideoQuality.AUTO, Optional.of(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED)));
   }
 
   @Test

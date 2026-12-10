@@ -361,7 +361,7 @@ public class PlaybackSessionService implements AutoCloseable {
             playback,
             replaced.getSessionId(),
             FormatAttemptPlanner.planATrackSwitchAfterTheEncode(
-                UUID.randomUUID(), stateOf(playback)));
+                UUID.randomUUID(), stateOf(playback), track));
     var trackSwitch =
         starting
             .streamId(replacement.next().map(PlannedStreamSession::streamSessionId).orElseThrow())
@@ -450,7 +450,8 @@ public class PlaybackSessionService implements AutoCloseable {
     return reserveAtTheViewersPosition(
         playback,
         endedId,
-        FormatAttemptPlanner.planTheReturnToTheEarlierTrack(UUID.randomUUID(), stateOf(playback)));
+        FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
+            UUID.randomUUID(), stateOf(playback), trackSwitch.track()));
   }
 
   // The encode ended to make room, so nothing plays once the replacement fails to start: a stream
