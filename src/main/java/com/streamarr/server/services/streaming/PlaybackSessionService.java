@@ -34,7 +34,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
@@ -463,17 +463,16 @@ public class PlaybackSessionService implements AutoCloseable {
       return;
     }
 
-    destroyChildren(
-        removeIf(
-            owner.get(), current -> current.current.streamSessionId().equals(streamSessionId)));
+    var playback = owner.get();
+    destroyChildren(forgetClosed(playback, playback.closeIfCurrent(streamSessionId)));
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {
-    discardMatching(playback -> mediaFileIds.contains(playback.command.mediaFileId()));
+    discardEach(playback -> playback.closeIfItPlaysOneOf(mediaFileIds));
   }
 
   public void reapExpired(@NonNull Instant now, @NonNull Duration retention) {
-    discardMatching(playback -> lastActivity(playback).plus(retention).isBefore(now));
+    discardEach(playback -> playback.closeIfInactive(now, retention));
   }
 
   public void closeAll() {
@@ -481,16 +480,7 @@ public class PlaybackSessionService implements AutoCloseable {
       closed = true;
     }
 
-    discardMatching(_ -> true);
-  }
-
-  private Instant lastActivity(PlaybackSession playback) {
-    if (playback.current instanceof PlaybackFormatAttempt.Ready(var session)
-        && session.getLastAccessedAt().isAfter(playback.lastAccessedAt)) {
-      return session.getLastAccessedAt();
-    }
-
-    return playback.lastAccessedAt;
+    discardEach(PlaybackSession::close);
   }
 
   @EventListener
@@ -755,7 +745,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void discard(PlaybackSession playback) {
-    destroyChildren(removeIf(playback, _ -> true));
+    destroyChildren(forgetClosed(playback, playback.close()));
   }
 
   private void discardAfterFailure(PlaybackSession playback, RuntimeException failure) {
@@ -766,41 +756,24 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private void discardMatching(Predicate<PlaybackSession> condition) {
+  private void discardEach(Function<PlaybackSession, Set<UUID>> close) {
     var children = new HashSet<UUID>();
     for (var playback : List.copyOf(sessions.values())) {
-      children.addAll(removeIf(playback, condition));
+      children.addAll(forgetClosed(playback, close.apply(playback)));
     }
 
     destroyChildren(children);
   }
 
-  private Set<UUID> removeIf(PlaybackSession playback, Predicate<PlaybackSession> condition) {
-    var removed = removeLockedIf(playback, condition);
-    if (!removed.isEmpty()) {
+  // Every read and transition of a closed playback session answers as closed, so it leaves the
+  // registry after its lock section.
+  private Set<UUID> forgetClosed(PlaybackSession playback, Set<UUID> streamsToEnd) {
+    if (!streamsToEnd.isEmpty()) {
+      sessions.remove(playback.id, playback);
       changed(playback);
     }
 
-    return removed;
-  }
-
-  private Set<UUID> removeLockedIf(PlaybackSession playback, Predicate<PlaybackSession> condition) {
-    return locked(
-        playback,
-        () -> {
-          if (!owns(playback) || !condition.test(playback)) {
-            return Set.of();
-          }
-
-          playback.closed = true;
-          sessions.remove(playback.id, playback);
-          playback.streamIds.forEach(id -> streamOwners.remove(id, playback));
-          playback
-              .retiredStreamSessions
-              .keySet()
-              .forEach(id -> streamOwners.removeRetired(id, playback));
-          return Set.copyOf(playback.streamIds);
-        });
+    return streamsToEnd;
   }
 
   private void destroyChildren(Set<UUID> children) {

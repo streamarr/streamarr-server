@@ -325,6 +325,69 @@ class PlaybackSession {
     return locked(this::snapshotWhileOpen);
   }
 
+  /** Closes the playback session and names every stream session to end, or none once it closed. */
+  Set<UUID> close() {
+    return locked(this::closeNow);
+  }
+
+  /** Closes the playback session while {@code streamSessionId} is its current format attempt's. */
+  Set<UUID> closeIfCurrent(UUID streamSessionId) {
+    return locked(
+        () -> {
+          if (!current.streamSessionId().equals(streamSessionId)) {
+            return Set.of();
+          }
+
+          return closeNow();
+        });
+  }
+
+  /** Closes the playback session while it plays one of {@code mediaFileIds}. */
+  Set<UUID> closeIfItPlaysOneOf(Set<UUID> mediaFileIds) {
+    return locked(
+        () -> {
+          if (!mediaFileIds.contains(command.mediaFileId())) {
+            return Set.of();
+          }
+
+          return closeNow();
+        });
+  }
+
+  /**
+   * Closes the playback session when nothing accessed it within {@code retention} of {@code now}.
+   */
+  Set<UUID> closeIfInactive(Instant now, Duration retention) {
+    return locked(
+        () -> {
+          if (!lastActivity().plus(retention).isBefore(now)) {
+            return Set.of();
+          }
+
+          return closeNow();
+        });
+  }
+
+  private Set<UUID> closeNow() {
+    if (closed) {
+      return Set.of();
+    }
+
+    closed = true;
+    streamIds.forEach(streamId -> streamOwners.remove(streamId, this));
+    retiredStreamSessions.keySet().forEach(streamId -> streamOwners.removeRetired(streamId, this));
+    return Set.copyOf(streamIds);
+  }
+
+  private Instant lastActivity() {
+    if (current instanceof PlaybackFormatAttempt.Ready(var session)
+        && session.getLastAccessedAt().isAfter(lastAccessedAt)) {
+      return session.getLastAccessedAt();
+    }
+
+    return lastAccessedAt;
+  }
+
   /** The client reported that its player could not play the format of a stream session. */
   Optional<FormatAttemptReservation> clientReportedAFormatError(
       StreamSessionFailure.ClientReportedFormatError failure) {
