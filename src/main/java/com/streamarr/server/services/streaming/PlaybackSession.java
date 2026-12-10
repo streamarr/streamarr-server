@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
-import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -45,16 +44,10 @@ class PlaybackSession {
   @Builder.Default Optional<PendingReplacement> replacement = Optional.empty();
   @Builder.Default List<VideoQuality> offeredChoices = List.of();
   @Builder.Default List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
-  // The format attempts that count against the budget. A track switch's format attempt does
-  // not (ADR 0043), nor does a software continuation after a hardware encoder failure (ADR 0044),
-  // so it differs from startedFormatAttempts, which numbers each decision.
-  @Builder.Default int formatAttemptCount = 1;
+  // Numbers each decision. It counts a track switch's format attempt (ADR 0043) and a software
+  // continuation (ADR 0044), which the format-failure history does not count against the budget.
   @Builder.Default int startedFormatAttempts = 1;
-  final Set<String> excludedEncodeCodecFamilies = new HashSet<>();
-  final Set<EncodeFormat> excludedEncodeFormats = new HashSet<>();
-  // The streams that copied-streams-without-samples failures named, which every later format
-  // attempt's decision treats as ending early (ADR 0094).
-  final Set<Integer> streamsEndingEarly = new HashSet<>();
+  final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
 
   final Set<UUID> streamIds = new HashSet<>();
   // A retired format attempt can still take a timeline report until its stream session ends.

@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
-import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -1175,7 +1174,7 @@ public class PlaybackSessionService implements AutoCloseable {
               new PlaybackSessionFailure.OutputMismatch(), new FailedFormatAttempt.Copy()));
     }
 
-    var exhausted = recoveryPolicy.exhaustedBy(playback.formatAttemptCount);
+    var exhausted = recoveryPolicy.exhaustedBy(playback.formatFailureHistory.formatAttemptsSpent());
     if (exhausted.isPresent()) {
       return Optional.of(failPlayback(playback, event.streamSessionId(), exhausted.get()));
     }
@@ -1299,7 +1298,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     if (failedCurrentAttempt(playback, jobFailure.streamSessionId())
         || failsReplacementStarting(playback, jobFailure.streamSessionId())) {
-      playback.streamsEndingEarly.addAll(jobFailure.streamsWithoutSamples());
+      playback.formatFailureHistory.addStreamsEndingEarly(jobFailure.streamsWithoutSamples());
     }
   }
 
@@ -1357,11 +1356,9 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<FormatAttemptReservation> reserveAfterFailedFormatAttempt(
       PlaybackSession playback, UUID failedId, FailedFormatAttempt failed) {
-    if (failed.output() instanceof FailedFormatAttempt.Encode(var codecFamily, var format)) {
-      excludeFailedEncode(playback, codecFamily, format);
-    }
-
-    return switch (recoveryPolicy.after(playback.choice, failed, playback.formatAttemptCount)) {
+    playback.formatFailureHistory.addFailedFormatAttempt(failed, playback.choice);
+    var spent = playback.formatFailureHistory.formatAttemptsSpent();
+    return switch (recoveryPolicy.after(playback.choice, failed, spent)) {
       case NextFormatAttempt.Fail(var reason) ->
           Optional.of(failPlayback(playback, failedId, reason));
       case NextFormatAttempt.Encode(var choice) -> {
@@ -1435,19 +1432,6 @@ public class PlaybackSessionService implements AutoCloseable {
                 .choiceWhenEncoding(playback.choice)
                 .softwareEncodeCodecFamily(Optional.of(codecFamily))
                 .spendsAFormatAttempt(false)));
-  }
-
-  // A failed HDR or 10-bit encode keeps its format out of every later format attempt, in every
-  // codec family, so Auto gives HDR up for SDR (#397) and can still try the codec family in 8-bit
-  // SDR. A failed 8-bit SDR encode keeps its codec family out.
-  private static void excludeFailedEncode(
-      PlaybackSession playback, String codecFamily, EncodeFormat format) {
-    if (format.equals(EncodeFormat.SDR_8_BIT)) {
-      playback.excludedEncodeCodecFamilies.add(codecFamily);
-      return;
-    }
-
-    playback.excludedEncodeFormats.add(format);
   }
 
   private static DecisionReason causeOf(FailedFormatAttempt failed) {
@@ -1528,7 +1512,7 @@ public class PlaybackSessionService implements AutoCloseable {
     playback.lastAccessedAt = clock.instant();
     playback.current = new PlaybackFormatAttempt.Pending(childId);
     if (next.spendsAFormatAttempt()) {
-      playback.formatAttemptCount++;
+      playback.formatFailureHistory.spendFormatAttempt();
     }
 
     playback.startedFormatAttempts++;
@@ -1699,9 +1683,10 @@ public class PlaybackSessionService implements AutoCloseable {
                       .quality(playback.choice.playbackChoice())
                       .build())
               .capabilityDeclaration(playback.command.capabilityDeclaration())
-              .excludedEncodeCodecFamilies(Set.copyOf(playback.excludedEncodeCodecFamilies))
-              .excludedEncodeFormats(Set.copyOf(playback.excludedEncodeFormats))
-              .streamsEndingEarly(Set.copyOf(playback.streamsEndingEarly))
+              .excludedEncodeCodecFamilies(
+                  playback.formatFailureHistory.excludedEncodeCodecFamilies())
+              .excludedEncodeFormats(playback.formatFailureHistory.excludedEncodeFormats())
+              .streamsEndingEarly(playback.formatFailureHistory.streamsEndingEarly())
               .startPosition(playback.viewerChoices.startPosition())
               .fixedMediaEnd(playback.fixedMediaEnd)
               .audioTrackPosition(playback.viewerChoices.audioTrackPosition())
@@ -2057,7 +2042,7 @@ public class PlaybackSessionService implements AutoCloseable {
           return Optional.of(
               PlaybackSessionSnapshot.builder()
                   .playbackSessionId(playback.id)
-                  .formatAttemptCount(playback.formatAttemptCount)
+                  .formatAttemptCount(playback.formatFailureHistory.formatAttemptsSpent())
                   .maximumFormatAttempts(recoveryPolicy.maximumFormatAttempts())
                   .requestedChoice(playback.requestedChoice)
                   .playbackChoice(playback.choice.playbackChoice())

@@ -1,0 +1,78 @@
+package com.streamarr.server.services.streaming;
+
+import static java.util.stream.Collectors.toUnmodifiableSet;
+
+import com.streamarr.server.domain.streaming.EncodeFormat;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+import lombok.NonNull;
+
+/**
+ * What a playback session learned from its failures, which no new stream session resets (ADR 0052).
+ * It only grows: no method removes or replaces an entry.
+ */
+final class FormatFailureHistory {
+  private final List<FailedEntry> failedFormatAttempts = new ArrayList<>();
+  private final Set<Integer> streamsEndingEarly = new HashSet<>();
+  // The first format attempt counts against the budget.
+  private int formatAttemptsSpent = 1;
+
+  private record FailedEntry(FailedFormatAttempt failed, PlayingChoice playing) {}
+
+  /** A format attempt that failed while it played the {@code playing} choice. */
+  void addFailedFormatAttempt(@NonNull FailedFormatAttempt failed, @NonNull PlayingChoice playing) {
+    failedFormatAttempts.add(new FailedEntry(failed, playing));
+  }
+
+  /**
+   * Copied streams without samples, which every later decision treats as ending early (ADR 0094).
+   */
+  void addStreamsEndingEarly(@NonNull Set<Integer> streams) {
+    streamsEndingEarly.addAll(streams);
+  }
+
+  /**
+   * A format attempt that counts against the budget. A track switch's format attempt does not (ADR
+   * 0043), nor does a software continuation after a hardware encoder failure (ADR 0044).
+   */
+  void spendFormatAttempt() {
+    formatAttemptsSpent++;
+  }
+
+  int formatAttemptsSpent() {
+    return formatAttemptsSpent;
+  }
+
+  Set<Integer> streamsEndingEarly() {
+    return Set.copyOf(streamsEndingEarly);
+  }
+
+  /** The codec family of each failed 8-bit SDR encode, which no later format attempt encodes. */
+  Set<String> excludedEncodeCodecFamilies() {
+    return failedEncodes()
+        .filter(encode -> encode.format().equals(EncodeFormat.SDR_8_BIT))
+        .map(FailedFormatAttempt.Encode::codecFamily)
+        .collect(toUnmodifiableSet());
+  }
+
+  /**
+   * The format of each failed HDR or 10-bit encode, which no later format attempt encodes in any
+   * codec family. Auto gives HDR up for SDR (#397) and can still try the codec family in 8-bit SDR.
+   */
+  Set<EncodeFormat> excludedEncodeFormats() {
+    return failedEncodes()
+        .map(FailedFormatAttempt.Encode::format)
+        .filter(format -> !format.equals(EncodeFormat.SDR_8_BIT))
+        .collect(toUnmodifiableSet());
+  }
+
+  private Stream<FailedFormatAttempt.Encode> failedEncodes() {
+    return failedFormatAttempts.stream()
+        .map(entry -> entry.failed().output())
+        .filter(FailedFormatAttempt.Encode.class::isInstance)
+        .map(FailedFormatAttempt.Encode.class::cast);
+  }
+}
