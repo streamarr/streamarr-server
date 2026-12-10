@@ -1,12 +1,15 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.services.mutation.Outcome;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
@@ -77,6 +81,15 @@ class PlaybackSession {
     }
   }
 
+  private void runLocked(Runnable action) {
+    lock.lock();
+    try {
+      action.run();
+    } finally {
+      lock.unlock();
+    }
+  }
+
   /**
    * The streaming service started the pending format attempt's stream session, which becomes
    * current. False when another format attempt or the close replaced it meanwhile.
@@ -125,13 +138,13 @@ class PlaybackSession {
     return locked(() -> pending(childId));
   }
 
-  boolean pending(UUID childId) {
+  private boolean pending(UUID childId) {
     return !closed
         && current instanceof PlaybackFormatAttempt.Pending(var currentId)
         && currentId.equals(childId);
   }
 
-  void adopt(StreamSession session, PlayingChoice choiceWhenEncoding) {
+  private void adopt(StreamSession session, PlayingChoice choiceWhenEncoding) {
     current = new PlaybackFormatAttempt.Ready(session);
     knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session);
     readyAttempts.add(session);
@@ -155,10 +168,119 @@ class PlaybackSession {
 
   // Once the player reports that playback moved from the start position in any format attempt, the
   // client seeks the replacement itself, so the replacement starts at the beginning of the media.
-  void forgetTheStartPositionOncePlaybackMoved() {
+  private void forgetTheStartPositionOncePlaybackMoved() {
     if (readyAttempts.stream().anyMatch(StreamSession::hasPlaybackMovedFromTheStartPosition)) {
       viewerChoices = viewerChoices.withoutStartPosition();
     }
+  }
+
+  /**
+   * The viewer's switch to the subtitle track {@code track} while {@code streamSessionId} plays. It
+   * changes nothing while another switch starts beside the current stream session.
+   */
+  TrackSwitch switchSubtitleTrack(UUID streamSessionId, ChosenTrack.Subtitle track) {
+    return locked(() -> reserveSubtitleTrackSwitch(streamSessionId, track));
+  }
+
+  /** The viewer's switch to the audio track {@code track} while {@code streamSessionId} plays. */
+  Outcome<TrackSwitch, AudioTrackSwitchRejection> switchAudioTrack(
+      UUID streamSessionId, ChosenTrack.Audio track) {
+    return locked(() -> reserveAudioTrackSwitch(streamSessionId, track));
+  }
+
+  /**
+   * The streaming service started the stream session of switch {@code id} beside the replaced one.
+   * The switch completes, or ends without completing.
+   */
+  EndedReplacement replacementStarted(TrackSwitchId id, StreamSession session) {
+    return locked(() -> endReplacement(id, session));
+  }
+
+  /** The stream session of switch {@code id} beside the replaced one did not start. */
+  EndedReplacement.Abandoned replacementFailed(TrackSwitchId id, ReplacementFailure failure) {
+    return locked(() -> abandon(id, failure));
+  }
+
+  /** The streaming service refused the stream session of switch {@code id} after its encode. */
+  Optional<FormatAttemptReservation> trackSwitchRefused(
+      TrackSwitchId id, CreateStreamSessionRejection rejection) {
+    return locked(() -> refuse(id, rejection));
+  }
+
+  // A software continuation's first media segment can close its switch while the continuation
+  // starts, so the return finds the switch in the critical section that reserves the return.
+  Optional<FormatAttemptReservation> trackSwitchFailedToStart(UUID failedId) {
+    return locked(() -> returnToTheEarlierChoice(failedId));
+  }
+
+  /** Whether a switch in its {@code Starting} stage plans stream session {@code streamId}. */
+  boolean startsATrackSwitch(UUID streamId) {
+    return locked(() -> startingTrackSwitchOf(streamId).isPresent());
+  }
+
+  /** The call of switch {@code id} read its answer. */
+  void answered(TrackSwitchId id) {
+    runLocked(() -> trackSwitches.answered(id, current));
+  }
+
+  /** A switch whose stream session stored its first media segment keeps its track (ADR 0106). */
+  void firstMediaSegmentStored(UUID streamSessionId) {
+    runLocked(() -> trackSwitches.storedFirstMediaSegment(streamSessionId, current));
+  }
+
+  /** The command that starts the stream session of switch {@code id} beside the current one. */
+  CreateStreamSessionCommand commandBeside(TrackSwitchId id) {
+    return locked(
+        () -> {
+          // The retired format attempt can take a report until it is destroyed, just before this.
+          forgetTheStartPositionOncePlaybackMoved();
+          var trackSwitch = trackSwitches.find(id).orElseThrow();
+          return FormatAttemptPlanner.commandForATrackSwitchBeside(
+              trackSwitch.planned(), stateOf(), trackSwitch.track());
+        });
+  }
+
+  // The encode ends even when the switch returned to the earlier choice before its start, because
+  // the switch's stream session replaced that encode as the current format attempt.
+  FormatAttemptReservation formatAttemptOf(TrackSwitchId id) {
+    return locked(
+        () -> {
+          var trackSwitch = trackSwitches.find(id).orElseThrow();
+          return FormatAttemptReservation.builder()
+              .playback(this)
+              .retiredStreamId(trackSwitch.replacedId())
+              .next(Optional.of(trackSwitch.planned()))
+              .trackSwitch(Optional.of(id))
+              .build();
+        });
+  }
+
+  /** The answer of switch {@code id} after its encode ended and its stream session started. */
+  Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerAfterTheEncode(TrackSwitchId id) {
+    return locked(
+        () -> {
+          if (returnsToTheEarlierChoiceWithoutTheTrack(trackSwitches.find(id).orElseThrow())) {
+            return Outcome.rejected(new ReplacementFailure.TrackNotServed());
+          }
+
+          return answer(id);
+        });
+  }
+
+  // The answer and the snapshot that it carries come from one critical section, so a return to
+  // the earlier choice cannot fall between them (ADR 0106).
+  Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerOf(TrackSwitchId id) {
+    return locked(() -> answer(id));
+  }
+
+  /** The snapshot as the answer of a track switch, or the close when the service discarded it. */
+  Outcome<PlaybackSessionSnapshot, ReplacementFailure> currentSnapshot() {
+    return locked(this::snapshotAsAnAnswer);
+  }
+
+  /** What the playback session plays now. Reading it counts as the client's access. */
+  Optional<PlaybackSessionSnapshot> snapshot() {
+    return locked(this::snapshotWhileOpen);
   }
 
   /** The client reported that its player could not play the format of a stream session. */
@@ -217,7 +339,7 @@ class PlaybackSession {
     return true;
   }
 
-  Optional<FormatAttemptReservation> continueAfterAHardwareFailureAsItStarted(
+  private Optional<FormatAttemptReservation> continueAfterAHardwareFailureAsItStarted(
       StreamSession adopted) {
     var adoptedId = adopted.getSessionId();
     if (!hardwareEncoderFailedAsItStarted.remove(adoptedId)) {
@@ -364,7 +486,7 @@ class PlaybackSession {
   }
 
   // The stream session that a track switch or a recovery replaces is still current.
-  void retireTheReplacedStreamSession() {
+  private void retireTheReplacedStreamSession() {
     if (current instanceof PlaybackFormatAttempt.Ready(var replaced)) {
       retire(replaced);
     }
@@ -372,7 +494,7 @@ class PlaybackSession {
 
   // A stream session that a track switch or a recovery replaced can still report a failure, which
   // enters the history unless the stream session found its normal end (ADR 0107).
-  void retire(StreamSession replaced) {
+  private void retire(StreamSession replaced) {
     if (replaced.getNormalEnd().isPresent()) {
       return;
     }
@@ -400,7 +522,7 @@ class PlaybackSession {
     return true;
   }
 
-  Optional<FormatAttemptReservation> reserveAfter(
+  private Optional<FormatAttemptReservation> reserveAfter(
       StreamSessionFailure failure, Optional<FailedFormatAttempt.Output> failedOutput) {
     if (isIgnored(failure)) {
       return Optional.empty();
@@ -626,7 +748,7 @@ class PlaybackSession {
     return new FailedFormatAttempt.Copy();
   }
 
-  static FailedFormatAttempt.Output outputOf(StreamSession session) {
+  private static FailedFormatAttempt.Output outputOf(StreamSession session) {
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
       return new FailedFormatAttempt.DirectPlay();
     }
@@ -655,12 +777,14 @@ class PlaybackSession {
 
   // A track switch's format attempt in place of the stream session that ended, which starts at the
   // viewer's position that the viewer's choices hold.
-  FormatAttemptReservation reserveAtTheViewersPosition(UUID endedId, PlannedStreamSession planned) {
+  private FormatAttemptReservation reserveAtTheViewersPosition(
+      UUID endedId, PlannedStreamSession planned) {
     pendingAttemptCause = Optional.empty();
     return reserveNextFormatAttempt(endedId, planned);
   }
 
-  FormatAttemptReservation reserveTheEarlierTrack(UUID endedId, OpenTrackSwitch trackSwitch) {
+  private FormatAttemptReservation reserveTheEarlierTrack(
+      UUID endedId, OpenTrackSwitch trackSwitch) {
     returnToTheEarlierTrack(trackSwitch);
     startLaterFormatAttemptsAt(trackSwitch.track().position());
     return reserveAtTheViewersPosition(
@@ -669,7 +793,7 @@ class PlaybackSession {
             UUID.randomUUID(), stateOf(), trackSwitch.track()));
   }
 
-  FormatAttemptReservation reserveTheReturnToTheEarlierChoice(
+  private FormatAttemptReservation reserveTheReturnToTheEarlierChoice(
       UUID failedId, OpenTrackSwitch trackSwitch) {
     var returned = reserveTheEarlierTrack(failedId, trackSwitch);
     trackSwitches.replace(
@@ -678,13 +802,13 @@ class PlaybackSession {
     return returned;
   }
 
-  Optional<OpenTrackSwitch> startingTrackSwitchOf(UUID streamId) {
+  private Optional<OpenTrackSwitch> startingTrackSwitchOf(UUID streamId) {
     return trackSwitches.startingOn(streamId);
   }
 
   // A failed switch puts back only the track that it switched, and only while the viewer still
   // chooses that track.
-  void returnToTheEarlierTrack(OpenTrackSwitch trackSwitch) {
+  private void returnToTheEarlierTrack(OpenTrackSwitch trackSwitch) {
     var earlier = trackSwitch.earlierChoicesInPlaceOf(viewerChoices);
     if (earlier.isEmpty()) {
       return;
@@ -700,11 +824,11 @@ class PlaybackSession {
   }
 
   // The viewer is at the start position, whatever the earlier format attempts reported.
-  void forgetWhatEarlierFormatAttemptsReported() {
+  private void forgetWhatEarlierFormatAttemptsReported() {
     readyAttempts.clear();
   }
 
-  PlaybackSessionState stateOf() {
+  private PlaybackSessionState stateOf() {
     return PlaybackSessionState.builder()
         .playing(choice)
         .encodeChoice(encodeChoice)
@@ -736,10 +860,11 @@ class PlaybackSession {
         .playback(this)
         .retiredStreamId(failedId)
         .next(Optional.of(next))
+        .trackSwitch(Optional.empty())
         .build();
   }
 
-  boolean isCurrentAttempt(UUID streamId) {
+  private boolean isCurrentAttempt(UUID streamId) {
     return !closed
         && current.streamSessionId().equals(streamId)
         && !(current instanceof PlaybackFormatAttempt.Failed);
@@ -747,7 +872,7 @@ class PlaybackSession {
 
   // A copy that ran short after every source stream ended ends playback normally, which wins over
   // every failure in its stream session (ADR 0052).
-  boolean endedNormally() {
+  private boolean endedNormally() {
     return current instanceof PlaybackFormatAttempt.Ready(var session)
         && session.getNormalEnd().isPresent();
   }
@@ -760,6 +885,458 @@ class PlaybackSession {
         .playback(this)
         .retiredStreamId(failedId)
         .next(Optional.empty())
+        .trackSwitch(Optional.empty())
         .build();
+  }
+
+  // One replacement at a time: a switch that finds another one starting changes nothing.
+  private TrackSwitch reserveSubtitleTrackSwitch(UUID streamSessionId, ChosenTrack.Subtitle track) {
+    if (trackSwitches.beside().isPresent()
+        || !isCurrentAttempt(streamSessionId)
+        || !(current instanceof PlaybackFormatAttempt.Ready(var session))) {
+      return new TrackSwitch.Unchanged();
+    }
+
+    if (plays(session, track.choice())) {
+      viewerChoices = viewerChoices.withSubtitleTrack(track.choice());
+      return new TrackSwitch.Unchanged();
+    }
+
+    knownMediaEnds = knownMediaEnds.withTheNormalEndOf(session);
+    return reserveTrackSwitch(session, track);
+  }
+
+  // An encode holds a transcode slot that its replacement, an encode too, needs. A worker with one
+  // slot would refuse that replacement every time, so the encode ends before it starts.
+  private TrackSwitch reserveTrackSwitch(StreamSession replaced, ChosenTrack track) {
+    knownMediaEnds = knownMediaEnds.withEndsFoundBy(replaced);
+    if (!(outputOf(replaced) instanceof FailedFormatAttempt.Encode)) {
+      return new TrackSwitch.StartsBeside(reserveReplacement(replaced, track));
+    }
+
+    retire(replaced);
+    var opened = openedOnTheEarlierChoices(track);
+    keepChosenTrack(track);
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchAfterTheEncode(UUID.randomUUID(), stateOf(), track);
+    reserveAtTheViewersPosition(replaced.getSessionId(), planned);
+    var trackSwitch =
+        opened
+            .replacedId(replaced.getSessionId())
+            .planned(planned)
+            .stage(new OpenTrackSwitch.Starting())
+            .build();
+    trackSwitches.open(trackSwitch, current);
+    return new TrackSwitch.StartsAfter(trackSwitch.id());
+  }
+
+  // A switch keeps the choices that it found, which return when it fails as it starts.
+  private OpenTrackSwitch.OpenTrackSwitchBuilder openedOnTheEarlierChoices(ChosenTrack track) {
+    return OpenTrackSwitch.builder()
+        .id(TrackSwitchId.random())
+        .track(track)
+        .earlierChoices(viewerChoices)
+        .earlierEnds(knownMediaEnds);
+  }
+
+  // The subtitle track a stream session like this one would show for the choice once it plays the
+  // audio track at that position, as SessionMediaChooser chooses it. A starting text rendition
+  // replaces the forced track.
+  private static Optional<StreamInfo> subtitleTrackFor(
+      StreamSession session, SubtitleTrackChoice choice, OptionalInt audioTrackPosition) {
+    var probe = session.getMediaProbe();
+    if (audioTrackPosition.isPresent()) {
+      probe = probe.withSessionAudioTrackAt(audioTrackPosition.getAsInt());
+    }
+
+    return switch (choice) {
+      case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
+      case SubtitleTrackChoice.Off _ ->
+          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
+      case SubtitleTrackChoice.LanguagePreferences _
+          when session.getStartingSubtitleRendition().isPresent() ->
+          Optional.<StreamInfo>empty();
+      case SubtitleTrackChoice.LanguagePreferences _ ->
+          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleMode());
+    };
+  }
+
+  // The client's subtitle layer draws its formats itself, so the server burns in no such track
+  // (ADR 0097).
+  private Optional<BurnedInSubtitle> burnedInBy(Optional<StreamInfo> track) {
+    return track.flatMap(command.capabilityDeclaration()::burnedInSubtitleOf);
+  }
+
+  // The player shows and hides a text rendition itself, so a choice that the stream session
+  // already plays changes only the track that later format attempts start on.
+  private boolean plays(StreamSession session, SubtitleTrackChoice choice) {
+    return switch (choice) {
+      case SubtitleTrackChoice.Off _ ->
+          session
+              .getBurnedInSubtitle()
+              .equals(
+                  burnedInBy(
+                      subtitleTrackFor(session, choice, viewerChoices.audioTrackPosition())));
+      case SubtitleTrackChoice.AtPosition(var position) -> playsTrackAt(session, position);
+      case SubtitleTrackChoice.LanguagePreferences _ -> false;
+    };
+  }
+
+  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> answer(TrackSwitchId id) {
+    return switch (trackSwitches.find(id).orElseThrow().stage()) {
+      case OpenTrackSwitch.Returned(var returnStreamSessionId) ->
+          Outcome.rejected(failureAfterReturningTo(returnStreamSessionId));
+      case OpenTrackSwitch.Refused(var rejection, var _) ->
+          Outcome.rejected(
+              failureThatEndedPlayback()
+                  .orElse(new ReplacementFailure.StreamSessionRefused(rejection)));
+      case OpenTrackSwitch.Abandoned(var failure) ->
+          Outcome.rejected(failureThatEndedPlayback().orElse(failure));
+      case OpenTrackSwitch.StartingBeside _,
+          OpenTrackSwitch.Starting _,
+          OpenTrackSwitch.Started _,
+          OpenTrackSwitch.GaveWayToTheRecovery _ ->
+          snapshotAsAnAnswer();
+    };
+  }
+
+  // A switch whose replacement failed to start still fails. It carries playback's failure only
+  // when the earlier choice that its own return started failed too and ended playback.
+  private ReplacementFailure failureAfterReturningTo(UUID earlierId) {
+    return switch (current) {
+      case PlaybackFormatAttempt.Failed(var failedId, var reason) when failedId.equals(earlierId) ->
+          new ReplacementFailure.PlaybackSessionFailed(reason);
+      case PlaybackFormatAttempt.Failed _,
+          PlaybackFormatAttempt.Ready _,
+          PlaybackFormatAttempt.Pending _ ->
+          new ReplacementFailure.StreamSessionFailed();
+    };
+  }
+
+  // The refusal decides the switch's answer even after a failure returned the earlier track.
+  private Optional<FormatAttemptReservation> refuse(
+      TrackSwitchId id, CreateStreamSessionRejection rejection) {
+    var trackSwitch = trackSwitches.find(id).orElseThrow();
+    trackSwitches.replace(trackSwitch.refused(rejection));
+    var refusedId = trackSwitch.planned().streamSessionId();
+    if (!pending(refusedId)) {
+      return Optional.empty();
+    }
+
+    return Optional.of(reserveTheEarlierTrack(refusedId, trackSwitch));
+  }
+
+  // A switch's new stream session that failed before storing its first media segment returns
+  // playback to the earlier track at the viewer's position, spending no format attempt (ADR 0106).
+  private Optional<FormatAttemptReservation> returnToTheEarlierChoice(UUID failedId) {
+    if (!isCurrentAttempt(failedId) || endedNormally()) {
+      return Optional.empty();
+    }
+
+    return startingTrackSwitchOf(failedId)
+        .map(trackSwitch -> reserveTheReturnToTheEarlierChoice(failedId, trackSwitch));
+  }
+
+  // The stored extraction can change after its tracks were listed, so the new stream session may
+  // lack the track that the viewer named. The encode has ended, so that stream session plays on,
+  // and later format attempts keep the earlier choice unless the viewer chose since.
+  private boolean returnsToTheEarlierChoiceWithoutTheTrack(OpenTrackSwitch trackSwitch) {
+    if (closed
+        || !(current instanceof PlaybackFormatAttempt.Ready(var session))
+        || !trackSwitch.formatAttemptStreamSessionId().equals(Optional.of(session.getSessionId()))
+        || serves(session, trackSwitch.track())) {
+      return false;
+    }
+
+    returnToTheEarlierTrack(trackSwitch);
+    return true;
+  }
+
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackSwitch(
+      UUID streamSessionId, ChosenTrack.Audio track) {
+    if (trackSwitches.beside().isPresent()
+        || !isCurrentAttempt(streamSessionId)
+        || !(current instanceof PlaybackFormatAttempt.Ready(var session))) {
+      return Outcome.accepted(new TrackSwitch.Unchanged());
+    }
+
+    var trackPosition = track.trackPosition();
+    if (trackPosition < 0 || trackPosition >= session.getMediaProbe().audioStreams().size()) {
+      return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackNotInFile());
+    }
+
+    return switch (session.getDelivery()) {
+      case DIRECT_PLAY -> reserveDirectPlayAudioSwitch(session, track);
+      case HLS -> reserveHlsAudioSwitch(session, track);
+    };
+  }
+
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveDirectPlayAudioSwitch(
+      StreamSession session, ChosenTrack.Audio track) {
+    if (session.getDirectPlayAudioTrackPosition().equals(OptionalInt.of(track.trackPosition()))) {
+      return Outcome.accepted(new TrackSwitch.Unchanged());
+    }
+
+    return Outcome.accepted(reserveTrackSwitch(session, track));
+  }
+
+  // A replacement audio track that ends at or before the viewer's position cannot start there. The
+  // player plays any other track as a rendition itself, so the stream session plays on unless the
+  // forced image track that it burns in changes with the audio's language.
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveHlsAudioSwitch(
+      StreamSession session, ChosenTrack.Audio track) {
+    var replacement =
+        session.getReplacementAudioTracks().stream()
+            .filter(candidate -> candidate.position() == track.trackPosition())
+            .findFirst();
+    if (replacement.isPresent() && track.position().compareTo(replacement.get().mediaEnd()) >= 0) {
+      return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded());
+    }
+
+    var chosenAudio = OptionalInt.of(track.trackPosition());
+    var burnedIn =
+        burnedInBy(subtitleTrackFor(session, viewerChoices.subtitleTrackChoice(), chosenAudio));
+    if (replacement.isEmpty() && session.getBurnedInSubtitle().equals(burnedIn)) {
+      keepRenditionAudioTrack(session, track.trackPosition());
+      return Outcome.accepted(new TrackSwitch.Unchanged());
+    }
+
+    return Outcome.accepted(reserveTrackSwitch(session, track));
+  }
+
+  private void keepRenditionAudioTrack(StreamSession playing, int trackPosition) {
+    viewerChoices = viewerChoices.withAudioTrack(trackPosition);
+    knownMediaEnds = knownMediaEnds.forTheRenditionAudioTrack(playing, trackPosition);
+  }
+
+  // The replaced stream session stays the current format attempt until the replacement completes,
+  // so the reaper and a closing client act on it as on any other.
+  private TrackSwitchId reserveReplacement(StreamSession replaced, ChosenTrack track) {
+    var planned = FormatAttemptPlanner.planATrackSwitchBeside(UUID.randomUUID(), stateOf(), track);
+    var trackSwitch =
+        openedOnTheEarlierChoices(track)
+            .replacedId(replaced.getSessionId())
+            .planned(planned)
+            .stage(
+                OpenTrackSwitch.StartingBeside.builder()
+                    .replacedOutput(outputOf(replaced))
+                    .heldBackFailure(Optional.empty())
+                    .build())
+            .build();
+    streamIds.add(planned.streamSessionId());
+    streamOwners.add(planned.streamSessionId(), this);
+    trackSwitches.open(trackSwitch, current);
+    return trackSwitch.id();
+  }
+
+  // Ending the replacement shares one critical section with adopting its stream session, or with
+  // reserving the recovery that it held back, so no worker failure or second switch can fall
+  // between them.
+  private EndedReplacement endReplacement(TrackSwitchId id, StreamSession session) {
+    var taken = takeReplacement(id);
+    if (taken.isEmpty()) {
+      return new EndedReplacement.Abandoned(session.getSessionId(), Optional.empty());
+    }
+
+    var trackSwitch = taken.get();
+    var failure = failureOf(trackSwitch, session);
+    if (failure.isPresent()) {
+      forgetStream(session.getSessionId());
+      return endWithoutCompleting(trackSwitch, failure.get());
+    }
+
+    var track = trackSwitch.track();
+    keepChosenTrack(track);
+    pendingAttemptCause = causeOf(track);
+    startedFormatAttempts++;
+    lastAccessedAt = clock.instant();
+    retireTheReplacedStreamSession();
+    streamOwners.remove(trackSwitch.replacedId(), this);
+    encodeChoice = trackSwitch.planned().playsWhenEncoding();
+    adopt(session, encodeChoice);
+    trackSwitches.replace(trackSwitch.completed());
+    return new EndedReplacement.Completed(
+        trackSwitch.replacedId(), continueAfterAHardwareFailureAsItStarted(session));
+  }
+
+  private EndedReplacement.Abandoned endWithoutCompleting(
+      OpenTrackSwitch trackSwitch, ReplacementFailure failure) {
+    var beside = trackSwitch.beside().orElseThrow();
+    var abandoned = trackSwitch.abandoned(failure);
+    trackSwitches.replace(abandoned);
+    var recovery =
+        beside
+            .heldBackFailure()
+            .flatMap(heldBack -> reserveAfter(heldBack, Optional.of(beside.replacedOutput())));
+    if (recovery.isPresent()) {
+      trackSwitches.replace(abandoned.gaveWayToTheRecovery());
+    }
+
+    return new EndedReplacement.Abandoned(trackSwitch.planned().streamSessionId(), recovery);
+  }
+
+  // The first of these fails the replacement: a worker's failure of its stream session, a
+  // subtitle track that it lacks because the stored extraction changed after the tracks were
+  // listed, or the output that failed in the replaced stream session.
+  private Optional<ReplacementFailure> failureOf(
+      OpenTrackSwitch trackSwitch, StreamSession replacement) {
+    var beside = trackSwitch.beside().orElseThrow();
+    if (beside.failed()) {
+      return Optional.of(new ReplacementFailure.StreamSessionFailed());
+    }
+
+    if (!serves(replacement, trackSwitch.track())) {
+      return Optional.of(new ReplacementFailure.TrackNotServed());
+    }
+
+    if (repeatsTheFailedOutput(beside, replacement)) {
+      return Optional.of(new ReplacementFailure.StreamSessionFailed());
+    }
+
+    return Optional.empty();
+  }
+
+  // A failure of the replaced stream session that the replacement held back fails the replacement
+  // too only when it plays the same output: the same delivery, kind of copy, or encode.
+  private static boolean repeatsTheFailedOutput(
+      OpenTrackSwitch.StartingBeside beside, StreamSession replacement) {
+    return beside.heldBackFailure().isPresent()
+        && outputOf(replacement).equals(beside.replacedOutput());
+  }
+
+  private boolean serves(StreamSession replacement, ChosenTrack track) {
+    return switch (track) {
+      case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _) ->
+          playsTrackAt(replacement, trackPosition);
+      case ChosenTrack.Audio _, ChosenTrack.Subtitle _ -> true;
+    };
+  }
+
+  // An image track plays drawn into the video, or in the client's subtitle layer while the video
+  // carries no other track. A text track plays as a rendition of an HLS stream session that draws
+  // no other track over it.
+  private boolean playsTrackAt(StreamSession session, int trackPosition) {
+    var imageTrack = session.getMediaProbe().burnedInSubtitleAt(trackPosition);
+    if (imageTrack.isPresent()) {
+      return burnedInBy(session.getMediaProbe().subtitleTrackAt(trackPosition))
+          .equals(session.getBurnedInSubtitle());
+    }
+
+    return session.getDelivery() != StreamDelivery.DIRECT_PLAY
+        && session.getBurnedInSubtitle().isEmpty()
+        && session.servesSubtitleTrackAt(trackPosition);
+  }
+
+  private void keepChosenTrack(ChosenTrack track) {
+    switch (track) {
+      case ChosenTrack.Audio(var trackPosition, var position) -> {
+        viewerChoices = viewerChoices.withAudioTrack(trackPosition, position);
+        knownMediaEnds = knownMediaEnds.forAnotherAudioTrack();
+      }
+      case ChosenTrack.Subtitle(var subtitleChoice, var position) ->
+          viewerChoices = viewerChoices.withSubtitleTrack(subtitleChoice, position);
+    }
+
+    forgetWhatEarlierFormatAttemptsReported();
+  }
+
+  // Why the replaced stream session could not play the track itself, which only direct play
+  // names. Direct play draws no text track; an encode names an image track's reason itself.
+  private Optional<DecisionReason> causeOf(ChosenTrack track) {
+    return switch (track) {
+      case ChosenTrack.Audio _ ->
+          Optional.of(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE)
+              .filter(_ -> playsTheSourceDirectly());
+      case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _)
+          when playsTheSourceDirectly() && isTextTrackAt(trackPosition) ->
+          Optional.of(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN);
+      case ChosenTrack.Subtitle _ -> Optional.empty();
+    };
+  }
+
+  private boolean isTextTrackAt(int trackPosition) {
+    return current instanceof PlaybackFormatAttempt.Ready(var session)
+        && session.getMediaProbe().burnedInSubtitleAt(trackPosition).isEmpty();
+  }
+
+  private boolean playsTheSourceDirectly() {
+    return current instanceof PlaybackFormatAttempt.Ready(var session)
+        && session.getDelivery() == StreamDelivery.DIRECT_PLAY;
+  }
+
+  // The replacement ends here unless the playback session was discarded meanwhile. When the
+  // replaced stream session failed during the replacement, every recovery from now on plays the
+  // chosen track.
+  private Optional<OpenTrackSwitch> takeReplacement(TrackSwitchId id) {
+    var pending = trackSwitches.find(id).filter(trackSwitch -> trackSwitch.beside().isPresent());
+    if (closed || pending.isEmpty()) {
+      return Optional.empty();
+    }
+
+    if (pending.get().beside().orElseThrow().heldBackFailure().isPresent()) {
+      keepChosenTrack(pending.get().track());
+    }
+
+    return pending;
+  }
+
+  private EndedReplacement.Abandoned abandon(TrackSwitchId id, ReplacementFailure failure) {
+    var trackSwitch = trackSwitches.find(id).orElseThrow();
+    var streamId = trackSwitch.planned().streamSessionId();
+    forgetStream(streamId);
+    var taken = takeReplacement(id);
+    if (taken.isEmpty()) {
+      trackSwitches.replace(trackSwitch.abandoned(failure));
+      return new EndedReplacement.Abandoned(streamId, Optional.empty());
+    }
+
+    return endWithoutCompleting(taken.get(), failure);
+  }
+
+  private void forgetStream(UUID streamId) {
+    streamIds.remove(streamId);
+    hardwareEncoderFailedAsItStarted.remove(streamId);
+    streamOwners.remove(streamId, this);
+  }
+
+  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> snapshotAsAnAnswer() {
+    var ended = failureThatEndedPlayback();
+    if (ended.isPresent()) {
+      return Outcome.rejected(ended.get());
+    }
+
+    return snapshotWhileOpen()
+        .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::accepted)
+        .orElseGet(() -> Outcome.rejected(new ReplacementFailure.PlaybackSessionClosed()));
+  }
+
+  private Optional<ReplacementFailure> failureThatEndedPlayback() {
+    if (!closed && current instanceof PlaybackFormatAttempt.Failed(var _, var reason)) {
+      return Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason));
+    }
+
+    return Optional.empty();
+  }
+
+  private Optional<PlaybackSessionSnapshot> snapshotWhileOpen() {
+    if (closed) {
+      return Optional.empty();
+    }
+
+    lastAccessedAt = clock.instant();
+    return Optional.of(
+        PlaybackSessionSnapshot.builder()
+            .playbackSessionId(id)
+            .formatAttemptCount(formatFailureHistory.formatAttemptsSpent())
+            .maximumFormatAttempts(recoveryPolicy.maximumFormatAttempts())
+            .requestedChoice(requestedChoice)
+            .playbackChoice(choice.playbackChoice())
+            .formatChange(choice.formatChange())
+            .offeredChoices(offeredChoices)
+            .imageSubtitleTracks(imageSubtitleTracks)
+            .currentFormatAttempt(current)
+            .decisions(List.copyOf(decisions))
+            .trackSwitchFailure(trackSwitches.trackSwitchFailure(current))
+            .build());
   }
 }
