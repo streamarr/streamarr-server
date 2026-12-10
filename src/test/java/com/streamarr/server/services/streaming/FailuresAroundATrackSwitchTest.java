@@ -508,12 +508,11 @@ class FailuresAroundATrackSwitchTest {
         row(TEXT_BESIDE_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
-            .wrongUntilPullRequest(7, "the switch completes and the chosen track plays"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(A_REFUSED_CREATION, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(STREAM_SESSION_REFUSED)
@@ -572,13 +571,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
-            .answers(STREAM_SESSION_FAILED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END)
-            .wrongUntilPullRequest(7, "the switch completes and the chosen track plays"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_VIDEOS_END),
         row(TEXT_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
@@ -792,12 +790,11 @@ class FailuresAroundATrackSwitchTest {
         row(TEXT_BESIDE_A_COPY_THAT_FOUND_THE_END)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_FOUND_END)
-            .wrongUntilPullRequest(7, "the switch completes and the chosen track plays"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_FOUND_END),
         row(TEXT_BESIDE_A_COPY_THAT_FOUND_THE_END)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
@@ -2425,12 +2422,11 @@ class FailuresAroundATrackSwitchTest {
         row(AUDIO_BESIDE_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch completes and the chosen track plays"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(A_REFUSED_CREATION, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
             .answers(STREAM_SESSION_REFUSED)
@@ -2481,13 +2477,12 @@ class FailuresAroundATrackSwitchTest {
             .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(A_HARDWARE_ENCODER_FAILURE, THE_SWITCHS, WHILE_THE_SWITCH_STARTS)
-            .answers(STREAM_SESSION_FAILED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
+            .answers(ACCEPTED)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END)
-            .wrongUntilPullRequest(7, "the switch completes and the chosen track plays"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, NO_END),
         row(AUDIO_BESIDE_A_COPY)
             .fails(AN_INVALID_SPECIFICATION, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .fails(A_COPY_OUTPUT_MISMATCH, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
@@ -2691,12 +2686,11 @@ class FailuresAroundATrackSwitchTest {
         row(AUDIO_BESIDE_A_COPY_THAT_FOUND_THE_END)
             .fails(THE_CLIENTS_FORMAT_ERROR, THE_REPLACED, WHILE_THE_SWITCH_STARTS)
             .answers(ACCEPTED)
-            .plays(THE_REPLACED, COPY, THE_EARLIER_TRACK)
+            .plays(THE_SWITCHS, COPY, THE_CHOSEN_TRACK)
             .spends(1)
             .shows(ORIGINAL)
             .keepsLive(1)
-            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_FOUND_END)
-            .wrongUntilPullRequest(7, "the switch completes and the chosen track plays"),
+            .lastCommand(COPY_OR_ENCODE, NOTHING_LEARNED, THE_FOUND_END),
         row(AUDIO_BESIDE_A_COPY_WHOSE_EARLIER_TRACK_ENCODES)
             .fails(AN_INVALID_SPECIFICATION, THE_SWITCHS, AFTER_THE_SWITCH_ANSWERED)
             .answers(ACCEPTED)

@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -583,6 +584,54 @@ class SubtitleTrackSwitchTest {
     notYetStarted.remove().run();
     assertThat(streamSessionOf(current(started)).getSubtitles().renditions())
         .containsExactly(ENGLISH);
+  }
+
+  // A copy uses no hardware encoder, so the playback session ignores the worker's report that one
+  // failed, during a switch as at any other time.
+  @Test
+  @DisplayName(
+      "Should complete the switch with the chosen track when the worker reports a hardware encoder"
+          + " failure of the replaced copy while the replacement starts")
+  void shouldCompleteTheSwitchWhenTheWorkerReportsAHardwareEncoderFailureOfTheReplacedCopy() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts = () -> failTheHardwareEncoderOf(streamIdOf(started));
+
+    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThatTheReplacementPlaysEnglish(switched);
+  }
+
+  @Test
+  @DisplayName(
+      "Should complete the switch with the chosen track when the worker reports a hardware encoder"
+          + " failure of the replacement's copy while it starts")
+  void shouldCompleteTheSwitchWhenTheWorkerReportsAHardwareEncoderFailureOfTheReplacementsCopy() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    streams.whileNextSessionStarts(
+        () -> failTheHardwareEncoderOf(creations.getLast().streamSessionId()));
+
+    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThatTheReplacementPlaysEnglish(switched);
+  }
+
+  // A copy that found its normal end ends playback normally there, which wins over every failure
+  // of that copy (ADR 0052), during a switch as at any other time.
+  @Test
+  @DisplayName(
+      "Should complete the switch with the chosen track when the client reports a format error of"
+          + " the replaced copy that found its normal end while the replacement starts")
+  void shouldCompleteTheSwitchWhenTheClientReportsAFormatErrorOfACopyThatFoundItsNormalEnd() {
+    var started = acceptedPlayback(playback.start(command));
+    findTheNormalEndOf(started);
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts = () -> reportTheFormatFailureOf(started, streamIdOf(started));
+
+    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThatTheReplacementPlaysEnglish(switched);
   }
 
   // The player reported its timeline in the replaced stream session, which lets an ordinary
@@ -1487,6 +1536,14 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(restarted));
   }
 
+  private void assertThatTheReplacementPlaysEnglish(PlaybackSessionSnapshot switched) {
+    var replacement = streamSessionOf(switched);
+    assertThat(replacement.getSessionId()).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(replacement.servesSubtitleTrackAt(0)).isTrue();
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+    assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+  }
+
   private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchTo(
       PlaybackSessionSnapshot snapshot, OptionalInt subtitleTrackPosition) {
     return switcher.switchSubtitleTrack(
@@ -1517,6 +1574,11 @@ class SubtitleTrackSwitchTest {
             .identity(command.identity())
             .reason(PlaybackFormatFailure.DECODE_ERROR)
             .build());
+  }
+
+  // The copy ran short after every source stream ended, so playback ends there normally.
+  private static void findTheNormalEndOf(PlaybackSessionSnapshot snapshot) {
+    streamSessionOf(snapshot).tryMarkShortCopy(new ShortCopy(15, Duration.ofSeconds(98), true));
   }
 
   private void failTheHardwareEncoderOf(UUID streamSessionId) {

@@ -1001,6 +1001,8 @@ public class PlaybackSessionService implements AutoCloseable {
     return currentSnapshot(playback);
   }
 
+  // A failure that the playback session ignores outside a replacement changes nothing during one,
+  // so the replacement does not hold that failure back.
   private Optional<FormatAttemptReservation> reserveOrHoldBack(
       PlaybackSession playback, StreamSessionFailure failure) {
     var retired =
@@ -1011,7 +1013,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     learnTheFailedFormatAttempt(playback, failure);
-    if (deferToReplacement(playback, failure)) {
+    if (isIgnored(playback, failure) || deferToReplacement(playback, failure)) {
       return Optional.empty();
     }
 
@@ -1059,15 +1061,34 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // A worker failure of the stream session that a replacement starts fails only the replacement,
   // because the replaced stream session still plays.
-  private boolean failPendingReplacement(PlaybackSession playback, UUID failedId) {
-    var pending = playback.replacement.filter(current -> current.streamId().equals(failedId));
+  private boolean failPendingReplacement(
+      PlaybackSession playback,
+      StreamSessionFailure failure,
+      Optional<StreamSession> failedStreamSession) {
+    var pending =
+        playback.replacement.filter(
+            current -> current.streamId().equals(failure.streamSessionId()));
     if (pending.isEmpty()) {
       return false;
     }
 
-    var failure = new ReplacementFailure.StreamSessionFailed();
-    playback.replacement = Optional.of(pending.get().failedWith(failure));
+    if (!isIgnoredWhileItStarts(failure, failedStreamSession)) {
+      var failed = new ReplacementFailure.StreamSessionFailed();
+      playback.replacement = Optional.of(pending.get().failedWith(failed));
+    }
+
     return true;
+  }
+
+  // A copy uses no hardware encoder, so the worker's report that one failed changes nothing, for
+  // the stream session that a replacement starts as for the current one.
+  private static boolean isIgnoredWhileItStarts(
+      StreamSessionFailure failure, Optional<StreamSession> starting) {
+    return failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
+        && starting
+            .map(PlaybackSessionService::outputOf)
+            .filter(FailedFormatAttempt.Encode.class::isInstance)
+            .isEmpty();
   }
 
   // A format failure of the replaced stream session during a replacement waits for it, because
@@ -1292,7 +1313,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     nameStreamsEndingEarly(playback, failure);
     if (holdWhileItStarts(playback, failure, failedStreamSession)
-        || failPendingReplacement(playback, failedId)) {
+        || failPendingReplacement(playback, failure, failedStreamSession)) {
       return Optional.empty();
     }
 

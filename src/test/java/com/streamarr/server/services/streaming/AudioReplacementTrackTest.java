@@ -34,6 +34,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
@@ -494,6 +495,27 @@ class AudioReplacementTrackTest {
     assertThat(current(encoding).currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(current(encoding).trackSwitchFailure()).isEmpty();
+  }
+
+  // A copy uses no hardware encoder, so the playback session ignores the worker's report that one
+  // failed, during a switch as at any other time.
+  @Test
+  @DisplayName(
+      "Should complete the switch with the chosen audio track when the worker reports a hardware"
+          + " encoder failure of the replaced copy while the replacement starts")
+  void shouldCompleteTheSwitchWhenTheWorkerReportsAHardwareEncoderFailureOfTheReplacedCopy() {
+    var started = acceptedPlayback(playback.start(command));
+    whileTheNextStreamSessionStarts =
+        () ->
+            playback.onRequestedVariantHardwareEncoderFailed(
+                new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(started), "default"));
+
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    assertThat(streamIdOf(switched)).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
+    assertThat(switched.formatAttemptCount()).isEqualTo(1);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
   }
 
   // A replacement counts as starting until it stores its first media segment, so a job failure
