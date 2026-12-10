@@ -23,8 +23,10 @@ import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 
 public final class FakeCreatingStreamingService implements StreamingService {
+  private final FakeRuntimeStreamSessionRegistry registry;
   private final FakeStreamingService streams;
   private Runnable beforeNextDestroy = () -> {};
+  private Runnable whileNextSessionStarts = () -> {};
   private Runnable afterNextSnapshot = () -> {};
   private BiFunction<
           CreateStreamSessionCommand,
@@ -40,6 +42,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   public FakeCreatingStreamingService(FakeRuntimeStreamSessionRegistry registry) {
+    this.registry = registry;
     streams = new FakeStreamingService(registry);
   }
 
@@ -49,6 +52,14 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   public void afterNextSnapshot(Runnable callback) {
     afterNextSnapshot = callback;
+  }
+
+  /**
+   * Runs once while the next created stream session starts, after it is registered, as worker
+   * events can. A callback that throws fails the start, which removes the stream session.
+   */
+  public void whileNextSessionStarts(Runnable callback) {
+    whileNextSessionStarts = callback;
   }
 
   public void failNextDestroy(UUID sessionId) {
@@ -92,6 +103,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
       CreateStreamSessionCommand command) {
     var rejection = nextRejection;
     nextRejection = Optional.empty();
+    var whileItStarts = whileNextSessionStarts;
+    whileNextSessionStarts = () -> {};
     var session =
         sessionShape
             .apply(
@@ -116,6 +129,13 @@ public final class FakeCreatingStreamingService implements StreamingService {
     }
 
     streams.addSession(session);
+    try {
+      whileItStarts.run();
+    } catch (RuntimeException startupFailure) {
+      registry.removeById(session.getSessionId());
+      throw startupFailure;
+    }
+
     return Outcome.accepted(session);
   }
 
