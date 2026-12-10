@@ -31,7 +31,8 @@ public sealed interface StreamSessionDto {
       List<Font> fonts,
       Double mediaEndSeconds,
       Double startPositionSeconds,
-      SubtitleRendition startingSubtitleRendition)
+      SubtitleRendition startingSubtitleRendition,
+      Integer burnedInSubtitleTrackPosition)
       implements StreamSessionDto {
 
     public static class HlsStreamSessionBuilder {
@@ -85,6 +86,7 @@ public sealed interface StreamSessionDto {
   @Builder
   record SubtitleTrack(
       int number,
+      int position,
       String name,
       String language,
       boolean forced,

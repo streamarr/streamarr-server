@@ -131,6 +131,33 @@ class ForcedImageSubtitleTest {
     assertThat(started.formatAttemptCount()).isEqualTo(1);
   }
 
+  // A client marks this position in its subtitle menu, and switchPlaybackSubtitleTrack takes it.
+  @Test
+  @DisplayName(
+      "Should give the burned-in track's position among the file's subtitle tracks when the forced"
+          + " rule chose it")
+  void shouldGiveTheBurnedInTracksPositionAmongTheFilesSubtitleTracksWhenTheForcedRuleChoseIt() {
+    var started =
+        start(
+            fileWith(
+                subtitleTrack("subrip"),
+                subtitleTrack("hdmv_pgs_subtitle"),
+                forced("hdmv_pgs_subtitle", "eng")));
+
+    var session = readySession(started);
+    assertThat(session.getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
+    assertThat(session.getBurnedInSubtitleTrackPosition()).hasValue(2);
+  }
+
+  @Test
+  @DisplayName("Should give no burned-in track position when no forced image track applies")
+  void shouldGiveNoBurnedInTrackPositionWhenNoForcedImageTrackApplies() {
+    var started = start(fileWith(subtitleTrack("subrip"), subtitleTrack("hdmv_pgs_subtitle")));
+
+    assertThat(readySession(started).getBurnedInSubtitleTrackPosition()).isEmpty();
+  }
+
   @Test
   @DisplayName("Should burn in nothing when the subtitle mode is OFF")
   void shouldBurnInNothingWhenTheSubtitleModeIsOff() {

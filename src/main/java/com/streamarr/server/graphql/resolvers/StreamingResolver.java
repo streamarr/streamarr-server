@@ -675,6 +675,7 @@ public class StreamingResolver {
                       .getStartingSubtitleRendition()
                       .map(StreamingResolver::subtitleRendition)
                       .orElse(null))
+              .burnedInSubtitleTrackPosition(nullable(session.getBurnedInSubtitleTrackPosition()))
               .build();
       case DIRECT_PLAY -> directPlayDto(session, urls);
     };
@@ -717,6 +718,7 @@ public class StreamingResolver {
     var originalUrl = originalDocumentUrl(urls, track.trackNumber());
     return StreamSessionDto.SubtitleTrack.builder()
         .number(track.trackNumber())
+        .position(track.position())
         .name(track.name().name())
         .language(track.languageTag().orElse(null))
         .forced(track.forced())

@@ -122,6 +122,15 @@ type SubtitleTrack {
     of its original document carry it. A failed track keeps its number, so the listed numbers can skip one.
     """
     number: Int!
+    """
+    The track's position among the media file's subtitle tracks of every format, counting from 0 in stream
+    order, as ImageSubtitleTrack.position and ReplacementSubtitleTrack.position count. Image tracks count too,
+    so a track's position can differ from its number. A video stream's captions and the subtitle files beside
+    the media file come after every track inside it (ADR 0097). The mutation switchPlaybackSubtitleTrack
+    takes this position. During an HLS stream session that burns in an image track, a client sends it to
+    replace that stream session with one that starts on this track's rendition and burns in no track.
+    """
+    position: Int!
     "The name for a subtitle menu. In an HLS stream session it is the NAME of the track's WebVTT rendition."
     name: String!
     """
@@ -294,6 +303,15 @@ type HlsStreamSession implements StreamSession {
     subtitle starts.
     """
     startingSubtitleRendition: SubtitleRendition
+    """
+    The image subtitle track that this stream session burns into the video (ADR 0097), by its position as
+    ImageSubtitleTrack.position counts. The viewer chose the track, or the server chose the forced image track
+    in the language of the stream session's audio. Null when the stream session burns in no track. A client
+    marks the track in its subtitle menu. The burned-in track stays in the picture under every rendition. So
+    to leave the burned-in track for a text rendition, the client calls switchPlaybackSubtitleTrack with the
+    text track's SubtitleTrack.position, and to turn subtitles off, the client calls it with null.
+    """
+    burnedInSubtitleTrackPosition: Int
 }
 
 "A subtitle rendition of an HLS stream session, as its EXT-X-MEDIA line in the multivariant playlist names it."

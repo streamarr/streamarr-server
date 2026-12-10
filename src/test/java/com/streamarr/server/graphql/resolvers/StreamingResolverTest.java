@@ -191,6 +191,8 @@ class StreamingResolverTest {
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.startingSubtitleRendition";
   private static final String CREATED_STREAM_SESSION =
       CREATED_PLAYBACK + ".currentFormatAttempt.streamSession";
+  private static final String BURNED_IN_SUBTITLE_TRACK_POSITION =
+      CREATED_STREAM_SESSION + ".burnedInSubtitleTrackPosition";
   private static final String DELIVERED_PLAYBACK = "data.playbackSubtitleExtractionFinished";
   private static final String DELIVERED_REPLACEMENT_TRACKS =
       DELIVERED_PLAYBACK + ".currentFormatAttempt.streamSession.replacementSubtitleTracks";
@@ -723,12 +725,13 @@ class StreamingResolverTest {
             json(
                 """
                 [
-                  {"number": 0, "name": "English", "language": "en", "forced": false,
+                  {"number": 0, "position": 0, "name": "English", "language": "en", "forced": false,
                    "originalDocument": {"format": "ASS", "url": "%1$s/subtitles/0/original?t=%2$s"}},
-                  {"number": 2, "name": "English Forced", "language": "en", "forced": true,
+                  {"number": 2, "position": 2, "name": "English Forced", "language": "en",
+                   "forced": true,
                    "originalDocument":
                      {"format": "SUBRIP", "url": "%1$s/subtitles/2/original?t=%2$s"}},
-                  {"number": 3, "name": "Signs", "language": null, "forced": false,
+                  {"number": 3, "position": 3, "name": "Signs", "language": null, "forced": false,
                    "originalDocument": null}
                 ]
                 """
@@ -763,6 +766,30 @@ class StreamingResolverTest {
                 ]
                 """
                     .formatted(streamRootOf(created), playbackTokenOf(created))));
+  }
+
+  // ADR 0097: an image track takes a position among the file's subtitle tracks, and no number in
+  // the extraction, which holds only text tracks.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should give each served subtitle track its position among the file's subtitle tracks when"
+          + " image tracks come before it")
+  void shouldGiveEachServedSubtitleTrackItsPositionWhenImageTracksComeBeforeIt(
+      StreamDelivery delivery) {
+    var tracks =
+        List.of(
+            subtitleTrack(0, "English").position(1).build(),
+            subtitleTrack(1, "French").position(3).build());
+    STUB_SERVICE.setNextResult(
+        sessionDelivering(delivery, StreamSessionSubtitles.of(UUID.randomUUID(), tracks)));
+
+    var created = startPlaybackReadingTheSubtitleLayersFiles();
+
+    List<Map<String, Object>> served = created.read(CREATED_STREAM_SESSION + ".subtitleTracks");
+    assertThat(served)
+        .extracting(track -> track.get("number"), track -> track.get("position"))
+        .containsExactly(tuple(0, 1), tuple(1, 3));
   }
 
   // ADR 0112: a font belongs to the media file, and a font that failed has no bytes to serve.
@@ -1340,7 +1367,9 @@ class StreamingResolverTest {
                 ... on ReadyPlaybackFormatAttempt {
                   streamSession {
                     id streamUrl
-                    subtitleTracks { number name language forced originalDocument { format url } }
+                    subtitleTracks {
+                      number position name language forced originalDocument { format url }
+                    }
                     pgsTracks { position originalDocument { format url } }
                     fonts { fileName mediaType url }
                   }
@@ -2275,6 +2304,58 @@ class StreamingResolverTest {
     var created = startPlaybackReadingStartingSubtitleRendition();
 
     assertThat(created.read(STARTING_SUBTITLE_RENDITION, Object.class)).isNull();
+  }
+
+  // The VobSub track is the file's third subtitle track and its fifth stream.
+  @Test
+  @DisplayName(
+      "Should give the position of the image track that an HLS stream session burns in when it"
+          + " burns one in")
+  void shouldGiveThePositionOfTheImageTrackThatAnHlsStreamSessionBurnsInWhenItBurnsOneIn() {
+    STUB_SERVICE.setNextResult(
+        sessionWithImageSubtitleTracks()
+            .transcodeDecision(
+                fullTranscodeDecision("h264").toBuilder()
+                    .burnedInSubtitle(
+                        Optional.of(new BurnedInSubtitle(4, ImageSubtitleFormat.VOBSUB)))
+                    .build())
+            .build());
+
+    var created = startPlaybackReadingTheBurnedInSubtitleTrackPosition();
+
+    assertThat(created.read(BURNED_IN_SUBTITLE_TRACK_POSITION, Integer.class)).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should give no burned-in subtitle track position when an HLS stream session burns in no"
+          + " track")
+  void shouldGiveNoBurnedInSubtitleTrackPositionWhenAnHlsStreamSessionBurnsInNoTrack() {
+    STUB_SERVICE.setNextResult(sessionWithImageSubtitleTracks().build());
+
+    var created = startPlaybackReadingTheBurnedInSubtitleTrackPosition();
+
+    assertThat(created.read(BURNED_IN_SUBTITLE_TRACK_POSITION, Object.class)).isNull();
+  }
+
+  private DocumentContext startPlaybackReadingTheBurnedInSubtitleTrackPosition() {
+    return dgsQueryExecutor.executeAndGetDocumentContext(
+        """
+        mutation {
+          createPlaybackSession(
+            input: {mediaFileId: "%s", options: {quality: AUTO}, capabilities: %s}
+          ) {
+            playbackSession {
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt {
+                  streamSession { ... on HlsStreamSession { burnedInSubtitleTrackPosition } }
+                }
+              }
+            }
+          }
+        }
+        """
+            .formatted(UUID.randomUUID(), CAPABILITIES));
   }
 
   private DocumentContext startPlaybackReadingStartingSubtitleRendition() {
