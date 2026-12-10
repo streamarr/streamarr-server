@@ -1941,6 +1941,37 @@ class PlaybackSessionServiceTest {
                     .isEqualTo(VideoFormatConstraint.ENCODE_ONLY));
   }
 
+  // ADR 0106: a switch's stream session that fails before its first media segment changes no
+  // format, also once a later switch replaced it.
+  @Test
+  @DisplayName(
+      "Should rule out no output when the client reports the failure of a switch's encode that a"
+          + " later switch replaced before its first media segment")
+  void shouldRuleOutNoOutputWhenTheClientReportsTheFailureOfASwitchsEncodeThatNeverStarted() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var switched = accepted(service.switchAudioTrack(audioSwitch(encoding, command, 0)));
+    service.reportFormatFailure(report(encoding, command).build());
+
+    accepted(service.switchAudioTrack(audioSwitch(switched, command, 1)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(
+            next -> {
+              assertThat(next.videoFormatConstraint())
+                  .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+              assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
+            });
+  }
+
   // ADR 0107: a failure after the stream session found its normal end changes nothing.
   @Test
   @DisplayName(

@@ -826,13 +826,15 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // A stream session that a track switch replaced can still report a failure, which enters the
-  // history. A failure after the stream session found its normal end changes nothing (ADR 0107).
+  // history. A failure after the stream session found its normal end changes nothing (ADR 0107),
+  // nor does one of a switch's stream session that stored no media segment (ADR 0106).
   private void retire(PlaybackSession playback, StreamSession replaced) {
-    if (replaced.getNormalEnd().isPresent()) {
+    var replacedId = replaced.getSessionId();
+    if (replaced.getNormalEnd().isPresent()
+        || playback.startingTrackSwitches.containsKey(replacedId)) {
       return;
     }
 
-    var replacedId = replaced.getSessionId();
     playback.retiredStreamSessions.put(
         replacedId, new RetiredStreamSession(outputOf(replaced), playback.choice));
     retiredStreamOwners.put(replacedId, playback);
