@@ -1,13 +1,16 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.directPlayableProbeBuilder;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static com.streamarr.server.support.HlsPlaylistLines.attributesOf;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
@@ -15,10 +18,12 @@ import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -37,6 +42,21 @@ class AudioRenditionPlaylistTest {
 
   private static final String TOKEN = "t";
   private static final String DOLBY_ATMOS_PROFILE = "Dolby Digital Plus + Dolby Atmos";
+  // The last number of an RFC 6381 mp4a codec string is the MPEG-4 audio object type: 2 for AAC-LC,
+  // 5 for HE-AAC and 29 for HE-AAC v2.
+  private static final String AAC_LC = "mp4a.40.2";
+  private static final String HE_AAC = "mp4a.40.5";
+  private static final String HE_AAC_V2 = "mp4a.40.29";
+  // A copy carries the codec string that the probe stored for its video (ADR 0013).
+  private static final String PROBED_H264 =
+      directPlayableProbeBuilder()
+          .build()
+          .videoPlaybackFacts()
+          .flatMap(VideoPlaybackFacts::codecString)
+          .orElseThrow();
+  private static final Duration MEDIA_END = Duration.ofSeconds(7_200);
+  private static final Duration A_SEGMENT_BEFORE_THE_END =
+      MEDIA_END.minus(AudioSessionRig.SEGMENT_DURATION);
 
   private final AudioSessionRig rig = new AudioSessionRig();
   private final HlsPlaylistService playlists =
@@ -78,6 +98,156 @@ class AudioRenditionPlaylistTest {
               assertThat(tag).contains("AUDIO=\"audio\"");
               assertThat(audioCodecsOf(tag)).containsExactly("mp4a.40.2");
             });
+  }
+
+  // RFC 8216 section 4.3.4.2: a variant's CODECS lists every format in any rendition it references.
+  @Test
+  @DisplayName(
+      "Should list each audio rendition's codec on every encoded variant when two renditions carry"
+          + " different codecs")
+  void
+      shouldListEachAudioRenditionsCodecOnEveryEncodedVariantWhenTwoRenditionsCarryDifferentCodecs() {
+    var session =
+        renditionsSession(
+            sessionDeclaringAac(english("aac", STEREO).isDefault(true), aacTrack("fre", HE_AAC))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(session.getVariants()).isNotEmpty();
+    assertThat(streamInfTags(playlist))
+        .hasSameSizeAs(session.getVariants())
+        .allSatisfy(tag -> assertThat(audioCodecsOf(tag)).containsExactly(AAC_LC, HE_AAC));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the copied video's codec and then each audio rendition's codec when the"
+          + " renditions of a copy carry different codecs")
+  void
+      shouldListTheCopiedVideosCodecAndThenEachAudioRenditionsCodecWhenTheRenditionsOfACopyCarryDifferentCodecs() {
+    var session =
+        renditionsSession(
+            sessionDeclaringAac(english("aac", STEREO).isDefault(true), aacTrack("fre", HE_AAC))
+                .probe(directPlayableProbeBuilder()));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(session.getVariants()).isEmpty();
+    assertThat(streamInfTags(playlist))
+        .singleElement()
+        .satisfies(tag -> assertThat(codecsOf(tag)).containsExactly(PROBED_H264, AAC_LC, HE_AAC));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list the default track's codec first and every other rendition's codec once in"
+          + " rendition order when the default track follows another track")
+  void
+      shouldListTheDefaultTracksCodecFirstAndEveryOtherRenditionsCodecOnceInRenditionOrderWhenTheDefaultTrackFollowsAnotherTrack() {
+    var session =
+        renditionsSession(
+            sessionDeclaringAac(
+                    aacTrack("fre", HE_AAC),
+                    english("aac", STEREO).isDefault(true),
+                    aacTrack("ger", HE_AAC_V2),
+                    aacTrack("spa", HE_AAC))
+                .probe(directPlayableProbeBuilder()));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(renditionsOf(session).defaultTrackStreamIndex()).isEqualTo(2);
+    assertThat(streamInfTags(playlist))
+        .singleElement()
+        .satisfies(
+            tag ->
+                assertThat(codecsOf(tag)).containsExactly(PROBED_H264, AAC_LC, HE_AAC, HE_AAC_V2));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list only the default track's codec when the stream session multiplexes its audio"
+          + " beside a track of another codec")
+  void
+      shouldListOnlyTheDefaultTracksCodecWhenTheStreamSessionMultiplexesItsAudioBesideATrackOfAnotherCodec() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+    var session =
+        rig.createSession(
+            sessionDeclaringAac(english("aac", STEREO).isDefault(true), aacTrack("fre", HE_AAC)));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(session.getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+    assertThat(streamInfTags(playlist))
+        .isNotEmpty()
+        .allSatisfy(tag -> assertThat(audioCodecsOf(tag)).containsExactly(AAC_LC));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tracksWhoseCodecNoRenditionDelivers")
+  @DisplayName(
+      "Should list only the codecs that the renditions deliver when the file holds a dependent"
+          + " track or a replacement audio track")
+  void
+      shouldListOnlyTheCodecsThatTheRenditionsDeliverWhenTheFileHoldsADependentTrackOrAReplacementAudioTrack(
+          UndeliveredCodec file) {
+    var session = renditionsSession(file.session());
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(streamInfTags(playlist))
+        .isNotEmpty()
+        .allSatisfy(
+            tag ->
+                assertThat(audioCodecsOf(tag))
+                    .containsExactlyElementsOf(file.deliveredAudioCodecs()));
+  }
+
+  static Stream<Arguments> tracksWhoseCodecNoRenditionDelivers() {
+    return Stream.of(
+        undeliveredCodec(
+            "a dependent HE-AAC track",
+            UndeliveredCodec.builder()
+                .session(
+                    sessionDeclaringAac(
+                        english("aac", STEREO).isDefault(true),
+                        aacTrack("fre", HE_AAC)
+                            .audioProperties(
+                                Optional.of(
+                                    AudioStreamProperties.builder()
+                                        .channelLayout(Optional.of(STEREO.name()))
+                                        .dependent(true)
+                                        .build()))))
+                .deliveredAudioCodecs(List.of(AAC_LC))),
+        undeliveredCodec(
+            "an HE-AAC track that ends a segment or more after the video and the default track",
+            UndeliveredCodec.builder()
+                .session(
+                    sessionDeclaringAac(
+                            english("aac", STEREO)
+                                .isDefault(true)
+                                .endTime(Optional.of(A_SEGMENT_BEFORE_THE_END)),
+                            aacTrack("fre", HE_AAC).endTime(Optional.of(MEDIA_END)))
+                        .videoEnd(Optional.of(A_SEGMENT_BEFORE_THE_END))
+                        .probe(defaultProbeBuilder().duration(MEDIA_END)))
+                .deliveredAudioCodecs(List.of(AAC_LC))),
+        undeliveredCodec(
+            "a TrueHD track that the AC-3 session encodes and its own session would copy",
+            UndeliveredCodec.builder()
+                .session(
+                    sessionWith(
+                            english("truehd", SEVEN_ONE)
+                                .isDefault(true)
+                                .bitDepth(OptionalInt.of(24))
+                                .endTime(Optional.of(MEDIA_END)),
+                            english("ac3", SURROUND).endTime(Optional.of(MEDIA_END)))
+                        .videoEnd(Optional.of(MEDIA_END))
+                        .probe(defaultProbeBuilder().duration(MEDIA_END))
+                        .audioTrackPosition(OptionalInt.of(1))
+                        .declaration(
+                            declaring(upTo(AudioCodec.TRUEHD, 8), upTo(AudioCodec.AC3, 6))))
+                .deliveredAudioCodecs(List.of("ac-3"))));
   }
 
   @Test
@@ -436,6 +606,17 @@ class AudioRenditionPlaylistTest {
     return sessionWith(tracks).declaration(declaring());
   }
 
+  private static Arguments undeliveredCodec(
+      String file, UndeliveredCodec.UndeliveredCodecBuilder undelivered) {
+    return Arguments.of(Named.of(file, undelivered.build()));
+  }
+
+  private static StreamInfo.StreamInfoBuilder aacTrack(String language, String codecString) {
+    return english("aac", STEREO)
+        .language(Optional.of(language))
+        .codecString(Optional.of(codecString));
+  }
+
   private static Arguments namesCase(
       String file, List<StreamInfo.StreamInfoBuilder> tracks, List<String> names) {
     return Arguments.of(Named.of(file, NamesCase.builder().tracks(tracks).names(names).build()));
@@ -501,4 +682,13 @@ class AudioRenditionPlaylistTest {
   /** The audio tracks of a file, after its video, and the names of their renditions in order. */
   @Builder
   private record NamesCase(List<StreamInfo.StreamInfoBuilder> tracks, List<String> names) {}
+
+  /**
+   * A session of a file with a track whose own codec no rendition delivers, and the audio codecs
+   * that its renditions deliver, the default track's first.
+   */
+  @Builder
+  private record UndeliveredCodec(
+      AudioSessionRig.SessionRequest.SessionRequestBuilder session,
+      List<String> deliveredAudioCodecs) {}
 }
