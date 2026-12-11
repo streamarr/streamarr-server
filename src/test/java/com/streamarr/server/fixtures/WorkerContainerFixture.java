@@ -16,6 +16,7 @@ import java.util.Properties;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.Builder;
+import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.testcontainers.Testcontainers;
 import org.testcontainers.containers.BindMode;
@@ -313,14 +314,23 @@ public final class WorkerContainerFixture implements AutoCloseable {
    * that an audio rendition copies, since it drops each packet that starts before zero (#503).
    */
   public List<String> audioPacketHashesFromMediaTimeZero(Path media) throws Exception {
+    return audioPackets(media, "a").stream()
+        .filter(packet -> packet.seconds() >= 0)
+        .map(AudioPacket::hash)
+        .toList();
+  }
+
+  public record AudioPacket(double seconds, @NonNull String hash) {}
+
+  public List<AudioPacket> audioPackets(Path media, String streamSelector) throws Exception {
     return probePackets(
             media,
-            "a",
+            streamSelector,
             List.of("-show_entries", "packet=pts_time,data_hash", "-show_data_hash", "sha256"))
         .stream()
         .map(line -> line.split(","))
-        .filter(packet -> !packet[0].equals("N/A") && Double.parseDouble(packet[0]) >= 0)
-        .map(packet -> packet[1])
+        .filter(packet -> !packet[0].equals("N/A"))
+        .map(packet -> new AudioPacket(Double.parseDouble(packet[0]), packet[1]))
         .toList();
   }
 

@@ -30,6 +30,7 @@ import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
+import com.streamarr.server.fixtures.WorkerContainerFixture.AudioPacket;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -37,11 +38,13 @@ import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegist
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.OutcomeTestSupport;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -63,6 +66,7 @@ class HlsStreamingSmokeTest {
   private FakeMediaFileContainerInfoRepository probeRepository;
   private LocalSegmentStore segmentStore;
   private HlsStreamingService streamingService;
+  private SegmentDeliveryCoordinator coordinator;
   private HlsPlaylistService playlistService;
   private Path segmentBaseDir;
   private WorkerStreamingSmokeFixture workerFixture;
@@ -82,6 +86,9 @@ class HlsStreamingSmokeTest {
             .ffmpegScript(
                 """
                 if [[ -f /media/hold-producer ]]; then
+                  if [[ -f /media/limit-source-read ]]; then
+                    set -- -t 18 "$@"
+                  fi
                   ffmpeg "$@" || exit $?
                   while IFS= read -r -n 1 input; do
                     if [[ "$input" == q ]]; then exit 0; fi
@@ -166,6 +173,17 @@ class HlsStreamingSmokeTest {
             .build();
     workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
+    coordinator =
+        SegmentDeliveryCoordinator.builder()
+            .segmentStore(segmentStore)
+            .producerLifecycle(producerLifecycle)
+            .heldRequests(workerFixture.workerSessions().heldSegmentRequests())
+            .eventPublisher(new CapturingEventPublisher())
+            .unservedSegments(unservedSegments)
+            .runtimeRegistry(sessionRegistry)
+            .passedOverAudioSegments(new PassedOverAudioSegments(sessionRegistry))
+            .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
+            .build();
     streamingService =
         hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
@@ -179,18 +197,7 @@ class HlsStreamingSmokeTest {
             .authorityGate((_, _) -> PlaybackAuthorityDecision.ALLOWED)
             .runtimeRegistry(sessionRegistry)
             .producerLifecycle(producerLifecycle)
-            .deliveryCoordinator(
-                SegmentDeliveryCoordinator.builder()
-                    .segmentStore(segmentStore)
-                    .producerLifecycle(producerLifecycle)
-                    .heldRequests(workerFixture.workerSessions().heldSegmentRequests())
-                    .eventPublisher(new CapturingEventPublisher())
-                    .unservedSegments(unservedSegments)
-                    .runtimeRegistry(sessionRegistry)
-                    .passedOverAudioSegments(new PassedOverAudioSegments(sessionRegistry))
-                    .answeredWithoutSegment(
-                        new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
-                    .build())
+            .deliveryCoordinator(coordinator)
             .unservedSegments(unservedSegments)
             .build();
 
@@ -639,7 +646,7 @@ class HlsStreamingSmokeTest {
       "Should send the named audio track over HLS when the request names a later track of the file")
   void shouldSendTheNamedAudioTrackOverHlsWhenTheRequestNamesALaterTrackOfTheFile()
       throws Exception {
-    var source = generateStereoThenMonoAudioTracks();
+    var source = generateStereoThenMonoAudioTracks(8);
     probeRepository.setDefaultOutcome(probe(source));
     var file = seedMediaFile(source);
 
@@ -670,9 +677,78 @@ class HlsStreamingSmokeTest {
         .isEqualTo("mono");
   }
 
+  @Test
+  @DisplayName(
+      "Should relocate twice when audio requests a distant segment then the segment just before it")
+  void shouldRelocateTwiceWhenAudioRequestsADistantSegmentThenTheSegmentJustBeforeIt()
+      throws Exception {
+    var source = generateStereoThenMonoAudioTracks(60);
+    probeRepository.setDefaultOutcome(probe(source));
+    var file = seedMediaFile(source);
+    var mono = workerFixture.worker().audioPackets(source, "a:1");
+    // Keep each attempt alive until stopped. The first reads only 18 s, so segment 8 at 48 s
+    // stays beyond the 24 s relocation gap even if the worker runs ahead.
+    Files.createFile(source.getParent().resolve("hold-producer"));
+    var limit = Files.createFile(source.getParent().resolve("limit-source-read"));
+    var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
+    var original = session.getHandle().orElseThrow();
+    var audio = renditionsOf(session);
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(audio.defaultTrackStreamIndex()).isEqualTo(1);
+    assertThat(audio.renditions()).hasSize(2);
+    var second = audio.renditions().getLast().streamIndex();
+    var sessionId = session.getSessionId();
+    var initialization = requestAudio(sessionId, second, "init.mp4");
+    assertThat(requestAudio(sessionId, second, "segment0.m4s")).isNotEmpty();
+    Files.delete(limit);
+    assertThat(original.startSequenceNumber()).isZero();
+    assertThat(workerFixture.worker().processRunning(original.attemptId())).isTrue();
+
+    var distant = requestAudio(sessionId, second, "segment8.m4s");
+    var relocated = session.getHandle().orElseThrow();
+    assertThat(relocated.attemptId()).isNotEqualTo(original.attemptId());
+    assertThat(relocated.startSequenceNumber()).isEqualTo(8);
+    assertThat(workerFixture.worker().processRunning(relocated.attemptId())).isTrue();
+
+    var preceding = requestAudio(sessionId, second, "segment7.m4s");
+    var previous = session.getHandle().orElseThrow();
+    assertThat(previous.attemptId()).isNotIn(original.attemptId(), relocated.attemptId());
+    assertThat(previous.startSequenceNumber()).isEqualTo(7);
+    assertThat(deliveredPackets(initialization, distant))
+        .containsExactlyElementsOf(interval(mono, 48, 54));
+    assertThat(deliveredPackets(initialization, preceding))
+        .containsExactlyElementsOf(interval(mono, 42, 48));
+  }
+
+  private byte[] requestAudio(UUID sessionId, int streamIndex, String segment) throws Exception {
+    try (var request =
+        BoundedTask.start(
+            () ->
+                StoredSegments.bytes(
+                    coordinator.deliverAudioRendition(sessionId, streamIndex, segment)))) {
+      return request.await(Duration.ofSeconds(30));
+    }
+  }
+
+  private List<AudioPacket> deliveredPackets(byte[] initialization, byte[] segment)
+      throws Exception {
+    var media = Files.write(temporaryDirectory.resolve("rendition.mp4"), initialization);
+    Files.write(media, segment, StandardOpenOption.APPEND);
+    return workerFixture.worker().audioPackets(media, "a:0");
+  }
+
+  private static List<AudioPacket> interval(List<AudioPacket> source, int start, int end) {
+    var packets =
+        source.stream()
+            .filter(packet -> packet.seconds() >= start && packet.seconds() < end)
+            .toList();
+    assertThat(packets).isNotEmpty();
+    return packets;
+  }
+
   // A stereo audio track first and a mono audio track second, beside an H.264 picture that the
   // default declaration copies.
-  private Path generateStereoThenMonoAudioTracks() throws Exception {
+  private Path generateStereoThenMonoAudioTracks(int seconds) throws Exception {
     return workerFixture
         .worker()
         .generateMedia(
@@ -681,15 +757,15 @@ class HlsStreamingSmokeTest {
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc=size=320x180:rate=24:duration=8",
+                "testsrc=size=320x180:rate=24:duration=" + seconds,
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=frequency=440:duration=8",
+                "sine=frequency=440:duration=" + seconds,
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=frequency=880:duration=8",
+                "sine=frequency=880:duration=" + seconds,
                 "-map",
                 "0:v",
                 "-map",
