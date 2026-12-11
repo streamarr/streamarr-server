@@ -394,6 +394,7 @@ class RemoteBitrateScanChunkMapperTest {
     if (known) {
       unavailable.setStreamIndex(0);
     }
+
     var reply =
         report(
             BitrateScanChunkResult.newBuilder().setFlacUnavailable(unavailable).build(), List.of());
