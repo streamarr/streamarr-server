@@ -621,7 +621,14 @@ class CiPipelineWorkflowTest {
     assertThat(job("build"))
         .containsEntry(
             "needs",
-            List.of("changes", "contracts", "application", "smoke", "analysis", "package_image"))
+            List.of(
+                "changes",
+                "contracts",
+                "seed_maven",
+                "application",
+                "smoke",
+                "analysis",
+                "package_image"))
         .containsEntry("if", "${{ always() }}")
         .containsEntry("timeout-minutes", 5);
     assertThat(requiredJobs().get("uses").toString())
@@ -663,13 +670,36 @@ class CiPipelineWorkflowTest {
   @DisplayName("Should start the HLS smoke job like the application jobs when checks run")
   void shouldStartHlsSmokeJobLikeApplicationJobsWhenChecksRun() throws Exception {
     assertThat(job("smoke"))
-        .as("smoke job keys: no needs, if or continue-on-error")
-        .containsOnlyKeys("name", "runs-on", "steps")
+        .containsOnlyKeys("name", "runs-on", "needs", "steps")
+        .containsEntry("needs", "seed_maven")
         .as("runner")
         .containsEntry("runs-on", job("application").get("runs-on"));
     assertThat(steps(job("smoke").get("steps")).subList(0, 3))
         .as("checkout, worker image pin and JDK setup")
         .isEqualTo(steps(job("application").get("steps")).subList(0, 3));
+  }
+
+  @Test
+  @DisplayName("Should seed Maven before the test matrix and use that cache for offline coverage")
+  void shouldSeedMavenBeforeTheTestMatrixAndUseThatCacheForOfflineCoverage() throws Exception {
+    var seed = step("seed_maven", "Seed Maven dependencies");
+    assertThat(seed.get("uses").toString())
+        .matches("streamarr/streamarr-workflows/.github/actions/setup-maven@[a-f0-9]{40}");
+    assertThat(map(seed.get("with")))
+        .containsEntry("seed", "true")
+        .containsEntry("seed-test", "FilepathCodecTest");
+    assertThat(job("application")).containsEntry("needs", "seed_maven");
+
+    for (var name : List.of("application", "smoke", "analysis")) {
+      assertThat(step(name, "Set up JDK 25"))
+          .containsEntry("uses", seed.get("uses"))
+          .doesNotContainKey("with");
+    }
+
+    assertThat(step("analysis", "Set up JDK 25")).containsEntry("id", "maven");
+    assertThat(map(step("analysis", "Verify combined coverage").get("env")))
+        .containsEntry(
+            "MAVEN_ARGS", "${{ steps.maven.outputs.cache-hit == 'true' && '--offline' || '' }}");
   }
 
   @Test
