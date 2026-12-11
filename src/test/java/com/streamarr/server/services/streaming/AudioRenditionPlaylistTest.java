@@ -476,13 +476,15 @@ class AudioRenditionPlaylistTest {
     return playlist.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")).toList();
   }
 
+  private static List<String> codecsOf(String streamInfTag) {
+    var codecs = attributesOf(streamInfTag).get("CODECS");
+    return List.of(codecs.substring(1, codecs.length() - 1).split(","));
+  }
+
+  // The video's codec string leads every variant's CODECS.
   private static List<String> audioCodecsOf(String streamInfTag) {
-    var attribute = "CODECS=\"";
-    var start = streamInfTag.indexOf(attribute) + attribute.length();
-    var codecs = streamInfTag.substring(start, streamInfTag.indexOf('"', start));
-    return List.of(codecs.split(",")).stream()
-        .filter(codec -> codec.startsWith("mp4a") || codec.startsWith("ec-3"))
-        .toList();
+    var codecs = codecsOf(streamInfTag);
+    return codecs.subList(1, codecs.size());
   }
 
   private static List<String> segmentLines(String mediaPlaylist) {
