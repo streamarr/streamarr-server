@@ -922,14 +922,14 @@ class PlaybackSession {
       case NextFormatAttempt.Encode encode -> {
         pendingAttemptCause = Optional.of(causeOf(failed));
         yield Optional.of(
-            reserveNextFormatAttempt(
+            reserveTheRecoveryOf(
                 failedId,
                 FormatAttemptPlanner.planAnEncodeAfterAFailure(UUID.randomUUID(), encode)));
       }
       case NextFormatAttempt.CopyOrEncode copyOrEncode -> {
         pendingAttemptCause = Optional.of(causeOf(failed));
         yield Optional.of(
-            reserveNextFormatAttempt(
+            reserveTheRecoveryOf(
                 failedId,
                 FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
                     UUID.randomUUID(), copyOrEncode)));
@@ -937,7 +937,7 @@ class PlaybackSession {
       case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode stripped -> {
         pendingAttemptCause = Optional.of(DecisionReason.DOLBY_VISION_COPY_FAILED);
         yield Optional.of(
-            reserveNextFormatAttempt(
+            reserveTheRecoveryOf(
                 failedId,
                 FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
                     UUID.randomUUID(), stripped)));
@@ -953,7 +953,7 @@ class PlaybackSession {
     }
 
     pendingAttemptCause = Optional.of(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES);
-    return reserveNextFormatAttempt(failedId, planAfterCopiedStreamsWithoutSamples(failedOutput));
+    return reserveTheRecoveryOf(failedId, planAfterCopiedStreamsWithoutSamples(failedOutput));
   }
 
   // The playback session holds its ready stream session, and the streaming service holds a pending
@@ -983,7 +983,12 @@ class PlaybackSession {
     var continuation =
         FormatAttemptPlanner.planASoftwareContinuation(UUID.randomUUID(), stateOf(), encode);
     trackSwitches.continuedInSoftware(failedId, continuation);
-    return reserveNextFormatAttempt(failedId, continuation);
+    return reserveTheRecoveryOf(failedId, continuation);
+  }
+
+  private FormatAttemptReservation reserveTheRecoveryOf(
+      UUID failedId, PlannedStreamSession recovery) {
+    return reserveNextFormatAttempt(failedId, recovery);
   }
 
   private Optional<FailedFormatAttempt.Encode> encodeOfTheCurrentAttempt() {
