@@ -167,6 +167,8 @@ Set `TRANSCODE_WORKER_FFPROBE_PATH` to the worker's ffprobe binary. It defaults 
 `SUBTITLE_EXTRACTION_TIMEOUT` bounds each subtitle extraction attempt on the server. It defaults to `6h`, which covers a source of about 170 GB read at 8 MB/s. The worker applies no deadline of its own, so the server cancels an attempt that times out, and a timed-out attempt counts as a failed attempt.
 When the server accepts a worker session, it states the longest subtitle document, the longest PGS document and the longest font that a worker may report: `SUBTITLE_DOCUMENT_LENGTH_LIMIT_BYTES` defaults to 33,554,432 bytes (32 MiB), `SUBTITLE_PGS_DOCUMENT_LENGTH_LIMIT_BYTES` defaults to 268,435,456 bytes (256 MiB), and `SUBTITLE_FONT_LENGTH_LIMIT_BYTES` defaults to 67,108,864 bytes (64 MiB).
 Extraction version 3 writes one SUP document for each PGS track of a media file, and only a worker that advertises version 3 takes an attempt that lists a PGS track. The server refuses a report that gives a PGS track any other document, or a text track a SUP document, and ends that attempt without a report.
+A stream session delivers its audio tracks as renditions (https://github.com/streamarr/streamarr-adr/blob/main/adr/0043-audio-tracks-and-text-subtitles-are-hls-renditions.adoc[ADR 0043]) only when a connected worker that reads the source namespace lists `AUDIO_FEATURE_RENDITIONS` in `WorkerCapabilities.audio_features`, and the server sends a job with renditions only to such a worker. Otherwise the variant's segments carry the audio.
+A stream session that burns an image subtitle into its pictures (https://github.com/streamarr/streamarr-adr/blob/main/adr/0097-clients-draw-subtitles-in-their-own-layer-and-the-server-falls-back-to-webvtt-renditions-and-burn-in.adoc[ADR 0097]) encodes only on a worker that lists the subtitle's format in `WorkerCapabilities.burn_in_subtitle_formats`.
 When playback asks for a file that has no probe outcome, the server moves the file's probe to the front of the queue and waits for the outcome.
 `STREAMING_PROBE_WAIT_LIMIT` bounds that wait. It defaults to `15s`.
 `GRAPHQL_HTTP_REQUEST_TIMEOUT` sets how long a GraphQL request over HTTP may run. It defaults to `30s`.
@@ -512,7 +514,7 @@ Each backend's `encodeFeatures` lists the outputs beyond 8-bit SDR that it write
 
 [source,text]
 ----
-FFmpeg capabilities: GPU=true, encoders=[av1_nvenc, hevc_nvenc, h264_nvenc], accelerator=cuda,vaapi,qsv,drm,opencl,vulkan,amf, encoder backends=[WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=H264, encoder=h264_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=HEVC, encoder=hevc_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=AV1, encoder=libsvtav1, hardware=false], keyframeVerified=true, encodeFeatures=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ]]], encode features={libx265=TestedEncodes[features=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ], gpuDolbyVisionReshape=UNTESTED], hevc_nvenc=TestedEncodes[features=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ], gpuDolbyVisionReshape=PASSED], libsvtav1=TestedEncodes[features=[TEN_BIT, DOLBY_VISION_TO_PQ, HLG, PQ], gpuDolbyVisionReshape=UNTESTED]}
+FFmpeg capabilities: GPU=true, encoders=[av1_nvenc, hevc_nvenc, h264_nvenc], accelerator=cuda,vaapi,qsv,drm,opencl,vulkan,amf, encoder backends=[WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=H264, encoder=h264_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=HEVC, encoder=hevc_nvenc, hardware=true], keyframeVerified=true, encodeFeatures=[TEN_BIT, HLG, DOLBY_VISION_TO_PQ, PQ]], WorkerVerifiedEncoder[backend=EncoderBackend[codecFamily=AV1, encoder=libsvtav1, hardware=false], keyframeVerified=true, encodeFeatures=[TEN_BIT, HLG, DOLBY_VISION_TO_PQ, PQ]]], encode features={libx265=TestedEncodes[features=[TEN_BIT, HLG, DOLBY_VISION_TO_PQ, PQ], gpuDolbyVisionReshape=UNTESTED], hevc_nvenc=TestedEncodes[features=[TEN_BIT, HLG, DOLBY_VISION_TO_PQ, PQ], gpuDolbyVisionReshape=PASSED], libsvtav1=TestedEncodes[features=[TEN_BIT, HLG, DOLBY_VISION_TO_PQ, PQ], gpuDolbyVisionReshape=UNTESTED]}, burn-in subtitle formats=[PGS, VOBSUB, DVB]
 ----
 
 The worker uses a hardware encoder only after its test encode succeeds.
@@ -527,6 +529,9 @@ The first retest starts no sooner than a minute after the session opens, and eac
 Each retest logs its outcome in a `GPU reshape test encodes run again:` line.
 When a hardware encoder fails during a job, the worker withdraws it and tests it again at intervals. It offers the encoder again once its 8-bit test encode passes, with only the outputs whose own test encodes pass again.
 The worker's `Offered encoder backends:` line then lists the backends it offers.
+
+`burn-in subtitle formats` lists the image subtitle formats that the worker burns into an encode's pictures: each of PGS, VobSub and DVB that its FFmpeg decodes, once the worker's burn-in test encodes at startup pass.
+A worker whose burn-in test encode fails lists none, and it runs those tests again only when it restarts.
 
 If the line shows `GPU=false`, run `nvidia-smi` in the worker container, for example `docker compose --env-file worker-image.env --env-file .env exec transcode-worker nvidia-smi`.
 If that command fails, the container has no GPU. Check the toolkit setup and the reservation.

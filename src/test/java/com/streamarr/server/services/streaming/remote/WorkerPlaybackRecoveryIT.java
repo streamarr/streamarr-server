@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
@@ -15,6 +16,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -46,6 +48,7 @@ import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.QualityLadderService;
 import com.streamarr.server.services.streaming.SegmentDelivery;
 import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.TranscodeDecisionService;
@@ -56,6 +59,7 @@ import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegist
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -304,25 +308,47 @@ class WorkerPlaybackRecoveryIT {
     }
   }
 
+  // ADR 0043: in an audio rendition, a track that ends early is encoded and padded with silence up
+  // to the media end, so the session keeps the copied video's end.
   @Test
-  @DisplayName("Should complete at the planned boundary when copied audio has a known early end")
-  void shouldCompleteAtThePlannedBoundaryWhenCopiedAudioHasAKnownEarlyEnd() throws Exception {
+  @DisplayName(
+      "Should play the copied video to its end when the default track's copied audio has a known"
+          + " early end")
+  void shouldPlayTheCopiedVideoToItsEndWhenTheDefaultTracksCopiedAudioHasAKnownEarlyEnd()
+      throws Exception {
     var completed = events.collect(JobAttemptCompletedEvent.class);
     var source =
         worker.generateMedia(sourceRoot.resolve("movie.mp4"), soundedSourceArguments(24, 10));
     try (var playback = new PlaybackRig(autoPlayback(source, probe(source)))) {
       var started = accepted(playback.sessions.start(playback.command));
       var session = ((PlaybackFormatAttempt.Ready) started.currentFormatAttempt()).session();
+      var renditions = renditionsOf(session);
       assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
-      assertThat(session.getFixedMediaEnd()).contains(Duration.ofSeconds(12));
-      var initialization = StoredSegments.bytes(playback.deliverDefault(session, "init.mp4"));
-      var first = StoredSegments.bytes(playback.deliverDefault(session, "segment0.m4s"));
-      var last = StoredSegments.bytes(playback.deliverDefault(session, "segment1.m4s"));
+      assertThat(renditions.defaultTrackDecision().mode()).isEqualTo(AudioMode.TRANSCODE);
+      assertThat(session.getFixedMediaEnd()).isEmpty();
+      var video = new ByteArrayOutputStream();
+      var audio = new ByteArrayOutputStream();
+      video.writeBytes(StoredSegments.bytes(playback.deliverDefault(session, "init.mp4")));
+      audio.writeBytes(
+          StoredSegments.bytes(
+              playback.deliverAudio(session, renditions.defaultTrackStreamIndex(), "init.mp4")));
+      for (var index = 0; index < 4; index++) {
+        var segment = SegmentNames.mediaSegmentName(index);
+        video.writeBytes(StoredSegments.bytes(playback.deliverDefault(session, segment)));
+        audio.writeBytes(
+            StoredSegments.bytes(
+                playback.deliverAudio(session, renditions.defaultTrackStreamIndex(), segment)));
+      }
+
       var completion = completed.poll(15, TimeUnit.SECONDS);
 
       assertThat(completion).isNotNull();
       assertThat(completion.streamSessionId()).isEqualTo(session.getSessionId());
-      assertThat(completion.streamEnds()).isEmpty();
+      assertThat(completion.streamEnds())
+          .as("the attempt read the video to its end and the audio to its early end")
+          .satisfiesExactly(
+              videoEnd -> assertThat(videoEnd.endTime()).isEqualTo(Duration.ofSeconds(24)),
+              audioEnd -> assertThat(audioEnd.endTime().toMillis()).isCloseTo(10_000, within(50L)));
       assertThat(completion.sourceEndedEarly()).isEmpty();
       assertThat(session.getNormalEnd()).isEmpty();
       assertThat(
@@ -335,12 +361,14 @@ class WorkerPlaybackRecoveryIT {
       assertThat(
               playback.playlists.generateMediaPlaylist(
                   session, StreamSession.defaultVariant(), "test-token"))
-          .contains("segment0.m4s", "segment1.m4s", "#EXT-X-ENDLIST")
-          .doesNotContain("segment2.m4s");
-      var served =
-          Files.write(
-              sourceRoot.resolve("served.mp4"), combine(combine(initialization, first), last));
-      assertThat(worker.decodedVideoFrameCount(served)).isEqualTo(12 * 24);
+          .contains("segment3.m4s", "#EXT-X-ENDLIST")
+          .doesNotContain("segment4.m4s");
+      var servedVideo = Files.write(sourceRoot.resolve("served.mp4"), video.toByteArray());
+      var servedAudio = Files.write(sourceRoot.resolve("served-audio.mp4"), audio.toByteArray());
+      assertThat(worker.decodedVideoFrameCount(servedVideo)).isEqualTo(24 * 24);
+      assertThat(worker.decodedAudioEnd(servedAudio))
+          .as("the default track's rendition runs on past the track's 10 s to the video's end")
+          .isCloseTo(24.0, within(0.05));
     }
   }
 
@@ -631,6 +659,10 @@ class WorkerPlaybackRecoveryIT {
 
     private SegmentDelivery deliverDefault(StreamSession session, String name) {
       return delivery.deliver(session.getSessionId(), StreamSession.defaultVariant(), name);
+    }
+
+    private SegmentDelivery deliverAudio(StreamSession session, int streamIndex, String name) {
+      return delivery.deliverAudioRendition(session.getSessionId(), streamIndex, name);
     }
 
     @Override

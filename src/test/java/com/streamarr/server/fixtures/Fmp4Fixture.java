@@ -648,4 +648,19 @@ public final class Fmp4Fixture {
     return withInitializationSegment(
         segmentStore, sessionId, StoredSegments.bytes(segmentStore, sessionId, mediaSegmentName));
   }
+
+  /**
+   * The stored initialization segment in the stored media segment's own directory, such as an audio
+   * rendition's, followed by the media segment.
+   */
+  public static byte[] withInitializationSegmentBeside(
+      SegmentStore segmentStore, UUID sessionId, String storedSegmentName) {
+    var directory = storedSegmentName.substring(0, storedSegmentName.lastIndexOf('/') + 1);
+    var media = new ByteArrayOutputStream();
+    media.writeBytes(
+        StoredSegments.bytes(
+            segmentStore, sessionId, directory + SegmentNames.INITIALIZATION_SEGMENT_NAME));
+    media.writeBytes(StoredSegments.bytes(segmentStore, sessionId, storedSegmentName));
+    return media.toByteArray();
+  }
 }

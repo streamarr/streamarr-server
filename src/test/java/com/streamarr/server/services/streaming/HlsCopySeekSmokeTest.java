@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStream
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
@@ -424,19 +425,36 @@ class HlsCopySeekSmokeTest {
     assertThat(session.getHandle().orElseThrow().attemptId())
         .as("no stall replaced the producer while it copied the audio after the video's end")
         .isEqualTo(firstAttempt);
-    assertThat(audioPacketHashes(sessionId, List.of(SegmentNames.mediaSegmentName(0), lastSegment)))
-        .as("the two segments carry every source audio packet once, in order")
-        .isEqualTo(hashesOnly(workerFixture.worker().audioPacketHashes(source)));
+    var audio = renditionsOf(session).defaultTrackStreamIndex();
+    assertThat(
+            CompletableFuture.supplyAsync(
+                () -> coordinator.deliverAudioRendition(sessionId, audio, lastSegment)))
+        .succeedsWithin(Duration.ofSeconds(90))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    var fromMediaTimeZero = workerFixture.worker().audioPacketHashesFromMediaTimeZero(source);
+    assertThat(workerFixture.worker().audioPacketHashes(source))
+        .as("Matroska places the AAC encoder's priming packet before zero")
+        .hasSize(fromMediaTimeZero.size() + 1);
+    assertThat(
+            audioPacketHashes(
+                sessionId, audio, List.of(SegmentNames.mediaSegmentName(0), lastSegment)))
+        .as(
+            "the audio rendition's two segments carry every source audio packet from media time"
+                + " zero once, in order")
+        .isEqualTo(fromMediaTimeZero);
   }
 
-  private List<String> audioPacketHashes(UUID sessionId, List<String> segmentNames)
-      throws Exception {
+  private List<String> audioPacketHashes(
+      UUID sessionId, int audioStreamIndex, List<String> segmentNames) throws Exception {
     var hashes = new ArrayList<String>();
     for (var segmentName : segmentNames) {
       var media =
           Files.write(
               Files.createTempFile(temporaryDirectory, "segment", ".mp4"),
-              Fmp4Fixture.withInitializationSegment(segmentStore, sessionId, segmentName));
+              Fmp4Fixture.withInitializationSegmentBeside(
+                  segmentStore,
+                  sessionId,
+                  SegmentNames.storedAudioRenditionSegmentName(audioStreamIndex, segmentName)));
       hashes.addAll(hashesOnly(workerFixture.worker().audioPacketHashes(media)));
     }
 
