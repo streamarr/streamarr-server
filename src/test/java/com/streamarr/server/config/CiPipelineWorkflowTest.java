@@ -685,13 +685,17 @@ class CiPipelineWorkflowTest {
     var seed = step("seed_maven", "Seed Maven dependencies");
     assertThat(seed.get("uses").toString())
         .matches("streamarr/streamarr-workflows/.github/actions/setup-maven@[a-f0-9]{40}");
-    assertThat(map(seed.get("with"))).containsEntry("seed", "true");
+    assertThat(map(seed.get("with")))
+        .containsEntry("seed", "true")
+        .containsEntry("seed-test", "FilepathCodecTest");
     assertThat(job("application")).containsEntry("needs", "seed_maven");
+
     for (var name : List.of("application", "smoke", "analysis")) {
       assertThat(step(name, "Set up JDK 25"))
           .containsEntry("uses", seed.get("uses"))
           .doesNotContainKey("with");
     }
+
     assertThat(step("analysis", "Set up JDK 25")).containsEntry("id", "maven");
     assertThat(map(step("analysis", "Verify combined coverage").get("env")))
         .containsEntry(

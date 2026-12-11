@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Java
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@5a831e70d8f6c2738f37400059a39a067e83b5aa
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd
 
       - name: Publish the contract
         uses: bufbuild/buf-action@85aebf73123b5c15fd5528aaecbf9129cddf7fa7 # v1.6.0
