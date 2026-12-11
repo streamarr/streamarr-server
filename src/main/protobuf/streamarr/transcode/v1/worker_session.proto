@@ -555,6 +555,13 @@ message BitrateScanChunk {
   optional sint64 end_presentation_time = 8;
   optional sint64 end_decode_time = 9;
   bool first_chunk = 10;
+  map<uint32, FlacEncodeOutput> flac_outputs_by_stream_index = 11;
+}
+
+message FlacEncodeOutput {
+  AudioChannelLayout channel_layout = 1;
+  uint32 bit_depth = 2;
+  uint32 sample_rate_hz = 3;
 }
 
 enum ProbePriority {
@@ -858,6 +865,7 @@ message BitrateScanChunkResult {
   oneof result {
     BitrateScanChunkStreams measured = 1;
     BitrateScanCopyChangesPackets copy_changes_packets = 2;
+    BitrateScanFlacUnavailable flac_unavailable = 3;
   }
 }
 
@@ -873,6 +881,11 @@ message BitrateScanChunkStream {
   uint32 time_base_denominator = 5;
   optional sint64 first_presentation_time = 6;
   optional sint64 end_time = 7;
+  FlacEncodeOutput flac_output = 8;
+}
+
+message BitrateScanFlacUnavailable {
+  optional uint32 stream_index = 1;
 }
 
 message BitrateScanCopyChangesPackets {

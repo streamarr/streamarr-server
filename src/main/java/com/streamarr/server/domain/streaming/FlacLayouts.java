@@ -11,19 +11,23 @@ import lombok.NonNull;
 final class FlacLayouts {
 
   // One for each channel count, fewest channels first.
-  private static final SpeakerKeepingLayouts LAYOUTS =
-      SpeakerKeepingLayouts.of(
-          List.of(
-              ChannelLayout.MONO,
-              ChannelLayout.STEREO,
-              ChannelLayout.THREE_POINT_ZERO,
-              ChannelLayout.QUAD,
-              ChannelLayout.FIVE_POINT_ZERO_SIDE,
-              ChannelLayout.FIVE_POINT_ONE_SIDE,
-              ChannelLayout.SIX_POINT_ONE,
-              ChannelLayout.SEVEN_POINT_ONE));
+  private static final List<ChannelLayout> OUTPUTS =
+      List.of(
+          ChannelLayout.MONO,
+          ChannelLayout.STEREO,
+          ChannelLayout.THREE_POINT_ZERO,
+          ChannelLayout.QUAD,
+          ChannelLayout.FIVE_POINT_ZERO_SIDE,
+          ChannelLayout.FIVE_POINT_ONE_SIDE,
+          ChannelLayout.SIX_POINT_ONE,
+          ChannelLayout.SEVEN_POINT_ONE);
+  private static final SpeakerKeepingLayouts LAYOUTS = SpeakerKeepingLayouts.of(OUTPUTS);
 
   private FlacLayouts() {}
+
+  static boolean supports(ChannelLayout layout) {
+    return OUTPUTS.contains(layout);
+  }
 
   static ChannelLayout of(@NonNull AudioTrackChannels track) {
     return SpeakerLayouts.decodedSpeakers(track)

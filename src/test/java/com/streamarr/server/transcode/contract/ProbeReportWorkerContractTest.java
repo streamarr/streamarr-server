@@ -7,6 +7,10 @@ import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.EnumDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor.Type;
+import com.streamarr.transcode.v1.AudioChannelLayout;
+import com.streamarr.transcode.v1.BitrateScanChunk;
+import com.streamarr.transcode.v1.BitrateScanChunkResult;
+import com.streamarr.transcode.v1.BitrateScanChunkStream;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.KeyframesUnavailableReason;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
@@ -200,6 +204,56 @@ class ProbeReportWorkerContractTest {
 
   // Each tuple holds a field's name, number, type, presence and repeatedness. A scalar that turns
   // repeated keeps the first four, but its value travels packed on the wire.
+  @Test
+  @DisplayName("Should pair the requested and measured outputs by stream when measuring FLAC")
+  void shouldPairTheRequestedAndMeasuredOutputsByStreamWhenMeasuringFlac() {
+    var chunk = BitrateScanChunk.getDescriptor();
+    var stream = BitrateScanChunkStream.getDescriptor();
+    var outputs = chunk.findFieldByName("flac_outputs_by_stream_index");
+
+    assertThat(outputs).isNotNull();
+    assertThat(outputs.isMapField()).isTrue();
+    assertThat(fields(chunk, "flac_outputs_by_stream_index"))
+        .containsExactly(tuple("flac_outputs_by_stream_index", 11, Type.MESSAGE, false, true));
+    var entry = outputs.getMessageType();
+    assertThat(fields(entry, "key", "value"))
+        .containsExactly(
+            tuple("key", 1, Type.UINT32, false, false),
+            tuple("value", 2, Type.MESSAGE, true, false));
+    var output = entry.findFieldByName("value").getMessageType();
+    assertThat(output.getName()).isEqualTo("FlacEncodeOutput");
+    assertThat(fields(output, "channel_layout", "bit_depth", "sample_rate_hz"))
+        .containsExactly(
+            tuple("channel_layout", 1, Type.ENUM, false, false),
+            tuple("bit_depth", 2, Type.UINT32, false, false),
+            tuple("sample_rate_hz", 3, Type.UINT32, false, false));
+    assertThat(output.findFieldByName("channel_layout").getEnumType())
+        .isEqualTo(AudioChannelLayout.getDescriptor());
+    assertThat(fields(stream, "flac_output"))
+        .containsExactly(tuple("flac_output", 8, Type.MESSAGE, true, false));
+    assertThat(messageTypes(stream, "flac_output")).containsExactly(output.getFullName());
+  }
+
+  @Test
+  @DisplayName("Should allow an optional stream index when a FLAC measurement is unavailable")
+  void shouldAllowAnOptionalStreamIndexWhenAFlacMeasurementIsUnavailable() {
+    var result = BitrateScanChunkResult.getDescriptor();
+    var unavailable = result.findFieldByName("flac_unavailable");
+
+    assertThat(unavailable).isNotNull();
+    assertThat(fields(result, "measured", "copy_changes_packets", "flac_unavailable"))
+        .containsExactly(
+            tuple("measured", 1, Type.MESSAGE, true, false),
+            tuple("copy_changes_packets", 2, Type.MESSAGE, true, false),
+            tuple("flac_unavailable", 3, Type.MESSAGE, true, false));
+    assertThat(unavailable.getContainingOneof().getFields())
+        .extracting(FieldDescriptor::getName)
+        .containsExactlyInAnyOrder("measured", "copy_changes_packets", "flac_unavailable");
+    assertThat(unavailable.getMessageType().getName()).isEqualTo("BitrateScanFlacUnavailable");
+    assertThat(fields(unavailable.getMessageType(), "stream_index"))
+        .containsExactly(tuple("stream_index", 1, Type.UINT32, true, false));
+  }
+
   private static List<Tuple> fields(Descriptor message, String... names) {
     return Arrays.stream(names)
         .map(message::findFieldByName)

@@ -10,10 +10,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.exceptions.ProbeContractViolationException;
+import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.BitrateScanChunk;
 import com.streamarr.transcode.v1.BitrateScanChunkResult;
 import com.streamarr.transcode.v1.BitrateScanChunkStreams;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.FlacEncodeOutput;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
@@ -136,6 +138,48 @@ class WorkerBitrateScanChunkDispatchTest {
     assertThatThrownBy(() -> pending.get(1, TimeUnit.SECONDS))
         .isInstanceOf(ExecutionException.class)
         .hasCauseInstanceOf(ProbeContractViolationException.class);
+  }
+
+  @Test
+  @DisplayName("Should defer a FLAC chunk when only packet measurement workers are connected")
+  void shouldDeferAFlacChunkWhenOnlyPacketMeasurementWorkersAreConnected() {
+    register(WorkerCapabilities.newBuilder().addMeasurementVersions(MEASUREMENT_VERSION));
+
+    assertThat(registry.dispatchProbe(flacChunk()))
+        .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.NO_COMPATIBLE_WORKER));
+    assertThat(startProbeCount()).isZero();
+    assertThat(registry.dispatchProbe(chunk().build()))
+        .isInstanceOf(ProbeDispatch.Dispatched.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should use keyframe packet scan capacity when a worker lists both measurement versions")
+  void shouldUseKeyframePacketScanCapacityWhenAWorkerListsBothMeasurementVersions() {
+    register(
+        WorkerCapabilities.newBuilder().addAllMeasurementVersions(List.of(MEASUREMENT_VERSION, 3)));
+
+    assertThat(registry.dispatchProbe(flacChunk())).isInstanceOf(ProbeDispatch.Dispatched.class);
+    assertThat(registry.dispatchProbe(chunk().build()))
+        .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
+    assertThat(registry.dispatchProbe(probe().build()))
+        .isInstanceOf(ProbeDispatch.Dispatched.class);
+  }
+
+  private static ProbeRequest flacChunk() {
+    var request = chunk();
+    request
+        .getBitrateScanChunkBuilder()
+        .setMeasurementVersion(3)
+        .clearMeasuredStreamIndexes()
+        .putFlacOutputsByStreamIndex(
+            1,
+            FlacEncodeOutput.newBuilder()
+                .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)
+                .setBitDepth(16)
+                .setSampleRateHz(48_000)
+                .build());
+    return request.build();
   }
 
   private UUID register(WorkerCapabilities.Builder capabilities) {

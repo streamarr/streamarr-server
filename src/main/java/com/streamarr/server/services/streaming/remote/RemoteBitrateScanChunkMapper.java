@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.BitrateScanChunkOutcome;
 import com.streamarr.server.domain.streaming.BitrateScanChunkRequest;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.MeasuredChunkStream;
@@ -9,6 +10,8 @@ import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.transcode.v1.BitrateScanChunk;
 import com.streamarr.transcode.v1.BitrateScanChunkResult;
 import com.streamarr.transcode.v1.BitrateScanChunkStream;
+import com.streamarr.transcode.v1.BitrateScanFlacUnavailable;
+import com.streamarr.transcode.v1.FlacEncodeOutput;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.StreamMeasurementIntervals;
 import java.math.BigInteger;
@@ -16,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -32,6 +36,9 @@ final class RemoteBitrateScanChunkMapper {
             .setTimeBaseNumerator(request.timeBaseNumerator())
             .setTimeBaseDenominator(request.timeBaseDenominator())
             .setFirstChunk(request.firstChunk());
+    request
+        .flacOutputsByStreamIndex()
+        .forEach((index, output) -> chunk.putFlacOutputsByStreamIndex(index, flacOutput(output)));
     var previous = new KeyframePosition(0, 0);
     for (var keyframe : request.keyframes()) {
       chunk
@@ -48,6 +55,14 @@ final class RemoteBitrateScanChunkMapper {
                     .setEndPresentationTime(end.presentationTime())
                     .setEndDecodeTime(end.decodeTime()));
     return chunk.build();
+  }
+
+  private static FlacEncodeOutput flacOutput(FlacOutput output) {
+    return FlacEncodeOutput.newBuilder()
+        .setChannelLayout(RemoteAudioChannelLayouts.channelLayout(output.channelLayout()))
+        .setBitDepth(output.samples().bitDepth())
+        .setSampleRateHz(output.samples().sampleRateHz())
+        .build();
   }
 
   BitrateScanChunkOutcome map(BitrateScanChunkRequest chunk, ProbeAttemptReport report) {
@@ -69,8 +84,28 @@ final class RemoteBitrateScanChunkMapper {
     return switch (result.getResultCase()) {
       case MEASURED -> measured(chunk, result, intervals);
       case COPY_CHANGES_PACKETS -> copyChangesPackets(chunk, result);
+      case FLAC_UNAVAILABLE -> flacUnavailable(chunk, result.getFlacUnavailable(), intervals);
       case RESULT_NOT_SET -> throw violation("Worker bitrate scan chunk result reports no result");
     };
+  }
+
+  private static BitrateScanChunkOutcome flacUnavailable(
+      BitrateScanChunkRequest chunk,
+      BitrateScanFlacUnavailable unavailable,
+      List<StreamMeasurementIntervals> intervals) {
+    var outputs = chunk.flacOutputsByStreamIndex();
+    if (outputs.isEmpty() || !intervals.isEmpty()) {
+      throw violation("Only a FLAC chunk without counts can report FLAC unavailable");
+    }
+
+    if (unavailable.hasStreamIndex() && !outputs.containsKey(unavailable.getStreamIndex())) {
+      throw violation("Worker reported FLAC unavailable for an unrequested stream");
+    }
+
+    return new BitrateScanChunkOutcome.FlacUnavailable(
+        unavailable.hasStreamIndex()
+            ? OptionalInt.of(unavailable.getStreamIndex())
+            : OptionalInt.empty());
   }
 
   private static BitrateScanChunkOutcome copyChangesPackets(
@@ -87,7 +122,10 @@ final class RemoteBitrateScanChunkMapper {
       BitrateScanChunkRequest chunk,
       BitrateScanChunkResult result,
       List<StreamMeasurementIntervals> intervals) {
-    var requested = Set.copyOf(chunk.measuredStreamIndexes());
+    var requested =
+        chunk.flacOutputsByStreamIndex().isEmpty()
+            ? Set.copyOf(chunk.measuredStreamIndexes())
+            : chunk.flacOutputsByStreamIndex().keySet();
     var intervalsByStream =
         intervals.stream()
             .collect(
@@ -160,6 +198,17 @@ final class RemoteBitrateScanChunkMapper {
       throw violation("Worker bitrate scan chunk audio starts outside the chunk");
     }
 
+    var output = Optional.ofNullable(chunk.flacOutputsByStreamIndex().get(stream.getStreamIndex()));
+    if (output.isPresent() != stream.hasFlacOutput()) {
+      throw violation("Worker measured the wrong kind of bitrate scan chunk");
+    }
+
+    if (output.isPresent()) {
+      validateFlacOutput(output.orElseThrow(), stream);
+      validateFrameCounts(bytes, packets);
+      validateFrameTimes(chunk, stream, output.orElseThrow());
+    }
+
     return MeasuredChunkStream.builder()
         .streamIndex(stream.getStreamIndex())
         .measuredBytes(stream.getMeasuredBytes())
@@ -167,9 +216,55 @@ final class RemoteBitrateScanChunkMapper {
         .timeBaseNumerator(stream.getTimeBaseNumerator())
         .timeBaseDenominator(stream.getTimeBaseDenominator())
         .packetTimes(packetTimes)
+        .flacOutput(output)
         .keyframeIntervalBytes(bytes)
         .keyframeIntervalPacketCounts(packets)
         .build();
+  }
+
+  private static void validateFlacOutput(FlacOutput expected, BitrateScanChunkStream stream) {
+    var output = stream.getFlacOutput();
+    if (output.getChannelLayout()
+            != RemoteAudioChannelLayouts.channelLayout(expected.channelLayout())
+        || output.getBitDepth() != expected.samples().bitDepth()
+        || output.getSampleRateHz() != expected.samples().sampleRateHz()) {
+      throw violation("Worker measured a different FLAC output than requested");
+    }
+
+    if (stream.getTimeBaseNumerator() != 1
+        || stream.getTimeBaseDenominator() != output.getSampleRateHz()) {
+      throw violation("Worker FLAC times must count samples at the output rate");
+    }
+  }
+
+  private static void validateFrameCounts(
+      KeyframeIntervalCounts bytes, KeyframeIntervalCounts frames) {
+    for (var i = 0; i < frames.intervalCount(); i++) {
+      if ((frames.countOf(i) == 0) != (bytes.countOf(i) == 0)) {
+        throw violation("Worker FLAC interval must hold bytes exactly when it holds frames");
+      }
+    }
+  }
+
+  private static void validateFrameTimes(
+      BitrateScanChunkRequest chunk, BitrateScanChunkStream stream, FlacOutput output) {
+    if (!stream.hasFirstPresentationTime()) {
+      return;
+    }
+
+    if (stream.getFirstPresentationTime() < 0
+        || stream.getEndTime() == stream.getFirstPresentationTime()) {
+      throw violation("Worker FLAC frames must start at or after zero and have positive duration");
+    }
+
+    // The final frame can cross the boundary only if it starts before the next chunk.
+    var earliestLastStart = stream.getEndTime() - output.samples().flacFrameSamples();
+    if (chunk.end().isPresent()
+        && ticks(earliestLastStart, chunk.timeBaseDenominator())
+                .compareTo(chunkTime(chunk, stream, chunk.end().orElseThrow().presentationTime()))
+            >= 0) {
+      throw violation("Worker FLAC frames extend past the last frame of the chunk");
+    }
   }
 
   private static Optional<MeasuredChunkStream.PacketTimes> packetTimes(
