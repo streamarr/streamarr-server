@@ -8,7 +8,6 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
-import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ChromaticityCoordinates;
 import com.streamarr.server.domain.streaming.ContentLightLevel;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
@@ -28,7 +27,6 @@ import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WrittenSamples;
-import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.ChromaSubsampling;
 import com.streamarr.transcode.v1.ContainerFormat;
 import com.streamarr.transcode.v1.Deinterlace;
@@ -427,31 +425,10 @@ final class RemoteVariantJobMapper {
 
     decision
         .channelLayout()
-        .map(RemoteVariantJobMapper::channelLayout)
+        .map(RemoteAudioChannelLayouts::channelLayout)
         .ifPresent(audio::setChannelLayout);
     decision.writtenSamples().map(WrittenSamples::bitDepth).ifPresent(audio::setOutputBitDepth);
     return audio;
-  }
-
-  private static AudioChannelLayout channelLayout(ChannelLayout layout) {
-    return switch (layout) {
-      case MONO -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_MONO;
-      case STEREO -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO;
-      case TWO_POINT_ONE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_TWO_POINT_ONE;
-      case THREE_POINT_ZERO -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO;
-      case FOUR_POINT_ZERO -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FOUR_POINT_ZERO;
-      case QUAD -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD;
-      case QUAD_SIDE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD_SIDE;
-      case FIVE_POINT_ZERO -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO;
-      case FIVE_POINT_ZERO_SIDE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ZERO_SIDE;
-      case FIVE_POINT_ONE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE;
-      case FIVE_POINT_ONE_SIDE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE_SIDE;
-      case THREE_POINT_ZERO_BACK -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_THREE_POINT_ZERO_BACK;
-      case SIX_POINT_ONE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE;
-      case SIX_POINT_ONE_BACK -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SIX_POINT_ONE_BACK;
-      case SEVEN_POINT_ONE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE;
-      case SEVEN_POINT_ONE_WIDE -> AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE_WIDE;
-    };
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
