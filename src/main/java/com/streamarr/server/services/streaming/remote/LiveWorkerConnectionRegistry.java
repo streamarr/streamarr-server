@@ -1313,6 +1313,8 @@ final class LiveWorkerConnectionRegistry {
               .setMeasuredKeyframeIntervalLimit(probeReportLimits.measuredKeyframeIntervalLimit())
               .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes())
               .setSubtitleDocumentLengthLimitBytes(subtitleReportLimits.documentLengthLimitBytes())
+              .setSubtitleAssDocumentLengthLimitBytes(
+                  subtitleReportLimits.assDocumentLengthLimitBytes())
               .setSubtitlePgsDocumentLengthLimitBytes(
                   subtitleReportLimits.pgsDocumentLengthLimitBytes())
               .setSubtitleFontLengthLimitBytes(subtitleReportLimits.fontLengthLimitBytes())

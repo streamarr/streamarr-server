@@ -20,8 +20,9 @@ class WorkerSessionSubtitleSettingsTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("limitsWithALengthLimitOfZero")
   @DisplayName(
-      "Should refuse the limits when a document, PGS document or font length limit is zero")
-  void shouldRefuseTheLimitsWhenADocumentPgsDocumentOrFontLengthLimitIsZero(
+      "Should refuse the limits when a document, ASS document, PGS document or font length limit"
+          + " is zero")
+  void shouldRefuseTheLimitsWhenADocumentAssDocumentPgsDocumentOrFontLengthLimitIsZero(
       SubtitleReportLimits.SubtitleReportLimitsBuilder limits) {
     assertThatIllegalArgumentException()
         .isThrownBy(limits::build)
@@ -46,26 +47,20 @@ class WorkerSessionSubtitleSettingsTest {
 
   private static Stream<Arguments> limitsWithALengthLimitOfZero() {
     return Stream.of(
+        arguments(named("a document limit of zero", positiveLimits().documentLengthLimitBytes(0))),
         arguments(
             named(
-                "a document limit of zero",
-                SubtitleReportLimits.builder()
-                    .documentLengthLimitBytes(0)
-                    .pgsDocumentLengthLimitBytes(1)
-                    .fontLengthLimitBytes(1))),
+                "an ASS document limit of zero", positiveLimits().assDocumentLengthLimitBytes(0))),
         arguments(
-            named(
-                "a PGS document limit of zero",
-                SubtitleReportLimits.builder()
-                    .documentLengthLimitBytes(1)
-                    .pgsDocumentLengthLimitBytes(0)
-                    .fontLengthLimitBytes(1))),
-        arguments(
-            named(
-                "a font limit of zero",
-                SubtitleReportLimits.builder()
-                    .documentLengthLimitBytes(1)
-                    .pgsDocumentLengthLimitBytes(1)
-                    .fontLengthLimitBytes(0))));
+            named("a PGS document limit of zero", positiveLimits().pgsDocumentLengthLimitBytes(0))),
+        arguments(named("a font limit of zero", positiveLimits().fontLengthLimitBytes(0))));
+  }
+
+  private static SubtitleReportLimits.SubtitleReportLimitsBuilder positiveLimits() {
+    return SubtitleReportLimits.builder()
+        .documentLengthLimitBytes(1)
+        .assDocumentLengthLimitBytes(1)
+        .pgsDocumentLengthLimitBytes(1)
+        .fontLengthLimitBytes(1);
   }
 }
