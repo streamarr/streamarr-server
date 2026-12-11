@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.concat;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.everySecond;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.repeat;
+import static com.streamarr.server.support.HlsPlaylistLines.audioRenditionLines;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.within;
@@ -1765,10 +1766,6 @@ class HlsPlaylistServiceTest {
 
     private static StreamSession sessionPlaying(MediaProbe probe) {
       return StreamSessionFixture.defaultSessionBuilder().mediaProbe(probe).build();
-    }
-
-    private static List<String> audioRenditionLines(String playlist) {
-      return playlist.lines().filter(line -> line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO")).toList();
     }
   }
 
