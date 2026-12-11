@@ -24,6 +24,7 @@ import com.streamarr.transcode.v1.AudioRenditions;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.JobAttemptStopped;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -60,6 +61,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Audio Rendition Upload Tests")
@@ -179,6 +181,36 @@ class AudioRenditionUploadTest {
     assertThat(InitializationSegmentMismatchMetric.count(worker.meterRegistry())).isOne();
     assertThat(worker.events().getEventsOfType(AudioRenditionSegmentStoredEvent.class))
         .containsExactly(storedEvent(copiedVideo, 2, "init.mp4"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2})
+  @DisplayName(
+      "Should refuse a replacement attempt when its initialization segment differs for either"
+          + " audio rendition of the same variant")
+  void shouldRefuseAReplacementAttemptWhenItsInitDiffersForEitherRenditionOfTheSameVariant(
+      int streamIndex) throws Exception {
+    var worker = RenditionWorker.connect(segmentFolder);
+    var first = worker.dispatch(StreamSession.defaultVariant());
+    var stereo = "ftyp moov 2.0".getBytes();
+    var surround = "ftyp moov 5.1".getBytes();
+    worker.upload(rendition(worker, first, 1).setSegmentName("init.mp4"), stereo);
+    worker.upload(rendition(worker, first, 2).setSegmentName("init.mp4"), surround);
+    var replacement = worker.replaceAt(first, 10);
+
+    var answer =
+        worker.upload(
+            rendition(worker, replacement, streamIndex).setSegmentName("init.mp4"),
+            streamIndex == 1 ? surround : stereo);
+
+    assertThat(answer.status()).isEqualTo(Status.Code.FAILED_PRECONDITION);
+    assertThat(worker.stored("audio/1/init.mp4")).isEqualTo(stereo);
+    assertThat(worker.stored("audio/2/init.mp4")).isEqualTo(surround);
+    assertThat(worker.isRunning(replacement)).isFalse();
+    assertThat(worker.stopsSentFor(replacement)).isOne();
+    assertThat(InitializationSegmentMismatchMetric.count(worker.meterRegistry())).isOne();
+    assertThat(worker.events().getEventsOfType(AudioRenditionSegmentStoredEvent.class))
+        .containsExactly(storedEvent(first, 1, "init.mp4"), storedEvent(first, 2, "init.mp4"));
   }
 
   // The worker reads a job's audio renditions by stream index, and every job of a stream session
@@ -498,6 +530,23 @@ class AudioRenditionUploadTest {
               .build();
       assertThat(registry.dispatch(job)).isPresent();
       return job;
+    }
+
+    private VariantJob replaceAt(VariantJob first, int segment) {
+      assertThat(registry.stopVariant(streamSessionId, first.getVariant().getVariantLabel()))
+          .isTrue();
+      session.onNext(
+          EstablishWorkerSessionRequest.newBuilder()
+              .setJobAttemptStopped(
+                  JobAttemptStopped.newBuilder().setJobAttemptId(first.getJobAttemptId()))
+              .build());
+      var replacement =
+          first.toBuilder()
+              .setJobAttemptId(toProto(UUID.randomUUID()))
+              .setExecution(first.getExecution().toBuilder().setStartSequenceNumber(segment))
+              .build();
+      assertThat(registry.dispatch(replacement)).isPresent();
+      return replacement;
     }
 
     private SegmentUploadMetadata.Builder metadata(VariantJob job) {

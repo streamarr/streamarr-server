@@ -1,6 +1,11 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.videoStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -14,6 +19,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
@@ -220,6 +226,37 @@ class ShortCopyListenerTest {
     assertThat(copy.getShortCopy()).contains(new ShortCopy(3, Duration.ofSeconds(24), false));
     assertThat(copy.getNormalEnd()).isEmpty();
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should fall back to an encode when the audio ends before the copy's last segment ends and"
+          + " the video runs past it")
+  void shouldFallBackToAnEncodeWhenTheAudioEndsBeforeTheCopysEndAndTheVideoRunsPastIt() {
+    var source = defaultProbeBuilder().duration(Duration.ofSeconds(36)).build();
+    var video = videoStreamBuilder(source).endTime(Optional.of(Duration.ofSeconds(36))).build();
+    var audio =
+        audioStreamBuilder("aac").index(1).endTime(Optional.of(Duration.ofSeconds(18))).build();
+    var probe = source.toBuilder().streams(List.of(video, audio)).build();
+    var streams = new FakeCreatingStreamingService(runtimeRegistry);
+    streams.shapeSessions(session -> session.mediaProbe(probe));
+    var playback = playbackServiceBuilder(streams).build();
+    var command = startPlaybackBuilder().build();
+    var initial = acceptedPlayback(playback.start(command));
+    var copy =
+        lifecycle.startFirstListedVariant(
+            ((PlaybackFormatAttempt.Ready) initial.currentFormatAttempt()).session());
+    storeSegments(copy, 4);
+
+    listener.onJobAttemptCompleted(completionBuilderOf(copy).build());
+    events
+        .getEventsOfType(CopiedVariantRanShortEvent.class)
+        .forEach(playback::onCopiedVariantRanShort);
+
+    var recovered = playback.access(playbackRequest(initial, command)).orElseThrow();
+    assertThat(recovered.decisions())
+        .extracting(decision -> decision.video().delivery())
+        .containsExactly(PlaybackDelivery.COPY, PlaybackDelivery.ENCODE);
   }
 
   @Test

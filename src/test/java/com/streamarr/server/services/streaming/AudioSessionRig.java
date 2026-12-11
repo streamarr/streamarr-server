@@ -197,16 +197,19 @@ final class AudioSessionRig {
 
   private void storeProbe(MediaProbe probe, SessionRequest request) {
     if (request.scannedEnds()) {
-      publishWithScannedEnds(probe, request.keyframeInterval());
+      publishWithScannedEnds(probe, request);
       return;
     }
 
-    probeResults.setDefaultOutcome(ProbeFixture.completeProbe(probe));
+    probeResults.setDefaultOutcome(
+        ProbeFixture.completeProbeBuilder(probe)
+            .streamTitlesOmitted(request.streamTitlesOmitted())
+            .build());
   }
 
   // The probe stored the streams with no end in their headers and asked for a keyframe packet
   // scan, which read the keyframes, one every keyframe interval, and each stream's end.
-  private void publishWithScannedEnds(MediaProbe probe, Duration keyframeInterval) {
+  private void publishWithScannedEnds(MediaProbe probe, SessionRequest request) {
     var headerless =
         probe.streams().stream()
             .map(stream -> stream.toBuilder().endTime(Optional.empty()).build())
@@ -218,6 +221,7 @@ final class AudioSessionRig {
             .probeVersion(ProbeVersion.CURRENT)
             .outcome(
                 ProbeFixture.completeProbeBuilder(probe.toBuilder().streams(headerless).build())
+                    .streamTitlesOmitted(request.streamTitlesOmitted())
                     .keyframes(
                         new KeyframeKnowledge.PacketScanRequired(
                             KeyframePacketScanReason.NO_CONTAINER_INDEX))
@@ -230,7 +234,7 @@ final class AudioSessionRig {
             .probeVersion(ProbeVersion.CURRENT)
             .keyframes(
                 scannedKeyframesUpTo(
-                    probe.videoEndTime().orElse(probe.duration()), keyframeInterval))
+                    probe.videoEndTime().orElse(probe.duration()), request.keyframeInterval()))
             .streamEnds(
                 probe.streams().stream()
                     .flatMap(
@@ -305,6 +309,7 @@ final class AudioSessionRig {
   @Builder
   record SessionRequest(
       @NonNull MediaProbe.MediaProbeBuilder probe,
+      @NonNull Optional<Boolean> streamTitlesOmitted,
       @NonNull Optional<Duration> videoEnd,
       @NonNull OptionalLong videoBitrate,
       @NonNull List<StreamInfo.StreamInfoBuilder> tracks,
@@ -325,6 +330,7 @@ final class AudioSessionRig {
     @SuppressWarnings("java:S1068")
     static class SessionRequestBuilder {
       private MediaProbe.MediaProbeBuilder probe = defaultProbeBuilder();
+      private Optional<Boolean> streamTitlesOmitted = Optional.empty();
       private Optional<Duration> videoEnd = Optional.empty();
       private OptionalLong videoBitrate = OptionalLong.empty();
       private StreamingOptions.StreamingOptionsBuilder options =
