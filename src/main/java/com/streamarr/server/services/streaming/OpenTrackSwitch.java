@@ -7,8 +7,8 @@ import lombok.NonNull;
 
 /**
  * The viewer's switch to {@code track}, which starts the {@code planned} stream session in place of
- * {@code replacedId}. {@code earlierChoices} return when the switch fails as it starts, and {@code
- * earlierFormatChange} is the playback session's format change when the switch opened.
+ * {@code replacedId}. Each {@code earlier} component is what the playback session held when the
+ * switch opened, and the earlier choices and ends return when the switch fails as it starts.
  */
 @Builder(toBuilder = true)
 record OpenTrackSwitch(
@@ -17,6 +17,7 @@ record OpenTrackSwitch(
     @NonNull ViewerChoices earlierChoices,
     @NonNull KnownMediaEnds earlierEnds,
     @NonNull Optional<PlaybackFormatChange> earlierFormatChange,
+    int earlierDecisionCount,
     @NonNull UUID replacedId,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
