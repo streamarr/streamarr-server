@@ -51,6 +51,14 @@ class SubtitleExtractionPropertiesTest {
   }
 
   @Test
+  @DisplayName("Should limit an ASS document to 128 MiB when no limit is set")
+  void shouldLimitAnAssDocumentTo128MibWhenNoLimitIsSet() {
+    var settings = SubtitleExtractionProperties.builder().build();
+
+    assertThat(settings.assDocumentLengthLimitBytes()).isEqualTo(128L * 1024 * 1024);
+  }
+
+  @Test
   @DisplayName("Should limit a PGS document to 256 MiB when no limit is set")
   void shouldLimitAPgsDocumentTo256MibWhenNoLimitIsSet() {
     var settings = SubtitleExtractionProperties.builder().build();
@@ -86,6 +94,10 @@ class SubtitleExtractionPropertiesTest {
             named(
                 "a document limit of zero",
                 SubtitleExtractionProperties.builder().documentLengthLimitBytes(0L))),
+        arguments(
+            named(
+                "an ASS document limit of zero",
+                SubtitleExtractionProperties.builder().assDocumentLengthLimitBytes(0L))),
         arguments(
             named(
                 "a font limit of zero",

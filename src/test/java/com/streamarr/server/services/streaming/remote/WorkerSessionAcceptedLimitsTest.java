@@ -68,6 +68,8 @@ class WorkerSessionAcceptedLimitsTest {
 
     assertThat(accepted.hasSubtitleDocumentLengthLimitBytes()).isTrue();
     assertThat(accepted.getSubtitleDocumentLengthLimitBytes()).isEqualTo(32L * 1024 * 1024);
+    assertThat(accepted.hasSubtitleAssDocumentLengthLimitBytes()).isTrue();
+    assertThat(accepted.getSubtitleAssDocumentLengthLimitBytes()).isEqualTo(128L * 1024 * 1024);
     assertThat(accepted.hasSubtitleFontLengthLimitBytes()).isTrue();
     assertThat(accepted.getSubtitleFontLengthLimitBytes()).isEqualTo(64L * 1024 * 1024);
     assertThat(accepted.hasSubtitlePgsDocumentLengthLimitBytes()).isTrue();
@@ -87,6 +89,7 @@ class WorkerSessionAcceptedLimitsTest {
     var limits =
         SubtitleReportLimits.builder()
             .documentLengthLimitBytes(1_024)
+            .assDocumentLengthLimitBytes(8_192)
             .fontLengthLimitBytes(2_048)
             .pgsDocumentLengthLimitBytes(4_096)
             .build();
@@ -95,6 +98,7 @@ class WorkerSessionAcceptedLimitsTest {
         acceptedBy(WorkerSessionServerConfiguration.builder().subtitleReportLimits(limits).build());
 
     assertThat(accepted.getSubtitleDocumentLengthLimitBytes()).isEqualTo(1_024);
+    assertThat(accepted.getSubtitleAssDocumentLengthLimitBytes()).isEqualTo(8_192);
     assertThat(accepted.getSubtitleFontLengthLimitBytes()).isEqualTo(2_048);
     assertThat(accepted.getSubtitlePgsDocumentLengthLimitBytes()).isEqualTo(4_096);
   }

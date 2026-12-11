@@ -46,6 +46,7 @@ public class WorkerSessionConfiguration {
             .subtitleReportLimits(
                 SubtitleReportLimits.builder()
                     .documentLengthLimitBytes(subtitleExtraction.documentLengthLimitBytes())
+                    .assDocumentLengthLimitBytes(subtitleExtraction.assDocumentLengthLimitBytes())
                     .pgsDocumentLengthLimitBytes(subtitleExtraction.pgsDocumentLengthLimitBytes())
                     .fontLengthLimitBytes(subtitleExtraction.fontLengthLimitBytes())
                     .build())

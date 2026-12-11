@@ -197,11 +197,15 @@ final class SubtitleReportObserver
   }
 
   private long lengthLimitOf(SubtitleDocumentFormat format) {
-    if (format == SubtitleDocumentFormat.SUBTITLE_DOCUMENT_FORMAT_PGS) {
-      return limits.pgsDocumentLengthLimitBytes();
-    }
-
-    return limits.documentLengthLimitBytes();
+    return switch (format) {
+      case SUBTITLE_DOCUMENT_FORMAT_ASS -> limits.assDocumentLengthLimitBytes();
+      case SUBTITLE_DOCUMENT_FORMAT_PGS -> limits.pgsDocumentLengthLimitBytes();
+      case SUBTITLE_DOCUMENT_FORMAT_WEBVTT,
+          SUBTITLE_DOCUMENT_FORMAT_SUBRIP,
+          SUBTITLE_DOCUMENT_FORMAT_UNSPECIFIED,
+          UNRECOGNIZED ->
+          limits.documentLengthLimitBytes();
+    };
   }
 
   private static Optional<SubtitleAttemptFile> documentFile(

@@ -98,6 +98,7 @@ class RemoteSubtitleExtractionReportTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
   private static final int DOCUMENT_LENGTH_LIMIT_BYTES = 150_000;
+  private static final int ASS_DOCUMENT_LENGTH_LIMIT_BYTES = 200_000;
   private static final int FONT_LENGTH_LIMIT_BYTES = 70_000;
   private static final int PGS_DOCUMENT_LENGTH_LIMIT_BYTES = 300_000;
   // The server's limit of encoded bytes for one request of any call (ADR 0062).
@@ -116,6 +117,10 @@ class RemoteSubtitleExtractionReportTest {
       List.of(inFileTrack(3, 2).build(), pgsTrack(5, 4).build());
   // Over the document length limit and within the PGS document length limit.
   private static final ByteString SUP_DOCUMENT = content("PG ", DOCUMENT_LENGTH_LIMIT_BYTES + 1);
+  // Over the document length limit and at the ASS document length limit.
+  private static final ByteString LONG_ASS_DOCUMENT =
+      content(
+          "Dialogue: 0,0:00:01.00,0:00:02.00,Karaoke,,0,0,0,,", ASS_DOCUMENT_LENGTH_LIMIT_BYTES);
 
   // The files of the full report. The first WebVTT document and the font are at their limits.
   private static final ByteString ASS_TRACK_WEBVTT =
@@ -384,6 +389,43 @@ class RemoteSubtitleExtractionReportTest {
 
   @Test
   @DisplayName(
+      "Should store an ASS document over the document length limit and end its track extracted"
+          + " with it when the document is within the ASS document length limit")
+  void shouldStoreALongAssDocumentAndEndItsTrackExtractedWhenItIsWithinTheAssDocumentLimit()
+      throws Exception {
+    var track = TRACKS.getFirst();
+    try (var running = runningAttempt(List.of(track))) {
+      var answer =
+          running
+              .report()
+              .document(0, SUBTITLE_DOCUMENT_FORMAT_WEBVTT, content("WEBVTT ", 100))
+              .document(0, SUBTITLE_DOCUMENT_FORMAT_ASS, LONG_ASS_DOCUMENT)
+              .finish(trackResults(extractedTrackResult()));
+
+      assertThat(answer).succeedsWithin(BOUND);
+      assertThat(
+              running.stored(
+                  new SubtitleAttemptFile.OriginalDocument(
+                      track.trackNumber(), OriginalDocumentFormat.ASS)))
+          .isEqualTo(LONG_ASS_DOCUMENT);
+      assertThat(running.end())
+          .contains(
+              reportedTrack(
+                  track,
+                  SubtitleTrackOutcome.Extracted.builder()
+                      .cueCount(1)
+                      .lostLines(
+                          Map.of(
+                              LostLineReason.NOT_UTF8, 0L,
+                              LostLineReason.ASS_DRAWING, 0L,
+                              LostLineReason.OTHER, 0L))
+                      .originalDocument(Optional.of(OriginalDocumentFormat.ASS))
+                      .build()));
+    }
+  }
+
+  @Test
+  @DisplayName(
       "Should store and keep each delivered font when the worker reports the only ASS track as too"
           + " large")
   void shouldStoreAndKeepEachDeliveredFontWhenTheWorkerReportsTheOnlyAssTrackAsTooLarge()
@@ -601,13 +643,33 @@ class RemoteSubtitleExtractionReportTest {
             "a PGS document of a text track",
             call -> extractEveryTrack(call.document(0, SUBTITLE_DOCUMENT_FORMAT_PGS, cue()))),
         broken(
-            "a document over the document length limit",
+            "a SubRip document over the document length limit",
             call ->
                 extractEveryTrack(
                     call.document(
                         0,
                         SUBTITLE_DOCUMENT_FORMAT_SUBRIP,
                         content("1 ", DOCUMENT_LENGTH_LIMIT_BYTES + 1)))),
+        broken(
+            "a WebVTT document over the document length limit and within the ASS document length"
+                + " limit",
+            call ->
+                webVtts(
+                        call.document(
+                            0,
+                            SUBTITLE_DOCUMENT_FORMAT_WEBVTT,
+                            content("WEBVTT ", DOCUMENT_LENGTH_LIMIT_BYTES + 1)),
+                        1,
+                        2)
+                    .result(everyTrackExtracted())),
+        broken(
+            "an ASS document over the ASS document length limit",
+            call ->
+                extractEveryTrack(
+                    call.document(
+                        0,
+                        SUBTITLE_DOCUMENT_FORMAT_ASS,
+                        content("[Script Info] ", ASS_DOCUMENT_LENGTH_LIMIT_BYTES + 1)))),
         broken(
             "a delivered font over the font length limit",
             call ->
@@ -1292,6 +1354,7 @@ class RemoteSubtitleExtractionReportTest {
         .subtitleReportLimits(
             SubtitleReportLimits.builder()
                 .documentLengthLimitBytes(DOCUMENT_LENGTH_LIMIT_BYTES)
+                .assDocumentLengthLimitBytes(ASS_DOCUMENT_LENGTH_LIMIT_BYTES)
                 .fontLengthLimitBytes(FONT_LENGTH_LIMIT_BYTES)
                 .pgsDocumentLengthLimitBytes(PGS_DOCUMENT_LENGTH_LIMIT_BYTES)
                 .build());
