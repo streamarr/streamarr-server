@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -76,7 +77,7 @@ public class HlsPlaylistService {
     if (session.getVariants().isEmpty()) {
       var probe = session.getMediaProbe();
       var size = probe.displayedSize();
-      var codecs = codecs(session, copiedVideoCodecString(session));
+      var codecs = codecs(copiedVideoCodecString(session), renditions);
       appendStreamInf(
           sb, copyBandwidth(probe, renditions), size.width(), size.height(), codecs, hasAudio);
       appendCopiedFrameRate(sb, probe);
@@ -98,7 +99,7 @@ public class HlsPlaylistService {
                     session.getMediaProbe(), MediaSegmentTimelines.gridOf(session, properties)));
     for (var variant : session.getVariants()) {
       var bandwidth = encodedBandwidth(variant, largestCount, losslessPeak);
-      var codecs = codecs(session, encodedVideoCodecString(session, variant));
+      var codecs = codecs(encodedVideoCodecString(session, variant), renditions);
       appendStreamInf(sb, bandwidth, variant.width(), variant.height(), codecs, hasAudio);
       appendFrameRate(sb, variant);
       appendVideoRange(sb, session);
@@ -210,13 +211,15 @@ public class HlsPlaylistService {
         VideoCopyBandwidth.copiedAudioPeak(rendition.probe(), playlist).orElse(counted), share);
   }
 
-  private static String codecs(StreamSession session, String videoCodecString) {
-    var audioCodecString = session.getTranscodeDecision().defaultTrackAudio().hlsCodecString();
-    if (audioCodecString.isEmpty()) {
-      return videoCodecString;
-    }
-
-    return videoCodecString + "," + audioCodecString;
+  // RFC 8216 section 4.3.4.2: CODECS lists the format of every rendition that the variant
+  // references, so it lists each audio rendition's codec string once, the default track's first.
+  private static String codecs(String videoCodecString, List<CountedAudioRendition> renditions) {
+    return Stream.concat(
+            Stream.of(videoCodecString),
+            renditions.stream().map(rendition -> rendition.decision().hlsCodecString()))
+        .filter(codecString -> !codecString.isEmpty())
+        .distinct()
+        .collect(Collectors.joining(","));
   }
 
   // An encoded variant advertises the codec string that its job attempts force.
