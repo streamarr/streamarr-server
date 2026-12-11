@@ -260,6 +260,24 @@ class SubtitleLayerFilesTest {
             tuple(UNNAMED_FONT_STREAM, Optional.empty(), Optional.empty()));
   }
 
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should open each delivered font when the extraction's only ASS track failed as too large")
+  void shouldOpenEachDeliveredFontWhenTheExtractionsOnlyAssTrackFailedAsTooLarge(
+      StreamDelivery delivery) {
+    var file = probedFile();
+    storeExtractionOfATooLargeAssTrack(file);
+
+    var session = startSession(delivery, file);
+
+    assertThat(session.getSubtitles().renditions()).isEmpty();
+    assertThat(readFont(session, NAMED_FONT_STREAM))
+        .contains(new ReadFont(Optional.of("font/otf"), hex(NAMED_FONT)));
+    assertThat(readFont(session, UNNAMED_FONT_STREAM))
+        .contains(new ReadFont(Optional.empty(), hex(UNNAMED_FONT)));
+  }
+
   @ParameterizedTest(name = "{0}, {1}")
   @MethodSource("attachmentsWithoutAFont")
   @DisplayName("Should open no font when the stream session serves none at the attachment index")
@@ -498,6 +516,22 @@ class SubtitleLayerFilesTest {
             new SubtitleTrackResult(
                 inFileTrack(FAILED_TRACK),
                 new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.EXTRACTION_FAILED)));
+    return storeExtraction(file, tracks, folder -> writeFiles(folder, assDocument));
+  }
+
+  // The ASS track alone, whose document was over its length limit, beside the same fonts.
+  private void storeExtractionOfATooLargeAssTrack(MediaFile file) {
+    var tooLarge =
+        new SubtitleTrackResult(
+            inFileTrack(ASS_TRACK),
+            new SubtitleTrackOutcome.Failed(SubtitleTrackFailureReason.DOCUMENT_TOO_LARGE));
+    storeExtraction(file, List.of(tooLarge), this::writeFonts);
+  }
+
+  private SubtitleExtraction storeExtraction(
+      MediaFile file,
+      List<SubtitleTrackResult> tracks,
+      Consumer<SubtitleAttemptFolder> writeFiles) {
     var fonts =
         List.of(
             SubtitleFont.builder()
@@ -530,7 +564,7 @@ class SubtitleLayerFilesTest {
             .inputsDigest(inputs.digest())
             .outcome(new SubtitleExtractionOutcome.Extracted(tracks, fonts))
             .build();
-    writeFiles(folderOf(extraction), assDocument);
+    writeFiles.accept(folderOf(extraction));
     assertThat(extractions.publish(extraction)).isTrue();
     return extraction;
   }
@@ -582,6 +616,10 @@ class SubtitleLayerFilesTest {
         folder,
         new SubtitleAttemptFile.OriginalDocument(SUBRIP_TRACK, OriginalDocumentFormat.SUBRIP),
         SUBRIP_DOCUMENT.getBytes(StandardCharsets.UTF_8));
+    writeFonts(folder);
+  }
+
+  private void writeFonts(SubtitleAttemptFolder folder) {
     write(folder, new SubtitleAttemptFile.Font(NAMED_FONT_STREAM), NAMED_FONT);
     write(folder, new SubtitleAttemptFile.Font(UNNAMED_FONT_STREAM), UNNAMED_FONT);
   }

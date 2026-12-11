@@ -384,6 +384,43 @@ class RemoteSubtitleExtractionReportTest {
 
   @Test
   @DisplayName(
+      "Should store and keep each delivered font when the worker reports the only ASS track as too"
+          + " large")
+  void shouldStoreAndKeepEachDeliveredFontWhenTheWorkerReportsTheOnlyAssTrackAsTooLarge()
+      throws Exception {
+    var track = TRACKS.getFirst();
+    try (var running = runningAttempt(List.of(track))) {
+      var answer =
+          running
+              .report()
+              .font(fontHeader(7).setFileName("Example Sans.otf").setMediaType("font/otf"), FONT)
+              .finish(
+                  trackResults(
+                      failedTrack(SubtitleTrackFailure.SUBTITLE_TRACK_FAILURE_DOCUMENT_TOO_LARGE)));
+
+      assertThat(answer).succeedsWithin(BOUND);
+      assertThat(running.stored(new SubtitleAttemptFile.Font(7))).isEqualTo(FONT);
+      assertThat(running.end())
+          .contains(
+              new SubtitleExtractionAttemptEnd.Reported(
+                  new SubtitleExtractionOutcome.Extracted(
+                      List.of(
+                          new SubtitleTrackResult(
+                              track,
+                              new SubtitleTrackOutcome.Failed(
+                                  SubtitleTrackFailureReason.DOCUMENT_TOO_LARGE))),
+                      List.of(
+                          SubtitleFont.builder()
+                              .streamIndex(7)
+                              .fileName(Optional.of("Example Sans.otf"))
+                              .mediaType(Optional.of("font/otf"))
+                              .outcome(new SubtitleFontOutcome.Delivered(FONT.size()))
+                              .build()))));
+    }
+  }
+
+  @Test
+  @DisplayName(
       "Should end each failed font with its failure's reason, reading an unspecified failure as"
           + " unreadable, when the worker reports failed fonts")
   void shouldEndEachFailedFontWithItsFailuresReasonWhenTheWorkerReportsFailedFonts()
