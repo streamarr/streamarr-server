@@ -1672,6 +1672,24 @@ class StreamingResolverTest {
         .isEqualTo("PlaybackSessionClosedError");
   }
 
+  @ParameterizedTest(name = "{1}")
+  @MethodSource("failuresThatEndPlayback")
+  @DisplayName(
+      "Should return the typed failure when the viewer switches audio tracks after a failure ended"
+          + " playback")
+  void shouldReturnTheTypedFailureWhenTheViewerSwitchesAudioTracksAfterAFailureEndedPlayback(
+      FailureThatEndsPlayback failure, String errorType, String message) {
+    var ended = playbackEndedBy(failure);
+
+    var switched =
+        switchAudioTrack(ended.playbackSessionId(), ended.streamSessionId(), TO_THE_SECOND_TRACK);
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo(errorType);
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".message", String.class)).isEqualTo(message);
+  }
+
   // ADR 0097: the forced image track in the chosen audio's language takes the place of none.
   @Test
   @DisplayName(
@@ -2043,6 +2061,104 @@ class StreamingResolverTest {
         .isEqualTo("PlaybackSessionClosedError");
   }
 
+  @ParameterizedTest(name = "{1}")
+  @MethodSource("failuresThatEndPlayback")
+  @DisplayName(
+      "Should return the typed failure when the viewer switches subtitle tracks after a failure"
+          + " ended playback")
+  void shouldReturnTheTypedFailureWhenTheViewerSwitchesSubtitleTracksAfterAFailureEndedPlayback(
+      FailureThatEndsPlayback failure, String errorType, String message) {
+    var ended = playbackEndedBy(failure);
+
+    var switched = switchSubtitleTrack(ended, "subtitleTrackPosition: 0, positionSeconds: 12");
+
+    assertThat(switched.read(SUBTITLE_SWITCH + ".playbackSession", Object.class)).isNull();
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo(errorType);
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".message", String.class)).isEqualTo(message);
+  }
+
+  static Stream<Arguments> failuresThatEndPlayback() {
+    return Stream.of(
+        Arguments.of(
+            FailureThatEndsPlayback.OUTPUT_MISMATCH,
+            "PlaybackOutputMismatchError",
+            "This video can't play in this format. Set Quality to Auto and try again. If Quality"
+                + " is already Auto, ask your server admin to check the file."),
+        Arguments.of(
+            FailureThatEndsPlayback.INVALID_SPECIFICATION,
+            "PlaybackInvalidSpecificationError",
+            "This video can't be played right now. Ask your server admin to check the server"
+                + " logs."),
+        Arguments.of(
+            FailureThatEndsPlayback.FIXED_QUALITY_REJECTED,
+            "PlaybackFormatRejectedError",
+            "This device can't play the quality you chose. Set Quality to Auto and try again."),
+        Arguments.of(
+            FailureThatEndsPlayback.FORMAT_ATTEMPTS_EXHAUSTED,
+            "PlaybackFormatAttemptsExhaustedError",
+            "This video didn't start on this device. Try again later, or try another device."));
+  }
+
+  /** How a test ends playback before the viewer switches tracks. */
+  private enum FailureThatEndsPlayback {
+    OUTPUT_MISMATCH,
+    INVALID_SPECIFICATION,
+    FIXED_QUALITY_REJECTED,
+    FORMAT_ATTEMPTS_EXHAUSTED
+  }
+
+  private CreatedPlayback playbackEndedBy(FailureThatEndsPlayback failure) {
+    return switch (failure) {
+      case OUTPUT_MISMATCH -> playbackEndedByTheWorker(TranscodeFailure.OUTPUT_MISMATCH);
+      case INVALID_SPECIFICATION ->
+          playbackEndedByTheWorker(TranscodeFailure.INVALID_SPECIFICATION);
+      case FIXED_QUALITY_REJECTED -> fixedQualityPlaybackThatThePlayerRejected();
+      case FORMAT_ATTEMPTS_EXHAUSTED -> playbackWhoseFormatAttemptsRanOut();
+    };
+  }
+
+  private CreatedPlayback playbackEndedByTheWorker(TranscodeFailure failure) {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var created = createdPlayback(startPlayback(VideoQuality.AUTO));
+    playbackSessions.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(UUID.fromString(created.streamSessionId()))
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(failure)
+            .build());
+    return created;
+  }
+
+  private CreatedPlayback fixedQualityPlaybackThatThePlayerRejected() {
+    STUB_SERVICE.setNextResult(
+        buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264")));
+    var created = createdPlayback(startPlayback(VideoQuality.HIGH_720P));
+    reportFailure(created.playbackSessionId(), created.streamSessionId(), "DECODE_ERROR");
+    return created;
+  }
+
+  // The replacement after the first reported failure is the last format attempt.
+  private CreatedPlayback playbackWhoseFormatAttemptsRanOut() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var created = createdPlayback(startPlayback(VideoQuality.AUTO));
+    reportFailure(created.playbackSessionId(), created.streamSessionId(), "DECODE_ERROR");
+    REPLACEMENT_TASKS.remove().run();
+    var replacement =
+        new CreatedPlayback(
+            created.playbackSessionId(), currentStreamSessionIdOf(created.playbackSessionId()));
+    reportFailure(
+        replacement.playbackSessionId(), replacement.streamSessionId(), "UNSUPPORTED_FORMAT");
+    return replacement;
+  }
+
+  private static CreatedPlayback createdPlayback(DocumentContext created) {
+    return new CreatedPlayback(
+        created.read(CREATED_PLAYBACK + ".id", String.class),
+        created.read(CREATED_STREAM_SESSION + ".id", String.class));
+  }
+
   @Test
   @WithAccountContext
   @DisplayName("Should refuse a subtitle track switch when the caller has no selected Profile")
@@ -2067,10 +2183,7 @@ class StreamingResolverTest {
 
   private CreatedPlayback startPlaybackOf(StreamSession session) {
     STUB_SERVICE.setNextResult(session);
-    var created = startPlaybackReadingTheReplacementSubtitleTracks();
-    return new CreatedPlayback(
-        created.read(CREATED_PLAYBACK + ".id", String.class),
-        created.read(CREATED_STREAM_SESSION + ".id", String.class));
+    return createdPlayback(startPlaybackReadingTheReplacementSubtitleTracks());
   }
 
   // The stream session that a switch starts serves the extraction that is stored when it starts.
@@ -2141,7 +2254,11 @@ class StreamingResolverTest {
                 ... on ReadyPlaybackFormatAttempt { streamSession { id } }
               }
             }
-            userErrors { __typename ... on InputMutationError { inputPath } }
+            userErrors {
+              __typename
+              ... on MutationError { message }
+              ... on InputMutationError { inputPath }
+            }
           }
         }
         """
