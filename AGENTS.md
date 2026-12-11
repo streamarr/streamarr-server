@@ -10,7 +10,21 @@
 - `docs/openapi.json` is generated — never hand-edit it; change the controller or its records and refresh
 - `./mvnw generate-sources -Pgenerate-jooq-code` — regenerate jOOQ classes after adding a migration. Requires the local Postgres from `docker compose --env-file worker-image.env --env-file .env up -d`; migrates it, then generates into `src/main/java/com/streamarr/server/jooq/generated` (checked in — commit regenerated files with the migration)
 - Smoke tests (`@Tag("SmokeTest")`, e.g. `HlsStreamingSmokeTest`) are excluded from all normal builds; run with `./mvnw test -Dsurefire.excludedGroups=`
-- Local server: `cp .env.example .env` once (`.env` is Git-ignored and Compose fails without it), then `docker compose --env-file worker-image.env --env-file .env up -d postgres` and `./mvnw spring-boot:run`. Playback and media probing require a connected worker. The listener defaults to loopback. The dev profile provides example source mappings. Production configuration requires `STREAMING_REMOTE_SOURCE_NAMESPACE_ID` and `STREAMING_REMOTE_SOURCE_ROOT`. Set the worker namespace to the same UUID and its source root to its media mount. See [Distributed Transcoding](docs/distributed-transcoding.adoc) for deployment settings. `TMDB_API_TOKEN` is required for metadata enrichment.
+- Local server: `cp .env.example .env` once (`.env` is Git-ignored and Compose fails without it), set `TMDB_API_TOKEN` for metadata enrichment, then `docker compose --env-file worker-image.env --env-file .env up -d postgres`. Host Maven does not read `.env`; from the repository root, export your trusted, shell-compatible file and map the database settings for each run:
+
+  ```bash
+  (
+    set -a
+    . ./.env || exit
+    set +a
+    SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/${POSTGRES_DB}" \
+    SPRING_DATASOURCE_USERNAME="$POSTGRES_USER" \
+    SPRING_DATASOURCE_PASSWORD="$POSTGRES_PASSWORD" \
+    ./mvnw spring-boot:run
+  )
+  ```
+
+  Compose's `--env-file` does not export values to a host JVM. See [Developer Setup](docs/dev-setup.adoc#_running_the_server) for `.env` quoting and Maven options. Playback and media probing require a connected worker. The listener defaults to loopback. The dev profile provides example source mappings. Production configuration requires `STREAMING_REMOTE_SOURCE_NAMESPACE_ID` and `STREAMING_REMOTE_SOURCE_ROOT`. Set the worker namespace to the same UUID and its source root to its media mount. See [Distributed Transcoding](docs/distributed-transcoding.adoc) for deployment settings.
 
 ## Engineering Philosophy
 
