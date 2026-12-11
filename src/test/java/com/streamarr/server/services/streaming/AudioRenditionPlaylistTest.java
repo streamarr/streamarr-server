@@ -473,6 +473,10 @@ class AudioRenditionPlaylistTest {
                     .handlerName(Optional.of("SoundHandler"))),
             List.of("English", "French")),
         namesCase(
+            "FFmpeg's generic GoPro metadata handler name without a title",
+            List.of(english("aac", STEREO).handlerName(Optional.of("GoPro MET"))),
+            List.of("English")),
+        namesCase(
             "untitled tracks in TrueHD 7.1 and AC-3 5.1",
             List.of(english("truehd", SEVEN_ONE), english("ac3", SURROUND)),
             List.of("English · TrueHD 7.1", "English · AC-3 5.1")),
