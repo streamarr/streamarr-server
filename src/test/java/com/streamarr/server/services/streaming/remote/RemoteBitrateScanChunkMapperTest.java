@@ -50,21 +50,13 @@ class RemoteBitrateScanChunkMapperTest {
           + " last chunk")
   void shouldSendTheFirstChunksKeyframesDeltaCodedAndNoEndTimesWhenItIsAlsoTheLastChunk() {
     var request =
-        BitrateScanChunkRequest.builder()
-            .sourcePath(Path.of("/media/movie.mkv"))
-            .attemptId(UUID.randomUUID())
-            .measurementVersion(2)
-            .chosenVideoStreamIndex(VIDEO)
-            .measuredStreamIndexes(List.of(VIDEO, AUDIO))
-            .timeBaseNumerator(1)
+        chunkRequest()
             .timeBaseDenominator(1_000)
             .keyframes(
                 List.of(
                     new KeyframePosition(-80, -120),
                     new KeyframePosition(1_960, 1_920),
                     new KeyframePosition(4_000, 3_960)))
-            .end(Optional.empty())
-            .firstChunk(true)
             .build();
 
     assertThat(mapper.chunk(request))
@@ -190,15 +182,12 @@ class RemoteBitrateScanChunkMapperTest {
   }
 
   // Video keyframes at 1 s and 1.5 s, and the next chunk's first keyframe at 2 s.
-  private static BitrateScanChunk middleChunk() {
-    return chunk().toBuilder()
-        .clearPresentationTimeDeltas()
-        .clearDecodeTimeDeltas()
-        .addAllPresentationTimeDeltas(List.of(90_000L, 45_000L))
-        .addAllDecodeTimeDeltas(List.of(90_000L, 45_000L))
-        .setEndPresentationTime(180_000)
-        .setEndDecodeTime(180_000)
-        .setFirstChunk(false)
+  private static BitrateScanChunkRequest middleChunk() {
+    return chunkRequest()
+        .keyframes(
+            List.of(new KeyframePosition(90_000, 90_000), new KeyframePosition(135_000, 135_000)))
+        .end(Optional.of(new KeyframePosition(180_000, 180_000)))
+        .firstChunk(false)
         .build();
   }
 
@@ -299,17 +288,22 @@ class RemoteBitrateScanChunkMapperTest {
             report(measured(video().setEndTime(-1), audio()), bothParts)));
   }
 
-  private static BitrateScanChunk chunk() {
-    return BitrateScanChunk.newBuilder()
-        .setMeasurementVersion(2)
-        .setChosenVideoStreamIndex(VIDEO)
-        .addAllMeasuredStreamIndexes(List.of(VIDEO, AUDIO))
-        .setTimeBaseNumerator(1)
-        .setTimeBaseDenominator(90_000)
-        .addAllPresentationTimeDeltas(List.of(0L, 90_000L))
-        .addAllDecodeTimeDeltas(List.of(0L, 90_000L))
-        .setFirstChunk(true)
-        .build();
+  private static BitrateScanChunkRequest chunk() {
+    return chunkRequest().build();
+  }
+
+  private static BitrateScanChunkRequest.BitrateScanChunkRequestBuilder chunkRequest() {
+    return BitrateScanChunkRequest.builder()
+        .sourcePath(Path.of("/media/movie.mkv"))
+        .attemptId(UUID.randomUUID())
+        .measurementVersion(2)
+        .chosenVideoStreamIndex(VIDEO)
+        .measuredStreamIndexes(List.of(VIDEO, AUDIO))
+        .timeBaseNumerator(1)
+        .timeBaseDenominator(90_000)
+        .keyframes(List.of(new KeyframePosition(0, 0), new KeyframePosition(90_000, 90_000)))
+        .end(Optional.empty())
+        .firstChunk(true);
   }
 
   private static BitrateScanChunkStream.Builder video() {

@@ -50,7 +50,7 @@ final class RemoteBitrateScanChunkMapper {
     return chunk.build();
   }
 
-  BitrateScanChunkOutcome map(BitrateScanChunk chunk, ProbeAttemptReport report) {
+  BitrateScanChunkOutcome map(BitrateScanChunkRequest chunk, ProbeAttemptReport report) {
     var result = report.getResult();
     return switch (result.getOutcomeCase()) {
       case BITRATE_SCAN_CHUNK ->
@@ -63,7 +63,7 @@ final class RemoteBitrateScanChunkMapper {
   }
 
   private static BitrateScanChunkOutcome chunkResult(
-      BitrateScanChunk chunk,
+      BitrateScanChunkRequest chunk,
       BitrateScanChunkResult result,
       List<StreamMeasurementIntervals> intervals) {
     return switch (result.getResultCase()) {
@@ -74,9 +74,9 @@ final class RemoteBitrateScanChunkMapper {
   }
 
   private static BitrateScanChunkOutcome copyChangesPackets(
-      BitrateScanChunk chunk, BitrateScanChunkResult result) {
+      BitrateScanChunkRequest chunk, BitrateScanChunkResult result) {
     var streamIndex = result.getCopyChangesPackets().getStreamIndex();
-    if (!chunk.getMeasuredStreamIndexesList().contains(streamIndex)) {
+    if (!chunk.measuredStreamIndexes().contains(streamIndex)) {
       throw violation("Worker bitrate scan chunk names a stream it was not asked to measure");
     }
 
@@ -84,10 +84,10 @@ final class RemoteBitrateScanChunkMapper {
   }
 
   private static BitrateScanChunkOutcome measured(
-      BitrateScanChunk chunk,
+      BitrateScanChunkRequest chunk,
       BitrateScanChunkResult result,
       List<StreamMeasurementIntervals> intervals) {
-    var requested = Set.copyOf(chunk.getMeasuredStreamIndexesList());
+    var requested = Set.copyOf(chunk.measuredStreamIndexes());
     var intervalsByStream =
         intervals.stream()
             .collect(
@@ -122,10 +122,10 @@ final class RemoteBitrateScanChunkMapper {
   }
 
   private static MeasuredChunkStream measuredStream(
-      BitrateScanChunk chunk,
+      BitrateScanChunkRequest chunk,
       BitrateScanChunkStream stream,
       Map<Integer, StreamMeasurementIntervals> intervalsByStream) {
-    var keyframeCount = chunk.getDecodeTimeDeltasCount();
+    var keyframeCount = chunk.keyframes().size();
     if (stream.getMeasuredBytes() < 0 || stream.getPacketCount() < 0) {
       throw violation("Worker bitrate scan chunk bytes or packets exceed the contract's range");
     }
@@ -150,7 +150,7 @@ final class RemoteBitrateScanChunkMapper {
       throw violation("Worker bitrate scan chunk stream's intervals differ from its totals");
     }
 
-    var isChosenVideo = stream.getStreamIndex() == chunk.getChosenVideoStreamIndex();
+    var isChosenVideo = stream.getStreamIndex() == chunk.chosenVideoStreamIndex();
     if (isChosenVideo && hasEmptyInterval(packets)) {
       throw violation("Worker bitrate scan chunk has a keyframe interval without its keyframe");
     }
@@ -205,22 +205,27 @@ final class RemoteBitrateScanChunkMapper {
 
   // Compares the audio's first presentation time with the chunk's bounds exactly, across the two
   // time bases.
-  private static boolean startsOutside(BitrateScanChunk chunk, BitrateScanChunkStream stream) {
+  private static boolean startsOutside(
+      BitrateScanChunkRequest chunk, BitrateScanChunkStream stream) {
     var first =
         ticks(stream.getFirstPresentationTime(), stream.getTimeBaseNumerator())
-            .multiply(BigInteger.valueOf(chunk.getTimeBaseDenominator()));
+            .multiply(BigInteger.valueOf(chunk.timeBaseDenominator()));
     var startsBefore =
-        !chunk.getFirstChunk()
-            && first.compareTo(chunkTime(chunk, stream, chunk.getPresentationTimeDeltas(0))) < 0;
+        !chunk.firstChunk()
+            && first.compareTo(
+                    chunkTime(chunk, stream, chunk.keyframes().getFirst().presentationTime()))
+                < 0;
     var startsAfter =
-        chunk.hasEndPresentationTime()
-            && first.compareTo(chunkTime(chunk, stream, chunk.getEndPresentationTime())) >= 0;
+        chunk.end().isPresent()
+            && first.compareTo(
+                    chunkTime(chunk, stream, chunk.end().orElseThrow().presentationTime()))
+                >= 0;
     return startsBefore || startsAfter;
   }
 
   private static BigInteger chunkTime(
-      BitrateScanChunk chunk, BitrateScanChunkStream stream, long time) {
-    return ticks(time, chunk.getTimeBaseNumerator())
+      BitrateScanChunkRequest chunk, BitrateScanChunkStream stream, long time) {
+    return ticks(time, chunk.timeBaseNumerator())
         .multiply(BigInteger.valueOf(stream.getTimeBaseDenominator()));
   }
 

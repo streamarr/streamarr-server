@@ -69,7 +69,7 @@ public final class RemoteFfprobeService implements FfprobeService {
             .setPriority(priorityOf(ProbePriority.BACKGROUND))
             .setBitrateScanChunk(chunk)
             .build(),
-        report -> chunkMapper.map(chunk, report));
+        report -> chunkMapper.map(request, report));
   }
 
   // The domain and the worker contract both name a probe's priority ProbePriority.
