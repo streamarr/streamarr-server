@@ -14,7 +14,7 @@ import lombok.NonNull;
 record PlannedStreamSession(
     @NonNull UUID streamSessionId,
     @NonNull VideoFormatConstraint widestVideoFormatConstraint,
-    @NonNull Optional<String> softwareEncodeCodecFamily,
+    @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull PlayingChoice playsWhenCopying,
     @NonNull PlayingChoice playsWhenEncoding,
     @NonNull Boolean spendsAFormatAttempt) {}

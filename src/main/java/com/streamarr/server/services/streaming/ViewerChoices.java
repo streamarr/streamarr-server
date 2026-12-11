@@ -71,7 +71,7 @@ record ViewerChoices(
         });
   }
 
-  private boolean chooses(ChosenTrack track) {
+  boolean chooses(@NonNull ChosenTrack track) {
     return switch (track) {
       case ChosenTrack.Audio(var trackPosition, _) ->
           audioTrackPosition.equals(OptionalInt.of(trackPosition));

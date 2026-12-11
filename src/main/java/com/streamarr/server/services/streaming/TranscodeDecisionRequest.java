@@ -20,8 +20,8 @@ import lombok.NonNull;
 
 /**
  * What a transcode decision reads. Busy workers count in {@code videoCopySupport} and {@code
- * verifiedVideoEncoders}, not in {@code videoEncoders}; {@code softwareEncodeCodecFamily} is the
- * only family the decision may encode, in software, after a hardware encoder failed (ADR 0100).
+ * verifiedVideoEncoders}, not in {@code videoEncoders}; {@code softwareContinuation} names the only
+ * family the decision may encode, in software, after a hardware encoder failed (ADR 0100).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecisionRequest(
@@ -39,7 +39,7 @@ public record TranscodeDecisionRequest(
     @NonNull List<WorkerVerifiedEncoder> videoEncoders,
     @NonNull List<WorkerVerifiedEncoder> verifiedVideoEncoders,
     @NonNull List<DecisionReason> directPlayRefusals,
-    @NonNull Optional<String> softwareEncodeCodecFamily,
+    @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull Optional<Duration> foundMediaEnd,
     @NonNull Set<Integer> streamsEndingEarly,
@@ -74,8 +74,17 @@ public record TranscodeDecisionRequest(
    * software continuation, and every encode of a family whose hardware encoder failed (ADR 0100).
    */
   boolean encodesInSoftware(@NonNull String codecFamily) {
-    return softwareEncodeCodecFamily.isPresent()
+    return softwareContinuation.isPresent()
         || excludedHardwareEncodeCodecFamilies.contains(codecFamily);
+  }
+
+  /**
+   * Whether an encode may plan {@code format}: it did not fail earlier in the playback session, and
+   * a software continuation keeps the failed encode's range in it (ADR 0100).
+   */
+  boolean mayEncode(@NonNull EncodeFormat format) {
+    return !excludedEncodeFormats.contains(format)
+        && softwareContinuation.map(continuation -> continuation.mayEncode(format)).orElse(true);
   }
 
   /**
@@ -129,7 +138,7 @@ public record TranscodeDecisionRequest(
     private List<WorkerVerifiedEncoder> videoEncoders = List.of();
     private List<WorkerVerifiedEncoder> verifiedVideoEncoders = List.of();
     private List<DecisionReason> directPlayRefusals = List.of();
-    private Optional<String> softwareEncodeCodecFamily = Optional.empty();
+    private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Optional<StreamInfo> selectedSubtitle = Optional.empty();
     private Optional<Duration> fixedMediaEnd = Optional.empty();
     private Optional<Duration> foundMediaEnd = Optional.empty();
@@ -151,7 +160,7 @@ public record TranscodeDecisionRequest(
           videoEncoders,
           verifiedVideoEncoders,
           directPlayRefusals,
-          softwareEncodeCodecFamily,
+          softwareContinuation,
           fixedMediaEnd,
           foundMediaEnd,
           streamsEndingEarly,

@@ -3367,7 +3367,11 @@ class FailuresAroundATrackSwitchTest {
 
   private Output encodeFor(CreateStreamSessionCommand command) {
     var hdr = row.trackSwitch.file == File.AN_HDR_ENCODE;
-    var family = command.softwareEncodeCodecFamily().orElse(hdr ? "hevc" : "h264");
+    var family =
+        command
+            .softwareContinuation()
+            .map(SoftwareContinuation::codecFamily)
+            .orElse(hdr ? "hevc" : "h264");
     if (command.excludedEncodeCodecFamilies().contains(family)) {
       return Output.AV1_ENCODE;
     }
@@ -3457,7 +3461,8 @@ class FailuresAroundATrackSwitchTest {
                 Learned.builder()
                     .excludedCodecFamilies(last.excludedEncodeCodecFamilies())
                     .excludedEncodeFormats(last.excludedEncodeFormats())
-                    .softwareOnlyCodecFamily(last.softwareEncodeCodecFamily())
+                    .softwareOnlyCodecFamily(
+                        last.softwareContinuation().map(SoftwareContinuation::codecFamily))
                     .heldToSoftwareCodecFamilies(last.excludedHardwareEncodeCodecFamilies())
                     .streamsEndingEarly(last.streamsEndingEarly())
                     .build(),

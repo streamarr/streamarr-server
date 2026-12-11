@@ -49,10 +49,13 @@ type PlaybackSession {
     """
     decisions: [PlaybackDecision!]!
     """
-    The audio or subtitle switch whose new stream session failed before storing its first media segment, after
-    which the server started a stream session on the earlier track at the viewer's position (ADR 0106). It is
-    set while that stream session is the current format attempt and has not failed, and null otherwise. A
-    switch that the server refuses, or whose replaced stream session plays on, answers with its error alone.
+    The audio or subtitle switch whose new stream session failed before storing its first media segment
+    (ADR 0106). The server then started a stream session on the earlier track at the viewer's position. When
+    that stream session fails later, the server can replace the failed stream session with another one. The
+    server can replace each replacement in the same way. This field names the switch while one of these
+    stream sessions is the current format attempt and has not failed. A replacement that plays the track that
+    the switch chose does not count. The field is null otherwise. A switch that the server refuses, or whose
+    replaced stream session plays on, answers with its error alone.
     """
     trackSwitchFailure: TrackSwitchFailure
 }
@@ -429,7 +432,10 @@ enum DecisionReason {
     DIRECT_PLAY_FAILED
     "The copy of the format attempt before this one failed, so this one encodes the video."
     COPY_FAILED
-    "The encode of the format attempt before this one failed, so this one encodes in another codec family."
+    """
+    The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
+    range and bit depth.
+    """
     ENCODE_FAILED
     """
     The Dolby Vision copy of the format attempt before this one failed, so this one copies the video with its Dolby

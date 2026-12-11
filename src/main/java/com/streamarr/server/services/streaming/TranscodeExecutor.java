@@ -168,8 +168,7 @@ public interface TranscodeExecutor {
 
   /**
    * The software encoders of connected, source-accessible workers with a free slot, with the encode
-   * features that each lists. A software encode after a hardware encoder failure runs only on a
-   * software encoder, so it plans the outputs that these encoders write (ADR 0044, #397).
+   * features that each lists. A software continuation runs only where one writes its range.
    */
   List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders();
 

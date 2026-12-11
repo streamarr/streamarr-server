@@ -28,7 +28,7 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
       return next;
     }
 
-    return withinBudget(next, formatAttemptCount);
+    return withinBudget(next, failed, formatAttemptCount);
   }
 
   /**
@@ -103,13 +103,35 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
     };
   }
 
-  private NextFormatAttempt withinBudget(NextFormatAttempt next, int formatAttemptCount) {
+  // A refusal for lack of capacity or a failed start tells the viewer to try again later, and the
+  // spent budget blames the device, so that failure ends playback when no format attempt is left.
+  private NextFormatAttempt withinBudget(
+      NextFormatAttempt next, FailedFormatAttempt failed, int formatAttemptCount) {
     var exhausted = exhaustedBy(formatAttemptCount);
-    if (exhausted.isPresent()) {
-      return new NextFormatAttempt.Fail(exhausted.get());
+    if (exhausted.isEmpty()) {
+      return next;
     }
 
-    return next;
+    if (isTheServersOwn(failed.reason())) {
+      return new NextFormatAttempt.Fail(failed.reason());
+    }
+
+    return new NextFormatAttempt.Fail(exhausted.get());
+  }
+
+  private static boolean isTheServersOwn(PlaybackSessionFailure reason) {
+    return switch (reason) {
+      case PlaybackSessionFailure.CreationRejected(var rejection) ->
+          rejection instanceof CreateStreamSessionRejection.TranscodeCapacityUnavailable;
+      case PlaybackSessionFailure.StartupFailed _ -> true;
+      case PlaybackSessionFailure.OutputMismatch _,
+          PlaybackSessionFailure.InvalidSpecification _,
+          PlaybackSessionFailure.FirstSegmentOpenedLate _,
+          PlaybackSessionFailure.DolbyVisionConversionFailed _,
+          PlaybackSessionFailure.FixedFormatFailed _,
+          PlaybackSessionFailure.AttemptsExhausted _ ->
+          false;
+    };
   }
 
   Optional<PlaybackSessionFailure> exhaustedBy(int formatAttemptCount) {

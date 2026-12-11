@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
@@ -502,7 +503,8 @@ class ImageSubtitleBurnInTest {
     return fileWith(subtitleTrack)
         .subtitleTrackChoice(first())
         .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-        .softwareEncodeCodecFamily(Optional.of("h264"));
+        .softwareContinuation(
+            Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)));
   }
 
   private static WorkerVerifiedEncoder svtAv1(Set<VideoEncodeFeature> features) {

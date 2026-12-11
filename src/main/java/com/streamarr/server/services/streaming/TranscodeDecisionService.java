@@ -1182,7 +1182,8 @@ public class TranscodeDecisionService {
         .filter(
             profile ->
                 request
-                    .softwareEncodeCodecFamily()
+                    .softwareContinuation()
+                    .map(SoftwareContinuation::codecFamily)
                     .map(profile.codecFamilyName()::equals)
                     .orElse(true))
         .flatMap(profile -> fittingEncodes(request, profile))
@@ -1227,8 +1228,7 @@ public class TranscodeDecisionService {
   }
 
   // Any format beyond 8-bit SDR, and any burned-in subtitle, needs one encoder of the codec family
-  // that lists every feature the encode needs. A format that failed earlier in the playback session
-  // stays out.
+  // that lists every feature the encode needs. The request names the formats an encode may plan.
   private static List<EncodeFormat> encodeFormats(
       TranscodeDecisionRequest request,
       EncodeCodecProfile profile,
@@ -1241,7 +1241,7 @@ public class TranscodeDecisionService {
     }
 
     return permittedEncodeFormats(encodeFitting(request), profile).stream()
-        .filter(format -> !request.excludedEncodeFormats().contains(format))
+        .filter(request::mayEncode)
         .filter(format -> isWrittenByAnEncoder(encodeFeatures(request, format), profile, encoders))
         .toList();
   }

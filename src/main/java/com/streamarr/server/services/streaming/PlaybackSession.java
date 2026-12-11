@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -48,7 +49,10 @@ class PlaybackSession {
   private KnownMediaEnds knownMediaEnds = KnownMediaEnds.none();
   private Instant lastAccessedAt;
 
-  private Optional<String> softwareEncodeCodecFamily;
+  private Optional<SoftwareContinuation> softwareContinuation;
+  // Only the pending format attempt can be refused, so only the one after the latest failed
+  // software continuation can still end playback with that continuation's failure.
+  private Optional<AfterAFailedContinuation> afterAFailedContinuation = Optional.empty();
   private List<VideoQuality> offeredChoices = List.of();
   private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
 
@@ -56,6 +60,7 @@ class PlaybackSession {
   // continuation (ADR 0044), which the format-failure history does not count against the budget.
   private int startedFormatAttempts = 1;
   private final FormatFailureHistory formatFailureHistory = new FormatFailureHistory();
+  private boolean pendingAttemptSpentAFormatAttempt;
 
   private final Set<UUID> streamIds = new HashSet<>();
   // Each stream session that a track switch replaced while it played. A failure report reaches the
@@ -96,7 +101,7 @@ class PlaybackSession {
     firstStreamSessionId = first.streamSessionId();
     choice = first.playsWhenCopying();
     encodeChoice = first.playsWhenEncoding();
-    softwareEncodeCodecFamily = first.softwareEncodeCodecFamily();
+    softwareContinuation = first.softwareContinuation();
     current = new PlaybackFormatAttempt.Pending(first.streamSessionId());
     lastAccessedAt = clock.instant();
     streamIds.add(first.streamSessionId());
@@ -156,9 +161,77 @@ class PlaybackSession {
   /** The streaming service refused the pending format attempt's stream session. */
   boolean streamSessionRefused(UUID streamSessionId, CreateStreamSessionRejection rejection) {
     return locked(
+        () -> failWhilePending(streamSessionId, failureThatEnds(streamSessionId, rejection)));
+  }
+
+  // The client plays the format that the refused continuation before this format attempt gave up,
+  // so the client's declaration is not why playback ends (ADR 0100).
+  private PlaybackSessionFailure failureThatEnds(
+      UUID refusedId, CreateStreamSessionRejection rejection) {
+    var refusal = new PlaybackSessionFailure.CreationRejected(rejection);
+    if (!(rejection instanceof CreateStreamSessionRejection.NoEligibleVideoFormat)) {
+      return refusal;
+    }
+
+    return afterAFailedContinuation
+        .filter(after -> after.streamSessionId().equals(refusedId))
+        .map(AfterAFailedContinuation::failure)
+        .orElse(refusal);
+  }
+
+  private record AfterAFailedContinuation(
+      @NonNull UUID streamSessionId, @NonNull PlaybackSessionFailure failure) {}
+
+  /**
+   * The streaming service refused the pending format attempt while it continues a PQ, HLG or 10-bit
+   * SDR encode in software: the continuation, or a recovery or return after it. That encode failed
+   * as after a format error during it (ADR 0100). Empty for any other format attempt.
+   */
+  Optional<FormatAttemptReservation> softwareContinuationRefused(
+      UUID streamSessionId, CreateStreamSessionRejection rejection) {
+    return locked(
         () ->
-            failWhilePending(
+            reserveAfterTheFailedContinuation(
                 streamSessionId, new PlaybackSessionFailure.CreationRejected(rejection)));
+  }
+
+  /**
+   * The job of the pending format attempt failed to start while it continues a PQ, HLG or 10-bit
+   * SDR encode in software. That encode failed as when the streaming service refuses such a format
+   * attempt (ADR 0100). Empty for any other format attempt.
+   */
+  Optional<FormatAttemptReservation> softwareContinuationFailedToStart(UUID streamSessionId) {
+    return locked(
+        () ->
+            reserveAfterTheFailedContinuation(
+                streamSessionId, new PlaybackSessionFailure.StartupFailed()));
+  }
+
+  // An 8-bit SDR encode has no range to give up, so its failed continuation ends playback. The
+  // failed format attempt never started, so the next one takes its number and its format attempt.
+  private Optional<FormatAttemptReservation> reserveAfterTheFailedContinuation(
+      UUID failedId, PlaybackSessionFailure failure) {
+    var continuation =
+        softwareContinuation.filter(encode -> !encode.format().equals(EncodeFormat.SDR_8_BIT));
+    if (continuation.isEmpty() || !pending(failedId)) {
+      return Optional.empty();
+    }
+
+    startedFormatAttempts--;
+    if (pendingAttemptSpentAFormatAttempt) {
+      formatFailureHistory.giveBackFormatAttempt();
+    }
+
+    var failedEncode =
+        new FailedFormatAttempt.Encode(
+            continuation.get().codecFamily(), continuation.get().format());
+    var reservation =
+        reserveAfterFailedFormatAttempt(failedId, new FailedFormatAttempt(failure, failedEncode));
+    afterAFailedContinuation =
+        reservation
+            .flatMap(FormatAttemptReservation::next)
+            .map(next -> new AfterAFailedContinuation(next.streamSessionId(), failure));
+    return reservation;
   }
 
   /** The pending format attempt's stream session failed to start. */
@@ -849,14 +922,14 @@ class PlaybackSession {
       case NextFormatAttempt.Encode encode -> {
         pendingAttemptCause = Optional.of(causeOf(failed));
         yield Optional.of(
-            reserveNextFormatAttempt(
+            reserveTheRecoveryOf(
                 failedId,
                 FormatAttemptPlanner.planAnEncodeAfterAFailure(UUID.randomUUID(), encode)));
       }
       case NextFormatAttempt.CopyOrEncode copyOrEncode -> {
         pendingAttemptCause = Optional.of(causeOf(failed));
         yield Optional.of(
-            reserveNextFormatAttempt(
+            reserveTheRecoveryOf(
                 failedId,
                 FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
                     UUID.randomUUID(), copyOrEncode)));
@@ -864,7 +937,7 @@ class PlaybackSession {
       case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode stripped -> {
         pendingAttemptCause = Optional.of(DecisionReason.DOLBY_VISION_COPY_FAILED);
         yield Optional.of(
-            reserveNextFormatAttempt(
+            reserveTheRecoveryOf(
                 failedId,
                 FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
                     UUID.randomUUID(), stripped)));
@@ -880,7 +953,7 @@ class PlaybackSession {
     }
 
     pendingAttemptCause = Optional.of(DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES);
-    return reserveNextFormatAttempt(failedId, planAfterCopiedStreamsWithoutSamples(failedOutput));
+    return reserveTheRecoveryOf(failedId, planAfterCopiedStreamsWithoutSamples(failedOutput));
   }
 
   // The playback session holds its ready stream session, and the streaming service holds a pending
@@ -910,7 +983,15 @@ class PlaybackSession {
     var continuation =
         FormatAttemptPlanner.planASoftwareContinuation(UUID.randomUUID(), stateOf(), encode);
     trackSwitches.continuedInSoftware(failedId, continuation);
-    return reserveNextFormatAttempt(failedId, continuation);
+    return reserveTheRecoveryOf(failedId, continuation);
+  }
+
+  // Only a recovery takes the place of a switch's return. The return itself and a new switch
+  // reserve their format attempts through reserveNextFormatAttempt.
+  private FormatAttemptReservation reserveTheRecoveryOf(
+      UUID failedId, PlannedStreamSession recovery) {
+    trackSwitches.recovered(failedId, recovery.streamSessionId(), viewerChoices);
+    return reserveNextFormatAttempt(failedId, recovery);
   }
 
   private Optional<FailedFormatAttempt.Encode> encodeOfTheCurrentAttempt() {
@@ -1032,7 +1113,7 @@ class PlaybackSession {
     return PlaybackSessionState.builder()
         .playing(choice)
         .encodeChoice(encodeChoice)
-        .softwareEncodeCodecFamily(softwareEncodeCodecFamily)
+        .softwareContinuation(softwareContinuation)
         .command(command)
         .viewerChoices(viewerChoices)
         .knownMediaEnds(knownMediaEnds)
@@ -1045,10 +1126,11 @@ class PlaybackSession {
     var childId = next.streamSessionId();
     choice = next.playsWhenCopying();
     encodeChoice = next.playsWhenEncoding();
-    softwareEncodeCodecFamily = next.softwareEncodeCodecFamily();
+    softwareContinuation = next.softwareContinuation();
     lastAccessedAt = clock.instant();
     current = new PlaybackFormatAttempt.Pending(childId);
-    if (Boolean.TRUE.equals(next.spendsAFormatAttempt())) {
+    pendingAttemptSpentAFormatAttempt = Boolean.TRUE.equals(next.spendsAFormatAttempt());
+    if (pendingAttemptSpentAFormatAttempt) {
       formatFailureHistory.spendFormatAttempt();
     }
 
