@@ -26,6 +26,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * ADR 0026's mutation schema contract, enforced structurally. The legacy mutations below predate
@@ -112,6 +114,19 @@ class MutationContractTest {
         .contains("LibraryPathAlreadyRegisteredError", "LibraryPathOverlapError");
     assertThat(descriptionOf("LibraryPathOverlapError"))
         .isEqualTo("The path is inside, or contains, another library's path.");
+  }
+
+  // A track switch that arrives after a failure ended playback returns that failure, so the
+  // switch's
+  // union accepts every error that FailedPlaybackFormatAttempt.error can hold.
+  @ParameterizedTest
+  @ValueSource(strings = {"SwitchPlaybackAudioTrackError", "SwitchPlaybackSubtitleTrackError"})
+  @DisplayName(
+      "Should accept every failure that ends playback when a track switch's error union is"
+          + " inspected")
+  void shouldAcceptEveryFailureThatEndsPlaybackWhenATrackSwitchsErrorUnionIsInspected(
+      String union) {
+    assertThat(memberNamesOf(union)).containsAll(memberNamesOf("PlaybackFormatAttemptError"));
   }
 
   @Test
@@ -489,6 +504,12 @@ class MutationContractTest {
 
     return schema.getType(named.getName(), UnionTypeDefinition.class).isPresent()
         && named.getName().equals(expectedUnion);
+  }
+
+  private static List<String> memberNamesOf(String union) {
+    return SCHEMA.getType(union, UnionTypeDefinition.class).orElseThrow().getMemberTypes().stream()
+        .map(type -> ((TypeName) type).getName())
+        .toList();
   }
 
   private static List<FieldDefinition> mutationFields() {
