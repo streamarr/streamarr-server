@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -10,6 +11,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Clock;
@@ -42,6 +44,9 @@ class PlaybackSession {
   // The choice that the last format attempt that began plays when it encodes, which the
   // kept-video recovery repeats.
   private PlayingChoice encodeChoice;
+  // A failed switch's stream session named HDR_NOT_KEPT and stored no media segment, so that SDR
+  // never played. The next format attempt that starts keeps the name only if it plays SDR too.
+  private boolean hdrNotKeptNeverPlayed;
   private PlaybackFormatAttempt current;
   // The tracks that every later format attempt plays, and the start position where it starts
   // until playback moves from it.
@@ -223,8 +228,9 @@ class PlaybackSession {
     }
 
     var failedEncode =
-        new FailedFormatAttempt.Encode(
-            continuation.get().codecFamily(), continuation.get().format());
+        new FailedFormatAttempt.EncodeWithoutSoftwareContinuation(
+            new FailedFormatAttempt.Encode(
+                continuation.get().codecFamily(), continuation.get().format()));
     var reservation =
         reserveAfterFailedFormatAttempt(failedId, new FailedFormatAttempt(failure, failedEncode));
     afterAFailedContinuation =
@@ -275,6 +281,53 @@ class PlaybackSession {
         && !session.getTranscodeDecision().transcodeMode().copiesVideo()) {
       choice = choiceWhenEncoding;
     }
+
+    takeBackTheHdrNotKeptThatNeverPlayed();
+    // The format change stays until the playback session ends (ADR 0106), so a later encode keeps
+    // it even where it plays PQ or HLG again.
+    if (choice.formatChange().isEmpty() && playsSdrWhereHdrWasKept()) {
+      choice =
+          new PlayingChoice(
+              choice.playbackChoice(), Optional.of(PlaybackFormatChange.HDR_NOT_KEPT));
+      encodeChoice = choice;
+    }
+  }
+
+  // A failed switch names no format change (ADR 0106), so the format attempt after it takes back
+  // the HDR_NOT_KEPT that the switch's unplayed SDR named, unless it plays SDR as well.
+  private void takeBackTheHdrNotKeptThatNeverPlayed() {
+    var takesItBack = hdrNotKeptNeverPlayed && !playsSdrWhereHdrWasKept();
+    hdrNotKeptNeverPlayed = false;
+    if (!takesItBack) {
+      return;
+    }
+
+    choice = choice.withoutHdrNotKept();
+    encodeChoice = encodeChoice.withoutHdrNotKept();
+  }
+
+  // The adopted format attempt plays SDR of a source whose base is PQ, HLG or none, although the
+  // viewer chose HDR in a fixed quality or an earlier format attempt played PQ or HLG (ADR 0106).
+  private boolean playsSdrWhereHdrWasKept() {
+    var video = decisions.getLast().video();
+    if (video.output().videoRange() != VideoRange.SDR
+        || video.source().videoRange() == VideoRange.SDR) {
+      return false;
+    }
+
+    return viewerChoseHdr() || anEarlierFormatAttemptPlayedHdr();
+  }
+
+  private boolean viewerChoseHdr() {
+    return ViewerLimits.of(command.options())
+        .dynamicRangeChoice()
+        .filter(DynamicRangeChoice.HDR::equals)
+        .isPresent();
+  }
+
+  private boolean anEarlierFormatAttemptPlayedHdr() {
+    return decisions.subList(0, decisions.size() - 1).stream()
+        .anyMatch(decision -> decision.video().output().videoRange() != VideoRange.SDR);
   }
 
   /** The command that starts {@code planned} on what the playback session holds now. */
@@ -713,7 +766,8 @@ class PlaybackSession {
   // A failure that the playback session ignores outside a replacement changes nothing during one,
   // so the replacement does not hold that failure back.
   private Optional<FormatAttemptReservation> reserveOrHoldBack(
-      StreamSessionFailure failure, Optional<FailedFormatAttempt.Output> failedOutput) {
+      StreamSessionFailure failure,
+      Optional<FailedFormatAttempt.StreamSessionOutput> failedOutput) {
     var retired = Optional.ofNullable(retiredStreamSessions.get(failure.streamSessionId()));
     if (retired.isPresent()) {
       learnTheLateFailure(retired.get(), failure);
@@ -796,7 +850,8 @@ class PlaybackSession {
   }
 
   private Optional<FormatAttemptReservation> reserveAfter(
-      StreamSessionFailure failure, Optional<FailedFormatAttempt.Output> failedOutput) {
+      StreamSessionFailure failure,
+      Optional<FailedFormatAttempt.StreamSessionOutput> failedOutput) {
     if (isIgnored(failure)) {
       return Optional.empty();
     }
@@ -857,7 +912,7 @@ class PlaybackSession {
   // The failed format attempt that a failure names, given the output of the failed stream session
   // when it was ready.
   private static Optional<FailedFormatAttempt> failedFormatAttemptOf(
-      StreamSessionFailure failure, Optional<FailedFormatAttempt.Output> readyOutput) {
+      StreamSessionFailure failure, Optional<FailedFormatAttempt.StreamSessionOutput> readyOutput) {
     return switch (failure) {
       case StreamSessionFailure.ClientReportedFormatError(var _, var reason) ->
           Optional.of(
@@ -882,7 +937,7 @@ class PlaybackSession {
     };
   }
 
-  private Optional<FailedFormatAttempt.Output> outputOfTheReadyAttempt() {
+  private Optional<FailedFormatAttempt.StreamSessionOutput> outputOfTheReadyAttempt() {
     if (current instanceof PlaybackFormatAttempt.Ready(var session)) {
       return Optional.of(outputOf(session));
     }
@@ -946,7 +1001,7 @@ class PlaybackSession {
   }
 
   private FormatAttemptReservation reserveAfterCopiedStreamsWithoutSamples(
-      UUID failedId, Optional<FailedFormatAttempt.Output> failedOutput) {
+      UUID failedId, Optional<FailedFormatAttempt.StreamSessionOutput> failedOutput) {
     var exhausted = recoveryPolicy.exhaustedBy(formatFailureHistory.formatAttemptsSpent());
     if (exhausted.isPresent()) {
       return failPlayback(failedId, exhausted.get());
@@ -959,7 +1014,7 @@ class PlaybackSession {
   // The playback session holds its ready stream session, and the streaming service holds a pending
   // one from before its job starts. A pending one that it no longer holds keeps the encode choice.
   private PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
-      Optional<FailedFormatAttempt.Output> found) {
+      Optional<FailedFormatAttempt.StreamSessionOutput> found) {
     var next = UUID.randomUUID();
     var state = stateOf();
     if (outputOfTheReadyAttempt().or(() -> found).filter(PlaybackSession::isACopy).isEmpty()) {
@@ -969,7 +1024,7 @@ class PlaybackSession {
     return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(next, state);
   }
 
-  private static boolean isACopy(FailedFormatAttempt.Output output) {
+  private static boolean isACopy(FailedFormatAttempt.StreamSessionOutput output) {
     return switch (output) {
       case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ -> true;
       case FailedFormatAttempt.DirectPlay _, FailedFormatAttempt.Encode _ -> false;
@@ -1008,7 +1063,8 @@ class PlaybackSession {
       case FailedFormatAttempt.DirectPlay _ -> DecisionReason.DIRECT_PLAY_FAILED;
       case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
           DecisionReason.COPY_FAILED;
-      case FailedFormatAttempt.Encode _ -> DecisionReason.ENCODE_FAILED;
+      case FailedFormatAttempt.Encode _, FailedFormatAttempt.EncodeWithoutSoftwareContinuation _ ->
+          DecisionReason.ENCODE_FAILED;
     };
   }
 
@@ -1016,12 +1072,14 @@ class PlaybackSession {
   // Dolby Vision conversion failure only from a profile 7 copy on a PQ base (#651), so that report
   // names a Dolby Vision copy on an HDR base.
   private static FailedFormatAttempt failedAttempt(
-      Optional<FailedFormatAttempt.Output> readyOutput, PlaybackSessionFailure reason) {
+      Optional<FailedFormatAttempt.StreamSessionOutput> readyOutput,
+      PlaybackSessionFailure reason) {
     return new FailedFormatAttempt(
         reason, readyOutput.orElseGet(() -> outputOfAPendingCopy(reason)));
   }
 
-  private static FailedFormatAttempt.Output outputOfAPendingCopy(PlaybackSessionFailure reason) {
+  private static FailedFormatAttempt.StreamSessionOutput outputOfAPendingCopy(
+      PlaybackSessionFailure reason) {
     if (reason instanceof PlaybackSessionFailure.DolbyVisionConversionFailed) {
       return new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase();
     }
@@ -1029,7 +1087,7 @@ class PlaybackSession {
     return new FailedFormatAttempt.Copy();
   }
 
-  private static FailedFormatAttempt.Output outputOf(StreamSession session) {
+  private static FailedFormatAttempt.StreamSessionOutput outputOf(StreamSession session) {
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
       return new FailedFormatAttempt.DirectPlay();
     }
@@ -1067,11 +1125,18 @@ class PlaybackSession {
   private FormatAttemptReservation reserveTheEarlierTrack(
       UUID endedId, OpenTrackSwitch trackSwitch) {
     returnToTheEarlierTrack(trackSwitch);
+    hdrNotKeptNeverPlayed = namedHdrNotKeptSinceItOpened(trackSwitch);
     startLaterFormatAttemptsAt(trackSwitch.track().position());
     return reserveAtTheViewersPosition(
         endedId,
         FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
             UUID.randomUUID(), stateOf(), trackSwitch.track()));
+  }
+
+  private boolean namedHdrNotKeptSinceItOpened(OpenTrackSwitch trackSwitch) {
+    var hdrNotKept = Optional.of(PlaybackFormatChange.HDR_NOT_KEPT);
+    return choice.formatChange().equals(hdrNotKept)
+        && !trackSwitch.earlierFormatChange().equals(hdrNotKept);
   }
 
   private FormatAttemptReservation reserveTheReturnToTheEarlierChoice(
@@ -1217,7 +1282,8 @@ class PlaybackSession {
         .id(TrackSwitchId.random())
         .track(track)
         .earlierChoices(viewerChoices)
-        .earlierEnds(knownMediaEnds);
+        .earlierEnds(knownMediaEnds)
+        .earlierFormatChange(choice.formatChange());
   }
 
   // The subtitle track a stream session like this one would show for the choice once it plays the

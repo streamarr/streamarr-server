@@ -80,6 +80,20 @@ class FormatFailureHistoryTest {
   }
 
   @Test
+  @DisplayName(
+      "Should exclude only the format when the software continuation of an HDR encode is refused")
+  void shouldExcludeOnlyTheFormatWhenTheSoftwareContinuationOfAnHdrEncodeIsRefused() {
+    var withoutContinuation =
+        new FailedFormatAttempt.EncodeWithoutSoftwareContinuation(
+            new FailedFormatAttempt.Encode("av1", PQ_10_BIT));
+
+    history.addFailedFormatAttempt(failed(withoutContinuation), AUTO);
+
+    assertThat(history.excludedEncodeFormats()).containsExactly(PQ_10_BIT);
+    assertThat(history.excludedEncodeCodecFamilies()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should exclude no encode when a copy or direct play fails")
   void shouldExcludeNoEncodeWhenACopyOrDirectPlayFails() {
     history.addFailedFormatAttempt(failed(new FailedFormatAttempt.Copy()), AUTO);

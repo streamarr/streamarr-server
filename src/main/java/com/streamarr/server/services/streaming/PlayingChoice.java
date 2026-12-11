@@ -15,4 +15,13 @@ record PlayingChoice(
   static PlayingChoice requested(@NonNull VideoQuality playbackChoice) {
     return new PlayingChoice(playbackChoice, Optional.empty());
   }
+
+  /** The same playback choice before any format change, when it names {@code HDR_NOT_KEPT}. */
+  PlayingChoice withoutHdrNotKept() {
+    if (formatChange.filter(PlaybackFormatChange.HDR_NOT_KEPT::equals).isEmpty()) {
+      return this;
+    }
+
+    return requested(playbackChoice);
+  }
 }

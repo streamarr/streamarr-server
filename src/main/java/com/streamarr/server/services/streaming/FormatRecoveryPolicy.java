@@ -76,14 +76,23 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
 
   private static NextFormatAttempt afterAFixedQualitysFailure(
       PlayingChoice choice, FailedFormatAttempt failed) {
-    if (failed.output() instanceof FailedFormatAttempt.Encode) {
-      return new NextFormatAttempt.Fail(failed.reason());
-    }
-
-    return new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
+    return switch (failed.output()) {
+      // SDR is better than no video, so a PQ or HLG encode that software could not continue
+      // encodes again without its range. A 10-bit SDR one ends playback (ADR 0100).
+      case FailedFormatAttempt.EncodeWithoutSoftwareContinuation(var encode)
+          when encode.format().isHdr() ->
+          new NextFormatAttempt.Encode(choice);
+      case FailedFormatAttempt.Encode _, FailedFormatAttempt.EncodeWithoutSoftwareContinuation _ ->
+          new NextFormatAttempt.Fail(failed.reason());
+      case FailedFormatAttempt.DirectPlay _,
+          FailedFormatAttempt.Copy _,
+          FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
+          new NextFormatAttempt.Encode(choiceWhenEncodingAfterACopy(choice));
+    };
   }
 
-  // Auto's recoveries are not announced. Original and a fixed quality stay selected.
+  // The stripped copy keeps the source's PQ or HLG base, so Auto announces nothing. Original and a
+  // fixed quality stay selected.
   private static PlayingChoice choiceWhenStrippingDolbyVision(PlayingChoice choice) {
     if (choice.playbackChoice() == VideoQuality.AUTO) {
       return choice;

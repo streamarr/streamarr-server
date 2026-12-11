@@ -9,6 +9,6 @@ import lombok.NonNull;
  */
 @Builder
 record RetiredStreamSession(
-    @NonNull FailedFormatAttempt.Output output,
+    @NonNull FailedFormatAttempt.StreamSessionOutput output,
     @NonNull PlayingChoice playing,
     boolean startingTrackSwitch) {}
