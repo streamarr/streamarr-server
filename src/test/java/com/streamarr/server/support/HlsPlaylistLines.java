@@ -14,9 +14,18 @@ public final class HlsPlaylistLines {
 
   /** The {@code EXT-X-MEDIA} lines of a multivariant playlist's subtitle renditions, in order. */
   public static List<String> subtitleRenditionLines(String multivariant) {
+    return renditionLines(multivariant, "SUBTITLES");
+  }
+
+  /** The {@code EXT-X-MEDIA} lines of a multivariant playlist's audio renditions, in order. */
+  public static List<String> audioRenditionLines(String multivariant) {
+    return renditionLines(multivariant, "AUDIO");
+  }
+
+  private static List<String> renditionLines(String multivariant, String type) {
     return multivariant
         .lines()
-        .filter(line -> line.startsWith("#EXT-X-MEDIA:TYPE=SUBTITLES"))
+        .filter(line -> line.startsWith("#EXT-X-MEDIA:TYPE=" + type))
         .toList();
   }
 

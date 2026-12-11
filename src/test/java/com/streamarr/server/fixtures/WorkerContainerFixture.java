@@ -309,6 +309,22 @@ public final class WorkerContainerFixture implements AutoCloseable {
   }
 
   /**
+   * The hash of each audio packet that starts at or after media time zero, in order: the packets
+   * that an audio rendition copies, since it drops each packet that starts before zero (#503).
+   */
+  public List<String> audioPacketHashesFromMediaTimeZero(Path media) throws Exception {
+    return probePackets(
+            media,
+            "a",
+            List.of("-show_entries", "packet=pts_time,data_hash", "-show_data_hash", "sha256"))
+        .stream()
+        .map(line -> line.split(","))
+        .filter(packet -> !packet[0].equals("N/A") && Double.parseDouble(packet[0]) >= 0)
+        .map(packet -> packet[1])
+        .toList();
+  }
+
+  /**
    * What ffprobe prints for each decoded frame of the media's first video stream, as {@code
    * key=value} lines: the pixel format, the colour signaling, and the type of each side data that
    * the decoder attaches. Holds no {@code pix_fmt} line when no frame decodes.

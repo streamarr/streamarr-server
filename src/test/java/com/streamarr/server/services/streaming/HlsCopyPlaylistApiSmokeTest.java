@@ -51,6 +51,7 @@ import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
+import com.streamarr.server.support.HlsPlaylistLines;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -375,8 +376,12 @@ class HlsCopyPlaylistApiSmokeTest {
         .isEqualTo(14.148)
         .as("the playlist includes the last decoded audio sample")
         .isGreaterThanOrEqualTo(workerFixture.worker().decodedAudioEnd(source));
-    assertThat(workerFixture.worker().audioPacketHashes(playable(playlist, served)))
-        .as("the segments carry every source audio packet once, in order, past the video's end")
+    var audio = defaultAudioRenditionPlaylist();
+    assertThat(audio.segments()).hasSameSizeAs(playlist.segments());
+    assertThat(workerFixture.worker().audioPacketHashes(playable(audio, servedSegments(audio))))
+        .as(
+            "the audio rendition's segments carry every source audio packet once, in order, past"
+                + " the video's end")
         .isEqualTo(workerFixture.worker().audioPacketHashes(source));
   }
 
@@ -618,10 +623,31 @@ class HlsCopyPlaylistApiSmokeTest {
   }
 
   private MediaPlaylist mediaPlaylist() throws Exception {
-    var response = responseTo("stream.m3u8?t=" + TOKEN);
+    return mediaPlaylist("stream.m3u8?t=" + TOKEN);
+  }
+
+  // A client resolves the playlist's URIs against the playlist's own URI (RFC 8216 4.1).
+  private MediaPlaylist mediaPlaylist(String uri) throws Exception {
+    var response = responseTo(uri);
 
     assertThat(response.getStatus()).isEqualTo(HttpStatus.OK.value());
-    return MediaPlaylist.parse(response.getContentAsString());
+    return MediaPlaylist.parse(
+        response.getContentAsString(), uri.substring(0, uri.lastIndexOf('/') + 1));
+  }
+
+  // The media playlist of the audio rendition that the multivariant playlist marks DEFAULT=YES.
+  private MediaPlaylist defaultAudioRenditionPlaylist() throws Exception {
+    var response = responseTo("multivariant.m3u8?t=" + TOKEN);
+
+    assertThat(response.getStatus()).isEqualTo(HttpStatus.OK.value());
+    var uri =
+        HlsPlaylistLines.audioRenditionLines(response.getContentAsString()).stream()
+            .map(HlsPlaylistLines::attributesOf)
+            .filter(attributes -> "YES".equals(attributes.get("DEFAULT")))
+            .map(attributes -> attributes.get("URI").replace("\"", ""))
+            .findFirst()
+            .orElseThrow();
+    return mediaPlaylist(uri);
   }
 
   // The body of each media segment that the playlist lists, requested in order by its URI.
@@ -710,20 +736,20 @@ class HlsCopyPlaylistApiSmokeTest {
     private static final String MAP_URI = "#EXT-X-MAP:URI=\"";
     private static final String EXTINF = "#EXTINF:";
 
-    static MediaPlaylist parse(String playlist) {
+    static MediaPlaylist parse(String playlist, String directory) {
       var lines = playlist.lines().toList();
       var segments = new ArrayList<AdvertisedSegment>();
       for (var index = 0; index < lines.size() - 1; index++) {
         var line = lines.get(index);
         if (line.startsWith(EXTINF)) {
           var seconds = Double.parseDouble(line.substring(EXTINF.length(), line.indexOf(',')));
-          segments.add(new AdvertisedSegment(seconds, lines.get(index + 1)));
+          segments.add(new AdvertisedSegment(seconds, directory + lines.get(index + 1)));
         }
       }
 
       return new MediaPlaylist(
           Integer.parseInt(valueAfter(lines, TARGET_DURATION)),
-          valueAfter(lines, MAP_URI).replace("\"", ""),
+          directory + valueAfter(lines, MAP_URI).replace("\"", ""),
           List.copyOf(segments));
     }
 

@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuil
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -381,14 +382,27 @@ class HlsStreamingSmokeTest {
             .map(line -> line.substring(0, line.indexOf('?')))
             .toList();
     assertThat(segments).hasSize(durations.size()).hasSizeGreaterThan(1);
+    var audio = renditionsOf(session).defaultTrackStreamIndex();
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(session.getSessionId(), segments.getLast()));
+        .until(
+            () ->
+                segmentStore.segmentExists(session.getSessionId(), segments.getLast())
+                    && segmentStore.segmentExists(
+                        session.getSessionId(),
+                        SegmentNames.storedAudioRenditionSegmentName(audio, segments.getLast())));
 
+    // RFC 8216 4.3.4.2: BANDWIDTH bounds the variant's segment with the audio rendition's.
     long highestDeliveredBitrate = 0;
     for (var index = 0; index < segments.size(); index++) {
-      var bytes = StoredSegments.bytes(segmentStore, session.getSessionId(), segments.get(index));
-      var bitrate = (long) Math.ceil(bytes.length * 8.0 / durations.get(index));
+      var bytes =
+          StoredSegments.bytes(segmentStore, session.getSessionId(), segments.get(index)).length
+              + StoredSegments.bytes(
+                      segmentStore,
+                      session.getSessionId(),
+                      SegmentNames.storedAudioRenditionSegmentName(audio, segments.get(index)))
+                  .length;
+      var bitrate = (long) Math.ceil(bytes * 8.0 / durations.get(index));
       assertThat(bitrate).as(segments.get(index)).isLessThanOrEqualTo(bandwidth);
       highestDeliveredBitrate = Math.max(highestDeliveredBitrate, bitrate);
     }
@@ -637,19 +651,22 @@ class HlsStreamingSmokeTest {
                     .build()));
 
     assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
+    var firstSegment =
+        SegmentNames.storedAudioRenditionSegmentName(
+            renditionsOf(session).defaultTrackStreamIndex(), SegmentNames.mediaSegmentName(0));
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(session.getSessionId(), "segment0.m4s"));
+        .until(() -> segmentStore.segmentExists(session.getSessionId(), firstSegment));
     var sent =
         Files.write(
             temporaryDirectory.resolve("sent.mp4"),
-            Fmp4Fixture.withInitializationSegment(
-                segmentStore, session.getSessionId(), "segment0.m4s"));
+            Fmp4Fixture.withInitializationSegmentBeside(
+                segmentStore, session.getSessionId(), firstSegment));
     assertThat(workerFixture.worker().decodedAudio(source).channelLayout())
         .as("the file's first audio track")
         .isEqualTo("stereo");
     assertThat(workerFixture.worker().decodedAudio(sent).channelLayout())
-        .as("the audio track that the stream session sends")
+        .as("the audio track that the stream session sends as its default rendition")
         .isEqualTo("mono");
   }
 

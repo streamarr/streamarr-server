@@ -9,6 +9,7 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
@@ -1350,12 +1351,6 @@ class AudioRenditionDecisionTest {
 
   private static AudioStreamProperties.AudioStreamPropertiesBuilder marked(TrackLayout layout) {
     return AudioStreamProperties.builder().channelLayout(Optional.of(layout.name()));
-  }
-
-  private static SessionAudioDelivery.Renditions renditionsOf(StreamSession session) {
-    var delivery = session.getTranscodeDecision().audioDelivery();
-    assertThat(delivery).isInstanceOf(SessionAudioDelivery.Renditions.class);
-    return (SessionAudioDelivery.Renditions) delivery;
   }
 
   private static PlannedAudio plannedAudio(StreamSession session) {
