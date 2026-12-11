@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -42,8 +43,6 @@ public class HlsStreamingService implements StreamingService {
   private static final String CAPACITY_REFUSALS_METRIC = "streamarr.streaming.capacity_refusals";
   private static final String MISSING_ENCODER_SESSIONS_METRIC =
       "streamarr.streaming.missing_encoder_sessions";
-  private static final String LOWER_VARIANT_WITHDRAWALS_METRIC =
-      "streamarr.streaming.lower_variant_withdrawals";
 
   private final MediaFileRepository mediaFileRepository;
   private final TranscodeExecutor transcodeExecutor;
@@ -171,6 +170,7 @@ public class HlsStreamingService implements StreamingService {
             .verifiedVideoEncoders(verifiedVideoEncoders(command.softwareEncodeCodecFamily()))
             .directPlayRefusals(directPlay.refusals())
             .softwareEncodeCodecFamily(command.softwareEncodeCodecFamily())
+            .lowerVariantsWithdrawn(command.lowerVariantsWithdrawn())
             .build();
     var candidate = transcodeDecisionService.decide(request);
     if (candidate.isEmpty()) {
@@ -224,10 +224,7 @@ public class HlsStreamingService implements StreamingService {
 
     try {
       runtimeRegistry.save(session);
-      // When the upload budget leaves out the first-listed variant, the top variant that it keeps
-      // starts instead, so the stream session holds the transcode place that admission found
-      // until the player reads its playlist (ADR 0050).
-      session = producerLifecycle.startListedVariant(session, uploadBudget.topKeptVariant(session));
+      session = startTheTopVariantThatStays(session);
     } catch (TranscodeLimitReachedException _) {
       // Another start took the last place under the transcode limit after this admission, so no
       // job attempt of this stream session was dispatched.
@@ -246,6 +243,26 @@ public class HlsStreamingService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  // When the upload budget leaves out the first-listed variant, the top variant that it keeps
+  // starts instead, so the stream session holds the transcode place that admission found until the
+  // player reads its playlist (ADR 0050). When another start takes that place or the worker's last
+  // job slot after the budget chose the variant, the stream session starts the first-listed
+  // variant, as the budget does when no variant that stays can start. A copy beside its lower
+  // variants needs neither.
+  private StreamSession startTheTopVariantThatStays(StreamSession session) {
+    var top = uploadBudget.topKeptVariant(session);
+    var firstListed = session.firstListedVariant();
+    if (top.equals(firstListed)) {
+      return producerLifecycle.startListedVariant(session, firstListed);
+    }
+
+    try {
+      return producerLifecycle.startListedVariant(session, top);
+    } catch (TranscodeLimitReachedException | TranscodeException _) {
+      return producerLifecycle.startListedVariant(session, firstListed);
+    }
   }
 
   // The first-listed variant's first job attempt starts at the segment that holds the start
@@ -576,26 +593,6 @@ public class HlsStreamingService implements StreamingService {
   @Override
   public Optional<String> playedVariantOf(UUID sessionId) {
     return producerLifecycle.playedVariantOf(sessionId);
-  }
-
-  @Override
-  public void withdrawLowerVariants(UUID sessionId, LowerVariantFailure failure) {
-    if (!producerLifecycle.tryWithdrawLowerVariants(sessionId)) {
-      return;
-    }
-
-    deliveryCoordinator.variantsWithdrawn(sessionId);
-    Counter.builder(LOWER_VARIANT_WITHDRAWALS_METRIC)
-        .description(
-            "Stream sessions that withdrew the encoded lower variants beside their copy after one"
-                + " of them failed")
-        .tag("failure", failure.name().toLowerCase(Locale.ROOT))
-        .register(meterRegistry)
-        .increment();
-    log.info(
-        "Session {} withdrew its lower variants after a {} and plays its copy alone",
-        sessionId,
-        failure);
   }
 
   // Every encode runs as a variant of the ladder. A copy keeps the source and the session's audio,
