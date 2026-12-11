@@ -709,6 +709,35 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
     wireMock.verify(0, getRequestedFor(urlPathEqualTo("/tv/9999")));
   }
 
+  @Test
+  @DisplayName("Should match a decomposed series folder and preserve its filepath when scanning")
+  void shouldMatchDecomposedSeriesFolderAndPreserveFilepathWhenScanning() throws IOException {
+    var library = createSeriesLibrary();
+    var title = "De\u0301ja\u0300 Vu";
+    var filename = "E\u0301pisode S01E01.mkv";
+    createSeriesFile(title, "Season 01", filename);
+    stubTmdbSearchEmpty(title);
+    stubTmdbSearch("Déjà Vu", "1396", "Déjà Vu");
+    stubTmdbSeriesMetadata("1396", "Déjà Vu");
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+
+    scanEachToEnd(library);
+
+    assertThat(mediaFileRepository.findByLibraryId(library.getId()))
+        .singleElement()
+        .satisfies(
+            file -> {
+              assertThat(file.getFilename()).isEqualTo(filename);
+              assertThat(file.getFilepathUri())
+                  .endsWith("/De%CC%81ja%CC%80%20Vu/Season%2001/E%CC%81pisode%20S01E01.mkv");
+              assertThat(FilepathCodec.decode(file.getFilepathUri())).exists();
+              assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+            });
+    assertThat(seriesRepository.findByLibrary_Id(library.getId()))
+        .extracting(Series::getTitle)
+        .containsExactly("Déjà Vu");
+  }
+
   // --- Helpers ---
 
   private void scanEachToEnd(Library... libraries) {
