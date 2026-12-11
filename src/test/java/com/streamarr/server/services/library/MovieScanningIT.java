@@ -319,6 +319,55 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
         .isEqualTo(2);
   }
 
+  @Test
+  @DisplayName("Should match a decomposed movie title and preserve its filepath when scanning")
+  void shouldMatchDecomposedMovieTitleAndPreserveFilepathWhenScanning() throws IOException {
+    var library = createMovieLibrary();
+    var filename = "De\u0301ja\u0300 Vu (2006).mkv";
+    createMovieFile("Movies", filename);
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .atPriority(10)
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"page": 1, "results": [], "total_results": 0, "total_pages": 0}
+                        """)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/movie"))
+            .withQueryParam("query", equalTo("Déjà Vu"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"page": 1, "results": [{"id": 7551, "title": "Déjà Vu",
+                          "original_title": "Déjà Vu", "release_date": "2006-11-22",
+                          "popularity": 100.0, "vote_count": 1000, "vote_average": 8.5}],
+                         "total_results": 1, "total_pages": 1}
+                        """)));
+    stubTmdbMovieMetadata("7551", "Déjà Vu");
+    startProbeScheduler();
+
+    libraryOperationDriver.scanToEnd(library.getId());
+
+    assertThat(mediaFileRepository.findByLibraryId(library.getId()))
+        .singleElement()
+        .satisfies(
+            file -> {
+              assertThat(file.getFilename()).isEqualTo(filename);
+              assertThat(file.getFilepathUri())
+                  .endsWith("/Movies/De%CC%81ja%CC%80%20Vu%20(2006).mkv");
+              assertThat(FilepathCodec.decode(file.getFilepathUri())).exists();
+              assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+            });
+    assertThat(movieRepository.findByLibrary_Id(library.getId()))
+        .extracting(Movie::getTitle)
+        .containsExactly("Déjà Vu");
+  }
+
   // --- Helpers ---
 
   // The scan must insert the genre, so a row left by an earlier run cannot answer for it.

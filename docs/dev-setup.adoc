@@ -30,10 +30,32 @@ This starts PostgreSQL 18 on port 5432 with credentials from `.env`.
 
 == Running the Server
 
+Host Maven and Spring Boot do not load `.env` automatically.
+Compose's `--env-file` supplies values to Compose and the containers it starts; it does not export them to your shell or a host JVM.
+From the repository root, after editing `.env` and starting PostgreSQL above, run:
+
 [source,bash]
 ----
-./mvnw spring-boot:run
+(
+  set -a
+  . ./.env || exit
+  set +a
+  SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/${POSTGRES_DB}" \
+  SPRING_DATASOURCE_USERNAME="$POSTGRES_USER" \
+  SPRING_DATASOURCE_PASSWORD="$POSTGRES_PASSWORD" \
+  ./mvnw spring-boot:run
+)
 ----
+
+`set -a` exports the `.env` assignments, including `TMDB_API_TOKEN`, to Maven and its server JVM.
+The datasource assignments map Compose's `POSTGRES_*` values to Spring Boot's host connection settings, including when you change the example credentials or database name.
+The subshell keeps these exports out of your calling shell; repeat the block for each host run, including after editing `.env`.
+To use the Maven options shown below, replace the `./mvnw` line inside this block.
+
+The checked-in `.env.example` is shell-compatible.
+Keep your `.env` as `NAME=value` assignments with no spaces around `=`, and single-quote literal values containing spaces or shell metacharacters, for example `POSTGRES_PASSWORD='local password $literal'`.
+Source only your own trusted `.env`: the `.` command executes shell code, and Compose-specific escaping such as `$$` has a different meaning in a shell.
+Keep real tokens in the Git-ignored `.env`, not in commands or tracked files.
 
 The server starts on `http://localhost:8080` with the `dev` profile active.
 

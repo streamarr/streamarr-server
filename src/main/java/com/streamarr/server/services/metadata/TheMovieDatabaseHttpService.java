@@ -21,6 +21,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -77,7 +78,7 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
       throws IOException, InterruptedException {
     var query = new LinkedMultiValueMap<String, String>();
 
-    query.add("query", videoFileParserResult.title());
+    query.add("query", Normalizer.normalize(videoFileParserResult.title(), Normalizer.Form.NFC));
 
     if (StringUtils.isNotBlank(videoFileParserResult.year())) {
       query.add("year", videoFileParserResult.year());
@@ -112,7 +113,7 @@ public class TheMovieDatabaseHttpService implements TmdbImageDownloader {
       throws IOException, InterruptedException {
     var query = new LinkedMultiValueMap<String, String>();
 
-    query.add("query", parserResult.title());
+    query.add("query", Normalizer.normalize(parserResult.title(), Normalizer.Form.NFC));
 
     if (StringUtils.isNotBlank(parserResult.year())) {
       query.add("first_air_date_year", parserResult.year());

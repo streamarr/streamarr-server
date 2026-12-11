@@ -40,6 +40,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -80,6 +82,47 @@ class TheMovieDatabaseHttpServiceIT extends AbstractWireMockIntegrationTest {
   void resetStubs() throws IOException {
     wireMock.resetAll();
     tmdbHttpCache.clear();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "De\u0301ja\u0300 Vu, Déjà Vu, D%C3%A9j%C3%A0%20Vu",
+    "Déjà Vu, Déjà Vu, D%C3%A9j%C3%A0%20Vu",
+    "Inception, Inception, Inception",
+    "Movie ½, Movie ½, Movie%20%C2%BD",
+    "Ｆｉｌｍ, Ｆｉｌｍ, %EF%BC%A6%EF%BD%89%EF%BD%8C%EF%BD%8D",
+    "Cafe\u0301 ½ Ａ, Café ½ Ａ, Caf%C3%A9%20%C2%BD%20%EF%BC%A1"
+  })
+  @DisplayName("Should compose only canonical title characters when searching movies and series")
+  void shouldComposeOnlyCanonicalTitleCharactersWhenSearchingMoviesAndSeries(
+      String title, String expectedTitle, String encodedTitle) throws Exception {
+    for (var path : List.of("/search/movie", "/search/tv")) {
+      wireMock.stubFor(
+          get(urlPathEqualTo(path))
+              .willReturn(
+                  aResponse()
+                      .withHeader("Content-Type", "application/json")
+                      .withBody(
+                          """
+                          {"page": 1, "results": [], "total_results": 0, "total_pages": 0}
+                          """)));
+    }
+
+    var parserResult = VideoFileParserResult.builder().title(title).year("2006").build();
+
+    service.searchForMovie(parserResult);
+    service.searchForTvSeries(parserResult);
+
+    assertThat(wireMock.getAllServeEvents())
+        .hasSize(2)
+        .allSatisfy(
+            event -> {
+              var request = event.getRequest();
+              assertThat(request.queryParameter("query").firstValue()).isEqualTo(expectedTitle);
+              assertThat(URI.create(request.getUrl()).getRawQuery())
+                  .contains("query=" + encodedTitle);
+            });
+    assertThat(parserResult.title()).isEqualTo(title);
   }
 
   @Test

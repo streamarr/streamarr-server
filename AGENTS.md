@@ -10,7 +10,21 @@
 - `docs/openapi.json` is generated — never hand-edit it; change the controller or its records and refresh
 - `./mvnw generate-sources -Pgenerate-jooq-code` — regenerate jOOQ classes after adding a migration. Requires the local Postgres from `docker compose --env-file worker-image.env --env-file .env up -d`; migrates it, then generates into `src/main/java/com/streamarr/server/jooq/generated` (checked in — commit regenerated files with the migration)
 - Smoke tests (`@Tag("SmokeTest")`, e.g. `HlsStreamingSmokeTest`) are excluded from all normal builds; run with `./mvnw test -Dsurefire.excludedGroups=`
-- Local server: `cp .env.example .env` once (`.env` is Git-ignored and Compose fails without it), then `docker compose --env-file worker-image.env --env-file .env up -d postgres` and `./mvnw spring-boot:run`. Playback and media probing require a connected worker. The listener defaults to loopback. The dev profile provides example source mappings. Production configuration requires `STREAMING_REMOTE_SOURCE_NAMESPACE_ID` and `STREAMING_REMOTE_SOURCE_ROOT`. Set the worker namespace to the same UUID and its source root to its media mount. See [Distributed Transcoding](docs/distributed-transcoding.adoc) for deployment settings. `TMDB_API_TOKEN` is required for metadata enrichment.
+- Local server: `cp .env.example .env` once (`.env` is Git-ignored and Compose fails without it), set `TMDB_API_TOKEN` for metadata enrichment, then `docker compose --env-file worker-image.env --env-file .env up -d postgres`. Host Maven does not read `.env`; from the repository root, export your trusted, shell-compatible file and map the database settings for each run:
+
+  ```bash
+  (
+    set -a
+    . ./.env || exit
+    set +a
+    SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/${POSTGRES_DB}" \
+    SPRING_DATASOURCE_USERNAME="$POSTGRES_USER" \
+    SPRING_DATASOURCE_PASSWORD="$POSTGRES_PASSWORD" \
+    ./mvnw spring-boot:run
+  )
+  ```
+
+  Compose's `--env-file` does not export values to a host JVM. See [Developer Setup](docs/dev-setup.adoc#_running_the_server) for `.env` quoting and Maven options. Playback and media probing require a connected worker. The listener defaults to loopback. The dev profile provides example source mappings. Production configuration requires `STREAMING_REMOTE_SOURCE_NAMESPACE_ID` and `STREAMING_REMOTE_SOURCE_ROOT`. Set the worker namespace to the same UUID and its source root to its media mount. See [Distributed Transcoding](docs/distributed-transcoding.adoc) for deployment settings.
 
 ## Engineering Philosophy
 
@@ -259,7 +273,13 @@ Use Spring's `ApplicationEventPublisher` to decouple side effects from core oper
 - **Writes**: execute jOOQ DSL directly (`context.update(…).returning()`, `INSERT … ON CONFLICT`) and map records to entities manually
 - **Stale managed entities after jOOQ writes**: Hibernate's persistence context is not invalidated by jOOQ DML. Within one transaction, a JPA read of a row you (or a concurrently-committed transaction) mutated via jOOQ returns the *stale managed copy* — Hibernate keeps the first-loaded field state and won't refresh it on re-query, even though the SQL fetched fresh values. `JooqQueryHelper.nativeQuery` does **not** escape this (native entity queries still return the already-managed instance). So don't JPA-load a row you're about to jOOQ-mutate and then JPA-re-read it in the same transaction expecting fresh state — read the discriminating value (id, status) with a jOOQ **scalar** fetch (see `RefreshTokenService.redeem` → `RefreshTokenRepositoryCustom.findSessionIdByDigest`, which avoids caching the token it then rotates via jOOQ), or `em.refresh()` it. Not statically enforceable (temporal data-flow, not structural); the safety net is concurrency integration tests (`RefreshRotationConcurrencyIT`, `RefreshRevocationRaceIT`). Single-thread happy paths hide it; it surfaces under concurrency.
 - **Pagination**: keyset/seek only — no OFFSET pagination. A new cursor list implements `services.pagination.PagedList` (its order, and its rows beyond a position) and pages through `Pager`, which owns limits, page flags and removed-item positions; its repository reads rows through `repositories.Keyset`, and its IT extends `PagedListContract`. The order, seek, position and row types that a list shares with its repository live in `domain.pagination`. Every list pages in SQL: never load a list's rows to sort or slice a page in Java. When a rule needs facts beyond the page, read those facts in a second small query and keep the rule in one place (`IdentityQueryService.selectableProfiles` reads the Household's Kid Profiles for `ProfileSafetyRule`). Cursor decoding is total: any client cursor decodes or fails with `INVALID_CURSOR`, and every decoder has a test fed by `MalformedCursors` rather than a hand-picked list of bad inputs. Don't write per-list anchor lookups, over-fetching or reverse handling (ADR 0014).
-- No optimistic locking (`@Version`); entity equality is id-based with `hashCode() = getClass().hashCode()` (Hibernate-proxy-safe)
+- No optimistic locking (`@Version`)
+- **Entity equality**: `BaseAuditableEntity` defaults to equality by non-null `id` (e.g. `Review`).
+  Concrete subclasses can override it with a business key: `MediaFile` uses `filepathUri`;
+  `Genre`, `Person`, and `Company` use `sourceId`. These implementations require the same runtime
+  class and a non-null key for distinct instances; an instance always equals itself.
+  They use `hashCode() = getClass().hashCode()`, so assigning an id or business key does not change the hash.
+  See `BaseAuditableEntityTest`, `MediaFileTest`, `GenreTest`, `PersonTest`, and `CompanyTest` for the contracts.
 
 ### Flyway
 - **NEVER edit a migration that exists on `main`** — in-place edits break checksum validation on every existing database; write a new incremental migration instead
