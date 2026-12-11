@@ -103,6 +103,7 @@ public class BitrateScanExecution {
                   .build());
       case BitrateScanChunkOutcome.CopyChangesPackets _ ->
           new BitrateScanResult.CopyChangesPackets();
+      case BitrateScanChunkOutcome.FlacUnavailable _ -> failed(request, chunk, "flac_unavailable");
       case BitrateScanChunkOutcome.MediaError _ -> failed(request, chunk, "media_error");
     };
   }

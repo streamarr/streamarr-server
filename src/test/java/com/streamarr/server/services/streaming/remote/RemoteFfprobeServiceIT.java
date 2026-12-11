@@ -12,12 +12,14 @@ import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.BitrateScanChunkOutcome;
 import com.streamarr.server.domain.streaming.BitrateScanChunkRequest;
+import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.Chapter;
 import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.ChromaticityCoordinates;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.ContentLightLevel;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePosition;
@@ -30,6 +32,7 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.exceptions.ProbeCancelledException;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
@@ -465,7 +468,7 @@ class RemoteFfprobeServiceIT {
       throws Exception {
     try (var server = server()) {
       server.start();
-      try (var worker = chunkWorker(server.port())) {
+      try (var worker = chunkWorker(server.port(), CURRENT_VERSION)) {
         var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
         var request = chunkRequest().build();
         try (var scan = BoundedTask.start(() -> service.scanBitrateScanChunk(request))) {
@@ -544,13 +547,76 @@ class RemoteFfprobeServiceIT {
     }
   }
 
-  private static LoopbackProbeWorker chunkWorker(int port) throws Exception {
+  @Test
+  @DisplayName(
+      "Should count the crossing frame in the chunk when its FLAC encode ends past the next keyframe")
+  void shouldCountTheCrossingFrameInTheChunkWhenItsFlacEncodeEndsPastTheNextKeyframe()
+      throws Exception {
+    var output = new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(48_000, 16));
+    var request =
+        chunkRequest()
+            .measurementVersion(3)
+            .measuredStreamIndexes(List.of())
+            .flacOutput(1, output)
+            .build();
+    try (var server = server()) {
+      server.start();
+      try (var worker = chunkWorker(server.port(), 3)) {
+        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        try (var scan = BoundedTask.start(() -> service.scanBitrateScanChunk(request))) {
+          var dispatched = worker.nextResponse().getStartProbe().getRequest();
+          var chunk = dispatched.getBitrateScanChunk();
+          assertThat(chunk.getEndPresentationTime()).isEqualTo(363_000);
+          var flac = chunk.getFlacOutputsByStreamIndexOrThrow(1);
+          var stream =
+              chunkAudioStream()
+                  .setFlacOutput(flac)
+                  .setFirstPresentationTime(98_400)
+                  .setEndTime(194_400)
+                  .setMeasuredBytes(40_000)
+                  .setPacketCount(40);
+          worker.report(
+              ProbeAttemptReport.newBuilder()
+                  .addStreamMeasurementIntervals(
+                      intervals(1)
+                          .addAllKeyframeIntervalBytes(List.of(19_000, 21_000))
+                          .addAllKeyframeIntervalPacketCounts(List.of(19, 21)))
+                  .setResult(
+                      answer(dispatched)
+                          .setBitrateScanChunk(
+                              BitrateScanChunkResult.newBuilder()
+                                  .setMeasured(
+                                      BitrateScanChunkStreams.newBuilder().addStreams(stream))))
+                  .build());
+
+          assertThat(scan.await(Duration.ofSeconds(5)))
+              .isEqualTo(
+                  new BitrateScanChunkOutcome.Measured(
+                      List.of(
+                          MeasuredChunkStream.builder()
+                              .streamIndex(1)
+                              .flacOutput(Optional.of(output))
+                              .measuredBytes(40_000)
+                              .packetCount(40)
+                              .timeBaseNumerator(1)
+                              .timeBaseDenominator(48_000)
+                              .packetTimes(Optional.of(new PacketTimes(98_400, 194_400)))
+                              .keyframeIntervalBytes(KeyframeIntervalCounts.of(19_000, 21_000))
+                              .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(19, 21))
+                              .build())));
+        }
+      }
+    }
+  }
+
+  private static LoopbackProbeWorker chunkWorker(int port, int measurementVersion)
+      throws Exception {
     return LoopbackProbeWorker.builder()
         .port(port)
         .probeVersion(ProbeVersion.CURRENT)
         .availableSlots(1)
         .backgroundProbeCapacity(1)
-        .measurementVersion(CURRENT_VERSION)
+        .measurementVersion(measurementVersion)
         .build();
   }
 

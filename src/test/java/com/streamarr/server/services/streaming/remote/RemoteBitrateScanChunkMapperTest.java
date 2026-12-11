@@ -6,25 +6,35 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.domain.streaming.BitrateScanChunkOutcome;
 import com.streamarr.server.domain.streaming.BitrateScanChunkRequest;
+import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.MeasuredChunkStream;
 import com.streamarr.server.domain.streaming.ProbeError;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
+import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.BitrateScanChunk;
 import com.streamarr.transcode.v1.BitrateScanChunkResult;
 import com.streamarr.transcode.v1.BitrateScanChunkStream;
 import com.streamarr.transcode.v1.BitrateScanChunkStreams;
 import com.streamarr.transcode.v1.BitrateScanCopyChangesPackets;
+import com.streamarr.transcode.v1.BitrateScanFlacUnavailable;
+import com.streamarr.transcode.v1.FlacEncodeOutput;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeMediaInfo;
 import com.streamarr.transcode.v1.StreamMeasurementIntervals;
+import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +51,14 @@ class RemoteBitrateScanChunkMapperTest {
 
   private static final int VIDEO = 0;
   private static final int AUDIO = 1;
+  private static final FlacOutput SURROUND =
+      new FlacOutput(ChannelLayout.SEVEN_POINT_ONE, new WrittenSamples(48_000, 24));
+  private static final FlacEncodeOutput SURROUND_OUTPUT =
+      FlacEncodeOutput.newBuilder()
+          .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE)
+          .setBitDepth(24)
+          .setSampleRateHz(48_000)
+          .build();
 
   private final RemoteBitrateScanChunkMapper mapper = new RemoteBitrateScanChunkMapper();
 
@@ -286,6 +304,248 @@ class RemoteBitrateScanChunkMapperTest {
         arguments(
             "an end before the first presentation time",
             report(measured(video().setEndTime(-1), audio()), bothParts)));
+  }
+
+  @Test
+  @DisplayName("Should keep packet chunk bytes compatible when no FLAC outputs are requested")
+  void shouldKeepPacketChunkBytesCompatibleWhenNoFlacOutputsAreRequested() {
+    // Version 2 with streams 0 and 1, time base 1/90000 and two keyframes one second apart.
+    var packetChunk =
+        HexFormat.of().parseHex("08021a02000120012890bf05320400a0fe0a3a0400a0fe0a5001");
+
+    assertThat(mapper.chunk(chunk()).toByteArray()).isEqualTo(packetChunk);
+  }
+
+  @Test
+  @DisplayName(
+      "Should carry the output and frame counts by source stream when a worker measures FLAC")
+  void shouldCarryTheOutputAndFrameCountsBySourceStreamWhenAWorkerMeasuresFlac()
+      throws IOException {
+    var stereo = new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(44_100, 16));
+    var request = flacRequest().flacOutput(5, stereo).build();
+    var stereoOutput =
+        FlacEncodeOutput.newBuilder()
+            .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)
+            .setSampleRateHz(44_100)
+            .setBitDepth(16)
+            .build();
+
+    var chunk = BitrateScanChunk.parseFrom(mapper.chunk(request).toByteArray());
+
+    assertThat(chunk.getMeasurementVersion()).isEqualTo(3);
+    assertThat(chunk.getMeasuredStreamIndexesList()).isEmpty();
+    assertThat(chunk.getFlacOutputsByStreamIndexMap())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(AUDIO, SURROUND_OUTPUT, 5, stereoOutput));
+    var noFrames =
+        BitrateScanChunkStream.newBuilder()
+            .setStreamIndex(5)
+            .setFlacOutput(stereoOutput)
+            .setTimeBaseNumerator(1)
+            .setTimeBaseDenominator(44_100);
+    var report =
+        report(
+            measured(flacStream(), noFrames),
+            List.of(intervals(5, 0, 0), intervals(AUDIO, 30, 70)));
+
+    assertThat(mapper.map(request, ProbeAttemptReport.parseFrom(report.toByteArray())))
+        .isEqualTo(
+            new BitrateScanChunkOutcome.Measured(
+                List.of(
+                    MeasuredChunkStream.builder()
+                        .streamIndex(AUDIO)
+                        .flacOutput(Optional.of(SURROUND))
+                        .measuredBytes(100)
+                        .packetCount(2)
+                        .timeBaseNumerator(1)
+                        .timeBaseDenominator(48_000)
+                        .packetTimes(Optional.of(new MeasuredChunkStream.PacketTimes(0, 50_400)))
+                        .keyframeIntervalBytes(KeyframeIntervalCounts.of(30, 70))
+                        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(1, 1))
+                        .build(),
+                    MeasuredChunkStream.builder()
+                        .streamIndex(5)
+                        .flacOutput(Optional.of(stereo))
+                        .timeBaseNumerator(1)
+                        .timeBaseDenominator(44_100)
+                        .packetTimes(Optional.empty())
+                        .keyframeIntervalBytes(KeyframeIntervalCounts.of(0, 0))
+                        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(0, 0))
+                        .build())));
+  }
+
+  private static BitrateScanChunkRequest.BitrateScanChunkRequestBuilder flacRequest() {
+    return chunkRequest()
+        .measurementVersion(3)
+        .measuredStreamIndexes(List.of())
+        .flacOutput(AUDIO, SURROUND);
+  }
+
+  private static BitrateScanChunkStream.Builder flacStream() {
+    return audio().setFlacOutput(SURROUND_OUTPUT).setEndTime(50_400);
+  }
+
+  @ParameterizedTest(name = "known source index zero = {0}")
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Should report only FLAC unavailable when a requested track cannot be encoded")
+  void shouldReportOnlyFlacUnavailableWhenARequestedTrackCannotBeEncoded(boolean known)
+      throws IOException {
+    var request = flacRequest().chosenVideoStreamIndex(2).flacOutput(0, SURROUND).build();
+    var unavailable = BitrateScanFlacUnavailable.newBuilder();
+    if (known) {
+      unavailable.setStreamIndex(0);
+    }
+    var reply =
+        report(
+            BitrateScanChunkResult.newBuilder().setFlacUnavailable(unavailable).build(), List.of());
+
+    assertThat(mapper.map(request, ProbeAttemptReport.parseFrom(reply.toByteArray())))
+        .isEqualTo(
+            new BitrateScanChunkOutcome.FlacUnavailable(
+                known ? OptionalInt.of(0) : OptionalInt.empty()));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("invalidFlacRequests")
+  @DisplayName("Should refuse a chunk when its measurement version and requested streams disagree")
+  void shouldRefuseAChunkWhenItsMeasurementVersionAndRequestedStreamsDisagree(
+      String ignoredName, BitrateScanChunkRequest.BitrateScanChunkRequestBuilder request) {
+    assertThatThrownBy(request::build).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static Stream<Arguments> invalidFlacRequests() {
+    return Stream.of(
+        arguments("packet version with FLAC outputs", flacRequest().measurementVersion(2)),
+        arguments(
+            "FLAC version without outputs",
+            chunkRequest().measurementVersion(3).measuredStreamIndexes(List.of())),
+        arguments(
+            "FLAC version with packet streams",
+            flacRequest().measuredStreamIndexes(List.of(VIDEO))),
+        arguments("chosen video as audio", flacRequest().flacOutput(VIDEO, SURROUND)),
+        arguments("negative audio index", flacRequest().flacOutput(-1, SURROUND)));
+  }
+
+  @Test
+  @DisplayName("Should reject the output when FLAC cannot encode the named layout")
+  void shouldRejectTheOutputWhenFlacCannotEncodeTheNamedLayout() {
+    var samples = new WrittenSamples(48_000, 24);
+
+    assertThatThrownBy(() -> new FlacOutput(ChannelLayout.TWO_POINT_ONE, samples))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("invalidFlacReports")
+  @DisplayName(
+      "Should reject the report when its kind, streams, output or interval counts differ from the request")
+  void shouldRejectTheReportWhenItsKindStreamsOutputOrIntervalCountsDifferFromTheRequest(
+      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport report) {
+    assertThatThrownBy(() -> mapper.map(request, report))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
+  private static Stream<Arguments> invalidFlacReports() {
+    var flac = flacRequest().build();
+    var parts = List.of(intervals(AUDIO, 30, 70));
+    var unavailable =
+        BitrateScanChunkResult.newBuilder()
+            .setFlacUnavailable(BitrateScanFlacUnavailable.getDefaultInstance())
+            .build();
+    var copy =
+        BitrateScanChunkResult.newBuilder()
+            .setCopyChangesPackets(BitrateScanCopyChangesPackets.newBuilder().setStreamIndex(AUDIO))
+            .build();
+    return Stream.of(
+        arguments(
+            "packet chunk with FLAC output",
+            chunk(),
+            report(measured(video(), flacStream()), audioParts())),
+        arguments("packet chunk with FLAC unavailable", chunk(), report(unavailable, List.of())),
+        arguments("copy changes packets on a FLAC chunk", flac, report(copy, List.of())),
+        arguments("unavailable with counts", flac, report(unavailable, parts)),
+        arguments(
+            "unavailable for unrequested stream",
+            flac,
+            report(
+                unavailable.toBuilder()
+                    .setFlacUnavailable(BitrateScanFlacUnavailable.newBuilder().setStreamIndex(2))
+                    .build(),
+                List.of())),
+        arguments("missing output", flac, report(measured(audio()), parts)),
+        arguments("missing stream", flac, report(measured(), List.of())),
+        arguments("duplicate stream", flac, report(measured(flacStream(), flacStream()), parts)),
+        arguments(
+            "unrequested stream",
+            flac,
+            report(measured(flacStream().setStreamIndex(5)), List.of(intervals(5, 30, 70)))),
+        arguments(
+            "another layout",
+            flac,
+            report(
+                measured(
+                    flacStream()
+                        .setFlacOutput(
+                            SURROUND_OUTPUT.toBuilder()
+                                .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO))),
+                parts)),
+        arguments(
+            "unknown layout",
+            flac,
+            report(
+                measured(
+                    flacStream()
+                        .setFlacOutput(SURROUND_OUTPUT.toBuilder().setChannelLayoutValue(999))),
+                parts)),
+        arguments(
+            "another depth",
+            flac,
+            report(
+                measured(flacStream().setFlacOutput(SURROUND_OUTPUT.toBuilder().setBitDepth(16))),
+                parts)),
+        arguments(
+            "another rate",
+            flac,
+            report(
+                measured(
+                    flacStream()
+                        .setFlacOutput(SURROUND_OUTPUT.toBuilder().setSampleRateHz(44_100))
+                        .setTimeBaseDenominator(44_100)),
+                parts)),
+        arguments(
+            "wrong sample time unit",
+            flac,
+            report(measured(flacStream().setTimeBaseNumerator(2)), parts)),
+        arguments(
+            "wrong sample time base",
+            flac,
+            report(measured(flacStream().setTimeBaseDenominator(44_100)), parts)),
+        arguments(
+            "final frame starts at the next chunk",
+            flacRequest().end(Optional.of(new KeyframePosition(180_000, 180_000))).build(),
+            report(measured(flacStream().setEndTime(98_400)), parts)),
+        arguments(
+            "negative start",
+            flac,
+            report(measured(flacStream().setFirstPresentationTime(-1)), parts)),
+        arguments("no frame duration", flac, report(measured(flacStream().setEndTime(0)), parts)),
+        arguments("no time for frames", flac, report(measured(flacStream().clearEndTime()), parts)),
+        arguments("missing intervals", flac, report(measured(flacStream()), List.of())),
+        arguments("extra stream intervals", flac, report(measured(flacStream()), audioParts())),
+        arguments(
+            "different totals", flac, report(measured(flacStream().setPacketCount(3)), parts)),
+        arguments(
+            "bytes without frames",
+            flac,
+            report(
+                measured(flacStream().setPacketCount(1)),
+                List.of(
+                    parts.getFirst().toBuilder().setKeyframeIntervalPacketCounts(0, 0).build()))),
+        arguments(
+            "frames without bytes",
+            flac,
+            report(
+                measured(flacStream().setMeasuredBytes(70)),
+                List.of(parts.getFirst().toBuilder().setKeyframeIntervalBytes(0, 0).build()))));
   }
 
   private static BitrateScanChunkRequest chunk() {

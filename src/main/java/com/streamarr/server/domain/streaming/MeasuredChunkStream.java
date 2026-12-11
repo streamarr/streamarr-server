@@ -17,8 +17,13 @@ public record MeasuredChunkStream(
     int timeBaseNumerator,
     int timeBaseDenominator,
     @NonNull Optional<PacketTimes> packetTimes,
+    @NonNull Optional<FlacOutput> flacOutput,
     @NonNull KeyframeIntervalCounts keyframeIntervalBytes,
     @NonNull KeyframeIntervalCounts keyframeIntervalPacketCounts) {
+
+  public static MeasuredChunkStreamBuilder builder() {
+    return new MeasuredChunkStreamBuilder().flacOutput(Optional.empty());
+  }
 
   /** The stream's earliest presentation time in the chunk and the end of its last packet. */
   public record PacketTimes(long firstPresentationTime, long endTime) {}

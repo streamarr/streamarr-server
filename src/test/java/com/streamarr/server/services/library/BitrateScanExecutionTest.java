@@ -28,6 +28,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.IntStream;
@@ -184,6 +185,15 @@ class BitrateScanExecutionTest {
             failure ->
                 assertThat(failure.reason()).isEqualTo(ItemFailureReason.SOURCE_INACCESSIBLE));
     assertThat(chunks).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should count a failed chunk when the worker reports FLAC unavailable")
+  void shouldCountAFailedChunkWhenTheWorkerReportsFlacUnavailable() {
+    var scan = execution(_ -> new BitrateScanChunkOutcome.FlacUnavailable(OptionalInt.empty()));
+
+    assertThat(scan.execute(request)).isEqualTo(new BitrateScanResult.Failed(0));
+    assertThat(scans.chunks(MEDIA_FILE_ID)).isEmpty();
   }
 
   private BitrateScanExecution execution(BitrateScanner scanner) {
