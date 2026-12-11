@@ -2184,8 +2184,6 @@ class PlaybackSessionServiceTest {
     return Named.of("the return's job failing to start", false);
   }
 
-  // The return to the earlier track plays and then fails. The stream session that replaces it
-  // plays the earlier track too, so the snapshot keeps naming the audio switch (ADR 0106).
   @ParameterizedTest
   @EnumSource(ReturnFailure.class)
   @DisplayName(
