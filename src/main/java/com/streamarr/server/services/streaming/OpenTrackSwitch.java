@@ -136,6 +136,32 @@ record OpenTrackSwitch(
     return toBuilder().planned(continuation).build();
   }
 
+  /**
+   * A recovery of its return becomes its return unless the recovery plays the switch's track, so
+   * the snapshot names the switch's track while the recovery plays (ADR 0106).
+   */
+  OpenTrackSwitch afterTheRecoveryOf(
+      UUID failedId, UUID recoveryId, ViewerChoices recoveryChoices) {
+    if (recoveryChoices.chooses(track)) {
+      return this;
+    }
+
+    return switch (stage) {
+      case Returned(var returnId) when returnId.equals(failedId) -> in(new Returned(recoveryId));
+      case Refused(var rejection, var returnId)
+          when returnId.filter(failedId::equals).isPresent() ->
+          in(new Refused(rejection, Optional.of(recoveryId)));
+      case StartingBeside _,
+          Starting _,
+          Started _,
+          Returned _,
+          Refused _,
+          Abandoned _,
+          GaveWayToTheRecovery _ ->
+          this;
+    };
+  }
+
   /** Its stream session beside the replaced one became the current format attempt. */
   OpenTrackSwitch completed() {
     if (!(stage instanceof StartingBeside beside)) {

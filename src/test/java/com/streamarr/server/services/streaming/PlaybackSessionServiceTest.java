@@ -2102,6 +2102,177 @@ class PlaybackSessionServiceTest {
             });
   }
 
+  // ADR 0106: an audio switch whose job fails to start during a PQ or HLG continuation returns to
+  // the earlier track. When that return is refused or fails to start too, SDR on the earlier track
+  // plays in its place. The call reads its answer before the executor starts that recovery.
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("hdrFormatsAndFailuresOfTheReturn")
+  @DisplayName(
+      "Should name the audio switch while SDR plays the earlier track when the return of a PQ or"
+          + " HLG continuation fails during the switch")
+  void shouldNameTheAudioSwitchWhileSdrPlaysTheEarlierTrackWhenTheReturnFailsDuringTheSwitch(
+      EncodeFormat hdr, boolean returnRefused) {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().build();
+    encodeInHevcBesideAReplacementAudioTrack(hdr);
+    var continued = continueTheEncodeInSoftware(playback, work, command);
+    streams.beforeNextCreation =
+        _ -> {
+          failTheNextCreation(returnRefused);
+          throw noWorkerRunsTheSoftwareEncode();
+        };
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    var answer = playback.switchAudioTrack(audioSwitch(continued, command, 1));
+    var whileTheRecoveryWaits = playback.access(request(continued, command)).orElseThrow();
+    drain(work);
+
+    var sdr = playback.access(request(continued, command)).orElseThrow();
+    assertThat(answer)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(whileTheRecoveryWaits.currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThatSdrPlaysTheEarlierTrack(sdr);
+    assertThat(sdr.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+  }
+
+  // The same switch answered first and failed before its first media segment afterwards, so the
+  // snapshot is the client's only news of the failed switch.
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("hdrFormatsAndFailuresOfTheReturn")
+  @DisplayName(
+      "Should name the audio switch while SDR plays the earlier track when the return of a PQ or"
+          + " HLG continuation fails after the switch answered")
+  void shouldNameTheAudioSwitchWhileSdrPlaysTheEarlierTrackWhenTheReturnFailsAfterTheAnswer(
+      EncodeFormat hdr, boolean returnRefused) {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().build();
+    encodeInHevcBesideAReplacementAudioTrack(hdr);
+    var continued = continueTheEncodeInSoftware(playback, work, command);
+    var answer = playback.switchAudioTrack(audioSwitch(continued, command, 1));
+    drain(work);
+    var switched = playback.access(request(continued, command)).orElseThrow();
+    failTheNextCreation(returnRefused);
+    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
+
+    playback.reportFormatFailure(report(switched, command).build());
+    var whileTheReturnWaits = playback.access(request(continued, command)).orElseThrow();
+    drain(work);
+
+    var sdr = playback.access(request(continued, command)).orElseThrow();
+    assertThat(answer).isInstanceOf(Outcome.Accepted.class);
+    assertThat(whileTheReturnWaits.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThatSdrPlaysTheEarlierTrack(sdr);
+    assertThat(sdr.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+  }
+
+  static Stream<Arguments> hdrFormatsAndFailuresOfTheReturn() {
+    return Stream.of(
+        Arguments.of(Named.of("PQ", EncodeFormat.hdr(VideoRange.PQ)), returnRefused(true)),
+        Arguments.of(Named.of("PQ", EncodeFormat.hdr(VideoRange.PQ)), returnRefused(false)),
+        Arguments.of(Named.of("HLG", EncodeFormat.hdr(VideoRange.HLG)), returnRefused(true)),
+        Arguments.of(Named.of("HLG", EncodeFormat.hdr(VideoRange.HLG)), returnRefused(false)));
+  }
+
+  private static Named<Boolean> returnRefused(boolean refused) {
+    if (refused) {
+      return Named.of("the return refused", true);
+    }
+
+    return Named.of("the return's job failing to start", false);
+  }
+
+  // The return to the earlier track plays and then fails. The stream session that replaces it
+  // plays the earlier track too, so the snapshot keeps naming the audio switch (ADR 0106).
+  @ParameterizedTest
+  @EnumSource(ReturnFailure.class)
+  @DisplayName(
+      "Should name the audio switch while a recovery of the return plays the earlier track when"
+          + " the return fails after it played")
+  void shouldNameTheAudioSwitchWhileARecoveryOfTheReturnPlaysWhenTheReturnFailsAfterItPlayed(
+      ReturnFailure failure) {
+    encodeInHevcBesideAReplacementAudioTrack(EncodeFormat.SDR_8_BIT);
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    service.switchAudioTrack(audioSwitch(initial, command, 1));
+    var switched = service.access(request(initial, command)).orElseThrow();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    service.reportFormatFailure(report(switched, command).build());
+    var returned = service.access(request(initial, command)).orElseThrow();
+
+    failTheReturn(failure, returned, command);
+
+    var recovered = service.access(request(initial, command)).orElseThrow();
+    assertThat(returned.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(recovered.currentFormatAttempt().streamSessionId())
+        .isNotEqualTo(returned.currentFormatAttempt().streamSessionId());
+    assertThat(streams.createdCommands.getLast().audioTrackPosition()).isEmpty();
+    assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+  }
+
+  enum ReturnFailure {
+    HARDWARE_ENCODER_FAILURE,
+    FORMAT_ERROR,
+    COPIED_AUDIO_WITHOUT_SAMPLES
+  }
+
+  private void failTheReturn(
+      ReturnFailure failure,
+      PlaybackSessionSnapshot returned,
+      StartPlaybackSessionCommand command) {
+    var returnId = returned.currentFormatAttempt().streamSessionId();
+    switch (failure) {
+      case HARDWARE_ENCODER_FAILURE ->
+          service.onRequestedVariantHardwareEncoderFailed(hardwareEncoderFailure(returnId));
+      case FORMAT_ERROR -> service.reportFormatFailure(report(returned, command).build());
+      case COPIED_AUDIO_WITHOUT_SAMPLES ->
+          service.onCopiedStreamsWithoutSamples(withoutSamples(returnId, Set.of(1)));
+    }
+  }
+
+  private void encodeInHevcBesideAReplacementAudioTrack(EncodeFormat format) {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    streams.copiesTheSource = false;
+    streams.encodedCodecFamily = "hevc";
+    streams.encodeFormat = format;
+  }
+
+  private PlaybackSessionSnapshot continueTheEncodeInSoftware(
+      PlaybackSessionService playback,
+      ConcurrentLinkedQueue<Runnable> work,
+      StartPlaybackSessionCommand command) {
+    var initial = accepted(playback.start(command));
+    drain(work);
+    playback.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+    drain(work);
+    return playback.access(request(initial, command)).orElseThrow();
+  }
+
+  private void failTheNextCreation(boolean refused) {
+    if (refused) {
+      streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3));
+      return;
+    }
+
+    streams.beforeNextCreation =
+        _ -> {
+          throw noWorkerRunsTheSoftwareEncode();
+        };
+  }
+
+  private void assertThatSdrPlaysTheEarlierTrack(PlaybackSessionSnapshot snapshot) {
+    assertThat(snapshot.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(snapshot.decisions().getLast().video().output().videoRange())
+        .isEqualTo(VideoRange.SDR);
+    assertThat(streams.createdCommands.getLast().audioTrackPosition()).isEmpty();
+  }
+
   // ADR 0100: a continuation whose job fails to start fails the encode as a refused continuation
   // does, so Auto gives up the range or the bit depth rather than ending playback.
   @ParameterizedTest(name = "{0}")

@@ -1857,9 +1857,9 @@ class SubtitleTrackSwitchTest {
 
   @Test
   @DisplayName(
-      "Should play the earlier subtitle choice and name no track switch failure in the format"
-          + " attempt after the stream session on the earlier choice")
-  void shouldPlayTheEarlierSubtitleChoiceWithoutTheFailureInTheFormatAttemptAfterIt() {
+      "Should play the earlier subtitle choice and name the subtitle switch in the format attempt"
+          + " after the stream session on the earlier choice")
+  void shouldPlayTheEarlierSubtitleChoiceAndNameTheSwitchInTheFormatAttemptAfterIt() {
     var restarted = failTheSwitchToFrenchAfterItAnswered();
 
     failTheCopyOf(restarted);
@@ -1868,7 +1868,7 @@ class SubtitleTrackSwitchTest {
     assertThat(streamIdOf(recovered)).isNotEqualTo(streamIdOf(restarted));
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
-    assertThat(recovered.trackSwitchFailure()).isEmpty();
+    assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
   }
 
   // The stream session on the earlier choice is no switch's, so its own failure is ordinary.

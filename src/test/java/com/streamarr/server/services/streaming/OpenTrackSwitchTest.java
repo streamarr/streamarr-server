@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
@@ -31,6 +32,7 @@ class OpenTrackSwitchTest {
       new KnownMediaEnds(Optional.of(Duration.ofSeconds(121)), Optional.of(Duration.ofSeconds(98)));
   private static final UUID RETURN_ID = UUID.randomUUID();
   private static final UUID CONTINUATION_ID = UUID.randomUUID();
+  private static final UUID RECOVERY_ID = UUID.randomUUID();
   private static final CreateStreamSessionRejection NO_CAPACITY =
       new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
   private static final StreamSessionFailure REPLACED_COPY_FAILED =
@@ -210,6 +212,50 @@ class OpenTrackSwitchTest {
     assertThat(starting().refused(NO_CAPACITY).returnStreamSessionId()).isEmpty();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("stagesBeforeAndAfterTheRecoveryOfTheReturn")
+  @DisplayName(
+      "Should name the recovery of its return as its return when the recovery plays another track")
+  void shouldNameTheRecoveryOfItsReturnAsItsReturnWhenTheRecoveryPlaysAnotherTrack(
+      OpenTrackSwitch.Stage stage, OpenTrackSwitch.Stage recoveredStage) {
+    var returned = audioSwitch().stage(stage).build();
+    var theDefaultAudioTrack = new ViewerChoices(OptionalInt.empty(), FRENCH, Optional.empty());
+
+    var recovered = returned.afterTheRecoveryOf(RETURN_ID, RECOVERY_ID, theDefaultAudioTrack);
+
+    assertThat(recovered.stage()).isEqualTo(recoveredStage);
+    assertThat(recovered.namesItsReturnDuring(ready(RECOVERY_ID))).isTrue();
+  }
+
+  @ParameterizedTest
+  @MethodSource("stagesThatNameTheReturn")
+  @DisplayName("Should keep its return when a recovery replaces another stream session")
+  void shouldKeepItsReturnWhenARecoveryReplacesAnotherStreamSession(OpenTrackSwitch.Stage stage) {
+    var returned = audioSwitch().stage(stage).build();
+
+    assertThat(returned.afterTheRecoveryOf(replacedId, RECOVERY_ID, EARLIER)).isEqualTo(returned);
+  }
+
+  @Test
+  @DisplayName("Should keep its return when the recovery of its return plays the switch's track")
+  void shouldKeepItsReturnWhenTheRecoveryOfItsReturnPlaysTheSwitchsTrack() {
+    var returned = starting().returnedTo(RETURN_ID);
+    var choosingTheTrackAgain = EARLIER.withAudioTrack(1, VIEWER_POSITION);
+
+    assertThat(returned.afterTheRecoveryOf(RETURN_ID, RECOVERY_ID, choosingTheTrackAgain))
+        .isEqualTo(returned);
+  }
+
+  @ParameterizedTest
+  @MethodSource("stagesWithoutAReturn")
+  @DisplayName("Should keep its stage when a recovery follows and it names no return")
+  void shouldKeepItsStageWhenARecoveryFollowsAndItNamesNoReturn(OpenTrackSwitch.Stage stage) {
+    var trackSwitch = audioSwitch().stage(stage).build();
+
+    assertThat(trackSwitch.afterTheRecoveryOf(RETURN_ID, RECOVERY_ID, EARLIER))
+        .isEqualTo(trackSwitch);
+  }
+
   @Test
   @DisplayName("Should stay after its answer while its stream session starts")
   void shouldStayAfterItsAnswerWhileItsStreamSessionStarts() {
@@ -352,6 +398,21 @@ class OpenTrackSwitchTest {
 
   private static Stream<OpenTrackSwitch.Stage> stagesOutsideItsStart() {
     return Stream.concat(Stream.of(besideACopy()), stagesAfterItsStreamSessionStarted());
+  }
+
+  private static Stream<Arguments> stagesBeforeAndAfterTheRecoveryOfTheReturn() {
+    return Stream.of(
+        Arguments.of(
+            new OpenTrackSwitch.Returned(RETURN_ID), new OpenTrackSwitch.Returned(RECOVERY_ID)),
+        Arguments.of(
+            new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RETURN_ID)),
+            new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RECOVERY_ID))));
+  }
+
+  private static Stream<OpenTrackSwitch.Stage> stagesThatNameTheReturn() {
+    return Stream.of(
+        new OpenTrackSwitch.Returned(RETURN_ID),
+        new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RETURN_ID)));
   }
 
   private static Stream<OpenTrackSwitch.Stage> stagesWithoutAReturn() {

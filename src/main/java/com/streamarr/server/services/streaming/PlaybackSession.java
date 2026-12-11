@@ -986,8 +986,11 @@ class PlaybackSession {
     return reserveTheRecoveryOf(failedId, continuation);
   }
 
+  // Only a recovery takes the place of a switch's return. The return itself and a new switch
+  // reserve their format attempts through reserveNextFormatAttempt.
   private FormatAttemptReservation reserveTheRecoveryOf(
       UUID failedId, PlannedStreamSession recovery) {
+    trackSwitches.recovered(failedId, recovery.streamSessionId(), viewerChoices);
     return reserveNextFormatAttempt(failedId, recovery);
   }
 

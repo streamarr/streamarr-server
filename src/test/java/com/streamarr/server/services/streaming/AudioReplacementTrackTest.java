@@ -721,6 +721,56 @@ class AudioReplacementTrackTest {
     assertThat(liveStreamSessions()).isEmpty();
   }
 
+  // Choosing English again names English instead of the default track, and the stream session
+  // that replaces the earlier track's failed one still plays English.
+  @Test
+  @DisplayName(
+      "Should keep naming the audio switch when the viewer chose the earlier track again before"
+          + " its stream session failed")
+  void shouldKeepNamingTheAudioSwitchWhenTheViewerChoseTheEarlierTrackAgainBeforeItFailed() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    reportADecodeErrorIn(switched);
+    var returned = current(started);
+    var chosenAgain = accepted(playback.switchAudioTrack(switchTo(returned, ENGLISH).build()));
+
+    reportADecodeErrorIn(chosenAgain);
+
+    var recovered = current(started);
+    assertThat(streamIdOf(chosenAgain)).isEqualTo(streamIdOf(returned));
+    assertThat(streamIdOf(recovered)).isNotEqualTo(streamIdOf(returned));
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(ENGLISH);
+    assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+  }
+
+  // A second switch to French holds back the failure of the earlier track's stream session, and
+  // the recovery from that failure plays French. The first switch's failure no longer describes
+  // what plays.
+  @Test
+  @DisplayName(
+      "Should name no track switch failure when the recovery of the earlier audio track plays the"
+          + " track that the failed switch chose")
+  void shouldNameNoTrackSwitchFailureWhenTheRecoveryOfTheEarlierTrackPlaysTheSwitchsTrack() {
+    var started = acceptedPlayback(playback.start(command));
+    var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+    reportADecodeErrorIn(switched);
+    var returned = current(started);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          reportADecodeErrorIn(returned);
+          throw new TranscodeException("No connected transcode worker can run this variant");
+        };
+
+    var again = playback.switchAudioTrack(switchTo(returned, FRENCH).build());
+
+    var recovered = current(started);
+    assertThat(returned.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(again).isInstanceOf(Outcome.Accepted.class);
+    assertThat(streamIdOf(recovered)).isNotEqualTo(streamIdOf(returned));
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
+    assertThat(recovered.trackSwitchFailure()).isEmpty();
+  }
+
   // No transcode slot is free after the encode ended, so the earlier track is refused as the
   // replacement was, and the refusal no longer describes what plays.
   @Test
@@ -838,6 +888,16 @@ class AudioReplacementTrackTest {
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
+  }
+
+  private void reportADecodeErrorIn(PlaybackSessionSnapshot snapshot) {
+    playback.reportFormatFailure(
+        ReportPlaybackFormatFailureCommand.builder()
+            .playbackSessionId(snapshot.playbackSessionId())
+            .streamSessionId(streamIdOf(snapshot))
+            .identity(command.identity())
+            .reason(PlaybackFormatFailure.DECODE_ERROR)
             .build());
   }
 

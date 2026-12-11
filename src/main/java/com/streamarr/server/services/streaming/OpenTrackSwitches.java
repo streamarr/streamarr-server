@@ -56,6 +56,11 @@ final class OpenTrackSwitches {
         trackSwitch -> trackSwitch.afterTheSoftwareContinuationOf(streamSessionId, continuation));
   }
 
+  void recovered(UUID failedId, UUID recoveryId, ViewerChoices recoveryChoices) {
+    switches.replaceAll(
+        trackSwitch -> trackSwitch.afterTheRecoveryOf(failedId, recoveryId, recoveryChoices));
+  }
+
   void answered(TrackSwitchId id, PlaybackFormatAttempt current) {
     find(id).ifPresent(trackSwitch -> replace(trackSwitch.answeredByItsCall()));
     forgetWhatNoReaderFinds(current);
