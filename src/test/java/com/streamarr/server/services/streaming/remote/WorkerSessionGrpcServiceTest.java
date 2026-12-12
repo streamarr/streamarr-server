@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -194,7 +195,7 @@ class WorkerSessionGrpcServiceTest {
                 VideoEncodersChanged.newBuilder().addVideoEncoders(nvenc).addVideoEncoders(libx264))
             .build());
 
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(sourceNamespaceId))
+    assertThat(registry.encoders(sourceNamespaceId, FREE_NOW).hardwareCodecFamilies())
         .containsExactly("h264");
 
     session.onNext(
@@ -202,8 +203,9 @@ class WorkerSessionGrpcServiceTest {
             .setVideoEncodersChanged(VideoEncodersChanged.newBuilder().addVideoEncoders(libx264))
             .build());
 
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(sourceNamespaceId)).isEmpty();
-    assertThat(registry.encodableVideoCodecFamilies(sourceNamespaceId)).containsExactly("h264");
+    var changed = registry.encoders(sourceNamespaceId, FREE_NOW);
+    assertThat(changed.hardwareCodecFamilies()).isEmpty();
+    assertThat(changed.codecFamilies()).containsExactly("h264");
   }
 
   @Test

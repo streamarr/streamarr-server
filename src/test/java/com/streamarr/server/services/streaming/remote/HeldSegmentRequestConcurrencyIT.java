@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -601,18 +602,8 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Set<String> encodableVideoCodecFamilies() {
-      return delegate.encodableVideoCodecFamilies();
-    }
-
-    @Override
-    public Set<String> hardwareEncodableVideoCodecFamilies() {
-      return delegate.hardwareEncodableVideoCodecFamilies();
-    }
-
-    @Override
-    public Set<String> verifiedHardwareVideoCodecFamilies() {
-      return delegate.verifiedHardwareVideoCodecFamilies();
+    public EncoderInventory encoders(EncoderInventory.Scope scope) {
+      return delegate.encoders(scope);
     }
 
     @Override
@@ -623,26 +614,6 @@ class HeldSegmentRequestConcurrencyIT {
     @Override
     public boolean deliversAudioRenditions() {
       return delegate.deliversAudioRenditions();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> encodableVideoEncoders() {
-      return delegate.encodableVideoEncoders();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> verifiedVideoEncoders() {
-      return delegate.verifiedVideoEncoders();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders() {
-      return delegate.encodableSoftwareVideoEncoders();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders() {
-      return delegate.verifiedSoftwareVideoEncoders();
     }
   }
 

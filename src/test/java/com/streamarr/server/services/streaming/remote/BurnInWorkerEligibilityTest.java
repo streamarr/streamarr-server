@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -258,16 +260,18 @@ class BurnInWorkerEligibilityTest {
                 VideoEncodeFeature.BURN_IN_DVB));
     var software = tuple("libx264", burnsIn);
 
-    assertThat(registry.encodableVideoEncoders(SOURCE_NAMESPACE_ID))
+    var free = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+    var verified = registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED);
+    assertThat(free.advertised())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(hardware);
-    assertThat(registry.verifiedVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(verified.advertised())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(hardware);
-    assertThat(registry.encodableSoftwareVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(free.software())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(software);
-    assertThat(registry.verifiedSoftwareVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(verified.software())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(software);
   }

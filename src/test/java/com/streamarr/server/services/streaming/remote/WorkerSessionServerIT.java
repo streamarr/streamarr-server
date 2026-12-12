@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -953,7 +955,7 @@ class WorkerSessionServerIT {
         var av1Request = encodeRequest(fullTranscodeH264Decision().videoCodecFamily("av1"));
         var h264Request = encodeRequest(fullTranscodeH264Decision());
 
-        assertThat(executor.encodableVideoCodecFamilies())
+        assertThat(executor.encoders(FREE_NOW).codecFamilies())
             .containsExactlyInAnyOrder("h264", "hevc");
         assertThat(executor.availableSlots(h264Request.transcodeDecision())).isPositive();
         assertThat(executor.executionTargets(h264Request.transcodeDecision())).hasSize(1);
@@ -1164,11 +1166,13 @@ class WorkerSessionServerIT {
       try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, Path.of("/media"));
-        assertThat(executor.encodableVideoCodecFamilies()).containsExactly("h264");
+        var available = executor.encoders(FREE_NOW);
+        assertThat(available.codecFamilies()).containsExactly("h264");
         executor.start(encodeRequest(fullTranscodeH264Decision()));
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
 
-        assertThat(executor.encodableVideoCodecFamilies()).isEmpty();
+        assertThat(executor.encoders(FREE_NOW).codecFamilies()).isEmpty();
+        assertThat(executor.encoders(VERIFIED)).isEqualTo(available);
         assertThat(executor.verifiedVideoCodecFamiliesByWorker())
             .containsExactly(
                 new WorkerVerifiedCodecFamilies(AUTHENTICATED_WORKER_ID, Set.of("h264")));
@@ -1198,7 +1202,7 @@ class WorkerSessionServerIT {
       await()
           .atMost(5, TimeUnit.SECONDS)
           .until(() -> !server.hasConnectedWorker(SOURCE_NAMESPACE_ID));
-      assertThat(server.encodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).isEmpty();
+      assertThat(server.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).codecFamilies()).isEmpty();
       assertThat(server.verifiedVideoCodecFamiliesByWorker(SOURCE_NAMESPACE_ID)).isEmpty();
     }
   }

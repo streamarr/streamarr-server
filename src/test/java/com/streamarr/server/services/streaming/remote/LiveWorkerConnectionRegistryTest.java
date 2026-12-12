@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -1215,14 +1217,34 @@ class LiveWorkerConnectionRegistryTest {
                 .build()),
         new CancellableObserver());
 
-    assertThat(registry.encodableVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised())
         .extracting(WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(Set.of(com.streamarr.server.domain.streaming.VideoEncodeFeature.TEN_BIT));
-    assertThat(registry.verifiedVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED).advertised())
         .extracting(WorkerVerifiedEncoder::encodeFeatures)
         .containsExactlyInAnyOrder(
             Set.of(com.streamarr.server.domain.streaming.VideoEncodeFeature.PQ),
             Set.of(com.streamarr.server.domain.streaming.VideoEncodeFeature.TEN_BIT));
+  }
+
+  @Test
+  @DisplayName("Should preserve earlier offers without reserving a slot when the last slot fills")
+  void shouldPreserveEarlierOffersWithoutReservingASlotWhenTheLastSlotFills() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    registry.register(
+        WORKER_ID,
+        withSoftwareEncoder(registration(WORKER_ID, av1Nvenc()), svtAv1Encoder(List.of())),
+        new CancellableObserver());
+
+    var before = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+    assertThat(registry.dispatch(encodeJob("av1"))).isPresent();
+    var busy = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+
+    assertThat(before.hardwareCodecFamilies()).containsExactly("av1");
+    assertThat(before.software()).hasSize(1);
+    assertThat(busy.advertised()).isEmpty();
+    assertThat(busy.software()).isEmpty();
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED)).isEqualTo(before);
   }
 
   // A software encode after a hardware encoder failure runs on the software encoder, so its plan
@@ -1250,15 +1272,16 @@ class LiveWorkerConnectionRegistryTest {
             svtAv1Encoder(List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT))),
         new CancellableObserver());
 
-    assertThat(registry.encodableSoftwareVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).software())
         .extracting(WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(Set.of(com.streamarr.server.domain.streaming.VideoEncodeFeature.TEN_BIT));
-    assertThat(registry.verifiedSoftwareVideoEncoders(SOURCE_NAMESPACE_ID))
+    var verified = registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED);
+    assertThat(verified.software())
         .extracting(WorkerVerifiedEncoder::encodeFeatures)
         .containsExactlyInAnyOrder(
             Set.of(com.streamarr.server.domain.streaming.VideoEncodeFeature.PQ),
             Set.of(com.streamarr.server.domain.streaming.VideoEncodeFeature.TEN_BIT));
-    assertThat(registry.verifiedVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(verified.advertised())
         .extracting(encoder -> encoder.backend().encoder())
         .containsExactly("av1_nvenc", "av1_nvenc");
   }
@@ -1407,13 +1430,13 @@ class LiveWorkerConnectionRegistryTest {
                 .setKeyframeVerified(true));
     var unreachableNamespace = UUID.randomUUID();
 
-    assertThat(registry.encodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).isEmpty();
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).codecFamilies()).isEmpty();
 
     registry.register(otherWorkerId, otherWorker.build(), new CancellableObserver());
 
-    assertThat(registry.encodableVideoCodecFamilies(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).codecFamilies())
         .containsExactlyInAnyOrder("hevc", "av1");
-    assertThat(registry.encodableVideoCodecFamilies(unreachableNamespace)).isEmpty();
+    assertThat(registry.encoders(unreachableNamespace, FREE_NOW).codecFamilies()).isEmpty();
   }
 
   @Test
@@ -1530,7 +1553,8 @@ class LiveWorkerConnectionRegistryTest {
 
     assertThat(registry.dispatch(encodeJob("av1"))).isPresent();
 
-    assertThat(registry.encodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).containsOnly("h264");
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).codecFamilies())
+        .containsOnly("h264");
   }
 
   @Test
@@ -1549,13 +1573,13 @@ class LiveWorkerConnectionRegistryTest {
             softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264")),
         new CancellableObserver());
 
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies())
         .containsExactly("av1");
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(UUID.randomUUID())).isEmpty();
+    assertThat(registry.encoders(UUID.randomUUID(), FREE_NOW).hardwareCodecFamilies()).isEmpty();
 
     assertThat(registry.dispatch(encodeJob("h264"))).isPresent();
 
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).isEmpty();
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies()).isEmpty();
   }
 
   @Test
@@ -1576,10 +1600,10 @@ class LiveWorkerConnectionRegistryTest {
 
     assertThat(registry.dispatch(encodeJob("h264"))).isPresent();
 
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).isEmpty();
-    assertThat(registry.verifiedHardwareVideoCodecFamilies(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies()).isEmpty();
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED).hardwareCodecFamilies())
         .containsExactly("av1");
-    assertThat(registry.verifiedHardwareVideoCodecFamilies(UUID.randomUUID())).isEmpty();
+    assertThat(registry.encoders(UUID.randomUUID(), VERIFIED).hardwareCodecFamilies()).isEmpty();
   }
 
   @Test
@@ -2504,7 +2528,7 @@ class LiveWorkerConnectionRegistryTest {
                     encodeJob("h264").getDecision(),
                     WorkerVerifiedEncoderFixture.libx264()))
         .isEmpty();
-    assertThat(encode.registry().encodableVideoCodecFamilies(SOURCE_NAMESPACE_ID))
+    assertThat(encode.registry().encoders(SOURCE_NAMESPACE_ID, FREE_NOW).codecFamilies())
         .doesNotContain("h264");
     assertThat(encode.registry().eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision()))
         .containsExactly(new ExecutionTargetId(encode.workerSessionId().toString()));

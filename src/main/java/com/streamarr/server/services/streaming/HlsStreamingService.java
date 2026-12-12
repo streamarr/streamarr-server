@@ -1,5 +1,8 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
@@ -41,7 +44,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -161,11 +163,12 @@ public class HlsStreamingService implements StreamingService {
     }
 
     var unranked =
-        withWorkerSupport(command.decisionFor(probe, verifiedWorkers))
-            .directPlayRefusals(directPlay.refusals())
-            .selectedSubtitle(directPlayRequest.selectedSubtitle())
-            .build();
-    var request = withRankedDefaultTrack(command, withVideoEncoders(unranked));
+        withWorkerSupport(
+            command
+                .decisionFor(probe, verifiedWorkers)
+                .directPlayRefusals(directPlay.refusals())
+                .selectedSubtitle(directPlayRequest.selectedSubtitle()));
+    var request = withRankedDefaultTrack(command, unranked);
     var candidate =
         transcodeDecisionService
             .decide(request)
@@ -271,10 +274,7 @@ public class HlsStreamingService implements StreamingService {
       Optional<StreamInfo> selectedSubtitle) {
     var workers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
     var request =
-        withVideoEncoders(
-            withWorkerSupport(command.decisionFor(source, workers))
-                .selectedSubtitle(selectedSubtitle)
-                .build());
+        withWorkerSupport(command.decisionFor(source, workers).selectedSubtitle(selectedSubtitle));
     return transcodeDecisionService
         .preview(request)
         .or(() -> verifiedEncodeCandidate(request))
@@ -285,14 +285,21 @@ public class HlsStreamingService implements StreamingService {
                 MediaSegmentTimelines.endOfCopiedAudioSegment(source, decision, properties));
   }
 
-  private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder withWorkerSupport(
-      @NonNull TranscodeDecisionRequest.TranscodeDecisionRequestBuilder request) {
-    return request
-        .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
-        .hardwareEncodableVideoCodecFamilies(
-            transcodeExecutor.hardwareEncodableVideoCodecFamilies())
-        .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
-        .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions());
+  private TranscodeDecisionRequest withWorkerSupport(
+      TranscodeDecisionRequest.TranscodeDecisionRequestBuilder builder) {
+    var freeNow = transcodeExecutor.encoders(FREE_NOW);
+    var request =
+        builder
+            .encodableVideoCodecFamilies(freeNow.codecFamilies())
+            .hardwareEncodableVideoCodecFamilies(freeNow.hardwareCodecFamilies())
+            .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
+            .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
+            .build();
+    var verified = transcodeExecutor.encoders(VERIFIED);
+    return request.toBuilder()
+        .videoEncoders(freeNow.offersFor(request::encodesInSoftware))
+        .verifiedVideoEncoders(verified.offersFor(request::encodesInSoftware))
+        .build();
   }
 
   // A new audio track can end before the found end, at the end chosen for that track (ADR 0107).
@@ -483,45 +490,12 @@ public class HlsStreamingService implements StreamingService {
 
   // The request as the workers' encoders with a free slot stand now.
   private TranscodeDecisionRequest withEncodersFreeNow(TranscodeDecisionRequest request) {
+    var freeNow = transcodeExecutor.encoders(FREE_NOW);
     return request.toBuilder()
-        .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
-        .hardwareEncodableVideoCodecFamilies(
-            transcodeExecutor.hardwareEncodableVideoCodecFamilies())
-        .videoEncoders(encodableVideoEncoders(request))
+        .encodableVideoCodecFamilies(freeNow.codecFamilies())
+        .hardwareEncodableVideoCodecFamilies(freeNow.hardwareCodecFamilies())
+        .videoEncoders(freeNow.offersFor(request::encodesInSoftware))
         .build();
-  }
-
-  // The encoders of the workers with a free slot, and with busy workers' encoders.
-  private TranscodeDecisionRequest withVideoEncoders(TranscodeDecisionRequest request) {
-    return request.toBuilder()
-        .videoEncoders(encodableVideoEncoders(request))
-        .verifiedVideoEncoders(
-            encodersFor(
-                request,
-                transcodeExecutor.verifiedVideoEncoders(),
-                transcodeExecutor.verifiedSoftwareVideoEncoders()))
-        .build();
-  }
-
-  private List<WorkerVerifiedEncoder> encodableVideoEncoders(TranscodeDecisionRequest request) {
-    return encodersFor(
-        request,
-        transcodeExecutor.encodableVideoEncoders(),
-        transcodeExecutor.encodableSoftwareVideoEncoders());
-  }
-
-  // A codec family that encodes in software runs on its software encoders alone, which may write
-  // less than its hardware encoders (ADR 0044, ADR 0100).
-  private static List<WorkerVerifiedEncoder> encodersFor(
-      TranscodeDecisionRequest request,
-      List<WorkerVerifiedEncoder> encoders,
-      List<WorkerVerifiedEncoder> softwareEncoders) {
-    return Stream.concat(
-            encoders.stream()
-                .filter(encoder -> !request.encodesInSoftware(encoder.backend().codecFamily())),
-            softwareEncoders.stream()
-                .filter(encoder -> request.encodesInSoftware(encoder.backend().codecFamily())))
-        .toList();
   }
 
   private Optional<TranscodeDecision> stoppableEncodeCandidate(
@@ -591,14 +565,13 @@ public class HlsStreamingService implements StreamingService {
         .increment();
   }
 
-  // The encode that a connected worker's verified encoder could run once it had a free slot. Busy
-  // workers' hardware encoders and encode features count too, so the encode is the one that the
-  // server would decide once those workers had a free slot.
+  // Refresh hardware preference even on busy workers, keeping the offers and their features
+  // from the request that the server is deciding.
   private Optional<TranscodeDecision> verifiedEncodeCandidate(TranscodeDecisionRequest request) {
     return encodeCandidate(
         request.toBuilder()
             .hardwareEncodableVideoCodecFamilies(
-                transcodeExecutor.verifiedHardwareVideoCodecFamilies())
+                transcodeExecutor.encoders(VERIFIED).hardwareCodecFamilies())
             .videoEncoders(request.verifiedVideoEncoders())
             .build(),
         request.verifiedVideoCodecFamilies());

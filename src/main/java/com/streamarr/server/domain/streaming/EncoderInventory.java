@@ -1,0 +1,51 @@
+package com.streamarr.server.domain.streaming;
+
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import lombok.NonNull;
+
+/**
+ * Worker-verified encoders, including each offer's own features. A worker may advertise hardware
+ * for a codec family and still run a software continuation on its software encoder (ADR 0100).
+ */
+public record EncoderInventory(
+    @NonNull List<WorkerVerifiedEncoder> advertised,
+    @NonNull List<WorkerVerifiedEncoder> software) {
+
+  public enum Scope {
+    VERIFIED,
+    FREE_NOW
+  }
+
+  public EncoderInventory {
+    advertised = List.copyOf(advertised);
+    software = List.copyOf(software);
+  }
+
+  public Set<String> codecFamilies() {
+    return advertised.stream()
+        .map(encoder -> encoder.backend().codecFamily())
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  public Set<String> hardwareCodecFamilies() {
+    return advertised.stream()
+        .map(WorkerVerifiedEncoder::backend)
+        .filter(backend -> backend.kind() == EncoderBackend.Kind.HARDWARE)
+        .map(EncoderBackend::codecFamily)
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /** A family that must encode in software can use only the features of its software offers. */
+  public List<WorkerVerifiedEncoder> offersFor(@NonNull Predicate<String> requiresSoftware) {
+    return Stream.concat(
+            advertised.stream()
+                .filter(encoder -> !requiresSoftware.test(encoder.backend().codecFamily())),
+            software.stream()
+                .filter(encoder -> requiresSoftware.test(encoder.backend().codecFamily())))
+        .toList();
+  }
+}

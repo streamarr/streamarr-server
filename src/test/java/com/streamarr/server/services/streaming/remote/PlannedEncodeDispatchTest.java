@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.services.streaming.remote.Av1EncodeCase.DOLBY_VISION_TO_PQ;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
@@ -123,7 +124,8 @@ class PlannedEncodeDispatchTest {
     assertThat(
             rejectionOf(
                 source.plan(
-                    registry.encodableVideoEncoders(SOURCE_NAMESPACE_ID), Pgs.BURN_IN.layer)))
+                    registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
+                    Pgs.BURN_IN.layer)))
         .isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
     assertThat(registry.dispatch(job)).isEmpty();
     assertThat(originalWorker.starts()).isEmpty();
@@ -188,7 +190,8 @@ class PlannedEncodeDispatchTest {
       LiveWorkerConnectionRegistry registry, Av1EncodeCase encode, Pgs pgs) {
     var source = encode.source().session();
     var request =
-        accepted(source.plan(registry.encodableVideoEncoders(SOURCE_NAMESPACE_ID), pgs.layer));
+        accepted(
+            source.plan(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(), pgs.layer));
     var expected = encode.output();
     var decision = request.transcodeDecision();
     assertThat(decision.burnedInSubtitle().isPresent()).isEqualTo(pgs == Pgs.BURN_IN);

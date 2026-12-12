@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -117,17 +118,10 @@ public interface TranscodeExecutor {
       TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder);
 
   /**
-   * The video codec families, such as {@code h264} or {@code av1}, that a connected worker with a
-   * free slot can encode with a worker-verified encoder. An encode of any other family has no
-   * execution target now.
+   * Worker-verified encoders on connected workers with source access. VERIFIED includes busy
+   * workers. FREE_NOW includes only workers with a free encode slot. Neither read reserves a slot.
    */
-  Set<String> encodableVideoCodecFamilies();
-
-  /**
-   * The video codec families that a connected worker with a free slot can encode with a
-   * worker-verified hardware encoder.
-   */
-  Set<String> hardwareEncodableVideoCodecFamilies();
+  EncoderInventory encoders(EncoderInventory.Scope scope);
 
   /**
    * Each connected, source-accessible worker, busy or not, with the codec families it encodes with
@@ -135,12 +129,6 @@ public interface TranscodeExecutor {
    * the source, so a disconnected moment never reads as workers without encoders.
    */
   List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker();
-
-  /**
-   * The codec families of connected, source-accessible worker-verified hardware encoders, including
-   * busy workers.
-   */
-  Set<String> verifiedHardwareVideoCodecFamilies();
 
   /**
    * What each connected, source-accessible worker can deliver beyond passing a copied video stream
@@ -154,29 +142,4 @@ public interface TranscodeExecutor {
    * 0043). Sessions that no such worker can run multiplex their audio.
    */
   boolean deliversAudioRenditions();
-
-  /**
-   * The worker-verified encoders of connected, source-accessible workers with a free slot, with the
-   * encode features that each lists (#397). An encode that needs a feature runs only on a worker
-   * whose encoder of its codec family lists it.
-   */
-  List<WorkerVerifiedEncoder> encodableVideoEncoders();
-
-  /**
-   * The worker-verified encoders of connected, source-accessible workers, including busy workers,
-   * with the encode features that each lists.
-   */
-  List<WorkerVerifiedEncoder> verifiedVideoEncoders();
-
-  /**
-   * The software encoders of connected, source-accessible workers with a free slot, with the encode
-   * features that each lists. A software continuation runs only where one writes its range.
-   */
-  List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders();
-
-  /**
-   * The software encoders of connected, source-accessible workers, including busy workers, with the
-   * encode features that each lists.
-   */
-  List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders();
 }

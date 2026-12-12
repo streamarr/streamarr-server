@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -284,47 +285,16 @@ public final class WorkerSessionServer
     return workerConnections.deliversAudioRenditions(sourceNamespaceId);
   }
 
-  public synchronized List<WorkerVerifiedEncoder> encodableVideoEncoders(UUID sourceNamespaceId) {
+  public synchronized EncoderInventory encoders(
+      UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
     requireStarted();
-    return workerConnections.encodableVideoEncoders(sourceNamespaceId);
-  }
-
-  public synchronized List<WorkerVerifiedEncoder> verifiedVideoEncoders(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.verifiedVideoEncoders(sourceNamespaceId);
-  }
-
-  public synchronized List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders(
-      UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.encodableSoftwareVideoEncoders(sourceNamespaceId);
-  }
-
-  public synchronized List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders(
-      UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.verifiedSoftwareVideoEncoders(sourceNamespaceId);
+    return workerConnections.encoders(sourceNamespaceId, scope);
   }
 
   /** Whether a connected worker can read the source namespace and probe at the version. */
   public synchronized boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
     requireStarted();
     return workerConnections.hasProbeWorker(sourceNamespaceId, probeVersion);
-  }
-
-  public synchronized Set<String> encodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.encodableVideoCodecFamilies(sourceNamespaceId);
-  }
-
-  public synchronized Set<String> hardwareEncodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.hardwareEncodableVideoCodecFamilies(sourceNamespaceId);
-  }
-
-  public synchronized Set<String> verifiedHardwareVideoCodecFamilies(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.verifiedHardwareVideoCodecFamilies(sourceNamespaceId);
   }
 
   public synchronized int availableSlots(UUID sourceNamespaceId) {

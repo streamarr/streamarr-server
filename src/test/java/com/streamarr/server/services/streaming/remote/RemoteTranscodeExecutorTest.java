@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
@@ -85,8 +87,10 @@ class RemoteTranscodeExecutorTest {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
 
-        assertThat(executor.hardwareEncodableVideoCodecFamilies()).containsExactly("av1");
-        assertThat(executor.verifiedHardwareVideoCodecFamilies()).containsExactly("av1");
+        var free = executor.encoders(FREE_NOW);
+        assertThat(free.codecFamilies()).containsExactlyInAnyOrder("h264", "av1");
+        assertThat(free.hardwareCodecFamilies()).containsExactly("av1");
+        assertThat(executor.encoders(VERIFIED)).isEqualTo(free);
       } finally {
         channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
       }

@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.domain.streaming.ProbedCodecFamily.AV1;
 import static com.streamarr.server.domain.streaming.ProbedCodecFamily.H264;
 import static com.streamarr.server.domain.streaming.ProbedCodecFamily.HEVC;
@@ -66,6 +68,7 @@ import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExactSegmentStarts;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.FieldOrder;
@@ -7129,6 +7132,43 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should prefer AV1 using the original 10-bit offer when hardware returns during a finished resume")
+  void shouldPreferAv1UsingTheOriginalTenBitOfferWhenHardwareReturnsDuringAFinishedResume() {
+    var executor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public EncoderInventory encoders(EncoderInventory.Scope scope) {
+            var offers = super.encoders(scope);
+            if (scope == VERIFIED) {
+              setTargetEncoders(ExecutionTargetId.LOCAL, List.of(av1Nvenc(), libx264()));
+            }
+
+            return offers;
+          }
+        };
+    executor.setEncodableVideoCodecFamilies(Set.of("av1", "h264"));
+    executor.limitJobSlots(ExecutionTargetId.LOCAL, 0);
+    var tenBit = libsvtav1().withWorkerFeatures(Set.of(VideoEncodeFeature.TEN_BIT));
+    executor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(tenBit, libx264()));
+    probeResults.setDefaultProbe(
+        hevcMain10Probe(
+            new VideoDynamicRange(CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .capabilityDeclaration(av1AndH264Declaration())
+            .startPosition(Optional.of(Duration.ofDays(1)))
+            .build();
+
+    var session = accepted(serviceWith(executor, runtimeRegistry).createSession(command));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(session.getTranscodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.SDR_10_BIT);
+    assertThat(executor.getStartedRequests()).isEmpty();
+  }
+
   // Only a job attempt learned where the audio ends, so the session pads the audio up to the media
   // end instead of ending at a copied-audio boundary.
   @Test
@@ -8490,7 +8530,7 @@ class HlsStreamingServiceTest {
     var switchingId = switching.getSessionId();
     var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    assertThat(transcodeExecutor.encodableVideoCodecFamilies()).isEmpty();
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
 
     var admitted = createSession(seedMediaFile().getId(), av1AndH264Declaration());
 
@@ -8525,7 +8565,7 @@ class HlsStreamingServiceTest {
             UUID.randomUUID(),
             StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build());
     assertThat(busy.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
-    assertThat(transcodeExecutor.encodableVideoCodecFamilies()).isEmpty();
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
 
     var admitted = accepted(service.createSession(createCommandDeclaring(av1AndH264Declaration())));
 
@@ -8555,7 +8595,7 @@ class HlsStreamingServiceTest {
         seedMediaFile().getId(),
         UUID.randomUUID(),
         StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build());
-    assertThat(transcodeExecutor.encodableVideoCodecFamilies()).isEmpty();
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
 
     var admitted = accepted(service.createSession(createCommandDeclaring(av1AndH264Declaration())));
 
@@ -8621,7 +8661,7 @@ class HlsStreamingServiceTest {
     var switchingId = switching.getSessionId();
     var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
     createSession(seedMediaFile().getId(), declarationBuilderFor(HEVC).build());
-    assertThat(transcodeExecutor.encodableVideoCodecFamilies()).isEmpty();
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
     probeResults.setDefaultProbe(hdr10HevcProbe());
 
     var admitted =
@@ -9008,7 +9048,7 @@ class HlsStreamingServiceTest {
     var switching = createSession(seedMediaFile().getId(), declarationBuilderFor(AV1).build());
     var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switching.getSessionId());
     createSession(seedMediaFile().getId(), declarationBuilderFor(AV1).build());
-    assertThat(transcodeExecutor.encodableVideoCodecFamilies()).isEmpty();
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
     return new LeftVariantOnAWorker(switching, switched);
   }
 
@@ -9045,7 +9085,7 @@ class HlsStreamingServiceTest {
         seedMediaFile().getId(),
         UUID.randomUUID(),
         StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build());
-    assertThat(transcodeExecutor.encodableVideoCodecFamilies()).containsExactly("h264");
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).containsExactly("h264");
 
     var admitted = accepted(service.createSession(createCommandDeclaring(av1AndH264Declaration())));
 
@@ -9075,7 +9115,7 @@ class HlsStreamingServiceTest {
     var switching = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var switchingId = switching.getSessionId();
     var switched = switchFrom480pTo1080pKeeping480pAsTheLeftVariant(switchingId);
-    assertThat(transcodeExecutor.encodableVideoCodecFamilies()).isEmpty();
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.empty()).build());
 
     var outcome =

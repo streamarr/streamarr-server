@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote.variant;
 
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -163,23 +164,13 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Set<String> encodableVideoCodecFamilies() {
-    return workerServer.encodableVideoCodecFamilies(sourceNamespaceId);
-  }
-
-  @Override
-  public Set<String> hardwareEncodableVideoCodecFamilies() {
-    return workerServer.hardwareEncodableVideoCodecFamilies(sourceNamespaceId);
+  public EncoderInventory encoders(@NonNull EncoderInventory.Scope scope) {
+    return workerServer.encoders(sourceNamespaceId, scope);
   }
 
   @Override
   public List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker() {
     return workerServer.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId);
-  }
-
-  @Override
-  public Set<String> verifiedHardwareVideoCodecFamilies() {
-    return workerServer.verifiedHardwareVideoCodecFamilies(sourceNamespaceId);
   }
 
   @Override
@@ -190,25 +181,5 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public boolean deliversAudioRenditions() {
     return workerServer.deliversAudioRenditions(sourceNamespaceId);
-  }
-
-  @Override
-  public List<WorkerVerifiedEncoder> encodableVideoEncoders() {
-    return workerServer.encodableVideoEncoders(sourceNamespaceId);
-  }
-
-  @Override
-  public List<WorkerVerifiedEncoder> verifiedVideoEncoders() {
-    return workerServer.verifiedVideoEncoders(sourceNamespaceId);
-  }
-
-  @Override
-  public List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders() {
-    return workerServer.encodableSoftwareVideoEncoders(sourceNamespaceId);
-  }
-
-  @Override
-  public List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders() {
-    return workerServer.verifiedSoftwareVideoEncoders(sourceNamespaceId);
   }
 }

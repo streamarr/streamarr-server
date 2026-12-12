@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
@@ -399,6 +400,7 @@ class RemotePlaybackIT {
           case ProbeOutcome.Failure failure -> throw new AssertionError(failure.toString());
         };
     var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var free = executor.encoders(FREE_NOW);
     var decision =
         new TranscodeDecisionService(
                 StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build(),
@@ -407,14 +409,13 @@ class RemotePlaybackIT {
                 TranscodeDecisionRequest.builder()
                     .source(mediaProbe)
                     .capabilityDeclaration(declarationBuilderFor(ProbedCodecFamily.AV1).build())
-                    .encodableVideoCodecFamilies(executor.encodableVideoCodecFamilies())
-                    .hardwareEncodableVideoCodecFamilies(
-                        executor.hardwareEncodableVideoCodecFamilies())
+                    .encodableVideoCodecFamilies(free.codecFamilies())
+                    .hardwareEncodableVideoCodecFamilies(free.hardwareCodecFamilies())
                     .build())
             .orElseThrow();
     var timeline = new MediaSegmentTimeline.PlainGrid(mediaProbe.duration(), Duration.ofSeconds(6));
 
-    assertThat(executor.encodableVideoCodecFamilies())
+    assertThat(free.codecFamilies())
         .as("the codec families that the worker image advertises")
         .containsExactlyInAnyOrder("h264", "hevc", "av1");
     assertThat(decision.videoCodecFamily()).isEqualTo("av1");
@@ -504,7 +505,7 @@ class RemotePlaybackIT {
                 TranscodeDecisionRequest.builder()
                     .source(mediaProbe)
                     .capabilityDeclaration(defaultDeclarationBuilder().build())
-                    .encodableVideoCodecFamilies(executor.encodableVideoCodecFamilies())
+                    .encodableVideoCodecFamilies(executor.encoders(FREE_NOW).codecFamilies())
                     .build())
             .orElseThrow();
     assertThat(decision.transcodeMode()).isEqualTo(TranscodeMode.AUDIO_TRANSCODE);

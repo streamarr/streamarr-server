@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -214,16 +216,18 @@ class HardwareEncoderFailureRegistryTest {
             VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
 
     assertThat(withdrawn).isTrue();
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).isEmpty();
-    assertThat(registry.encodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).containsExactly("h264");
+    var withdrawnInventory = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+    assertThat(withdrawnInventory.hardwareCodecFamilies()).isEmpty();
+    assertThat(withdrawnInventory.codecFamilies()).containsExactly("h264");
 
     registry.changeVideoEncoders(
         workerId,
         workerSessionId,
         VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
 
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID))
-        .containsExactly("h264");
+    var returned = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+    assertThat(returned.hardwareCodecFamilies()).containsExactly("h264");
+    assertThat(returned.offersFor("h264"::equals)).isEqualTo(withdrawnInventory.advertised());
   }
 
   // No code runs between the replacement's removal and its additions, so no test can park a reader
@@ -261,10 +265,8 @@ class HardwareEncoderFailureRegistryTest {
                 return null;
               });
       while (!replacements.isDone()) {
-        if (!registry.verifiedHardwareVideoCodecFamilies(SOURCE_NAMESPACE_ID).contains("h264")) {
-          readsWithoutH264++;
-        }
-
+        var hardware = registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED).hardwareCodecFamilies();
+        readsWithoutH264 += hardware.contains("h264") ? 0 : 1;
         reads++;
         reading.countDown();
       }
@@ -302,7 +304,7 @@ class HardwareEncoderFailureRegistryTest {
 
     assertThat(twice).isFalse();
     assertThat(ended).isFalse();
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies())
         .containsExactly("h264");
   }
 

@@ -13,6 +13,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvtav1;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
@@ -35,6 +36,7 @@ import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.FrameRateRule;
 import com.streamarr.server.domain.streaming.FrameRateRuleInputs;
@@ -1625,6 +1627,30 @@ class TranscodeDecisionServiceTest {
             .orElseThrow();
 
     assertThat(decision.videoCodecFamily()).isEqualTo("h264");
+    assertThat(decision.softwareEncoder()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a software continuation in 8 bits when only returning hardware writes 10 bits")
+  void shouldKeepASoftwareContinuationInEightBitsWhenOnlyReturningHardwareWritesTenBits() {
+    var hardware = av1Nvenc().withWorkerFeatures(Set.of(VideoEncodeFeature.TEN_BIT));
+    var inventory = new EncoderInventory(List.of(hardware), List.of(libsvtav1()));
+    var request =
+        softwareAv1ContinuationOf(CompatibleBase.SDR, EncodeFormat.SDR_10_BIT)
+            .encodableVideoCodecFamilies(inventory.codecFamilies())
+            .hardwareEncodableVideoCodecFamilies(inventory.hardwareCodecFamilies())
+            .build();
+
+    var decision =
+        service
+            .decide(
+                request.toBuilder()
+                    .videoEncoders(inventory.offersFor(request::encodesInSoftware))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.videoEncodeFormat()).isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(decision.softwareEncoder()).isTrue();
   }
 

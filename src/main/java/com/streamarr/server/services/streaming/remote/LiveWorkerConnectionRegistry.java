@@ -6,6 +6,7 @@ import static com.streamarr.server.services.streaming.remote.upload.SegmentUploa
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
@@ -85,6 +86,7 @@ import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -670,59 +672,24 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return connectionsFor(sourceNamespaceId).anyMatch(WorkerConnection::deliversAudioRenditions);
   }
 
-  List<WorkerVerifiedEncoder> encodableVideoEncoders(UUID sourceNamespaceId) {
-    return encodersOfWorkersWithFreeSlot(sourceNamespaceId).toList();
-  }
-
-  List<WorkerVerifiedEncoder> verifiedVideoEncoders(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).flatMap(WorkerConnection::countedEncoders).toList();
-  }
-
-  List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId)
-        .filter(connection -> connection.availableSlots() > 0)
-        .flatMap(WorkerConnection::softwareEncoders)
-        .toList();
-  }
-
-  List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).flatMap(WorkerConnection::softwareEncoders).toList();
+  EncoderInventory encoders(UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
+    var advertised = new ArrayList<WorkerVerifiedEncoder>();
+    var software = new ArrayList<WorkerVerifiedEncoder>();
+    connectionsFor(sourceNamespaceId)
+        .filter(
+            connection ->
+                scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
+        .forEach(
+            connection -> {
+              advertised.addAll(connection.countedEncoders.values());
+              software.addAll(connection.softwareEncoders.values());
+            });
+    return new EncoderInventory(advertised, software);
   }
 
   boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
     return connectionsFor(sourceNamespaceId)
         .anyMatch(connection -> connection.probeVersions.contains(probeVersion));
-  }
-
-  Set<String> encodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    return encodersOfWorkersWithFreeSlot(sourceNamespaceId)
-        .map(WorkerVerifiedEncoder::backend)
-        .map(EncoderBackend::codecFamily)
-        .collect(Collectors.toUnmodifiableSet());
-  }
-
-  Set<String> hardwareEncodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    return hardwareCodecFamilies(encodersOfWorkersWithFreeSlot(sourceNamespaceId));
-  }
-
-  Set<String> verifiedHardwareVideoCodecFamilies(UUID sourceNamespaceId) {
-    return hardwareCodecFamilies(
-        connectionsFor(sourceNamespaceId)
-            .flatMap(connection -> connection.countedEncoders.values().stream()));
-  }
-
-  private static Set<String> hardwareCodecFamilies(Stream<WorkerVerifiedEncoder> encoders) {
-    return encoders
-        .map(WorkerVerifiedEncoder::backend)
-        .filter(backend -> backend.kind() == EncoderBackend.Kind.HARDWARE)
-        .map(EncoderBackend::codecFamily)
-        .collect(Collectors.toUnmodifiableSet());
-  }
-
-  private Stream<WorkerVerifiedEncoder> encodersOfWorkersWithFreeSlot(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId)
-        .filter(connection -> connection.availableSlots() > 0)
-        .flatMap(connection -> connection.countedEncoders.values().stream());
   }
 
   private static boolean isCountedForEncodes(WorkerVerifiedEncoder encoder) {
@@ -1635,14 +1602,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     private static boolean writesThePlannedOutput(
         WorkerVerifiedEncoder encoder, TranscodeDecision decision) {
       return encoder.encodeFeatures().containsAll(RemoteVideoEncodeRequirements.features(decision));
-    }
-
-    private Stream<WorkerVerifiedEncoder> countedEncoders() {
-      return countedEncoders.values().stream();
-    }
-
-    private Stream<WorkerVerifiedEncoder> softwareEncoders() {
-      return softwareEncoders.values().stream();
     }
 
     // A rewrite or copy feature that the server's domain does not name yet, such as the profile 7
