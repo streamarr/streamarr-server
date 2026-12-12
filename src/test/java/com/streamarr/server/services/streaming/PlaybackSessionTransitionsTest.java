@@ -758,7 +758,8 @@ class PlaybackSessionTransitionsTest {
 
     private void requestTheSwitch() {
       switch (request(FRENCH_AUDIO)) {
-        case TrackSwitch.Unchanged() -> assertTheFormatAttemptStays("the request");
+        case TrackSwitch.Unchanged(), TrackSwitch.AudioSelectionChanged() ->
+            assertTheFormatAttemptStays("the request");
         case TrackSwitch.StartsBeside(var id) -> openBeside(id);
         case TrackSwitch.StartsAfter(var id) -> openAfterTheEncode(id);
       }
@@ -766,7 +767,8 @@ class PlaybackSessionTransitionsTest {
 
     private void requestASecondSwitch() {
       switch (request(ENGLISH_AUDIO)) {
-        case TrackSwitch.Unchanged() -> assertTheFormatAttemptStays("the second request");
+        case TrackSwitch.Unchanged(), TrackSwitch.AudioSelectionChanged() ->
+            assertTheFormatAttemptStays("the second request");
         case TrackSwitch.StartsBeside(var id) -> {
           var besideId = commandBeside(id, Output.ENCODE).streamSessionId();
           end(session.replacementStarted(id, created.get(besideId)));

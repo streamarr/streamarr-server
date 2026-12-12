@@ -419,6 +419,24 @@ class PlaybackSessionServiceTest {
   }
 
   @Test
+  @DisplayName("Should announce one change when a viewer selects the same rendition twice")
+  void shouldAnnounceOneChangeWhenAViewerSelectsTheSameRenditionTwice() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var selection = audioSwitch(initial, command, 1);
+    events.clear();
+
+    accepted(service.switchAudioTrack(selection));
+    accepted(service.switchAudioTrack(selection));
+
+    assertThat(changesOf(initial)).isOne();
+    var current = service.observe(request(initial, command)).orElseThrow();
+    assertThat(current.chosenAudioTrackPosition()).hasValue(1);
+    assertThat(current.currentFormatAttempt()).isEqualTo(initial.currentFormatAttempt());
+  }
+
+  @Test
   @DisplayName("Should announce the change when an audio track switch moves direct play to HLS")
   void shouldAnnounceTheChangeWhenAnAudioTrackSwitchMovesDirectPlayToHls() {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
@@ -5560,6 +5578,23 @@ class PlaybackSessionServiceTest {
     playback.reapExpired(clock.instant(), RETENTION);
     drain(work);
     assertThat(playback.access(request(initial, command))).isEmpty();
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should expire idle playback when only a subscription observes its state")
+  void shouldExpireIdlePlaybackWhenOnlyASubscriptionObservesItsState() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var owner = request(initial, command);
+    streams.getAllSessions().iterator().next().setLastAccessedAt(clock.instant());
+
+    clock.advance(Duration.ofHours(23));
+    assertThat(service.observe(owner)).contains(initial);
+    clock.advance(Duration.ofHours(2));
+    service.reapExpired(clock.instant(), RETENTION);
+
+    assertThat(service.observe(owner)).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
   }
 

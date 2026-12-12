@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackSessionBroadcasterFixture.changesThrough;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -115,6 +116,7 @@ import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -1211,6 +1213,93 @@ class StreamingResolverTest {
     assertThat(foreign.delivered).isEmpty();
     assertThat(foreign.isOpen()).isTrue();
     assertThat(absent.isOpen()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should refuse delivery when the caller loses permission before lazy registration")
+  void shouldRefuseDeliveryWhenTheCallerLosesPermissionBeforeLazyRegistration() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var changes = resolver.playbackSessionChanged(id.toString(), UNEXECUTED);
+    AUTHORITY_GATE.deny();
+    playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
+
+    var operation = Operation.receiving(changes);
+
+    assertThat(operation.errors)
+        .singleElement()
+        .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(operation.delivered).isEmpty();
+    assertThat(operation.completed).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should overflow only the owner's operation when delivery stalls")
+  void shouldOverflowOnlyTheOwnersOperationWhenDeliveryStalls() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var other = noticeForAPlaybackSessionOfAnotherProfile().playbackSessionId();
+    var owner = Operation.receiving(resolver.playbackSessionChanged(id.toString(), UNEXECUTED));
+    var foreign =
+        Operation.receiving(resolver.playbackSessionChanged(other.toString(), UNEXECUTED));
+
+    deliveriesHeld = true;
+    IntStream.rangeClosed(0, OPERATION_BUFFER)
+        .forEach(
+            _ -> {
+              playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+              playbackChanges.broadcast(other, new PlaybackSessionChangedEvent(other));
+            });
+    deliverHeld();
+
+    assertThat(owner.errors).singleElement().isInstanceOf(SubscriptionOverflowException.class);
+    assertThat(foreign.delivered).isEmpty();
+    assertThat(foreign.isOpen()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should continue after a field error when a changed playback session cannot be signed")
+  void shouldContinueAfterAFieldErrorWhenAChangedPlaybackSessionCannotBeSigned() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var opened =
+        dgsQueryExecutor.execute(
+            """
+        subscription { playbackSessionChanged(playbackSessionId: "%s") { id } }
+        """
+                .formatted(id));
+    assertThat(opened.getErrors()).isEmpty();
+    var operation = Operation.receiving(opened.<Publisher<ExecutionResult>>getData());
+
+    beforeTokenEncoding =
+        _ -> {
+          throw new JwtEncodingException("Token signing unavailable");
+        };
+    playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+    var failed = operation.awaitDelivered(1).getFirst();
+    playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+
+    assertThat(failed.getErrors())
+        .singleElement()
+        .satisfies(error -> assertThat(error.getPath()).containsExactly("playbackSessionChanged"));
+    assertThat(failed.<Map<String, Object>>getData()).containsEntry("playbackSessionChanged", null);
+    var signed = operation.awaitDelivered(2).getLast();
+    assertThat(signed.getErrors()).isEmpty();
+    assertThat(signed.<Map<String, Object>>getData())
+        .containsEntry("playbackSessionChanged", Map.of("id", id.toString()));
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should complete without a value when playback ends before lazy registration")
+  void shouldCompleteWithoutAValueWhenPlaybackEndsBeforeLazyRegistration() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var changes = resolver.playbackSessionChanged(id.toString(), UNEXECUTED);
+    playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
+
+    var operation = Operation.receiving(changes);
+
+    assertThat(operation.completed).isTrue();
+    assertThat(operation.delivered).isEmpty();
+    assertThat(operation.errors).isEmpty();
   }
 
   // ADR 0042: the server authorizes the caller again before each delivery.
@@ -3980,6 +4069,12 @@ class StreamingResolverTest {
     }
 
     @Bean
+    KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent>
+        playbackSessionChangedBroadcaster() {
+      return changesThrough(TestConfig::deliverUnlessHeld);
+    }
+
+    @Bean
     KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
         playbackSubtitleExtractionFinishedBroadcaster() {
       return broadcasterDeliveringThrough(TestConfig::deliverUnlessHeld);
@@ -4030,6 +4125,9 @@ class StreamingResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private StreamingResolver resolver;
+
+  @Autowired
+  private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;
 
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>

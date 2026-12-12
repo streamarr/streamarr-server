@@ -73,6 +73,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.SwitchedTrack;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -117,6 +118,7 @@ public class StreamingResolver {
 
   private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
       finishedSubtitleExtractions;
+  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;
 
   private final SubscriptionPayloads payloads;
   private final SubtitleTrackSwitcher subtitleTrackSwitcher;
@@ -426,26 +428,50 @@ public class StreamingResolver {
                 invalidPlaybackId(PLAYBACK_SESSION_ID), DestroyPlaybackSessionPayload::new));
   }
 
+  @DgsSubscription
+  public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSessionChanged(
+      @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
+    var request = playbackRequest(parseUuid(playbackSessionId));
+    var changes =
+        playbackSessions.ownsOpenSession(request)
+            ? playbackChanges.register(
+                request.playbackSessionId(), () -> playbackSessions.ownsOpenSession(request))
+            : playbackChanges.registerWithoutKey();
+    return changes.handle(
+        (_, delivery) ->
+            playbackSessions
+                .observe(request)
+                .map(
+                    snapshot ->
+                        payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
+                .ifPresentOrElse(delivery::next, delivery::complete));
+  }
+
   // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal
   // of the caller ends the operation.
   @DgsSubscription
   public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSubtitleExtractionFinished(
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
-    var identity = authorizationService.currentIdentity();
-    playbackSessions.requirePlaybackAuthority(identity);
-    var request =
-        PlaybackSessionRequest.builder()
-            .playbackSessionId(parseUuid(playbackSessionId))
-            .identity(identity)
-            .build();
+    var request = subscriptionRequest(playbackSessionId);
     return noticesFor(request)
         .handle(
             (finished, delivery) ->
                 playbackSessions
                     .access(request)
                     .filter(snapshot -> plays(snapshot, finished.streamSessionId()))
-                    .map(snapshot -> payloads.read(field, () -> toPlaybackDto(snapshot, identity)))
+                    .map(
+                        snapshot ->
+                            payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
                     .ifPresent(delivery::next));
+  }
+
+  private PlaybackSessionRequest subscriptionRequest(String playbackSessionId) {
+    var identity = authorizationService.currentIdentity();
+    playbackSessions.requirePlaybackAuthority(identity);
+    return PlaybackSessionRequest.builder()
+        .playbackSessionId(parseUuid(playbackSessionId))
+        .identity(identity)
+        .build();
   }
 
   // Only the playback session's own caller registers for its notices. Any other operation is
