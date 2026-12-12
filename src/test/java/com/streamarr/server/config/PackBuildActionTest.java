@@ -36,6 +36,53 @@ class PackBuildActionTest {
   }
 
   @Test
+  @DisplayName("Should use Paketo's own cache when the runner has no Maven downloads")
+  void shouldUsePaketosOwnCacheWhenTheRunnerHasNoMavenDownloads() throws Exception {
+    var result = run(build());
+
+    assertThat(result.exitCode()).as(result.output()).isZero();
+    assertThat(Files.readAllLines(directory.resolve("pack-arguments"))).doesNotContain("--volume");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"wrapper/dists/maven", "repository/plugin.jar"})
+  @DisplayName("Should reuse the available download when only one Maven cache is restored")
+  void shouldReuseTheAvailableDownloadWhenOnlyOneMavenCacheIsRestored(String path)
+      throws Exception {
+    var download = directory.resolve(".m2").resolve(path);
+    Files.createDirectories(download.getParent());
+    Files.writeString(download, "cached");
+
+    var result = run(build());
+
+    assertThat(result.exitCode()).as(result.output()).isZero();
+    assertThat(mountedCache().resolve(path)).hasContent("cached");
+  }
+
+  @Test
+  @DisplayName("Should share only Maven downloads when the runner restores a cache")
+  void shouldShareOnlyMavenDownloadsWhenTheRunnerRestoresACache() throws Exception {
+    var home = directory.resolve(".m2");
+    Files.createDirectories(home.resolve("wrapper/dists"));
+    Files.createDirectories(home.resolve("repository"));
+    Files.writeString(home.resolve("wrapper/dists/maven"), "distribution");
+    Files.writeString(home.resolve("repository/plugin.jar"), "plugin");
+    Files.writeString(home.resolve("settings.xml"), "private");
+    Files.writeString(home.resolve("wrapper/settings.xml"), "private");
+
+    var result = run(build());
+
+    assertThat(result.exitCode()).as(result.output()).isZero();
+    var mounted = mountedCache();
+    assertThat(mounted.resolve("wrapper/dists/maven")).hasContent("distribution");
+    assertThat(mounted.resolve("repository/plugin.jar")).hasContent("plugin");
+    assertThat(mounted.resolve("settings.xml")).doesNotExist();
+    assertThat(mounted.resolve("wrapper/settings.xml")).doesNotExist();
+    Files.writeString(mounted.resolve("repository/plugin.jar"), "builder changes");
+    assertThat(home.resolve("repository/plugin.jar")).hasContent("plugin");
+  }
+
+  @Test
   @DisplayName("Should default the runtime locale to UTF-8 when building the server image")
   void shouldDefaultRuntimeLocaleToUtf8WhenBuildingServerImage() throws Exception {
     var command = build();
@@ -59,6 +106,14 @@ class PackBuildActionTest {
     assertThat(result.exitCode()).as(result.output()).isEqualTo(23);
     assertThat(directory.resolve("registry-image")).doesNotExist();
     assertThat(directory.resolve("outputs")).doesNotExist();
+  }
+
+  private Path mountedCache() throws Exception {
+    var arguments = Files.readAllLines(directory.resolve("pack-arguments"));
+    assertThat(arguments).containsOnlyOnce("--volume");
+    var volume = arguments.get(arguments.indexOf("--volume") + 1);
+    assertThat(volume).endsWith(":/home/cnb/.m2:rw");
+    return Path.of(volume.split(":")[0]);
   }
 
   private ProcessBuilder build() throws Exception {
@@ -92,6 +147,8 @@ class PackBuildActionTest {
             .toString();
     var command = new ProcessBuilder("bash", "-euo", "pipefail", "-c", script);
     command.directory(directory.toFile());
+    command.environment().put("HOME", directory.toString());
+    command.environment().put("RUNNER_TEMP", directory.toString());
     command
         .environment()
         .putAll(

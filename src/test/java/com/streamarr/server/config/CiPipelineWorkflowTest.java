@@ -615,7 +615,7 @@ class CiPipelineWorkflowTest {
   @DisplayName("Should aggregate every applicable CI result when verifying required build status")
   void shouldAggregateEveryApplicableCiResultWhenVerifyingRequiredBuildStatus() throws Exception {
     assertThat(job("package_image"))
-        .containsEntry("needs", "changes")
+        .containsEntry("needs", List.of("changes", "seed_maven"))
         .containsEntry(
             "if", "github.ref == 'refs/heads/main' || needs.changes.outputs.packaging == 'true'");
     assertThat(job("build"))
@@ -700,6 +700,21 @@ class CiPipelineWorkflowTest {
     assertThat(map(step("analysis", "Verify combined coverage").get("env")))
         .containsEntry(
             "MAVEN_ARGS", "${{ steps.maven.outputs.cache-hit == 'true' && '--offline' || '' }}");
+  }
+
+  @Test
+  @DisplayName("Should restore Maven before Pack when building either native image")
+  void shouldRestoreMavenBeforePackWhenBuildingEitherNativeImage() throws Exception {
+    var setup = step("package_image", "Set up JDK 25");
+    var imageSteps = steps(job("package_image").get("steps"));
+
+    assertThat(setup)
+        .containsEntry("uses", step("seed_maven", "Seed Maven dependencies").get("uses"))
+        .doesNotContainKey("if");
+    assertThat(map(setup.get("with")))
+        .containsEntry("seed", "${{ matrix.architecture == 'arm64' }}");
+    assertThat(imageSteps)
+        .containsSubsequence(setup, step("package_image", "Build and verify package image"));
   }
 
   @Test
