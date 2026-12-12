@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.services.streaming.remote.WorkerEncoders.encodesVideo;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls.storedSegmentName;
@@ -8,11 +9,9 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
-import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.ProbeCapacity;
@@ -34,7 +33,6 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
-import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtitleFormatMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
@@ -92,7 +90,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -103,8 +100,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -344,7 +339,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     var candidates =
         preferredWorkersFirst(
                 connections.values().stream()
-                    .filter(connection -> connection.runsPinnedEncoder(pinnedEncoder)),
+                    .filter(connection -> connection.encoders.matchesPin(pinnedEncoder)),
                 job.getDecision())
             .toList();
     for (var connection : candidates) {
@@ -509,7 +504,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     return connections.values().stream()
         .filter(connection -> connection.executionTargetId().equals(target))
-        .filter(connection -> connection.runsPinnedEncoder(pinnedEncoder))
+        .filter(connection -> connection.encoders.matchesPin(pinnedEncoder))
         .findFirst()
         .flatMap(connection -> tryDispatchUnlessDisconnected(connection, job, pinnedEncoder));
   }
@@ -551,7 +546,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     if (pinnedEncoder.isPresent() && !encodesVideo(decision)) {
       candidates =
           candidates.filter(
-              connection -> connection.matchingEncoder(decision, pinnedEncoder).isPresent());
+              connection -> connection.encoders.choose(decision, pinnedEncoder).isPresent());
     }
 
     return candidates.filter(connection -> connection.match(decision, pinnedEncoder).isPresent());
@@ -577,7 +572,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       Stream<WorkerConnection> connections, TranscodeDecision decision) {
     var byPreference =
         connections.collect(
-            Collectors.partitioningBy(connection -> connection.comesFirstFor(decision)));
+            Collectors.partitioningBy(connection -> connection.encoders.comesFirstFor(decision)));
     return Stream.concat(byPreference.get(true).stream(), byPreference.get(false).stream());
   }
 
@@ -651,7 +646,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         .map(
             entry ->
                 new WorkerVerifiedCodecFamilies(
-                    entry.getKey(), entry.getValue().countedEncoders.keySet()))
+                    entry.getKey(), entry.getValue().verifiedVideoCodecFamilies()))
         .toList();
   }
 
@@ -672,26 +667,13 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         .filter(
             connection ->
                 scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
-        .forEach(
-            connection -> {
-              advertised.addAll(connection.countedEncoders.values());
-              software.addAll(connection.softwareEncoders.values());
-            });
+        .forEach(connection -> connection.encoders.addToInventory(advertised, software));
     return new EncoderInventory(advertised, software);
   }
 
   boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
     return connectionsFor(sourceNamespaceId)
         .anyMatch(connection -> connection.probeVersions.contains(probeVersion));
-  }
-
-  private static boolean isCountedForEncodes(WorkerVerifiedEncoder encoder) {
-    return encoder.backend().kind() == EncoderBackend.Kind.SOFTWARE || encoder.keyframeVerified();
-  }
-
-  private static boolean encodesVideo(TranscodeDecision decision) {
-    return decision.getMode() == TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE
-        || decision.getMode() == TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE;
   }
 
   // A job attempt that copies the video, with or without an audio encode, takes no slot, as on the
@@ -1155,18 +1137,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     private final Set<Integer> measurementVersions;
     private final Set<Integer> bitstreamRewrites;
     private final Set<Integer> videoCopyFeatures;
-    // What the worker's burn-in of each image subtitle format adds to every one of its encoders.
-    private final Set<VideoEncodeFeature> burnInFeatures;
     private final Set<Integer> audioFeatures;
-    // The worker-verified encoder that counts for each codec family, keyed by family name. A start
-    // report that names another backend withdraws the family's entry for this worker session.
-    private final Map<String, WorkerVerifiedEncoder> countedEncoders;
-    // The software encoder of each codec family, which a software encode after a hardware encoder
-    // failure runs, keyed by family name (ADR 0044).
-    private final Map<String, WorkerVerifiedEncoder> softwareEncoders;
-    // The codec families whose hardware encoder failed on this worker session and that the worker
-    // has not offered in hardware again since.
-    private final Set<String> hardwareFailedFamilies = ConcurrentHashMap.newKeySet();
+    private final WorkerEncoders encoders;
     private final int maximumActiveVariants;
     // A worker may report new background and keyframe packet scan capacities at any time during
     // its session.
@@ -1198,22 +1170,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
           Set.copyOf(registration.getCapabilities().getBitstreamRewritesValueList());
       videoCopyFeatures =
           Set.copyOf(registration.getCapabilities().getVideoCopyFeaturesValueList());
-      burnInFeatures =
-          registration.getCapabilities().getBurnInSubtitleFormatsList().stream()
-              .map(RemoteImageSubtitleFormatMapper::fromProto)
-              .flatMap(Optional::stream)
-              .map(ImageSubtitleFormat::burnInFeature)
-              .collect(Collectors.toUnmodifiableSet());
       audioFeatures = Set.copyOf(registration.getCapabilities().getAudioFeaturesValueList());
-      countedEncoders =
-          new ConcurrentHashMap<>(
-              byCodecFamily(
-                  registration.getCapabilities().getVideoEncodersList(),
-                  LiveWorkerConnectionRegistry::isCountedForEncodes));
-      softwareEncoders =
-          byCodecFamily(
-              registration.getCapabilities().getSoftwareVideoEncodersList(),
-              encoder -> encoder.backend().kind() == EncoderBackend.Kind.SOFTWARE);
+      encoders = new WorkerEncoders(registration.getCapabilities());
       maximumActiveVariants = registration.getAvailableSlots();
       grantedProbeCapacities = new AtomicReference<>(GrantedProbeCapacities.of(registration));
       this.responseObserver = responseObserver;
@@ -1223,28 +1181,9 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return workerSessionId;
     }
 
-    private Map<String, WorkerVerifiedEncoder> byCodecFamily(
-        List<WorkerVerifiedVideoEncoder> encoders, Predicate<WorkerVerifiedEncoder> kept) {
-      return encoders.stream()
-          .map(RemoteEncoderBackendMapper::workerVerifiedEncoder)
-          .flatMap(Optional::stream)
-          .filter(kept)
-          .map(encoder -> encoder.withWorkerFeatures(burnInFeatures))
-          .collect(
-              Collectors.toUnmodifiableMap(
-                  encoder -> encoder.backend().codecFamily(), Function.identity()));
-    }
-
-    private synchronized boolean replaceVideoEncoders(List<WorkerVerifiedVideoEncoder> encoders) {
-      var replacement = byCodecFamily(encoders, LiveWorkerConnectionRegistry::isCountedForEncodes);
-      // Readers outside this lock see each family's entry replaced in place, never an empty map.
-      countedEncoders.keySet().retainAll(replacement.keySet());
-      countedEncoders.putAll(replacement);
-      hardwareFailedFamilies.removeIf(
-          family ->
-              Optional.ofNullable(replacement.get(family))
-                  .filter(encoder -> encoder.backend().kind() == EncoderBackend.Kind.HARDWARE)
-                  .isPresent());
+    private synchronized boolean replaceVideoEncoders(
+        List<WorkerVerifiedVideoEncoder> replacements) {
+      encoders.replaceCounted(replacements);
       return true;
     }
 
@@ -1561,21 +1500,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
                 : new VariantDispatch.UnknownMode());
       }
 
-      // Test the current offer's features, but keep the original pin for the handle and for
-      // withdrawing a mismatched encoder after a start report.
-      return matchingEncoder(decision, pinnedEncoder)
-          .map(offer -> new VariantDispatch.Encode(pinnedEncoder.orElse(offer)));
-    }
-
-    private Optional<WorkerVerifiedEncoder> matchingEncoder(
-        TranscodeDecision decision, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      var offer =
-          pinnedEncoder.isPresent() ? advertisedEncoder(pinnedEncoder.get()) : encoderFor(decision);
-      return offer.filter(
-          encoder ->
-              encoder
-                  .encodeFeatures()
-                  .containsAll(RemoteVideoEncodeRequirements.features(decision)));
+      return encoders.choose(decision, pinnedEncoder).map(VariantDispatch.Encode::new);
     }
 
     // A rewrite or copy feature that the server's domain does not name yet, such as the profile 7
@@ -1620,45 +1545,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
                   version ->
                       Integer.compareUnsigned(version, ProbeVersion.FIRST_TO_ENCODE_NAMED_LAYOUTS)
                           >= 0);
-    }
-
-    private Optional<WorkerVerifiedEncoder> encoderFor(TranscodeDecision decision) {
-      var encoders = decision.getVideo().getSoftwareEncoder() ? softwareEncoders : countedEncoders;
-      return RemoteEncoderBackendMapper.videoCodecFamilyName(decision.getVideo().getCodecFamily())
-          .map(encoders::get);
-    }
-
-    private boolean comesFirstFor(TranscodeDecision decision) {
-      if (!decision.getVideo().getSoftwareEncoder()) {
-        return encodesInHardware(decision);
-      }
-
-      return RemoteEncoderBackendMapper.videoCodecFamilyName(decision.getVideo().getCodecFamily())
-          .filter(hardwareFailedFamilies::contains)
-          .isPresent();
-    }
-
-    private boolean encodesInHardware(TranscodeDecision decision) {
-      return encodesVideo(decision)
-          && encoderFor(decision)
-              .filter(encoder -> encoder.backend().kind() == EncoderBackend.Kind.HARDWARE)
-              .isPresent();
-    }
-
-    private boolean runsPinnedEncoder(Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      return pinnedEncoder.isEmpty() || advertisedEncoder(pinnedEncoder.get()).isPresent();
-    }
-
-    // The keyframe-verified flag must match too, as EXT-X-INDEPENDENT-SEGMENTS for the pin needs
-    // closed GOPs from every attempt; dispatch checks the encode features. A software pin keeps the
-    // software encoder once hardware returns, as every worker runs it (ADR 0100).
-    private Optional<WorkerVerifiedEncoder> advertisedEncoder(WorkerVerifiedEncoder pinnedEncoder) {
-      var family = pinnedEncoder.backend().codecFamily();
-      return Stream.of(countedEncoders.get(family), softwareEncoders.get(family))
-          .filter(Objects::nonNull)
-          .filter(encoder -> encoder.backend().equals(pinnedEncoder.backend()))
-          .filter(encoder -> encoder.keyframeVerified() == pinnedEncoder.keyframeVerified())
-          .findFirst();
     }
 
     private boolean canAccessSourceNamespace(Uuid sourceNamespaceId) {
@@ -1732,8 +1618,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     // Callers mark the failure before they end the attempt, so a held request that the end wakes
     // already finds it.
     private void markHardwareEncoderFailure(VariantJob job) {
-      RemoteEncoderBackendMapper.videoCodecFamilyName(job.getDecision().getVideo().getCodecFamily())
-          .ifPresent(hardwareFailedFamilies::add);
+      encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
       hardwareEncoderFailures
           .computeIfAbsent(fromProto(job.getStreamSessionId()), _ -> ConcurrentHashMap.newKeySet())
           .add(job.getVariant().getVariantLabel());
@@ -1950,7 +1835,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
     @Override
     public Set<String> verifiedVideoCodecFamilies() {
-      return Set.copyOf(countedEncoders.keySet());
+      return encoders.verifiedCodecFamilies();
     }
 
     private synchronized void changeProbeCapacity(ProbeCapacityChanged changed) {
@@ -2126,7 +2011,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         return new StartReportFollowUp.None();
       }
 
-      var softwareInPlace = reported.filter(backend -> isSoftwareEncoderInPlaceOf(backend, pinned));
+      var softwareInPlace =
+          reported.filter(backend -> encoders.isSoftwareEncoderInPlaceOf(backend, pinned));
       if (softwareInPlace.isPresent()) {
         // The variant keeps the hardware pin of its first attempt, so it continues in software in
         // a new format attempt rather than on this attempt's output.
@@ -2145,7 +2031,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       var stopped = tryStop(jobAttemptId);
       // The worker runs another encoder than it advertised, so no later attempt may rely on the
       // advertisement, including a replacement attempt of this variant.
-      var withdrawn = countedEncoders.remove(pinned.codecFamily(), attempt.encoder());
+      var withdrawn = encoders.withdraw(attempt.encoder());
       encoderBackendMismatches.increment();
       log.warn(
           "Stopped job attempt {} for stream session {} variant {} because the worker reported"
@@ -2161,15 +2047,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       }
 
       return new StartReportFollowUp.WarnOfMissingEncoders();
-    }
-
-    // A job sent for a hardware encoder carries no software flag, so a worker that withdrew that
-    // encoder before it read the job runs it on its software encoder of the family (ADR 0044).
-    private boolean isSoftwareEncoderInPlaceOf(EncoderBackend reported, EncoderBackend pinned) {
-      return pinned.kind() == EncoderBackend.Kind.HARDWARE
-          && Optional.ofNullable(softwareEncoders.get(pinned.codecFamily()))
-              .filter(software -> software.backend().equals(reported))
-              .isPresent();
     }
 
     // Unsynchronized: the start report that releases the wait takes this connection's monitor.
