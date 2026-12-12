@@ -72,10 +72,12 @@ record ProbeSchedulerStarter(
 
   StartedProbeScheduler start(
       ProbeExecution execution, AbstractSchedulerListener listener, Clock clock) {
-    return startTask(MediaProbeTask.create(execution, completion, clock), listener, clock);
+    return startTasks(
+        List.of(MediaProbeTask.create(execution, completion, clock)), listener, clock);
   }
 
-  StartedProbeScheduler startTask(Task<?> task, AbstractSchedulerListener listener, Clock clock) {
+  StartedProbeScheduler startTasks(
+      List<Task<?>> tasks, AbstractSchedulerListener listener, Clock clock) {
     var properties = UnstartedSchedulerConfiguration.schedulerProperties(environment);
     properties.setThreads(threads);
     properties.setPollingInterval(pollingInterval);
@@ -89,10 +91,10 @@ record ProbeSchedulerStarter(
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,
-            List.of(task),
+            tasks,
             listeners,
             List.of());
-    var client = SchedulerClient.Builder.create(dataSource, task).serializer(serializer).build();
+    var client = SchedulerClient.Builder.create(dataSource, tasks).serializer(serializer).build();
     scheduler.start();
     return new StartedProbeScheduler(scheduler, client);
   }

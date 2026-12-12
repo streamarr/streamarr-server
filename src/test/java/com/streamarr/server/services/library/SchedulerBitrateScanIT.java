@@ -1116,10 +1116,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   @Test
   @DisplayName("Should resume FLAC backfill at the next file when two servers contend then restart")
   void shouldResumeFlacBackfillAtTheNextFileWhenTwoServersContendThenRestart() throws Exception {
-    var files =
-        createUnchangedFiles(17).stream()
-            .sorted(Comparator.comparing(ProbeTaskRequest::mediaFileId, PostgresUuidOrder.ORDER))
-            .toList();
+    var files = filesInBackfillOrder(17);
     files.forEach(file -> storeOutcome(file, uncopyable(losslessFile(2))));
     var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     var task = backfillTask();
@@ -1146,6 +1143,12 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     startBackfill(task, now.plus(Duration.ofDays(1)));
     assertThat(backfillTime(task)).isEqualTo(Schedule.NEVER);
     assertThat(pageCompletions).isEmpty();
+  }
+
+  private List<ProbeTaskRequest> filesInBackfillOrder(int count) throws IOException {
+    return createUnchangedFiles(count).stream()
+        .sorted(Comparator.comparing(ProbeTaskRequest::mediaFileId, PostgresUuidOrder.ORDER))
+        .toList();
   }
 
   private Task<?> backfillTask() {
@@ -1186,7 +1189,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         };
     backfills.add(
         probeSchedulerStarter()
-            .startTask(task, listener, Clock.fixed(now, ZoneOffset.UTC))
+            .startTasks(List.of(task), listener, Clock.fixed(now, ZoneOffset.UTC))
             .scheduler());
   }
 

@@ -320,7 +320,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     }
 
     return switch (KeyframeStatus.valueOf(status)) {
-      case KNOWN -> new KeyframeKnowledge.Known(toKeyframePositions(row));
+      case KNOWN -> new KeyframeKnowledge.Known(KeyframePositionRows.toKeyframePositions(row));
       case PACKET_SCAN_REQUIRED -> packetScanRequired(row);
       case UNAVAILABLE ->
           new KeyframeKnowledge.Unavailable(
@@ -340,24 +340,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     }
 
     return new KeyframeKnowledge.PacketScanRequiredWithKeptPositions(
-        reason, toKeyframePositions(row));
-  }
-
-  private static KeyframePositions toKeyframePositions(Record row) {
-    var keyframes =
-        KeyframePositionsCodec.decode(row.get(MEDIA_FILE_KEYFRAME_POSITIONS.ENCODED_TIMES));
-    if (keyframes.size() != row.get(MEDIA_FILE_KEYFRAME_POSITIONS.KEYFRAME_COUNT)) {
-      throw new MalformedKeyframePositionsException(
-          "Stored keyframe positions differ from their keyframe count");
-    }
-
-    return KeyframePositions.builder()
-        .streamIndex(row.get(MEDIA_FILE_KEYFRAME_POSITIONS.STREAM_INDEX))
-        .timeBaseNumerator(row.get(MEDIA_FILE_KEYFRAME_POSITIONS.TIME_BASE_NUMERATOR))
-        .timeBaseDenominator(row.get(MEDIA_FILE_KEYFRAME_POSITIONS.TIME_BASE_DENOMINATOR))
-        .source(KeyframePositionSource.valueOf(row.get(MEDIA_FILE_KEYFRAME_POSITIONS.SOURCE)))
-        .keyframes(keyframes)
-        .build();
+        reason, KeyframePositionRows.toKeyframePositions(row));
   }
 
   @Override
@@ -730,15 +713,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
             row ->
                 ProbeVersion.isOnCurrentKeyframeTimeline(
                     row.get(MEDIA_FILE_CONTAINER_INFO.PROBE_VERSION)))
-        .flatMap(MediaFileContainerInfoRepositoryCustomImpl::decodablePositions);
-  }
-
-  private static Optional<KeyframePositions> decodablePositions(Record row) {
-    try {
-      return Optional.of(toKeyframePositions(row));
-    } catch (MalformedKeyframePositionsException _) {
-      return Optional.empty();
-    }
+        .flatMap(KeyframePositionRows::decodablePositions);
   }
 
   private static void setChapterStatus(
