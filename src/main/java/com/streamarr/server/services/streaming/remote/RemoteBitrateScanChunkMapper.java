@@ -27,6 +27,11 @@ import java.util.stream.Collectors;
 /** Builds a bitrate scan chunk for a worker, and maps and validates the worker's result. */
 final class RemoteBitrateScanChunkMapper {
 
+  // RFC 9639 §9. The header needs four fixed bytes, a coded number and its CRC.
+  private static final int MIN_FLAC_FRAME_HEADER_BYTES = 6;
+  private static final int FLAC_SUBFRAME_HEADER_BYTES = 1;
+  private static final int FLAC_FRAME_FOOTER_BYTES = 2;
+
   BitrateScanChunk chunk(BitrateScanChunkRequest request) {
     var chunk =
         BitrateScanChunk.newBuilder()
@@ -239,10 +244,15 @@ final class RemoteBitrateScanChunkMapper {
 
   private static void validateFrameCounts(
       KeyframeIntervalCounts bytes, KeyframeIntervalCounts frames, FlacOutput output) {
-    var largestFrame = output.samples().largestFlacFrameBytes(output.channelLayout().getChannels());
+    var channels = output.channelLayout().getChannels();
+    var smallestFrame =
+        MIN_FLAC_FRAME_HEADER_BYTES
+            + channels * FLAC_SUBFRAME_HEADER_BYTES
+            + FLAC_FRAME_FOOTER_BYTES;
+    var largestFrame = output.samples().largestFlacFrameBytes(channels);
     for (var i = 0; i < frames.intervalCount(); i++) {
-      if ((frames.countOf(i) == 0) != (bytes.countOf(i) == 0)) {
-        throw violation("Worker FLAC interval must hold bytes exactly when it holds frames");
+      if (bytes.countOf(i) < frames.countOf(i) * smallestFrame) {
+        throw violation("Worker FLAC interval has too few bytes for its frames");
       }
 
       // Dividing the payload avoids overflowing the product of the count and the frame bound.
@@ -291,6 +301,10 @@ final class RemoteBitrateScanChunkMapper {
           i + 1 < frames.intervalCount()
               ? chunkTime(chunk, stream, chunk.keyframes().get(i + 1).presentationTime())
               : limit;
+      if (frames.countOf(i) == 0 && first.compareTo(start) >= 0 && first.compareTo(next) < 0) {
+        throw violation("Worker FLAC interval containing the first frame start has no frames");
+      }
+
       var overlap = end.min(next).subtract(first.max(start));
       if (BigInteger.valueOf(frames.countOf(i)).compareTo(maxFrameStarts(overlap, length)) > 0) {
         throw violation(
@@ -306,9 +320,8 @@ final class RemoteBitrateScanChunkMapper {
       return BigInteger.ZERO;
     }
 
-    // Round up for a partial frame, then allow one more start without assuming a frame grid.
-    var starts = overlap.add(frameLength).subtract(BigInteger.ONE).divide(frameLength);
-    return starts.add(BigInteger.ONE);
+    // For n starts in a half-open interval, (n - 1) frame lengths fit strictly inside it.
+    return overlap.add(frameLength).subtract(BigInteger.ONE).divide(frameLength);
   }
 
   private static Optional<MeasuredChunkStream.PacketTimes> packetTimes(

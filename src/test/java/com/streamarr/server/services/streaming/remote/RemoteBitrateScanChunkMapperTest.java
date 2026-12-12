@@ -395,6 +395,43 @@ class RemoteBitrateScanChunkMapperTest {
         .isInstanceOf(ProbeContractViolationException.class);
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("smallestFlacIntervals")
+  @DisplayName("Should accept a FLAC interval when its payload reaches the minimum frame size")
+  void shouldAcceptAFlacIntervalWhenItsPayloadReachesTheMinimumFrameSize(
+      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport reply) {
+    assertThat(mapper.map(request, reply)).isInstanceOf(BitrateScanChunkOutcome.Measured.class);
+  }
+
+  private static Stream<Arguments> smallestFlacIntervals() {
+    return Stream.of(
+        arguments("one stereo frame", stereoRequest(), stereoFrames(1, 10)),
+        arguments("twenty stereo frames", stereoRequest(), stereoFrames(20, 200)),
+        arguments("one 7.1 frame", flacRequest().build(), surroundFrame(16)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("undersizedFlacIntervals")
+  @DisplayName("Should reject a FLAC interval when its payload cannot hold the reported frames")
+  void shouldRejectAFlacIntervalWhenItsPayloadCannotHoldTheReportedFrames(
+      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport reply) {
+    assertThatThrownBy(() -> mapper.map(request, reply))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
+  private static Stream<Arguments> undersizedFlacIntervals() {
+    return Stream.of(
+        arguments("one stereo frame one byte short", stereoRequest(), stereoFrames(1, 9)),
+        arguments("twenty stereo frames one byte short", stereoRequest(), stereoFrames(20, 199)),
+        arguments("twenty stereo frames in one byte", stereoRequest(), stereoFrames(20, 1)),
+        arguments("one 7.1 frame one byte short", flacRequest().build(), surroundFrame(15)));
+  }
+
+  private static ProbeAttemptReport surroundFrame(int bytes) {
+    return report(
+        measured(oneFrame(0, 2_400).setMeasuredBytes(bytes)), List.of(intervals(AUDIO, bytes, 0)));
+  }
+
   private static BitrateScanChunkRequest stereoRequest() {
     return chunkRequest()
         .measurementVersion(3)
@@ -449,13 +486,27 @@ class RemoteBitrateScanChunkMapperTest {
             oneFrame(48_000, 50_400),
             intervals(AUDIO, 4_000, 0)),
         arguments(
+            "crossing frame credited after its start",
+            oneFrame(47_500, 49_900),
+            intervals(AUDIO, 0, 4_000)),
+        arguments(
+            "two starts in one sample",
+            oneFrame(0, 1).setPacketCount(2),
+            intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 2).build()),
+        arguments(
+            "21 starts in exactly one second",
+            oneFrame(0, 48_000).setPacketCount(21),
+            intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 21).build()),
+        arguments(
             "21 frames in one sample",
             oneFrame(0, 1).setPacketCount(21),
             intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 21).build()),
         arguments(
             "22 frames in the first second of two",
-            flacStream().setEndTime(96_000).setPacketCount(23),
-            intervals(AUDIO, 30, 70).toBuilder().setKeyframeIntervalPacketCounts(0, 22).build()));
+            flacStream().setEndTime(96_000).setPacketCount(23).setMeasuredBytes(4_070),
+            intervals(AUDIO, 4_000, 70).toBuilder()
+                .setKeyframeIntervalPacketCounts(0, 22)
+                .build()));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -504,13 +555,14 @@ class RemoteBitrateScanChunkMapperTest {
                 .build(),
             report(measured(oneFrame(48_000, 50_400)), first)),
         arguments(
-            "one extra frame of allowance",
+            "twenty starts in one second followed by a one-sample final frame",
             request,
             report(
-                measured(flacStream().setEndTime(96_000).setPacketCount(22)),
+                measured(
+                    flacStream().setEndTime(48_001).setPacketCount(21).setMeasuredBytes(4_070)),
                 List.of(
-                    intervals(AUDIO, 30, 70).toBuilder()
-                        .setKeyframeIntervalPacketCounts(0, 21)
+                    intervals(AUDIO, 4_000, 70).toBuilder()
+                        .setKeyframeIntervalPacketCounts(0, 20)
                         .build()))));
   }
 
