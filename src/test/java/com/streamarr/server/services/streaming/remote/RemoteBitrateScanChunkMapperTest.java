@@ -616,10 +616,15 @@ class RemoteBitrateScanChunkMapperTest {
   }
 
   private static BitrateScanChunkRequest.BitrateScanChunkRequestBuilder flacRequest() {
+    return flacRequest(SURROUND);
+  }
+
+  private static BitrateScanChunkRequest.BitrateScanChunkRequestBuilder flacRequest(
+      FlacOutput output) {
     return chunkRequest()
         .measurementVersion(3)
         .measuredStreamIndexes(List.of())
-        .flacOutput(AUDIO, SURROUND);
+        .flacOutput(AUDIO, output);
   }
 
   private static BitrateScanChunkStream.Builder flacStream() {

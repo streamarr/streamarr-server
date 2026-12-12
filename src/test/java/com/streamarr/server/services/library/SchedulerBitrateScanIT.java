@@ -499,13 +499,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
       "Should retry only the unfinished chunk on another worker when its worker disconnects")
   void shouldRetryOnlyTheUnfinishedChunkOnAnotherWorkerWhenItsWorkerDisconnects() throws Exception {
     var request = probedCopyableFile();
-    try (var server =
-        WorkerSessionServer.builder()
-            .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
-            .segmentStore(new FakeSegmentStore())
-            .meterRegistry(meterRegistry)
-            .build()) {
+    try (var server = scanServer()) {
       server.start();
       try (var firstWorker = scanWorker(server.port())) {
         var scanner = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, tempDir);
@@ -549,6 +543,15 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         }
       }
     }
+  }
+
+  private WorkerSessionServer scanServer() {
+    return WorkerSessionServer.builder()
+        .eventPublisher(new CapturingEventPublisher())
+        .configuration(serverConfigurationBuilder().build())
+        .segmentStore(new FakeSegmentStore())
+        .meterRegistry(meterRegistry)
+        .build();
   }
 
   private static LoopbackProbeWorker scanWorker(int port) throws Exception {
@@ -891,7 +894,11 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         .fetchSingle(row -> row.value1() + " " + row.value2());
   }
 
-  private record PendingScan(Instant executionTime, int failedAttempts) {}
+  private record PendingScan(Instant executionTime, BitrateScanTaskRequest request) {
+    int failedAttempts() {
+      return request.failedAttempts();
+    }
+  }
 
   private PendingScan pendingScan() {
     var row =
@@ -903,10 +910,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
             .and(DSL.field("picked", Boolean.class).isFalse())
             .fetchSingle();
     return new PendingScan(
-        row.value1(),
-        taskDataSerializer
-            .deserialize(BitrateScanTaskRequest.class, row.value2())
-            .failedAttempts());
+        row.value1(), taskDataSerializer.deserialize(BitrateScanTaskRequest.class, row.value2()));
   }
 
   private void replacePendingScan(UnaryOperator<BitrateScanTaskRequest> change) {
