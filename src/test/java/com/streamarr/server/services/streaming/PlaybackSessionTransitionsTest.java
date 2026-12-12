@@ -1051,6 +1051,7 @@ class PlaybackSessionTransitionsTest {
       if (snapshot.isEmpty() || !snapshot.get().currentFormatAttempt().equals(original)) {
         assertThat(session.chosenAudioFor(first)).as(described(event)).isEmpty();
       }
+
       if (closedWith.isPresent()) {
         assertThat(snapshot).as(described(event)).isEmpty();
         assertThat(namedToEnd).as(described(event)).isEqualTo(closedWith.get());
