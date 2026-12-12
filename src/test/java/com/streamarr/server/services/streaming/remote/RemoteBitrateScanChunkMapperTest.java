@@ -373,6 +373,155 @@ class RemoteBitrateScanChunkMapperTest {
                         .build())));
   }
 
+  @ParameterizedTest(name = "{0} frames")
+  @ValueSource(ints = {1, 2})
+  @DisplayName("Should accept a FLAC interval when its payload reaches the largest frame limit")
+  void shouldAcceptAFlacIntervalWhenItsPayloadReachesTheLargestFrameLimit(int frames) {
+    var reply = stereoFrames(frames, frames * 9_924);
+
+    assertThat(mapper.map(stereoRequest(), reply))
+        .isInstanceOf(BitrateScanChunkOutcome.Measured.class);
+  }
+
+  @ParameterizedTest(name = "{0} frames")
+  @ValueSource(ints = {1, 2})
+  @DisplayName(
+      "Should reject a FLAC interval when its payload exceeds the largest frame limit by one byte")
+  void shouldRejectAFlacIntervalWhenItsPayloadExceedsTheLargestFrameLimitByOneByte(int frames) {
+    var request = stereoRequest();
+    var reply = stereoFrames(frames, frames * 9_924 + 1);
+
+    assertThatThrownBy(() -> mapper.map(request, reply))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
+  private static BitrateScanChunkRequest stereoRequest() {
+    return chunkRequest()
+        .measurementVersion(3)
+        .measuredStreamIndexes(List.of())
+        .flacOutput(AUDIO, new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(48_000, 16)))
+        .build();
+  }
+
+  private static ProbeAttemptReport stereoFrames(int frames, int bytes) {
+    var stream =
+        audio()
+            .setMeasuredBytes(bytes)
+            .setPacketCount(frames)
+            .setEndTime(2_400L * frames)
+            .setFlacOutput(
+                FlacEncodeOutput.newBuilder()
+                    .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)
+                    .setBitDepth(16)
+                    .setSampleRateHz(48_000));
+    var counts =
+        intervals(AUDIO, bytes, 0).toBuilder().setKeyframeIntervalPacketCounts(0, frames).build();
+    return report(measured(stream), List.of(counts));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("impossibleFlacIntervals")
+  @DisplayName(
+      "Should reject FLAC frame counts when the reported times cannot cover their interval")
+  void shouldRejectFlacFrameCountsWhenTheReportedTimesCannotCoverTheirInterval(
+      String ignoredName,
+      BitrateScanChunkStream.Builder stream,
+      StreamMeasurementIntervals counts) {
+    var request = flacRequest().build();
+    var reply = report(measured(stream), List.of(counts));
+
+    assertThatThrownBy(() -> mapper.map(request, reply))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
+  private static Stream<Arguments> impossibleFlacIntervals() {
+    return Stream.of(
+        arguments(
+            "frame ends before the credited interval",
+            oneFrame(0, 2_400),
+            intervals(AUDIO, 0, 4_000)),
+        arguments(
+            "frame ends exactly at the interval start",
+            oneFrame(45_600, 48_000),
+            intervals(AUDIO, 0, 4_000)),
+        arguments(
+            "track starts exactly at the interval end",
+            oneFrame(48_000, 50_400),
+            intervals(AUDIO, 4_000, 0)),
+        arguments(
+            "21 frames in one sample",
+            oneFrame(0, 1).setPacketCount(21),
+            intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 21).build()),
+        arguments(
+            "22 frames in the first second of two",
+            flacStream().setEndTime(96_000).setPacketCount(23),
+            intervals(AUDIO, 30, 70).toBuilder().setKeyframeIntervalPacketCounts(0, 22).build()));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("possibleFlacIntervals")
+  @DisplayName("Should accept FLAC frame counts when the frame starts fit the overlapping time")
+  void shouldAcceptFlacFrameCountsWhenTheFrameStartsFitTheOverlappingTime(
+      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport reply) {
+    assertThat(mapper.map(request, reply)).isInstanceOf(BitrateScanChunkOutcome.Measured.class);
+  }
+
+  private static Stream<Arguments> possibleFlacIntervals() {
+    var request = flacRequest().build();
+    var first = List.of(intervals(AUDIO, 4_000, 0));
+    var second = List.of(intervals(AUDIO, 0, 4_000));
+    return Stream.of(
+        arguments(
+            "frame crosses the next keyframe",
+            request,
+            report(measured(oneFrame(47_500, 49_900)), first)),
+        arguments("short last frame", request, report(measured(oneFrame(48_000, 48_001)), second)),
+        arguments("late start", request, report(measured(oneFrame(60_000, 62_400)), second)),
+        arguments(
+            "source gap",
+            flacRequest()
+                .keyframes(
+                    List.of(
+                        new KeyframePosition(0, 0),
+                        new KeyframePosition(90_000, 90_000),
+                        new KeyframePosition(180_000, 180_000)))
+                .build(),
+            report(
+                measured(flacStream().setEndTime(98_400)), List.of(intervals(AUDIO, 30, 0, 70)))),
+        arguments(
+            "audio before the first video keyframe",
+            flacRequest()
+                .keyframes(
+                    List.of(
+                        new KeyframePosition(9_000, 9_000), new KeyframePosition(90_000, 90_000)))
+                .build(),
+            report(measured(oneFrame(0, 2_400)), first)),
+        arguments(
+            "fractional sample before a keyframe",
+            flacRequest()
+                .keyframes(
+                    List.of(new KeyframePosition(0, 0), new KeyframePosition(90_001, 90_001)))
+                .build(),
+            report(measured(oneFrame(48_000, 50_400)), first)),
+        arguments(
+            "one extra frame of allowance",
+            request,
+            report(
+                measured(flacStream().setEndTime(96_000).setPacketCount(22)),
+                List.of(
+                    intervals(AUDIO, 30, 70).toBuilder()
+                        .setKeyframeIntervalPacketCounts(0, 21)
+                        .build()))));
+  }
+
+  private static BitrateScanChunkStream.Builder oneFrame(long first, long end) {
+    return flacStream()
+        .setPacketCount(1)
+        .setMeasuredBytes(4_000)
+        .setFirstPresentationTime(first)
+        .setEndTime(end);
+  }
+
   private static BitrateScanChunkRequest.BitrateScanChunkRequestBuilder flacRequest() {
     return chunkRequest()
         .measurementVersion(3)
