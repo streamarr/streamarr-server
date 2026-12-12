@@ -108,6 +108,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
                 positions.TIME_BASE_NUMERATOR,
                 positions.TIME_BASE_DENOMINATOR,
                 positions.SOURCE,
+                positions.KEYFRAME_COUNT,
                 positions.ENCODED_TIMES,
                 positions.POSITIONS_DIGEST,
                 chosen.BITRATE,
@@ -131,20 +132,27 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
             .where(outcome.MEDIA_FILE_ID.eq(mediaFileId))
             .and(outcome.PROBE_ERROR.isNull())
             .fetchOptional();
-    return row.flatMap(
-        found -> {
-          if (Boolean.TRUE.equals(found.get(needsPackets))) {
-            return Optional.of(
-                toInputs(found, StreamMeasurements.CURRENT_VERSION)
-                    .audioStreamIndexes(audioStreamIndexes(mediaFileId))
-                    .build());
-          }
+    if (row.isEmpty()) {
+      return Optional.empty();
+    }
 
-          return flacScan(mediaFileId, found);
-        });
+    var found = row.get();
+    var decoded = KeyframePositionRows.decodablePositions(found);
+    if (decoded.isEmpty()) {
+      return Optional.empty();
+    }
+
+    if (Boolean.TRUE.equals(found.get(needsPackets))) {
+      return Optional.of(
+          toInputs(found, decoded.get(), StreamMeasurements.CURRENT_VERSION)
+              .audioStreamIndexes(audioStreamIndexes(mediaFileId))
+              .build());
+    }
+
+    return flacScan(mediaFileId, found, decoded.get());
   }
 
-  private Optional<BitrateScanInputs> flacScan(UUID id, Record row) {
+  private Optional<BitrateScanInputs> flacScan(UUID id, Record row, KeyframePositions decoded) {
     var flac = MEDIA_FILE_FLAC_MEASUREMENT;
     var missingRate =
         FlacMeasurement.Unavailable.INVALID_SAMPLE_RATE
@@ -161,7 +169,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     }
 
     var scan =
-        toInputs(row, FlacOutput.MEASUREMENT_VERSION)
+        toInputs(row, decoded, FlacOutput.MEASUREMENT_VERSION)
             .audioStreamIndexes(tracks.stream().map(StreamInfo::index).toList());
     for (var track : tracks) {
       FlacOutput.forScan(track).ifPresent(output -> scan.flacOutput(track.index(), output));
@@ -245,7 +253,8 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
         .fetch(MEDIA_FILE_STREAM_INFO.STREAM_INDEX);
   }
 
-  private static BitrateScanInputs.BitrateScanInputsBuilder toInputs(Record row, int version) {
+  private static BitrateScanInputs.BitrateScanInputsBuilder toInputs(
+      Record row, KeyframePositions decoded, int version) {
     var outcome = MEDIA_FILE_CONTAINER_INFO;
     var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
     var snapshot =
@@ -262,14 +271,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
         .key(
             new BitrateScanKey(
                 snapshot, HEX.formatHex(row.get(positions.POSITIONS_DIGEST)), version))
-        .positions(
-            KeyframePositions.builder()
-                .streamIndex(row.get(positions.STREAM_INDEX))
-                .timeBaseNumerator(row.get(positions.TIME_BASE_NUMERATOR))
-                .timeBaseDenominator(row.get(positions.TIME_BASE_DENOMINATOR))
-                .source(KeyframePositionSource.valueOf(row.get(positions.SOURCE)))
-                .keyframes(KeyframePositionsCodec.decode(row.get(positions.ENCODED_TIMES)))
-                .build())
+        .positions(decoded)
         .containerDuration(duration)
         .chosenVideoHasProbedBitrate(row.get(MEDIA_FILE_STREAM_INFO.BITRATE) != null);
   }

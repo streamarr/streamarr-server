@@ -6,6 +6,8 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
 import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
+import static com.streamarr.server.jooq.generated.tables.MediaFileFlacMeasurement.MEDIA_FILE_FLAC_MEASUREMENT;
+import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,6 +73,7 @@ import com.streamarr.server.services.streaming.BitrateScanner;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.support.ConstraintViolations;
 import com.streamarr.server.support.PostgresUuidOrder;
 import com.streamarr.transcode.v1.BitrateScanChunkResult;
 import com.streamarr.transcode.v1.BitrateScanChunkStream;
@@ -112,6 +115,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
@@ -124,6 +128,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @TestPropertySource(properties = "PROBE_KEYFRAME_PACKET_SCAN_SCHEDULER_THREADS=1")
 @Tag("IntegrationTest")
@@ -147,6 +153,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   private final BlockingQueue<Boolean> pageActors = new LinkedBlockingQueue<>();
   private final BlockingQueue<ExecutionComplete> pageCompletions = new LinkedBlockingQueue<>();
   @Autowired private BitrateScanRepository bitrateScans;
+  @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private BitrateScanRequester bitrateScanRequester;
   @Autowired private MediaFileContainerInfoRepository outcomes;
   @Autowired private KeyframePacketScanExecution keyframePacketScanExecution;
@@ -1114,6 +1121,87 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
             outcome -> assertThat(outcome).isInstanceOf(FlacMeasurement.Measured.class));
   }
 
+  private static Stream<Arguments> unusablePositions() {
+    var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
+    return Stream.of(
+        arguments("unknown encoding", Map.of(positions.ENCODED_TIMES, new byte[] {2})),
+        arguments("two positions recorded as three", Map.of(positions.KEYFRAME_COUNT, 3)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("unusablePositions")
+  @DisplayName("Should queue the next file when stored keyframe positions are unusable")
+  void shouldQueueTheNextFileWhenStoredKeyframePositionsAreUnusable(
+      String ignoredName, Map<Field<?>, Object> damage) throws Exception {
+    var files = filesInBackfillOrder(2);
+    var broken = files.getFirst();
+    var id = broken.mediaFileId();
+    var healthy = files.getLast().mediaFileId();
+    var source = uncopyable(losslessFile(2));
+    files.forEach(file -> storeOutcome(file, source));
+    var key = bitrateScans.findBitrateScanInputs(id).orElseThrow().key();
+    dsl.update(MEDIA_FILE_KEYFRAME_POSITIONS)
+        .set(damage)
+        .where(MEDIA_FILE_KEYFRAME_POSITIONS.MEDIA_FILE_ID.eq(id))
+        .execute();
+
+    startBackfill(backfillTask(), Instant.now());
+    nextPage();
+    stopBackfills();
+
+    assertThat(queuedFlacFiles()).contains(healthy).doesNotContain(id);
+    assertThat(bitrateScans.findBitrateScanInputs(id)).isEmpty();
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(_ -> assertThat(bitrateScans.lockBitrateScanInputs(id)).isEmpty());
+    assertThat(
+            dsl.fetchExists(
+                MEDIA_FILE_FLAC_MEASUREMENT, MEDIA_FILE_FLAC_MEASUREMENT.MEDIA_FILE_ID.eq(id)))
+        .isFalse();
+    assertThat(
+            dsl.fetchExists(
+                MEDIA_FILE_STREAM_MEASUREMENT, MEDIA_FILE_STREAM_MEASUREMENT.MEDIA_FILE_ID.eq(id)))
+        .isFalse();
+
+    storeOutcome(broken, source);
+    bitrateScanRequester.requestIfNeeded(id, broken.filepathUri());
+
+    assertThat(bitrateScans.findBitrateScanInputs(id).orElseThrow().key()).isEqualTo(key);
+    assertThat(queuedFlacFiles()).containsOnlyOnce(id, healthy);
+  }
+
+  @Test
+  @DisplayName("Should replay the same page after restart when a scan cannot be queued")
+  void shouldReplayTheSamePageAfterRestartWhenAScanCannotBeQueued() throws Exception {
+    var files = filesInBackfillOrder(2);
+    files.forEach(file -> storeOutcome(file, uncopyable(losslessFile(2))));
+    var first = files.getFirst().mediaFileId();
+    var last = files.getLast().mediaFileId();
+    var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    var table = DSL.table(KeyframeScanScheduledTasks.TABLE_NAME);
+    dsl.execute(
+        "ALTER TABLE {0} ADD CONSTRAINT refuse_last_scan CHECK (task_instance <> {1})",
+        table, DSL.inline(last.toString()));
+    try {
+      startBackfill(backfillTask(), now);
+      var failed = awaitPage(ExecutionComplete.Result.FAILED);
+      assertThat(ConstraintViolations.constraintName(failed.getCause().orElseThrow()))
+          .isEqualTo("refuse_last_scan");
+    } finally {
+      stopBackfills();
+      dsl.execute("ALTER TABLE {0} DROP CONSTRAINT refuse_last_scan", table);
+    }
+
+    assertThat(queuedFlacFiles()).contains(first).doesNotContain(last);
+
+    startBackfill(backfillTask(), now.plusSeconds(10));
+    var retried = nextPage();
+    stopBackfills();
+
+    assertThat(retried.getExecution().taskInstance.getData()).isEqualTo(new UUID(0, 0));
+    assertThat(queuedFlacFiles()).containsOnlyOnce(first, last);
+    assertThat(backfillTime(backfillTask())).isEqualTo(Schedule.NEVER);
+  }
+
   @Test
   @DisplayName("Should resume FLAC backfill at the next file when two servers contend then restart")
   void shouldResumeFlacBackfillAtTheNextFileWhenTwoServersContendThenRestart() throws Exception {
@@ -1211,9 +1299,14 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   private ExecutionComplete nextPage() throws InterruptedException {
+    return awaitPage(ExecutionComplete.Result.OK);
+  }
+
+  private ExecutionComplete awaitPage(ExecutionComplete.Result expected)
+      throws InterruptedException {
     var page = pageCompletions.poll(30, TimeUnit.SECONDS);
     assertThat(page).isNotNull();
-    assertThat(page.getResult()).isEqualTo(ExecutionComplete.Result.OK);
+    assertThat(page.getResult()).isEqualTo(expected);
     assertThat(pageActors.remove()).isTrue();
     return page;
   }

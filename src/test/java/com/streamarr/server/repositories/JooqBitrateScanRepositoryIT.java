@@ -3,6 +3,7 @@ package com.streamarr.server.repositories;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.measurement;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.positions;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunkStream.MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM;
+import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS;
 import static com.streamarr.server.jooq.generated.tables.MediaFileMeasuredFlacStream.MEDIA_FILE_MEASURED_FLAC_STREAM;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
 import static com.streamarr.server.repositories.BitrateScanRepositoryContract.flacFrames;
@@ -646,6 +647,20 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
     assertThat(outcomes.publish(publication(id, 6, source))).isTrue();
 
     assertThat(repository.findBitrateScanInputs(id)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should skip packet measurements when the stored keyframe count is wrong")
+  void shouldSkipPacketMeasurementsWhenTheStoredKeyframeCountIsWrong() {
+    var file = createFileNeedingScan();
+    var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
+    dsl.update(positions)
+        .set(positions.KEYFRAME_COUNT, 3)
+        .where(positions.MEDIA_FILE_ID.eq(file.mediaFileId()))
+        .execute();
+
+    assertThat(repository.findBitrateScanInputs(file.mediaFileId())).isEmpty();
+    assertThat(lockedInputs(file.mediaFileId())).isEmpty();
   }
 
   private Optional<BitrateScanInputs> lockedInputs(UUID mediaFileId) {
