@@ -52,8 +52,7 @@ record OpenTrackSwitch(
 
   /** The streaming service refused its stream session. A switch that returned before keeps that. */
   record Refused(
-      @NonNull CreateStreamSessionRejection rejection,
-      @NonNull Optional<UUID> returnStreamSessionId)
+      @NonNull ReplacementFailure.Refusal rejection, @NonNull Optional<UUID> returnStreamSessionId)
       implements Stage {}
 
   /** It ended beside the replaced stream session without completing, and that one plays on. */
@@ -182,7 +181,7 @@ record OpenTrackSwitch(
     return in(new Returned(returnStreamSessionId));
   }
 
-  OpenTrackSwitch refused(CreateStreamSessionRejection rejection) {
+  OpenTrackSwitch refused(ReplacementFailure.Refusal rejection) {
     return in(new Refused(rejection, returnStreamSessionId()));
   }
 

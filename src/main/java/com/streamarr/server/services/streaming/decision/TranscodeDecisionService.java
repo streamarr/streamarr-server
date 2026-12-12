@@ -198,10 +198,20 @@ public class TranscodeDecisionService {
    * the codec whose entry fits the fastest frame rate, preference breaking ties (ADR 0009, 0049).
    */
   public Optional<TranscodeDecision> decide(@NonNull TranscodeDecisionRequest request) {
+    return decide(request, true);
+  }
+
+  // A preview reserves no stream session, so it counts no refusal of a video copy.
+  public Optional<TranscodeDecision> preview(TranscodeDecisionRequest request) {
+    return decide(request, false);
+  }
+
+  private Optional<TranscodeDecision> decide(
+      TranscodeDecisionRequest request, boolean countsRefusals) {
     var source = request.source();
     var declaration = request.capabilityDeclaration();
     var sessionAudio = decideAudio(source, declaration, request.streamsEndingEarly());
-    var videoCopy = videoCopy(request, sessionAudio.decision());
+    var videoCopy = videoCopy(request, sessionAudio.decision(), countsRefusals);
     var copy =
         switch (videoCopy) {
           case VideoCopyChoice.Copied copied -> Optional.of(copied);
@@ -495,9 +505,10 @@ public class TranscodeDecisionService {
   // A copy needs a source within the viewer's limits beside the first audio step that fits the
   // maximum bitrate (ADR 0050), unless no encode can play it: then it takes that step or keeps the
   // session's audio. A format attempt that must encode names no reason; the session names it.
-  private VideoCopyChoice videoCopy(TranscodeDecisionRequest request, AudioDecision sessionAudio) {
+  private VideoCopyChoice videoCopy(
+      TranscodeDecisionRequest request, AudioDecision sessionAudio, boolean countsRefusals) {
     var encodeOnly = request.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY;
-    var choice = copyChoice(request, sessionAudio, !encodeOnly);
+    var choice = copyChoice(request, sessionAudio, countsRefusals && !encodeOnly);
     if (!encodeOnly) {
       return choice;
     }

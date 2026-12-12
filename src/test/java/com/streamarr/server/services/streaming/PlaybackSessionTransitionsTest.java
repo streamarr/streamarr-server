@@ -20,6 +20,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
@@ -516,6 +517,7 @@ class PlaybackSessionTransitionsTest {
         .first(first)
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
+        .streamingService(new FakeStreamingService())
         .streamOwners(owners)
         .build();
   }
@@ -870,7 +872,9 @@ class PlaybackSessionTransitionsTest {
       switch (scenario.switchEnd().result()) {
         case STARTS -> adoptOrName(created.get(nextId), nextAfterTheEncode.orElseThrow());
         case IS_REFUSED -> {
-          session.trackSwitchRefused(id, NO_CAPACITY).ifPresent(this::startAtOnce);
+          session
+              .trackSwitchRefused(id, new ReplacementFailure.StreamSessionRefused(NO_CAPACITY))
+              .ifPresent(this::startAtOnce);
           name(nextId);
         }
         case FAILS_TO_START -> failToStartAfterTheEncode(nextId);

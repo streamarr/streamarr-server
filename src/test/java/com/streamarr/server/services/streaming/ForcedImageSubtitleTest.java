@@ -2,11 +2,15 @@ package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SEVEN_ONE;
 import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
+import static com.streamarr.server.services.streaming.AudioSessionRig.SURROUND;
 import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.declaringALayerThatDraws;
 import static com.streamarr.server.services.streaming.ImageSubtitleSessions.directPlayDeclarationBuilder;
@@ -23,6 +27,7 @@ import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -61,6 +66,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -74,6 +80,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ForcedImageSubtitleTest {
 
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(90);
+  private static final String FRENCH_TRUE_HD = "French · TrueHD 7.1";
   private static final Duration END_AFTER_THE_VIEWER = Duration.ofSeconds(120);
   private static final Duration FRENCH_END = Duration.ofSeconds(105);
   private static final Duration END_OF_THE_LAST_FRENCH_SEGMENT = Duration.ofSeconds(108);
@@ -469,6 +476,192 @@ class ForcedImageSubtitleTest {
         .contains(new BurnedInSubtitle(5, ImageSubtitleFormat.PGS));
     assertThat(replacement.getStartPosition()).contains(position);
     assertThat(french.formatAttemptCount()).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"100, 100, 110250", "130, 70, 73250"})
+  @DisplayName(
+      "Should keep English playing when the named rendition would replace it with a finished burn-in")
+  void shouldKeepEnglishPlayingWhenTheNamedRenditionWouldReplaceItWithAFinishedBurnIn(
+      int videoSeconds, int frenchSeconds, int positionMillis) {
+    var english = start(scannedTrueHd(videoSeconds, frenchSeconds));
+    var jobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var outcome =
+        playback.switchAudioTrack(
+            audioChange(english)
+                .audioRenditionName(FRENCH_TRUE_HD)
+                .position(Duration.ofMillis(positionMillis))
+                .build());
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(current(english)).isEqualTo(english);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a replacement by position when the last copied audio segment has just ended")
+  void shouldRefuseAReplacementByPositionWhenTheLastCopiedAudioSegmentHasJustEnded() {
+    var english = start(scannedTrueHd(130, 70));
+    assertThat(readySession(english).getReplacementAudioTracks()).hasSize(1);
+
+    var outcome =
+        playback.switchAudioTrack(
+            audioChange(english)
+                .audioTrackPosition(FRENCH_AUDIO)
+                .position(Duration.ofSeconds(72))
+                .build());
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
+  }
+
+  @Test
+  @DisplayName(
+      "Should play the last copied audio segment when the viewer switches just before its end")
+  void shouldPlayTheLastCopiedAudioSegmentWhenTheViewerSwitchesJustBeforeItsEnd() {
+    var english = start(scannedTrueHd(130, 70));
+    var position = Duration.ofMillis(71_999);
+
+    var french =
+        accepted(
+            playback.switchAudioTrack(
+                audioChange(english)
+                    .audioRenditionName(FRENCH_TRUE_HD)
+                    .position(position)
+                    .build()));
+
+    assertThat(readySession(french).getMediaEnd()).isEqualTo(Duration.ofSeconds(72));
+    assertThat(readySession(french).getNormalEnd()).isEmpty();
+    assertThat(readySession(french).getStartPosition()).contains(position);
+    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the only encode running when the new forced track would end at the viewer")
+  void shouldKeepTheOnlyEncodeRunningWhenTheNewForcedTrackWouldEndAtTheViewer() {
+    rig.transcodeExecutor().limitJobSlots(1);
+    var english =
+        start(
+            scannedAudio(
+                130,
+                english("truehd", SEVEN_ONE).endTime(Optional.of(Duration.ofSeconds(70))),
+                forced("hdmv_pgs_subtitle", "eng")));
+    assertThat(readySession(english).getBurnedInSubtitle()).isPresent();
+
+    var outcome =
+        playback.switchAudioTrack(
+            audioChange(english)
+                .audioRenditionName(FRENCH_TRUE_HD)
+                .position(Duration.ofSeconds(72))
+                .build());
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(current(english)).isEqualTo(english);
+    assertThat(rig.transcodeExecutor().getStopped()).isEmpty();
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should add and remove the forced image when switching before the shorter track ends")
+  void shouldAddAndRemoveTheForcedImageWhenSwitchingBeforeTheShorterTrackEnds() {
+    var english = start(scannedTrueHd(100, 100));
+    var position = Duration.ofMillis(73_250);
+
+    var french =
+        accepted(
+            playback.switchAudioTrack(
+                audioChange(english)
+                    .audioRenditionName(FRENCH_TRUE_HD)
+                    .position(position)
+                    .build()));
+    var back =
+        accepted(
+            playback.switchAudioTrack(
+                audioChange(french).audioTrackPosition(ENGLISH_AUDIO).position(position).build()));
+
+    assertThat(readySession(french).getMediaEnd()).isEqualTo(Duration.ofSeconds(100));
+    assertThat(readySession(french).getStartPosition()).contains(position);
+    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(readySession(back).getBurnedInSubtitle()).isEmpty();
+    assertThat(readySession(back).getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
+    assertThat(readySession(back).getStartPosition()).contains(position);
+    assertThat(back.formatAttemptCount()).isEqualTo(english.formatAttemptCount());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the encoded rendition playing when only its standalone copy would have ended")
+  void shouldKeepTheEncodedRenditionPlayingWhenOnlyItsStandaloneCopyWouldHaveEnded() {
+    preferOnlyTheModeOff();
+    var english = start(scannedTrueHd(130, 70));
+    var jobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var french =
+        accepted(
+            playback.switchAudioTrack(
+                audioChange(english)
+                    .audioRenditionName(FRENCH_TRUE_HD)
+                    .position(Duration.ofMillis(73_250))
+                    .build()));
+
+    assertThat(french.currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName(
+      "Should refuse a burn-in for a rendition alone when the copy found the end at the viewer")
+  void shouldRefuseABurnInForARenditionAloneWhenTheCopyFoundTheEndAtTheViewer(boolean byName) {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    assertThat(readySession(english).getReplacementAudioTracks()).isEmpty();
+    readySession(english).tryMarkShortCopy(new ShortCopy(14, VIEWER_POSITION, true));
+    var change =
+        byName ? choosingRendition(english, "French") : changingAudioTo(english, FRENCH_AUDIO);
+
+    var outcome = playback.switchAudioTrack(change);
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
+  }
+
+  @Test
+  @DisplayName(
+      "Should play past the last French sample when the replacement pads a short rendition")
+  void shouldPlayPastTheLastFrenchSampleWhenTheReplacementPadsAShortRendition() {
+    var english = start(scannedAudio(130, french().endTime(Optional.of(Duration.ofSeconds(70)))));
+
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+
+    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(readySession(french).getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
+    assertThat(readySession(french).getNormalEnd()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {100, 130})
+  @DisplayName("Should play English again when a replacement loses rendition padding as it starts")
+  void shouldPlayEnglishAgainWhenAReplacementLosesRenditionPaddingAsItStarts(int videoSeconds) {
+    var english =
+        start(scannedAudio(videoSeconds, french().endTime(Optional.of(Duration.ofSeconds(70)))));
+    whileTheNextStreamSessionStarts =
+        () -> rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var outcome = playback.switchAudioTrack(choosingRendition(english, "French"));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    var playing = current(english);
+    assertThat(readySession(playing).getMediaProbe().sessionAudioTrackPosition())
+        .hasValue(ENGLISH_AUDIO);
+    assertThat(readySession(playing).getNormalEnd()).isEmpty();
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(playing));
+    assertThat(playing.formatAttemptCount()).isEqualTo(english.formatAttemptCount());
   }
 
   // Every source stream ended there, so the encode has no picture to draw the track on after it.
@@ -1192,6 +1385,33 @@ class ForcedImageSubtitleTest {
                 Stream.of(subtitleTracks))
             .toList();
     return sessionWith(tracks).declaration(declaring());
+  }
+
+  private SessionRequest.SessionRequestBuilder scannedTrueHd(int videoSeconds, int frenchSeconds) {
+    return scannedAudio(
+        videoSeconds,
+        english("truehd", SEVEN_ONE).endTime(Optional.of(Duration.ofSeconds(frenchSeconds))));
+  }
+
+  private SessionRequest.SessionRequestBuilder scannedAudio(
+      int videoSeconds,
+      StreamInfo.StreamInfoBuilder french,
+      StreamInfo.StreamInfoBuilder... otherSubtitles) {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var duration = Duration.ofSeconds(130);
+    var tracks =
+        Stream.concat(
+                Stream.of(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(duration)),
+                    french.language(Optional.of("fra")),
+                    forced("hdmv_pgs_subtitle", "fra")),
+                Stream.of(otherSubtitles))
+            .toList();
+    return sessionWith(tracks)
+        .probe(defaultProbeBuilder().duration(duration))
+        .videoEnd(Optional.of(Duration.ofSeconds(videoSeconds)))
+        .scannedEnds(true)
+        .declaration(declaring(upTo(AudioCodec.AC3, 6), upTo(AudioCodec.TRUEHD, 8)));
   }
 
   private static StreamInfo.StreamInfoBuilder french() {

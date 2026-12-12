@@ -1,8 +1,11 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.services.mutation.Outcome;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
@@ -12,6 +15,14 @@ public interface StreamingService {
 
   Outcome<StreamSession, CreateStreamSessionRejection> createSession(
       CreateStreamSessionCommand command);
+
+  /** The end of a copied default audio track on the replacement's grid, without starting it. */
+  default Optional<Duration> copiedAudioEnd(
+      CreateStreamSessionCommand command,
+      MediaProbe source,
+      Optional<StreamInfo> selectedSubtitle) {
+    return Optional.empty();
+  }
 
   /**
    * Empty when the stream session is missing or live playback authority denies it; throws {@link

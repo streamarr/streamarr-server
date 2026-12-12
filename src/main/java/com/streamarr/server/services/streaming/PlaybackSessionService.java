@@ -160,6 +160,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .first(first)
               .clock(clock)
               .recoveryPolicy(recoveryPolicy)
+              .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
       sessions.put(playback.id(), playback);
@@ -234,6 +235,8 @@ public class PlaybackSessionService implements AutoCloseable {
                   case ReplacementFailure.StreamSessionFailed(),
                       ReplacementFailure.TrackNotServed() ->
                       new AudioTrackSwitchRejection.StreamSessionFailed();
+                  case ReplacementFailure.AudioTrackEnded() ->
+                      new AudioTrackSwitchRejection.AudioTrackEnded();
                   case ReplacementFailure.StreamSessionRefused(var rejection) ->
                       new AudioTrackSwitchRejection.StreamSessionRefused(rejection);
                   case ReplacementFailure.PlaybackSessionFailed(var failure) ->
@@ -268,7 +271,8 @@ public class PlaybackSessionService implements AutoCloseable {
                 switch (failures.getFirst()) {
                   case ReplacementFailure.PlaybackSessionClosed() ->
                       new SubtitleTrackSwitchRejection.PlaybackSessionClosed();
-                  case ReplacementFailure.StreamSessionFailed() ->
+                  case ReplacementFailure.StreamSessionFailed(),
+                      ReplacementFailure.AudioTrackEnded() ->
                       new SubtitleTrackSwitchRejection.StreamSessionFailed();
                   case ReplacementFailure.TrackNotServed() ->
                       new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted();
@@ -629,6 +633,12 @@ public class PlaybackSessionService implements AutoCloseable {
       var streamId = next.streamSessionId();
       var outcome = streamingService.createSession(playback.commandFor(next));
       switch (outcome) {
+        case Outcome.Accepted(var session)
+            when session.isFinishedResume()
+                && work.trackSwitch().filter(playback::switchesAudio).isPresent() -> {
+          refuseSwitch(work, new ReplacementFailure.AudioTrackEnded());
+          streamingService.destroySession(streamId);
+        }
         case Outcome.Accepted(var session) -> settle(playback, session, next.playsWhenEncoding());
         case Outcome.Rejected(var rejections) -> {
           refused(work, switchStreamSessionId, rejections.getFirst());
@@ -643,6 +653,14 @@ public class PlaybackSessionService implements AutoCloseable {
 
       failFormatAttempt(work, failure, false);
     }
+  }
+
+  // Worker availability can change the admitted grid after reservation. A finished replacement
+  // returns to the earlier track just as a refusal does.
+  private void refuseSwitch(FormatAttemptReservation work, ReplacementFailure.Refusal refusal) {
+    work.playback()
+        .trackSwitchRefused(work.trackSwitch().orElseThrow(), refusal)
+        .ifPresent(this::startFormatAttempt);
   }
 
   // A switch's stream session returns to the earlier choices (ADR 0106), and a software encode of
@@ -687,9 +705,7 @@ public class PlaybackSessionService implements AutoCloseable {
       CreateStreamSessionRejection rejection) {
     var playback = work.playback();
     if (work.trackSwitch().isPresent()) {
-      playback
-          .trackSwitchRefused(work.trackSwitch().get(), rejection)
-          .ifPresent(this::startFormatAttempt);
+      refuseSwitch(work, new ReplacementFailure.StreamSessionRefused(rejection));
       return;
     }
 

@@ -284,6 +284,45 @@ class HlsStreamingServiceTest {
   }
 
   @Test
+  @DisplayName("Should count no refused copy when checking a replacement while the encoder is busy")
+  void shouldCountNoRefusedCopyWhenCheckingAReplacementWhileTheEncoderIsBusy() {
+    var source =
+        probeWithAudioEnd(Optional.of(Duration.ofSeconds(10)))
+            .keyframes(new KeyframeKnowledge.NotReported())
+            .build();
+    transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .audioTrackPosition(OptionalInt.of(0))
+            .startPosition(Optional.of(Duration.ofSeconds(12)))
+            .build();
+
+    var end = service.copiedAudioEnd(command, source, Optional.empty());
+
+    assertThat(end).contains(Duration.ofSeconds(12));
+    assertThat(meters.find("streamarr.streaming.stream_copy_refusals").counters()).isEmpty();
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    assertThat(transcodeExecutor.getStopped()).isEmpty();
+    assertThat(service.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should use the next keyframe when checking a replacement that copies video")
+  void shouldUseTheNextKeyframeWhenCheckingAReplacementThatCopiesVideo() {
+    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .audioTrackPosition(OptionalInt.of(0))
+            .startPosition(Optional.of(Duration.ofSeconds(12)))
+            .build();
+
+    var end = service.copiedAudioEnd(command, source, Optional.empty());
+
+    assertThat(end).contains(Duration.ofSeconds(13));
+    assertThat(service.getAllSessions()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should count one copy refusal when every video encoder is busy")
   void shouldCountOneCopyRefusalWhenEveryVideoEncoderIsBusy() {
     probeResults.setDefaultProbe(

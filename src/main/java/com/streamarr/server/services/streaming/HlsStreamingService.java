@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -255,6 +256,26 @@ public class HlsStreamingService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  // A playing encode can hold the only slot. Read verified encoders too, without freeing a slot
+  // or stopping a variant. The ladder can change a copy to an encode that pads the audio.
+  @Override
+  public Optional<Duration> copiedAudioEnd(
+      CreateStreamSessionCommand command,
+      MediaProbe source,
+      Optional<StreamInfo> selectedSubtitle) {
+    var workers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
+    var request =
+        withVideoEncoders(
+            decisionRequest(command, source, workers).selectedSubtitle(selectedSubtitle).build());
+    return transcodeDecisionService
+        .preview(request)
+        .or(() -> verifiedEncodeCandidate(request))
+        .map(candidate -> admission(request, candidate).decision())
+        .flatMap(
+            decision ->
+                MediaSegmentTimelines.endOfCopiedAudioSegment(source, decision, properties));
   }
 
   private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder decisionRequest(
