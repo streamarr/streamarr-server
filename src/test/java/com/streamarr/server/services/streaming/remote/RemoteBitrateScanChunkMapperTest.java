@@ -456,6 +456,38 @@ class RemoteBitrateScanChunkMapperTest {
     return report(measured(stream), List.of(counts));
   }
 
+  @Test
+  @DisplayName("Should reject a FLAC payload when its interval contains no frames")
+  void shouldRejectAFlacPayloadWhenItsIntervalContainsNoFrames() {
+    var request = flacRequest().build();
+    var counts =
+        intervals(AUDIO, 4_000, 1).toBuilder().setKeyframeIntervalPacketCounts(1, 0).build();
+    var report = timedFrames(oneFrame(0, 2_400), counts);
+
+    assertThatThrownBy(() -> mapper.map(request, report))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("overlongFlacFrames")
+  @DisplayName(
+      "Should reject a single FLAC frame when its duration exceeds the output frame length")
+  void shouldRejectASingleFlacFrameWhenItsDurationExceedsTheOutputFrameLength(
+      String ignoredName, BitrateScanChunkStream.Builder stream) {
+    var request = flacRequest().build();
+    var report = timedFrames(stream, intervals(AUDIO, 4_000, 0));
+
+    assertThatThrownBy(() -> mapper.map(request, report))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
+  private static Stream<Arguments> overlongFlacFrames() {
+    return Stream.of(
+        arguments("one sample too long at 48 kHz", oneFrame(0, 2_401)),
+        arguments("one second at 48 kHz", oneFrame(0, 48_000)),
+        arguments("one sample too long after a late start", oneFrame(47_500, 49_901)));
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("impossibleFlacIntervals")
   @DisplayName(

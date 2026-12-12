@@ -275,6 +275,7 @@ final class RemoteBitrateScanChunkMapper {
 
     // The final frame can cross the boundary only if it starts before the next chunk.
     var samples = chunk.flacOutputsByStreamIndex().get(stream.getStreamIndex()).samples();
+    validateSingleFrameDuration(stream, samples.flacFrameSamples());
     var earliestLastStart = stream.getEndTime() - samples.flacFrameSamples();
     if (chunk.end().isPresent()
         && ticks(earliestLastStart, chunk.timeBaseDenominator())
@@ -312,6 +313,14 @@ final class RemoteBitrateScanChunkMapper {
       }
 
       start = next;
+    }
+  }
+
+  // With multiple frames the reported span can include gaps in the source.
+  private static void validateSingleFrameDuration(BitrateScanChunkStream stream, int frameSamples) {
+    if (stream.getPacketCount() == 1
+        && stream.getEndTime() - stream.getFirstPresentationTime() > frameSamples) {
+      throw violation("Worker FLAC frame exceeds the output frame length");
     }
   }
 
