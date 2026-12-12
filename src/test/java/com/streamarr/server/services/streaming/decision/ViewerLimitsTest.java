@@ -177,8 +177,8 @@ class ViewerLimitsTest {
     return Stream.of(auto().build(), auto().maxBitrate(0).build());
   }
 
-  // A copy of 4.5 Mb/s video costs 5,268 kb/s beside 768 kb/s E-AC-3 5.1 and 4,948 kb/s beside
-  // 448 kb/s.
+  // Both 448 and 384 kb/s fit beside 4.5 Mb/s of video at either limit. ADR 0050 keeps
+  // the first fitting step, even when a cheaper step follows it.
   @ParameterizedTest(name = "{0}")
   @MethodSource("maximumsBelowTheCopyBesideTheSessionsAudio")
   @DisplayName(
@@ -203,7 +203,11 @@ class ViewerLimitsTest {
             .channels(6)
             .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE));
     var steps =
-        new AudioSteps(List.of(eac3.bitrate(768_000L).build(), eac3.bitrate(448_000L).build()));
+        new AudioSteps(
+            List.of(
+                eac3.bitrate(768_000L).build(),
+                eac3.bitrate(448_000L).build(),
+                eac3.bitrate(384_000L).build()));
 
     var audio =
         limits.audioStepBesideCopyOf(
