@@ -1609,15 +1609,27 @@ class PlaybackSession {
     var beside = trackSwitch.beside().orElseThrow();
     var abandoned = trackSwitch.abandoned(failure);
     trackSwitches.replace(abandoned);
+    var streamId = trackSwitch.planned().streamSessionId();
+    if (beside.heldBackFailure().isEmpty()) {
+      return new EndedReplacement.Abandoned(streamId, Optional.empty());
+    }
+
+    // Recovery can play the chosen track in another format unless that track already ended.
+    // In that case keep the refusal and play the earlier track at the viewer's position.
+    var ended = failure instanceof ReplacementFailure.AudioTrackEnded;
+    if (ended) {
+      startLaterFormatAttemptsAt(trackSwitch.track().position());
+    } else {
+      keepChosenTrack(trackSwitch.track());
+    }
+
     var recovery =
-        beside
-            .heldBackFailure()
-            .flatMap(heldBack -> reserveAfter(heldBack, Optional.of(beside.replacedOutput())));
-    if (recovery.isPresent()) {
+        reserveAfter(beside.heldBackFailure().get(), Optional.of(beside.replacedOutput()));
+    if (recovery.isPresent() && !ended) {
       trackSwitches.replace(abandoned.gaveWayToTheRecovery());
     }
 
-    return new EndedReplacement.Abandoned(trackSwitch.planned().streamSessionId(), recovery);
+    return new EndedReplacement.Abandoned(streamId, recovery);
   }
 
   // The first of these fails the replacement: a worker's failure of its stream session, a
@@ -1715,20 +1727,12 @@ class PlaybackSession {
         && session.getDelivery() == StreamDelivery.DIRECT_PLAY;
   }
 
-  // The replacement ends here unless the playback session was discarded meanwhile. When the
-  // replaced stream session failed during the replacement, every recovery from now on plays the
-  // chosen track.
   private Optional<OpenTrackSwitch> takeReplacement(TrackSwitchId id) {
-    var pending = trackSwitches.find(id).filter(trackSwitch -> trackSwitch.beside().isPresent());
-    if (closed || pending.isEmpty()) {
+    if (closed) {
       return Optional.empty();
     }
 
-    if (pending.get().beside().orElseThrow().heldBackFailure().isPresent()) {
-      keepChosenTrack(pending.get().track());
-    }
-
-    return pending;
+    return trackSwitches.find(id).filter(trackSwitch -> trackSwitch.beside().isPresent());
   }
 
   private EndedReplacement.Abandoned abandon(TrackSwitchId id, ReplacementFailure failure) {

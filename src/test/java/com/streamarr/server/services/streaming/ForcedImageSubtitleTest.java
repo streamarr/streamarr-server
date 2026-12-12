@@ -61,6 +61,8 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -724,6 +726,55 @@ class ForcedImageSubtitleTest {
     assertThat(readySession(playing).getNormalEnd()).isEmpty();
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(playing));
     assertThat(playing.formatAttemptCount()).isEqualTo(english.formatAttemptCount());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse ended French and recover English when the copy fails as padding disappears")
+  void shouldRefuseEndedFrenchAndRecoverEnglishWhenTheCopyFailsAsPaddingDisappears() {
+    var english = start(scannedAudio(130, french().endTime(Optional.of(Duration.ofSeconds(70)))));
+    whileTheNextStreamSessionStarts =
+        () -> {
+          reportCopyFailureOnAnotherThread(english);
+          rig.transcodeExecutor().setDeliversAudioRenditions(false);
+        };
+
+    var outcome = playback.switchAudioTrack(choosingRendition(english, "French"));
+
+    var recovered = current(english);
+    var playing = readySession(recovered);
+    assertThat(playing.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(playing.getBurnedInSubtitle()).isEmpty();
+    assertThat(playing.getNormalEnd()).isEmpty();
+    assertThat(playing.getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
+    assertThat(playing.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(playing);
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  @Test
+  @DisplayName("Should keep padded French when the copy fails while the new encode starts")
+  void shouldKeepPaddedFrenchWhenTheCopyFailsWhileTheNewEncodeStarts() {
+    var english = start(scannedAudio(130, french().endTime(Optional.of(Duration.ofSeconds(70)))));
+    whileTheNextStreamSessionStarts = () -> reportCopyFailureOnAnotherThread(english);
+
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+
+    var playing = readySession(french);
+    assertThat(playing.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(playing.getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
+    assertThat(playing.getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(playing.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(french.formatAttemptCount()).isEqualTo(1);
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  private void reportCopyFailureOnAnotherThread(PlaybackSessionSnapshot english) {
+    CompletableFuture.runAsync(() -> failTheCopyOf(english), Thread::startVirtualThread)
+        .orTimeout(5, TimeUnit.SECONDS)
+        .join();
   }
 
   // Every source stream ended there, so the encode has no picture to draw the track on after it.
