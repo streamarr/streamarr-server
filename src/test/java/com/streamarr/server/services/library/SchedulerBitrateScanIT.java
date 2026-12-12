@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.BitrateScanChunkFixture.repeated;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
+import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1116,8 +1117,21 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   @Test
   @DisplayName("Should resume FLAC backfill at the next file when two servers contend then restart")
   void shouldResumeFlacBackfillAtTheNextFileWhenTwoServersContendThenRestart() throws Exception {
-    var files = filesInBackfillOrder(17);
+    var probed = filesInBackfillOrder(18);
+    storeOutcome(probed.getFirst(), uncopyable(copyableOutcome(OptionalLong.empty(), 2)));
+    var files = probed.subList(1, probed.size());
     files.forEach(file -> storeOutcome(file, uncopyable(losslessFile(2))));
+    // Each page includes every successful probe, even files with no FLAC work.
+    var firstPageEnd =
+        dsl.select(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID)
+            .from(MEDIA_FILE_CONTAINER_INFO)
+            .where(MEDIA_FILE_CONTAINER_INFO.PROBE_ERROR.isNull())
+            .orderBy(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID)
+            .offset(15)
+            .limit(1)
+            .fetchSingle()
+            .value1();
+    var eligible = files.stream().map(ProbeTaskRequest::mediaFileId).toList();
     var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     var task = backfillTask();
 
@@ -1128,18 +1142,21 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(first.getExecution().getId()).isEqualTo("3");
     assertThat(first.getExecution().taskInstance.getData()).isEqualTo(new UUID(0, 0));
     assertThat(queuedFlacFiles())
+        .doesNotContain(probed.getFirst().mediaFileId())
+        .filteredOn(eligible::contains)
         .containsExactlyInAnyOrderElementsOf(
-            files.subList(0, 16).stream().map(ProbeTaskRequest::mediaFileId).toList());
+            eligible.stream()
+                .filter(id -> PostgresUuidOrder.ORDER.compare(id, firstPageEnd) <= 0)
+                .toList());
 
     startBackfill(task, now.plusSeconds(10));
     var resumed = nextPage();
     stopBackfills();
 
-    assertThat(resumed.getExecution().taskInstance.getData())
-        .isEqualTo(files.get(15).mediaFileId());
+    assertThat(resumed.getExecution().taskInstance.getData()).isEqualTo(firstPageEnd);
     assertThat(queuedFlacFiles())
-        .containsExactlyInAnyOrderElementsOf(
-            files.stream().map(ProbeTaskRequest::mediaFileId).toList());
+        .filteredOn(eligible::contains)
+        .containsExactlyInAnyOrderElementsOf(eligible);
     startBackfill(task, now.plus(Duration.ofDays(1)));
     assertThat(backfillTime(task)).isEqualTo(Schedule.NEVER);
     assertThat(pageCompletions).isEmpty();
