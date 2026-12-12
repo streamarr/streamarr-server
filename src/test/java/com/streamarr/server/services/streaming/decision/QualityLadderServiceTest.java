@@ -1215,7 +1215,9 @@ class QualityLadderServiceTest {
             .build();
     return ladderRequest(probe, options)
         .capabilityDeclaration(declaration)
-        .audioSteps(AudioSteps.below(SURROUND_EAC3, FIVE_POINT_ONE_TRACK, declaration));
+        .audioSteps(
+            AudioSteps.below(SURROUND_EAC3, FIVE_POINT_ONE_TRACK, declaration)
+                .countedBy(AudioDecision::countedBitrate));
   }
 
   private List<QualityVariant> variantsOf(QualityLadderRequest request) {

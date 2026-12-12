@@ -38,23 +38,16 @@ final class AudioStepTrack {
   }
 
   static AudioStepTrack of(@NonNull AudioStepPlan plan) {
-    var source = plan.source();
-    var declaration = plan.capabilityDeclaration();
     var streamIndex = stepTrackIndex(plan);
-    if (streamIndex.isEmpty()) {
-      return new AudioStepTrack(
-          plan,
-          streamIndex,
-          AudioSteps.below(defaultTrackAudio(plan), AudioTrackChannels.of(source), declaration));
-    }
-
-    var track = trackAt(source, streamIndex.getAsInt());
-    var audio = renditionAt(plan.delivery(), streamIndex.getAsInt()).orElseThrow();
-    return new AudioStepTrack(
-        plan,
-        streamIndex,
-        AudioSteps.below(
-            audio, AudioTrackChannels.of(source.withSessionAudioStream(track)), declaration));
+    var source = streamIndex.isEmpty() ? plan.source() : trackSource(plan, streamIndex.getAsInt());
+    var audio =
+        streamIndex.isEmpty()
+            ? defaultTrackAudio(plan)
+            : renditionAt(plan.delivery(), streamIndex.getAsInt()).orElseThrow();
+    var steps =
+        AudioSteps.below(audio, AudioTrackChannels.of(source), plan.capabilityDeclaration())
+            .countedBy(step -> new CountedAudioRendition(source, step, plan.segment()).count());
+    return new AudioStepTrack(plan, streamIndex, steps);
   }
 
   /** The steps below the step track's audio, whose first step leaves the session's audio as is. */

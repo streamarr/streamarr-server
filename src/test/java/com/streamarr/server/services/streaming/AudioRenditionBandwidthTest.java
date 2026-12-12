@@ -669,8 +669,13 @@ class AudioRenditionBandwidthTest {
     var below = stereoEncode(codec, 24, limit - 1);
 
     assertThat(averageBandwidths(multivariantPlaylist(exact))).containsExactly((long) limit);
-    assertThat(renditionsOf(exact).renditions().getLast().decision().codec())
-        .isEqualTo(codec.probedName());
+    var renditions = renditionsOf(exact).renditions();
+    assertThat(renditions).hasSize(2);
+    var copy = renditions.getFirst().decision();
+    assertThat(copy.mode()).isEqualTo(AudioMode.COPY);
+    assertThat(copy.channels()).isEqualTo(6);
+    assertThat(copy.bitrate()).isEqualTo(961_000L);
+    assertThat(renditions.getLast().decision().codec()).isEqualTo(codec.probedName());
     assertThat(renditionsOf(below).renditions().getLast().decision().codec()).isEqualTo("aac");
     assertThat(below.getTranscodeDecision().reasons())
         .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);

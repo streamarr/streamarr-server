@@ -143,6 +143,7 @@ class CopiedTrackAudioStepIT {
             .orElseThrow();
     var step =
         AudioSteps.below(copy.audioDecision(), AudioTrackChannels.of(probe), declaration)
+            .countedBy(AudioDecision::countedBitrate)
             .highestFirst()
             .get(1);
 

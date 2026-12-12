@@ -35,6 +35,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -52,6 +53,75 @@ class AudioRenditionStepTest {
   @BeforeEach
   void setUp() {
     rig.transcodeExecutor().setDeliversAudioRenditions(true);
+  }
+
+  // Mono AAC costs 96,000 b/s. FLAC counts 96,000 or 95,000 before its 2,646 b/s of framing.
+  @ParameterizedTest(name = "{0}, {1} Hz")
+  @CsvSource({
+    "COPY_OR_ENCODE, 9600, 98646",
+    "ENCODE_ONLY, 9600, 98646",
+    "COPY_OR_ENCODE, 9500, 97646",
+    "ENCODE_ONLY, 9500, 97646"
+  })
+  @DisplayName("Should keep the video when mono AAC costs less than framed FLAC")
+  void shouldKeepTheVideoWhenMonoAacCostsLessThanFramedFlac(
+      VideoFormatConstraint video, int rate, int framed) {
+    var request =
+        StepRequest.builder()
+            .tracks(
+                List.of(
+                    english("pcm_s16le", new TrackLayout("mono", 1))
+                        .isDefault(true)
+                        .sampleRate(OptionalInt.of(rate))
+                        .bitDepth(OptionalInt.of(16))))
+            .declaration(declaring(upTo(AudioCodec.FLAC, 1)))
+            .videoFormatConstraint(video);
+
+    assertThat(deliveredWithBudget(request, framed))
+        .containsExactly(encoded(1, "flac", 1).at(10L * rate));
+    assertThat(deliveredWithBudget(request, framed - 1))
+        .containsExactly(encoded(1, "aac", 1).at(96_000));
+  }
+
+  // 8 kHz × 8 channels × 10 bits ties E-AC-3 at 640 kb/s before 120 FLAC or 12 ALAC frames.
+  @ParameterizedTest(name = "{0}, {1}")
+  @CsvSource({
+    "FLAC, COPY_OR_ENCODE, 642646",
+    "FLAC, ENCODE_ONLY, 642646",
+    "ALAC, COPY_OR_ENCODE, 640342",
+    "ALAC, ENCODE_ONLY, 640342"
+  })
+  @DisplayName("Should take the first E-AC-3 step when framing breaks the tie")
+  void shouldTakeTheFirstEac3StepWhenFramingBreaksTheTie(
+      AudioCodec codec, VideoFormatConstraint video, int framed) {
+    var request =
+        StepRequest.builder()
+            .tracks(
+                List.of(
+                    english(codec.probedName(), STEREO)
+                        .isDefault(true)
+                        .bitrate(OptionalLong.of(320_000)),
+                    french("pcm_s16le", new TrackLayout("7.1(wide)", 8))
+                        .sampleRate(OptionalInt.of(8_000))
+                        .bitDepth(OptionalInt.of(16))))
+            .declaration(declaring(upTo(codec, 8), upTo(AudioCodec.EAC3, 6)))
+            .videoFormatConstraint(video);
+
+    assertThat(deliveredWithBudget(request, framed))
+        .containsExactly(
+            copied(1, codec.probedName(), 2).at(320_000),
+            encoded(2, codec.probedName(), 8).at(640_000));
+    assertThat(deliveredWithBudget(request, framed - 1).getLast())
+        .isEqualTo(encoded(2, "eac3", 6).at(640_000));
+  }
+
+  private List<Delivered> deliveredWithBudget(
+      StepRequest.StepRequestBuilder builder, int audioBudget) {
+    var request = builder.maxBitrate(Math.toIntExact(VIDEO_BITRATE + audioBudget)).build();
+    var session = createSession(request);
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo())
+        .isEqualTo(request.videoFormatConstraint() == VideoFormatConstraint.COPY_OR_ENCODE);
+    return delivered(session);
   }
 
   @Test
