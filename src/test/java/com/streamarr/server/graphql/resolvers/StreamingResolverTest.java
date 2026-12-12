@@ -1623,6 +1623,62 @@ class StreamingResolverTest {
   }
 
   @Test
+  @DisplayName(
+      "Should mark the forced text in the chosen rendition language preferred when extraction finishes")
+  void shouldMarkTheForcedTextInTheChosenRenditionLanguagePreferredWhenExtractionFinishes() {
+    var session = sessionWithTwoReplacementAudioTracks();
+    var decision = session.getTranscodeDecision();
+    var audio =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(1)
+            .renditions(
+                List.of(
+                    new AudioRendition(1, decision.audioDecision()),
+                    new AudioRendition(2, decision.audioDecision())))
+            .replacementAudioTrackStreamIndexes(List.of(3))
+            .build();
+    var playing =
+        startPlaybackOf(
+            sessionBuilderLike(session)
+                .mediaProbe(session.getMediaProbe())
+                .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
+                .build());
+    var switched =
+        switchAudioTrack(
+            playing.playbackSessionId(),
+            playing.streamSessionId(),
+            "audioRenditionName: \"French\", positionSeconds: 73.25");
+    assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
+    storeExtractionOf(
+        subtitleTrack(0, "English").languageTag(Optional.of("en")).forced(true),
+        subtitleTrack(1, "French").languageTag(Optional.of("fr")).forced(true));
+
+    var playback =
+        dgsQueryExecutor.executeAndGetDocumentContext(
+            """
+        query {
+          playbackSession(id: "%s") {
+            currentFormatAttempt {
+              ... on ReadyPlaybackFormatAttempt {
+                streamSession { id replacementSubtitleTracks { language preferred } }
+              }
+            }
+          }
+        }
+        """
+                .formatted(playing.playbackSessionId()));
+
+    var stream = "data.playbackSession.currentFormatAttempt.streamSession";
+    assertThat(playback.read(stream + ".id", String.class)).isEqualTo(playing.streamSessionId());
+    assertThat(playback.<Object>read(stream + ".replacementSubtitleTracks"))
+        .isEqualTo(
+            json(
+                """
+        [{"language":"en","preferred":false},{"language":"fr","preferred":true}]
+        """));
+  }
+
+  @Test
   @DisplayName("Should accept the playlist name when the viewer switches to an audio rendition")
   void shouldAcceptThePlaylistNameWhenTheViewerSwitchesToAnAudioRendition() {
     var playing = startPlaybackOf(sessionWithTwoReplacementAudioTracks());
@@ -3820,8 +3876,8 @@ class StreamingResolverTest {
     }
 
     @Bean
-    PreferredSubtitleTrack preferredSubtitleTrack() {
-      return new PreferredSubtitleTrack(MEDIA_FILES, noLanguagePreferences());
+    PreferredSubtitleTrack preferredSubtitleTrack(PlaybackSessionService playbackSessions) {
+      return new PreferredSubtitleTrack(MEDIA_FILES, noLanguagePreferences(), playbackSessions);
     }
 
     @Bean

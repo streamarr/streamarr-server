@@ -481,6 +481,19 @@ class PlaybackSession {
     return locked(this::snapshotWhileOpen);
   }
 
+  OptionalInt chosenAudioFor(StreamSession session) {
+    return locked(
+        () -> {
+          if (!closed
+              && current instanceof PlaybackFormatAttempt.Ready(var playing)
+              && playing == session) {
+            return viewerChoices.audioTrackPosition();
+          }
+
+          return OptionalInt.empty();
+        });
+  }
+
   UUID id() {
     return id;
   }

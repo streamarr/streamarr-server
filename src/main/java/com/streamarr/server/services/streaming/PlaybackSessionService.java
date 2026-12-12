@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -26,6 +27,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -194,6 +196,18 @@ public class PlaybackSessionService implements AutoCloseable {
                   .ifPresent(this::scheduleAfterChange);
               return playback.snapshot();
             });
+  }
+
+  // A rendition switch leaves the playlist's default track in the probe. A later subtitle
+  // extraction follows the viewer's choice while this same stream session plays.
+  public MediaProbe probeForSubtitlePreference(StreamSession session) {
+    var source = session.getMediaProbe();
+    var chosen =
+        streamOwners
+            .ownerOf(session.getSessionId())
+            .map(owner -> owner.chosenAudioFor(session))
+            .orElseGet(OptionalInt::empty);
+    return chosen.isPresent() ? source.withSessionAudioTrackAt(chosen.getAsInt()) : source;
   }
 
   /**

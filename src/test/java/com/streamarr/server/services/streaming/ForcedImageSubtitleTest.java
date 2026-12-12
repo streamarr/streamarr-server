@@ -52,6 +52,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -1233,6 +1234,87 @@ class ForcedImageSubtitleTest {
 
     assertThat(stale.currentFormatAttempt()).isEqualTo(french.currentFormatAttempt());
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
+  }
+
+  @Test
+  @DisplayName(
+      "Should prefer French forced text when extraction finishes after switching to the French rendition")
+  void shouldPreferFrenchForcedTextWhenExtractionFinishesAfterSwitchingToTheFrenchRendition() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("subrip", "eng"), forced("subrip", "fra")));
+    var original = readySession(english);
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+
+    var preferred = preferredAmongLateForcedTracks(readySession(french));
+
+    assertThat(preferred).hasValue(1);
+    assertThat(readySession(french)).isSameAs(original);
+    assertThat(original.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
+    assertThat(original.audioRenditionPosition("French")).hasValue(FRENCH_AUDIO);
+  }
+
+  @Test
+  @DisplayName("Should keep English preferred when changing to French fails to start")
+  void shouldKeepEnglishPreferredWhenChangingToFrenchFailsToStart() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    rig.transcodeExecutor().setTargetEncoders(ExecutionTargetId.LOCAL, List.of());
+
+    var refused = playback.switchAudioTrack(choosingRendition(english, "French"));
+
+    assertThat(rejectionOf(refused)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
+    assertThat(preferredAmongLateForcedTracks(readySession(current(english)))).hasValue(0);
+  }
+
+  @Test
+  @DisplayName("Should keep French preferred when a stale or unowned switch requests English")
+  void shouldKeepFrenchPreferredWhenAStaleOrUnownedSwitchRequestsEnglish() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("subrip", "eng"), forced("subrip", "fra")));
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+    var other = identityFor(defaultPlaybackAuthorityBuilder().build());
+
+    accepted(
+        playback.switchAudioTrack(
+            audioChange(french)
+                .streamSessionId(UUID.randomUUID())
+                .audioRenditionName("English")
+                .build()));
+    var unauthorized =
+        playback.switchAudioTrack(
+            audioChange(french).identity(other).audioRenditionName("English").build());
+
+    assertThat(rejectionOf(unauthorized))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
+    assertThat(preferredAmongLateForcedTracks(readySession(current(french)))).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("Should prefer no late forced text when the viewer changes rendition under mode OFF")
+  void shouldPreferNoLateForcedTextWhenTheViewerChangesRenditionUnderModeOff() {
+    preferOnlyTheModeOff();
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("subrip", "eng"), forced("subrip", "fra")));
+
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+
+    assertThat(preferredAmongLateForcedTracks(readySession(french))).isEmpty();
+  }
+
+  private OptionalInt preferredAmongLateForcedTracks(StreamSession playing) {
+    var tracks = List.of(forcedText(0, "en"), forcedText(1, "fr"));
+    return new PreferredSubtitleTrack(rig.mediaFiles(), (_, _) -> preference, playback)
+        .positionAmong(playing, tracks);
+  }
+
+  private static SubtitleRendition forcedText(int position, String language) {
+    return SubtitleRendition.builder()
+        .trackNumber(position)
+        .position(position)
+        .name(new RenditionName(language, Set.of()))
+        .languageTag(Optional.of(language))
+        .forced(true)
+        .build();
   }
 
   private void preferOnlyTheModeOff() {
