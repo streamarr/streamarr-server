@@ -289,7 +289,7 @@ jobs:
 
   package_image:
     name: Build and verify ${{ matrix.architecture }} package image
-    needs: changes
+    needs: [ changes, seed_maven ]
     if: github.ref == 'refs/heads/main' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -310,18 +310,17 @@ jobs:
         if: matrix.architecture == 'arm64'
         run: bash .github/actions/require-worker-image.sh
 
+      - name: Set up JDK 25
+        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd
+        with:
+          seed: ${{ matrix.architecture == 'arm64' }}
+          seed-test: FilepathCodecTest
+
       - name: Build and verify package image
         id: package
         uses: $/.github/actions/pack-build
         with:
           image-version: ${{ needs.changes.outputs.version }}
-
-      - name: Set up JDK 25
-        if: matrix.architecture == 'arm64'
-        uses: streamarr/streamarr-workflows/.github/actions/setup-maven@e59b132c5dca9d3e6b7c65709ec0be8a32d568cd
-        with:
-          seed: 'true'
-          seed-test: FilepathCodecTest
 
       - name: Run HLS smoke tests
         if: matrix.architecture == 'arm64'

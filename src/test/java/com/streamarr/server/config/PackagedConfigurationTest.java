@@ -374,11 +374,16 @@ class PackagedConfigurationTest {
             Map.of("architecture", "arm64", "runner", "ubuntu-24.04-arm"));
     assertThat(map(buildStep.get("with")))
         .containsEntry("image-version", "${{ needs.validate_release.outputs.version }}");
+    var setup = stepNamed(listOfMaps(buildReleaseImages.get("steps")), "Set up JDK 25");
+    assertThat(setup.get("uses").toString())
+        .matches("streamarr/streamarr-workflows/.github/actions/setup-maven@[a-f0-9]{40}");
+    assertThat(setup).doesNotContainKey("with");
     assertThat(
             listOfMaps(buildReleaseImages.get("steps")).stream()
                 .map(step -> step.get("name"))
                 .toList())
         .containsSubsequence(
+            "Set up JDK 25",
             "Build and verify package image",
             "Login to Docker Hub",
             "Publish verified native image",
