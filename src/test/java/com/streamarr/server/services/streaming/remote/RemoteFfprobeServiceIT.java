@@ -157,7 +157,7 @@ class RemoteFfprobeServiceIT {
               .backgroundProbeCapacity(2)
               .build()) {
         var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
-        assertThat(server.dispatch(variantJob())).isPresent();
+        assertThat(server.dispatch(variantJob(), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
 
         try (var oversized = BoundedTask.start(() -> service.probe(request().build()))) {

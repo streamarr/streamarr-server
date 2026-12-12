@@ -654,10 +654,12 @@ public class ProducerLifecycleService {
 
   // Every later job attempt of a pinned variant runs only where its encoder backend runs.
   private Set<ExecutionTargetId> eligibleTargets(StreamSession session, String variantLabel) {
-    return session
-        .getPinnedEncoder(variantLabel)
-        .map(pinned -> transcodeExecutor.executionTargets(session.getTranscodeDecision(), pinned))
-        .orElseGet(() -> transcodeExecutor.executionTargets(session.getTranscodeDecision()));
+    return transcodeExecutor.executionTargets(requirementsFor(session, variantLabel));
+  }
+
+  private static VariantRequirements requirementsFor(StreamSession session, String variantLabel) {
+    return new VariantRequirements(
+        session.getTranscodeDecision(), session.getPinnedEncoder(variantLabel));
   }
 
   private boolean noLongerNeedsRecovery(PendingSegment pending, boolean runningWithoutStall) {
@@ -1012,13 +1014,14 @@ public class ProducerLifecycleService {
    * session mutex. Answers whether it stopped one.
    */
   public boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
+    var requirements = VariantRequirements.initial(decision);
     return stopLeftVariantOfAnotherStreamSession(
         sessionId,
         SlotShortage.builder()
             .configuredTranscodeSlot(
                 countsAgainstTranscodeLimit(decision) && freeConfiguredTranscodeSlots() <= 0)
-            .workerJobSlot(transcodeExecutor.availableSlots(decision) <= 0)
-            .usableTargets(transcodeExecutor.executionTargets(decision))
+            .workerJobSlot(transcodeExecutor.availableSlots(requirements) <= 0)
+            .usableTargets(transcodeExecutor.executionTargets(requirements))
             .build());
   }
 
@@ -1479,22 +1482,16 @@ public class ProducerLifecycleService {
 
   // Which of a configured transcode slot and a worker job slot are taken for the variant's start.
   private SlotShortage slotShortage(StreamSession session, String variantLabel) {
+    var requirements = requirementsFor(session, variantLabel);
     return SlotShortage.builder()
         .configuredTranscodeSlot(!hasConfiguredTranscodeSlotFor(session))
-        .workerJobSlot(!hasFreeWorkerJobSlotFor(session, variantLabel))
-        .usableTargets(eligibleTargets(session, variantLabel))
+        .workerJobSlot(transcodeExecutor.availableSlots(requirements) <= 0)
+        .usableTargets(transcodeExecutor.executionTargets(requirements))
         .build();
   }
 
-  // Only a worker that can run the variant's job attempt offers it a slot: for a pinned variant,
-  // a worker that advertises its pinned encoder.
   private boolean hasFreeWorkerJobSlotFor(StreamSession session, String variantLabel) {
-    var freeSlots =
-        session
-            .getPinnedEncoder(variantLabel)
-            .map(pinned -> transcodeExecutor.availableSlots(session.getTranscodeDecision(), pinned))
-            .orElseGet(() -> transcodeExecutor.availableSlots(session.getTranscodeDecision()));
-    return freeSlots > 0;
+    return transcodeExecutor.availableSlots(requirementsFor(session, variantLabel)) > 0;
   }
 
   private boolean hasConfiguredTranscodeSlotFor(StreamSession session) {

@@ -1,6 +1,8 @@
 package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
+import com.streamarr.transcode.v1.TranscodeDecision;
+import com.streamarr.transcode.v1.TranscodeMode;
 import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoMode;
@@ -13,6 +15,12 @@ import java.util.Set;
 final class RemoteVideoCopyRequirements {
 
   private RemoteVideoCopyRequirements() {}
+
+  // Both modes copy video even when the worker encodes audio. An unknown mode still takes a slot.
+  static boolean copiesVideo(TranscodeDecision decision) {
+    return decision.getMode() == TranscodeMode.TRANSCODE_MODE_REMUX
+        || decision.getMode() == TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE;
+  }
 
   static Set<Integer> features(VideoDecision video) {
     if (video.getMode() != VideoMode.VIDEO_MODE_COPY || !carriesPlannedOutput(video)) {

@@ -1,17 +1,17 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.services.streaming.remote.WorkerEncoders.encodesVideo;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls.storedSegmentName;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
-import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.ProbeCapacity;
@@ -33,14 +33,12 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
-import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtitleFormatMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
 import com.streamarr.transcode.v1.AudioFeature;
-import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -48,7 +46,6 @@ import com.streamarr.transcode.v1.HoldBackCommand;
 import com.streamarr.transcode.v1.HoldBackJobAttempts;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
-import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.PauseJobAttempts;
@@ -62,19 +59,16 @@ import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
 import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
-import com.streamarr.transcode.v1.SourceStreamWithoutSamples;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
 import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
-import com.streamarr.transcode.v1.TranscodeMode;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
-import com.streamarr.transcode.v1.VideoMode;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
@@ -85,12 +79,12 @@ import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -101,8 +95,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -337,21 +329,12 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
   }
 
-  Optional<VariantDispatch> dispatch(VariantJob job) {
-    return dispatchToFirst(job, Optional.empty());
-  }
-
-  // Every later job attempt of a pinned variant runs only where its encoder backend runs.
-  Optional<VariantDispatch> dispatch(VariantJob job, WorkerVerifiedEncoder pinnedEncoder) {
-    return dispatchToFirst(job, Optional.of(pinnedEncoder));
-  }
-
-  private Optional<VariantDispatch> dispatchToFirst(
-      VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+  Optional<VariantDispatch> dispatch(
+      VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var candidates =
         preferredWorkersFirst(
                 connections.values().stream()
-                    .filter(connection -> connection.runsPinnedEncoder(pinnedEncoder)),
+                    .filter(connection -> connection.encoders.matchesPin(pinnedEncoder)),
                 job.getDecision())
             .toList();
     for (var connection : candidates) {
@@ -510,21 +493,13 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return connection.isPresent() && connection.get().endProbeWithoutReport(probeAttemptId);
   }
 
-  Optional<VariantDispatch> dispatchTo(ExecutionTargetId target, VariantJob job) {
-    return dispatchTo(target, job, Optional.empty());
-  }
-
-  // The named target must advertise the pin too, whoever chose it.
   Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job, WorkerVerifiedEncoder pinnedEncoder) {
-    return dispatchTo(target, job, Optional.of(pinnedEncoder));
-  }
-
-  private Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      ExecutionTargetId target,
+      VariantJob job,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     return connections.values().stream()
         .filter(connection -> connection.executionTargetId().equals(target))
-        .filter(connection -> connection.runsPinnedEncoder(pinnedEncoder))
+        .filter(connection -> connection.encoders.matchesPin(pinnedEncoder))
         .findFirst()
         .flatMap(connection -> tryDispatchUnlessDisconnected(connection, job, pinnedEncoder));
   }
@@ -547,19 +522,29 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return dispatched;
   }
 
-  Set<ExecutionTargetId> eligibleWorkers(UUID sourceNamespaceId, TranscodeDecision decision) {
+  Set<ExecutionTargetId> eligibleWorkers(
+      UUID sourceNamespaceId,
+      TranscodeDecision decision,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var eligible = eligibleConnections(sourceNamespaceId, decision, pinnedEncoder);
     return executionTargets(
-        preferredWorkersFirst(
-            connectionsFor(sourceNamespaceId).filter(connection -> connection.canEncode(decision)),
-            decision));
+        pinnedEncoder.isPresent() ? eligible : preferredWorkersFirst(eligible, decision));
   }
 
-  // Every worker that advertises the pin runs the pinned encoder backend, so no worker comes first.
-  Set<ExecutionTargetId> eligibleWorkers(
-      UUID sourceNamespaceId, TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    return executionTargets(
-        connectionsFor(sourceNamespaceId)
-            .filter(connection -> connection.canEncodeOnPinnedEncoder(decision, pinnedEncoder)));
+  private Stream<WorkerConnection> eligibleConnections(
+      UUID sourceNamespaceId,
+      TranscodeDecision decision,
+      Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var candidates = connectionsFor(sourceNamespaceId);
+    // Legacy queries check the full pin even for a non-encode. Dispatch only prefilters those
+    // jobs by pin identity and sends them without an encoder.
+    if (pinnedEncoder.isPresent() && !encodesVideo(decision)) {
+      candidates =
+          candidates.filter(
+              connection -> connection.encoders.choose(decision, pinnedEncoder).isPresent());
+    }
+
+    return candidates.filter(connection -> connection.match(decision, pinnedEncoder).isPresent());
   }
 
   private Stream<WorkerConnection> connectionsFor(UUID sourceNamespaceId) {
@@ -582,7 +567,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       Stream<WorkerConnection> connections, TranscodeDecision decision) {
     var byPreference =
         connections.collect(
-            Collectors.partitioningBy(connection -> connection.comesFirstFor(decision)));
+            Collectors.partitioningBy(connection -> connection.encoders.comesFirstFor(decision)));
     return Stream.concat(byPreference.get(true).stream(), byPreference.get(false).stream());
   }
 
@@ -656,7 +641,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         .map(
             entry ->
                 new WorkerVerifiedCodecFamilies(
-                    entry.getKey(), entry.getValue().countedEncoders.keySet()))
+                    entry.getKey(), entry.getValue().verifiedVideoCodecFamilies()))
         .toList();
   }
 
@@ -670,23 +655,15 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return connectionsFor(sourceNamespaceId).anyMatch(WorkerConnection::deliversAudioRenditions);
   }
 
-  List<WorkerVerifiedEncoder> encodableVideoEncoders(UUID sourceNamespaceId) {
-    return encodersOfWorkersWithFreeSlot(sourceNamespaceId).toList();
-  }
-
-  List<WorkerVerifiedEncoder> verifiedVideoEncoders(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).flatMap(WorkerConnection::countedEncoders).toList();
-  }
-
-  List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId)
-        .filter(connection -> connection.availableSlots() > 0)
-        .flatMap(WorkerConnection::softwareEncoders)
-        .toList();
-  }
-
-  List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).flatMap(WorkerConnection::softwareEncoders).toList();
+  EncoderInventory encoders(UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
+    var advertised = new ArrayList<WorkerVerifiedEncoder>();
+    var software = new ArrayList<WorkerVerifiedEncoder>();
+    connectionsFor(sourceNamespaceId)
+        .filter(
+            connection ->
+                scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
+        .forEach(connection -> connection.encoders.addToInventory(advertised, software));
+    return new EncoderInventory(advertised, software);
   }
 
   boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
@@ -694,78 +671,20 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         .anyMatch(connection -> connection.probeVersions.contains(probeVersion));
   }
 
-  Set<String> encodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    return encodersOfWorkersWithFreeSlot(sourceNamespaceId)
-        .map(WorkerVerifiedEncoder::backend)
-        .map(EncoderBackend::codecFamily)
-        .collect(Collectors.toUnmodifiableSet());
-  }
-
-  Set<String> hardwareEncodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    return hardwareCodecFamilies(encodersOfWorkersWithFreeSlot(sourceNamespaceId));
-  }
-
-  Set<String> verifiedHardwareVideoCodecFamilies(UUID sourceNamespaceId) {
-    return hardwareCodecFamilies(
-        connectionsFor(sourceNamespaceId)
-            .flatMap(connection -> connection.countedEncoders.values().stream()));
-  }
-
-  private static Set<String> hardwareCodecFamilies(Stream<WorkerVerifiedEncoder> encoders) {
-    return encoders
-        .map(WorkerVerifiedEncoder::backend)
-        .filter(backend -> backend.kind() == EncoderBackend.Kind.HARDWARE)
-        .map(EncoderBackend::codecFamily)
-        .collect(Collectors.toUnmodifiableSet());
-  }
-
-  private Stream<WorkerVerifiedEncoder> encodersOfWorkersWithFreeSlot(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId)
-        .filter(connection -> connection.availableSlots() > 0)
-        .flatMap(connection -> connection.countedEncoders.values().stream());
-  }
-
-  private static boolean isCountedForEncodes(WorkerVerifiedEncoder encoder) {
-    return encoder.backend().kind() == EncoderBackend.Kind.SOFTWARE || encoder.keyframeVerified();
-  }
-
-  private static boolean encodesVideo(TranscodeDecision decision) {
-    return decision.getMode() == TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE
-        || decision.getMode() == TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE;
-  }
-
-  // A job attempt that copies the video, with or without an audio encode, takes no slot, as on the
-  // worker. Any other job attempt takes one.
-  private static boolean copiesVideo(TranscodeDecision decision) {
-    return decision.getMode() == TranscodeMode.TRANSCODE_MODE_REMUX
-        || decision.getMode() == TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE;
-  }
-
   int availableSlots(UUID sourceNamespaceId) {
     return connectionsFor(sourceNamespaceId).mapToInt(WorkerConnection::availableSlots).sum();
   }
 
-  // A copy needs no free slot, only a worker that can run it.
-  int availableSlots(UUID sourceNamespaceId, TranscodeDecision decision) {
-    var eligible =
-        connectionsFor(sourceNamespaceId).filter(connection -> connection.canEncode(decision));
-    if (!copiesVideo(decision)) {
-      return eligible.mapToInt(WorkerConnection::availableSlots).sum();
-    }
-
-    if (eligible.findAny().isEmpty()) {
-      return 0;
-    }
-
-    return TranscodeExecutor.UNBOUNDED_SLOTS;
-  }
-
   int availableSlots(
-      UUID sourceNamespaceId, TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    return connectionsFor(sourceNamespaceId)
-        .filter(connection -> connection.canEncodeOnPinnedEncoder(decision, pinnedEncoder))
-        .mapToInt(WorkerConnection::availableSlots)
-        .sum();
+      UUID sourceNamespaceId,
+      TranscodeDecision decision,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var eligible = eligibleConnections(sourceNamespaceId, decision, pinnedEncoder);
+    if (pinnedEncoder.isEmpty() && RemoteVideoCopyRequirements.copiesVideo(decision)) {
+      return eligible.findAny().isPresent() ? TranscodeExecutor.UNBOUNDED_SLOTS : 0;
+    }
+
+    return eligible.mapToInt(WorkerConnection::availableSlots).sum();
   }
 
   Optional<TranscodeFailure> terminalFailure(UUID streamSessionId) {
@@ -798,22 +717,23 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
   ReportedJobAttemptEnd failJobAttempt(
       UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
-    var end = acceptJobAttemptFailure(workerId, workerSessionId, failed);
-    countIfUnknown(end);
-    if (end instanceof ReportedJobAttemptEnd.Released(var job)) {
-      publishTerminalFailure(job, failed);
-      publishHardwareEncoderFailure(job, failed);
+    var report = acceptJobAttemptFailure(workerId, workerSessionId, failed);
+    countIfUnknown(report.end());
+    if (report instanceof FailureReport.Released(var end, var failure)) {
+      publishFailure(end.job(), failure);
     }
 
-    return end;
+    return report.end();
   }
 
-  private void publishHardwareEncoderFailure(VariantJob job, JobAttemptFailed failed) {
-    if (!isHardwareEncoderFailure(job, failed)) {
-      return;
+  private void publishFailure(VariantJob job, JobFailure failure) {
+    switch (failure) {
+      case JobFailure.Terminal terminal -> publishTerminalFailure(job, terminal);
+      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> publishHardwareEncoderFailedEvent(job);
+      case JobFailure.Recovery.RETRY, JobFailure.Recovery.COPY_CAP_REACHED -> {
+        // The request that wakes handles recovery without an event.
+      }
     }
-
-    publishHardwareEncoderFailedEvent(job);
   }
 
   private void publishHardwareEncoderFailedEvent(VariantJob job) {
@@ -823,14 +743,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .build());
-  }
-
-  // The worker reports the failure only for an attempt on a hardware backend, and a software encode
-  // never runs on one.
-  private static boolean isHardwareEncoderFailure(VariantJob job, JobAttemptFailed failed) {
-    return failed.getFailure() == JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED
-        && encodesVideo(job.getDecision())
-        && !job.getDecision().getVideo().getSoftwareEncoder();
   }
 
   /**
@@ -857,17 +769,12 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         < encoders.size();
   }
 
-  private void publishTerminalFailure(VariantJob job, JobAttemptFailed failed) {
-    var failure = WorkerConnection.terminalFailure(job, failed);
-    if (failure.isEmpty()) {
-      return;
-    }
-
+  private void publishTerminalFailure(VariantJob job, JobFailure.Terminal failure) {
     meterRegistry
         .counter(
             TERMINAL_JOB_ATTEMPT_FAILURES_METRIC,
             "reason",
-            failure.get().name().toLowerCase(Locale.ROOT))
+            failure.reason().name().toLowerCase(Locale.ROOT))
         .increment();
     var streamSessionId = fromProto(job.getStreamSessionId());
     var jobAttemptId = fromProto(job.getJobAttemptId());
@@ -878,46 +785,48 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         jobAttemptId,
         variantLabel,
         streamSessionId,
-        failure.get());
-    if (WorkerConnection.isCopyOutputMismatch(job, failed)) {
-      eventPublisher.publishEvent(
-          new VideoCopyOutputMismatchEvent(streamSessionId, jobAttemptId, variantLabel));
-      return;
+        failure.reason());
+    switch (failure) {
+      case JobFailure.Copy.OUTPUT_MISMATCH ->
+          eventPublisher.publishEvent(
+              new VideoCopyOutputMismatchEvent(streamSessionId, jobAttemptId, variantLabel));
+      case JobFailure.Copy.DOLBY_VISION_CONVERSION_FAILED ->
+          eventPublisher.publishEvent(
+              new DolbyVisionConversionFailedEvent(streamSessionId, jobAttemptId, variantLabel));
+      case JobFailure.MissingSamples(var indexes, var videoOrMultiplexed) ->
+          eventPublisher.publishEvent(
+              CopiedStreamsWithoutSamplesEvent.builder()
+                  .streamSessionId(streamSessionId)
+                  .jobAttemptId(jobAttemptId)
+                  .variantLabel(variantLabel)
+                  .streamIndexes(indexes)
+                  .namesCopiedVideoOrMultiplexedTrack(videoOrMultiplexed)
+                  .build());
+      case JobFailure.General(var reason) ->
+          eventPublisher.publishEvent(
+              TerminalTranscodeFailureEvent.builder()
+                  .streamSessionId(streamSessionId)
+                  .jobAttemptId(jobAttemptId)
+                  .variantLabel(variantLabel)
+                  .failure(reason)
+                  .build());
     }
-
-    if (WorkerConnection.isCopyDolbyVisionConversionFailure(job, failed)) {
-      eventPublisher.publishEvent(
-          new DolbyVisionConversionFailedEvent(streamSessionId, jobAttemptId, variantLabel));
-      return;
-    }
-
-    if (failed.getFailure() == JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES) {
-      eventPublisher.publishEvent(
-          CopiedStreamsWithoutSamplesEvent.builder()
-              .streamSessionId(streamSessionId)
-              .jobAttemptId(jobAttemptId)
-              .variantLabel(variantLabel)
-              .streamIndexes(WorkerConnection.namedStreamsWithoutSamples(failed))
-              .namesCopiedVideoOrMultiplexedTrack(
-                  WorkerConnection.namesCopiedVideoOrMultiplexedTrack(job, failed))
-              .build());
-      return;
-    }
-
-    eventPublisher.publishEvent(
-        TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(streamSessionId)
-            .jobAttemptId(jobAttemptId)
-            .variantLabel(variantLabel)
-            .failure(failure.get())
-            .build());
   }
 
-  private synchronized ReportedJobAttemptEnd acceptJobAttemptFailure(
+  private sealed interface FailureReport {
+    ReportedJobAttemptEnd end();
+
+    record Released(ReportedJobAttemptEnd.Released end, JobFailure failure)
+        implements FailureReport {}
+
+    record Ignored(ReportedJobAttemptEnd end) implements FailureReport {}
+  }
+
+  private synchronized FailureReport acceptJobAttemptFailure(
       UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
     return currentConnection(workerId, workerSessionId)
         .map(connection -> connection.failJobAttempt(failed))
-        .orElseGet(ReportedJobAttemptEnd.Unknown::new);
+        .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
   }
 
   Optional<VariantJob> releaseJobAttempt(UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
@@ -1206,18 +1115,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     private final Set<Integer> measurementVersions;
     private final Set<Integer> bitstreamRewrites;
     private final Set<Integer> videoCopyFeatures;
-    // What the worker's burn-in of each image subtitle format adds to every one of its encoders.
-    private final Set<VideoEncodeFeature> burnInFeatures;
     private final Set<Integer> audioFeatures;
-    // The worker-verified encoder that counts for each codec family, keyed by family name. A start
-    // report that names another backend withdraws the family's entry for this worker session.
-    private final Map<String, WorkerVerifiedEncoder> countedEncoders;
-    // The software encoder of each codec family, which a software encode after a hardware encoder
-    // failure runs, keyed by family name (ADR 0044).
-    private final Map<String, WorkerVerifiedEncoder> softwareEncoders;
-    // The codec families whose hardware encoder failed on this worker session and that the worker
-    // has not offered in hardware again since.
-    private final Set<String> hardwareFailedFamilies = ConcurrentHashMap.newKeySet();
+    private final WorkerEncoders encoders;
     private final int maximumActiveVariants;
     // A worker may report new background and keyframe packet scan capacities at any time during
     // its session.
@@ -1249,22 +1148,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
           Set.copyOf(registration.getCapabilities().getBitstreamRewritesValueList());
       videoCopyFeatures =
           Set.copyOf(registration.getCapabilities().getVideoCopyFeaturesValueList());
-      burnInFeatures =
-          registration.getCapabilities().getBurnInSubtitleFormatsList().stream()
-              .map(RemoteImageSubtitleFormatMapper::fromProto)
-              .flatMap(Optional::stream)
-              .map(ImageSubtitleFormat::burnInFeature)
-              .collect(Collectors.toUnmodifiableSet());
       audioFeatures = Set.copyOf(registration.getCapabilities().getAudioFeaturesValueList());
-      countedEncoders =
-          new ConcurrentHashMap<>(
-              byCodecFamily(
-                  registration.getCapabilities().getVideoEncodersList(),
-                  LiveWorkerConnectionRegistry::isCountedForEncodes));
-      softwareEncoders =
-          byCodecFamily(
-              registration.getCapabilities().getSoftwareVideoEncodersList(),
-              encoder -> encoder.backend().kind() == EncoderBackend.Kind.SOFTWARE);
+      encoders = new WorkerEncoders(registration.getCapabilities());
       maximumActiveVariants = registration.getAvailableSlots();
       grantedProbeCapacities = new AtomicReference<>(GrantedProbeCapacities.of(registration));
       this.responseObserver = responseObserver;
@@ -1274,28 +1159,9 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return workerSessionId;
     }
 
-    private Map<String, WorkerVerifiedEncoder> byCodecFamily(
-        List<WorkerVerifiedVideoEncoder> encoders, Predicate<WorkerVerifiedEncoder> kept) {
-      return encoders.stream()
-          .map(RemoteEncoderBackendMapper::workerVerifiedEncoder)
-          .flatMap(Optional::stream)
-          .filter(kept)
-          .map(encoder -> encoder.withWorkerFeatures(burnInFeatures))
-          .collect(
-              Collectors.toUnmodifiableMap(
-                  encoder -> encoder.backend().codecFamily(), Function.identity()));
-    }
-
-    private synchronized boolean replaceVideoEncoders(List<WorkerVerifiedVideoEncoder> encoders) {
-      var replacement = byCodecFamily(encoders, LiveWorkerConnectionRegistry::isCountedForEncodes);
-      // Readers outside this lock see each family's entry replaced in place, never an empty map.
-      countedEncoders.keySet().retainAll(replacement.keySet());
-      countedEncoders.putAll(replacement);
-      hardwareFailedFamilies.removeIf(
-          family ->
-              Optional.ofNullable(replacement.get(family))
-                  .filter(encoder -> encoder.backend().kind() == EncoderBackend.Kind.HARDWARE)
-                  .isPresent());
+    private synchronized boolean replaceVideoEncoders(
+        List<WorkerVerifiedVideoEncoder> replacements) {
+      encoders.replaceCounted(replacements);
       return true;
     }
 
@@ -1338,56 +1204,35 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     // choice and the start command.
     private synchronized Optional<VariantDispatch> tryDispatch(
         VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      var dispatch = dispatchFor(job.getDecision(), pinnedEncoder);
+      var dispatch = match(job.getDecision(), pinnedEncoder);
       if (dispatch.isEmpty()
           || terminalFailures.containsKey(fromProto(job.getStreamSessionId()))
           || !canAccessSource(job)
-          || !canDeliverAudio(job.getDecision())
-          || !canDeliverVideoAsPlanned(job.getDecision().getVideo())
           || (!copiesVideo(job) && availableSlots() == 0)) {
         return Optional.empty();
       }
 
-      var sent = withSoftwareEncoderFlag(job, dispatch.get().encoder());
+      var sent = withSoftwareEncoderFlag(job, dispatch.get());
       var command = StartVariantCommand.newBuilder().setTarget(worker).setJob(sent).build();
       if (!trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build())) {
         return Optional.empty();
       }
+
       var jobAttemptId = fromProto(sent.getJobAttemptId());
       activeVariants.put(jobAttemptId, sent);
-      dispatch
-          .get()
-          .encoder()
-          .ifPresent(
-              encoder ->
-                  encodeAttempts.put(
-                      jobAttemptId, new EncodeAttempt(encoder, new CompletableFuture<>())));
-      return dispatch;
-    }
-
-    // Empty when the job encodes video on an encoder that this worker does not run, or on one that
-    // does not list every feature that the planned output needs.
-    private Optional<VariantDispatch> dispatchFor(
-        TranscodeDecision decision, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      if (!encodesVideo(decision)) {
-        return Optional.of(new VariantDispatch(Optional.empty()));
+      if (dispatch.get() instanceof VariantDispatch.Encode(var encoder)) {
+        encodeAttempts.put(jobAttemptId, new EncodeAttempt(encoder, new CompletableFuture<>()));
       }
 
-      var encoder =
-          pinnedEncoder.isPresent()
-              ? pinnedEncoder.filter(
-                  pinned -> runsPinnedEncoderWritingThePlannedOutput(pinned, decision))
-              : encoderFor(decision).filter(chosen -> writesThePlannedOutput(chosen, decision));
-      return encoder.map(chosen -> new VariantDispatch(Optional.of(chosen)));
+      return dispatch;
     }
 
     // A job on a software encoder asks for it even where the worker counts it: the worker may offer
     // its hardware encoder again before it reads the job, and would then run that instead.
-    private static VariantJob withSoftwareEncoderFlag(
-        VariantJob job, Optional<WorkerVerifiedEncoder> encoder) {
-      var software =
-          encoder.filter(chosen -> chosen.backend().kind() == EncoderBackend.Kind.SOFTWARE);
-      if (software.isEmpty() || job.getDecision().getVideo().getSoftwareEncoder()) {
+    private static VariantJob withSoftwareEncoderFlag(VariantJob job, VariantDispatch dispatch) {
+      if (!(dispatch instanceof VariantDispatch.Encode(var encoder))
+          || encoder.backend().kind() != EncoderBackend.Kind.SOFTWARE
+          || job.getDecision().getVideo().getSoftwareEncoder()) {
         return job;
       }
 
@@ -1620,29 +1465,20 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return job.hasSource() && canAccessSourceNamespace(job.getSource().getSourceNamespaceId());
     }
 
-    private boolean canEncode(TranscodeDecision decision) {
-      return (!encodesVideo(decision) || encoderWritesThePlannedOutput(decision))
-          && canDeliverAudio(decision)
-          && canDeliverVideoAsPlanned(decision.getVideo());
-    }
+    private Optional<VariantDispatch> match(
+        TranscodeDecision decision, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      if (!canDeliverAudio(decision) || !canDeliverVideoAsPlanned(decision.getVideo())) {
+        return Optional.empty();
+      }
 
-    private boolean encoderWritesThePlannedOutput(TranscodeDecision decision) {
-      return encoderFor(decision)
-          .filter(encoder -> writesThePlannedOutput(encoder, decision))
-          .isPresent();
-    }
+      if (!encodesVideo(decision)) {
+        return Optional.of(
+            RemoteVideoCopyRequirements.copiesVideo(decision)
+                ? new VariantDispatch.Copy()
+                : new VariantDispatch.UnknownMode());
+      }
 
-    private static boolean writesThePlannedOutput(
-        WorkerVerifiedEncoder encoder, TranscodeDecision decision) {
-      return encoder.encodeFeatures().containsAll(RemoteVideoEncodeRequirements.features(decision));
-    }
-
-    private Stream<WorkerVerifiedEncoder> countedEncoders() {
-      return countedEncoders.values().stream();
-    }
-
-    private Stream<WorkerVerifiedEncoder> softwareEncoders() {
-      return softwareEncoders.values().stream();
+      return encoders.choose(decision, pinnedEncoder).map(VariantDispatch.Encode::new);
     }
 
     // A rewrite or copy feature that the server's domain does not name yet, such as the profile 7
@@ -1687,63 +1523,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
                   version ->
                       Integer.compareUnsigned(version, ProbeVersion.FIRST_TO_ENCODE_NAMED_LAYOUTS)
                           >= 0);
-    }
-
-    private Optional<WorkerVerifiedEncoder> encoderFor(TranscodeDecision decision) {
-      var encoders = decision.getVideo().getSoftwareEncoder() ? softwareEncoders : countedEncoders;
-      return RemoteEncoderBackendMapper.videoCodecFamilyName(decision.getVideo().getCodecFamily())
-          .map(encoders::get);
-    }
-
-    private boolean comesFirstFor(TranscodeDecision decision) {
-      if (!decision.getVideo().getSoftwareEncoder()) {
-        return encodesInHardware(decision);
-      }
-
-      return RemoteEncoderBackendMapper.videoCodecFamilyName(decision.getVideo().getCodecFamily())
-          .filter(hardwareFailedFamilies::contains)
-          .isPresent();
-    }
-
-    private boolean encodesInHardware(TranscodeDecision decision) {
-      return encodesVideo(decision)
-          && encoderFor(decision)
-              .filter(encoder -> encoder.backend().kind() == EncoderBackend.Kind.HARDWARE)
-              .isPresent();
-    }
-
-    private boolean runsPinnedEncoder(Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      return pinnedEncoder.map(this::runsEncoder).orElse(true);
-    }
-
-    // The keyframe-verified flag must match too, as EXT-X-INDEPENDENT-SEGMENTS for the pin needs
-    // closed GOPs from every attempt; dispatch checks the encode features. A software pin keeps the
-    // software encoder once hardware returns, as every worker runs it (ADR 0100).
-    private Optional<WorkerVerifiedEncoder> advertisedEncoder(WorkerVerifiedEncoder pinnedEncoder) {
-      var family = pinnedEncoder.backend().codecFamily();
-      return Stream.of(countedEncoders.get(family), softwareEncoders.get(family))
-          .filter(Objects::nonNull)
-          .filter(encoder -> encoder.backend().equals(pinnedEncoder.backend()))
-          .filter(encoder -> encoder.keyframeVerified() == pinnedEncoder.keyframeVerified())
-          .findFirst();
-    }
-
-    private boolean runsEncoder(WorkerVerifiedEncoder pinnedEncoder) {
-      return advertisedEncoder(pinnedEncoder).isPresent();
-    }
-
-    private boolean runsPinnedEncoderWritingThePlannedOutput(
-        WorkerVerifiedEncoder pinnedEncoder, TranscodeDecision decision) {
-      return advertisedEncoder(pinnedEncoder)
-          .filter(encoder -> writesThePlannedOutput(encoder, decision))
-          .isPresent();
-    }
-
-    private boolean canEncodeOnPinnedEncoder(
-        TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-      return runsPinnedEncoderWritingThePlannedOutput(pinnedEncoder, decision)
-          && canDeliverAudio(decision)
-          && canDeliverVideoAsPlanned(decision.getVideo());
     }
 
     private boolean canAccessSourceNamespace(Uuid sourceNamespaceId) {
@@ -1797,163 +1576,49 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     // A worker that failed an attempt before it saw the server's stop reports only the failure.
     // The server stopped that attempt on purpose, so its failure reaches neither the stream
     // session nor the attempt that replaced it.
-    private synchronized ReportedJobAttemptEnd failJobAttempt(JobAttemptFailed failed) {
+    private synchronized FailureReport failJobAttempt(JobAttemptFailed failed) {
       var attemptId = fromProto(failed.getJobAttemptId());
       var job = activeVariants.get(attemptId);
-      if (job != null) {
-        terminalFailure(job, failed)
-            .ifPresent(
-                failure -> terminalFailures.put(fromProto(job.getStreamSessionId()), failure));
-        rememberRefusedCopyStart(attemptId, job, failed);
+      if (job == null) {
+        return new FailureReport.Ignored(endReportedJobAttempt(attemptId));
       }
 
-      if (job != null && isHardwareEncoderFailure(job, failed)) {
-        markHardwareEncoderFailure(job);
-      }
+      var failure = JobFailure.classify(job.getDecision(), failed);
+      rememberFailure(attemptId, job, failure);
+      // A probe timeout can drain activeVariants without this monitor. Only a release here
+      // authorizes publication after both monitors have been left.
+      var end = endReportedJobAttempt(attemptId);
+      return end instanceof ReportedJobAttemptEnd.Released released
+          ? new FailureReport.Released(released, failure)
+          : new FailureReport.Ignored(end);
+    }
 
-      return endReportedJobAttempt(attemptId);
+    private void rememberFailure(UUID attemptId, VariantJob job, JobFailure failure) {
+      switch (failure) {
+        case JobFailure.Terminal terminal ->
+            terminalFailures.put(fromProto(job.getStreamSessionId()), terminal.reason());
+        case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> markHardwareEncoderFailure(job);
+        case JobFailure.Recovery.COPY_CAP_REACHED ->
+            refusedCopyStarts.put(
+                attemptId,
+                new RefusedCopyStart(fromProto(job.getStreamSessionId()), executionTargetId()));
+        case JobFailure.Recovery.RETRY -> {
+          // Nothing survives the attempt.
+        }
+      }
     }
 
     // Callers mark the failure before they end the attempt, so a held request that the end wakes
     // already finds it.
     private void markHardwareEncoderFailure(VariantJob job) {
-      RemoteEncoderBackendMapper.videoCodecFamilyName(job.getDecision().getVideo().getCodecFamily())
-          .ifPresent(hardwareFailedFamilies::add);
+      encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
       hardwareEncoderFailures
           .computeIfAbsent(fromProto(job.getStreamSessionId()), _ -> ConcurrentHashMap.newKeySet())
           .add(job.getVariant().getVariantLabel());
     }
 
-    // Recorded before the attempt's end wakes the held requests, so a woken request finds it.
-    private void rememberRefusedCopyStart(UUID attemptId, VariantJob job, JobAttemptFailed failed) {
-      if (failed.getFailure() != JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED
-          || !copiesVideo(job)) {
-        return;
-      }
-
-      refusedCopyStarts.put(
-          attemptId,
-          new RefusedCopyStart(fromProto(job.getStreamSessionId()), executionTargetId()));
-    }
-
-    // A replacement with the same decision repeats an output mismatch on the same backend, an
-    // invalid specification anywhere, a Dolby Vision conversion failure, a late first segment on
-    // the same read, and a copy's over-cap segment, as copy attempts cut the same segments.
-    private static Optional<TranscodeFailure> terminalFailure(
-        VariantJob job, JobAttemptFailed failed) {
-      return switch (failed.getFailure()) {
-        case JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH -> Optional.of(TranscodeFailure.OUTPUT_MISMATCH);
-        case JOB_ATTEMPT_FAILURE_INVALID_SPECIFICATION ->
-            Optional.of(TranscodeFailure.INVALID_SPECIFICATION);
-        case JOB_ATTEMPT_FAILURE_DOLBY_VISION_CONVERSION_FAILED ->
-            Optional.of(TranscodeFailure.DOLBY_VISION_CONVERSION_FAILED);
-        case JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED -> segmentCapFailure(job);
-        case JOB_ATTEMPT_FAILURE_FIRST_SEGMENT_OPENED_LATE ->
-            Optional.of(TranscodeFailure.FIRST_SEGMENT_OPENED_LATE);
-        case JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES ->
-            streamsWithoutSamplesFailure(job, failed);
-        case JOB_ATTEMPT_FAILURE_UNSPECIFIED,
-            JOB_ATTEMPT_FAILURE_SOURCE_UNAVAILABLE,
-            JOB_ATTEMPT_FAILURE_STARTUP_FAILED,
-            JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED,
-            JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED,
-            JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED,
-            UNRECOGNIZED ->
-            Optional.empty();
-      };
-    }
-
-    // A replacement attempt copies the same packets, so a copied stream without samples fails it
-    // the same way; a stream the job encodes is padded, which a replacement attempt can do (ADR
-    // 0094).
-    private static Optional<TranscodeFailure> streamsWithoutSamplesFailure(
-        VariantJob job, JobAttemptFailed failed) {
-      if (copiedStreamsWithoutSamples(job, failed).isEmpty()) {
-        return Optional.empty();
-      }
-
-      return Optional.of(TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
-    }
-
-    static Set<Integer> copiedStreamsWithoutSamples(VariantJob job, JobAttemptFailed failed) {
-      var decision = job.getDecision();
-      return namedStreamsWithoutSamples(failed).stream()
-          .filter(index -> isCopiedStream(decision, index))
-          .collect(Collectors.toUnmodifiableSet());
-    }
-
-    // An entry without a stream index names nothing.
-    static Set<Integer> namedStreamsWithoutSamples(JobAttemptFailed failed) {
-      return failed.getStreamsWithoutSamplesList().stream()
-          .filter(SourceStreamWithoutSamples::hasStreamIndex)
-          .map(SourceStreamWithoutSamples::getStreamIndex)
-          .collect(Collectors.toUnmodifiableSet());
-    }
-
-    static boolean namesCopiedVideoOrMultiplexedTrack(VariantJob job, JobAttemptFailed failed) {
-      var decision = job.getDecision();
-      return namedStreamsWithoutSamples(failed).stream()
-          .anyMatch(
-              index ->
-                  copiesVideoStream(decision, index) || copiesMultiplexedAudio(decision, index));
-    }
-
-    private static boolean isCopiedStream(TranscodeDecision decision, int streamIndex) {
-      return copiesVideoStream(decision, streamIndex)
-          || copiesMultiplexedAudio(decision, streamIndex)
-          || copiesAudioRendition(decision, streamIndex);
-    }
-
-    private static boolean copiesVideoStream(TranscodeDecision decision, int streamIndex) {
-      return decision.hasVideo()
-          && decision.getVideo().getMode() == VideoMode.VIDEO_MODE_COPY
-          && decision.getVideo().hasStreamIndex()
-          && decision.getVideo().getStreamIndex() == streamIndex;
-    }
-
-    private static boolean copiesMultiplexedAudio(TranscodeDecision decision, int streamIndex) {
-      return decision.hasAudio()
-          && decision.getAudio().getMode() == AudioMode.AUDIO_MODE_COPY
-          && decision.getAudio().hasStreamIndex()
-          && decision.getAudio().getStreamIndex() == streamIndex;
-    }
-
-    private static boolean copiesAudioRendition(TranscodeDecision decision, int streamIndex) {
-      if (!decision.hasAudioRenditions()) {
-        return false;
-      }
-
-      return Optional.ofNullable(
-              decision.getAudioRenditions().getRenditionsByStreamIndexMap().get(streamIndex))
-          .map(rendition -> rendition.getDecision().getMode() == AudioMode.AUDIO_MODE_COPY)
-          .orElse(false);
-    }
-
-    // Only a stream session that copies the video cuts keyframe-merged segments. An encode runs on
-    // the plain grid, which keeps ordinary recovery for a segment over the cap even when its final
-    // slot merges into the last segment and the job lists every segment's start (ADR 0037).
-    private static Optional<TranscodeFailure> segmentCapFailure(VariantJob job) {
-      if (!copiesVideo(job)) {
-        return Optional.empty();
-      }
-
-      return Optional.of(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
-    }
-
-    private static boolean isCopyOutputMismatch(VariantJob job, JobAttemptFailed failed) {
-      return failed.getFailure() == JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH
-          && copiesVideo(job);
-    }
-
-    private static boolean isCopyDolbyVisionConversionFailure(
-        VariantJob job, JobAttemptFailed failed) {
-      return failed.getFailure()
-              == JobAttemptFailure.JOB_ATTEMPT_FAILURE_DOLBY_VISION_CONVERSION_FAILED
-          && copiesVideo(job);
-    }
-
     private static boolean copiesVideo(VariantJob job) {
-      return LiveWorkerConnectionRegistry.copiesVideo(job.getDecision());
+      return RemoteVideoCopyRequirements.copiesVideo(job.getDecision());
     }
 
     private Optional<VariantJob> activeJob(UUID jobAttemptId) {
@@ -2035,7 +1700,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
     @Override
     public Set<String> verifiedVideoCodecFamilies() {
-      return Set.copyOf(countedEncoders.keySet());
+      return encoders.verifiedCodecFamilies();
     }
 
     private synchronized void changeProbeCapacity(ProbeCapacityChanged changed) {
@@ -2211,7 +1876,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         return new StartReportFollowUp.None();
       }
 
-      var softwareInPlace = reported.filter(backend -> isSoftwareEncoderInPlaceOf(backend, pinned));
+      var softwareInPlace =
+          reported.filter(backend -> encoders.isSoftwareEncoderInPlaceOf(backend, pinned));
       if (softwareInPlace.isPresent()) {
         // The variant keeps the hardware pin of its first attempt, so it continues in software in
         // a new format attempt rather than on this attempt's output.
@@ -2230,7 +1896,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       var stopped = tryStop(jobAttemptId);
       // The worker runs another encoder than it advertised, so no later attempt may rely on the
       // advertisement, including a replacement attempt of this variant.
-      var withdrawn = countedEncoders.remove(pinned.codecFamily(), attempt.encoder());
+      var withdrawn = encoders.withdraw(attempt.encoder());
       encoderBackendMismatches.increment();
       log.warn(
           "Stopped job attempt {} for stream session {} variant {} because the worker reported"
@@ -2246,15 +1912,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       }
 
       return new StartReportFollowUp.WarnOfMissingEncoders();
-    }
-
-    // A job sent for a hardware encoder carries no software flag, so a worker that withdrew that
-    // encoder before it read the job runs it on its software encoder of the family (ADR 0044).
-    private boolean isSoftwareEncoderInPlaceOf(EncoderBackend reported, EncoderBackend pinned) {
-      return pinned.kind() == EncoderBackend.Kind.HARDWARE
-          && Optional.ofNullable(softwareEncoders.get(pinned.codecFamily()))
-              .filter(software -> software.backend().equals(reported))
-              .isPresent();
     }
 
     // Unsynchronized: the start report that releases the wait takes this connection's monitor.

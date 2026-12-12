@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -101,12 +103,12 @@ class HardwareEncoderFailureRegistryTest {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     registry.register(workerId, nvencWorker(workerId, 2), collecting(responses));
 
-    var dispatched = registry.dispatch(h264Encode(true));
+    var dispatched = registry.dispatch(h264Encode(true), Optional.empty());
 
-    assertThat(dispatched).map(VariantDispatch::encoder).contains(Optional.of(PINNED_LIBX264));
+    assertThat(dispatched).contains(new VariantDispatch.Encode(PINNED_LIBX264));
     assertThat(
             registry.availableSlots(
-                SOURCE_NAMESPACE_ID, h264Encode(true).getDecision(), PINNED_LIBX264))
+                SOURCE_NAMESPACE_ID, h264Encode(true).getDecision(), Optional.of(PINNED_LIBX264)))
         .isOne();
   }
 
@@ -119,8 +121,10 @@ class HardwareEncoderFailureRegistryTest {
     registration.getCapabilitiesBuilder().clearSoftwareVideoEncoders();
     registry.register(workerId, registration.build(), collecting(new CopyOnWriteArrayList<>()));
 
-    assertThat(registry.dispatch(h264Encode(true))).isEmpty();
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, h264Encode(true).getDecision()))
+    assertThat(registry.dispatch(h264Encode(true), Optional.empty())).isEmpty();
+    assertThat(
+            registry.availableSlots(
+                SOURCE_NAMESPACE_ID, h264Encode(true).getDecision(), Optional.empty()))
         .isZero();
   }
 
@@ -135,7 +139,7 @@ class HardwareEncoderFailureRegistryTest {
         registry.register(
             workerId, nvencWorker(workerId, 1), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(false);
-    registry.dispatch(job);
+    registry.dispatch(job, Optional.empty());
 
     registry.failJobAttempt(workerId, workerSessionId, hardwareFailure(job));
 
@@ -147,7 +151,7 @@ class HardwareEncoderFailureRegistryTest {
                 .variantLabel("720p")
                 .build());
     assertThat(registry.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
-    assertThat(registry.dispatch(h264Encode(false))).isPresent();
+    assertThat(registry.dispatch(h264Encode(false), Optional.empty())).isPresent();
   }
 
   @Test
@@ -158,7 +162,7 @@ class HardwareEncoderFailureRegistryTest {
         registry.register(
             workerId, nvencWorker(workerId, 1), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(true);
-    registry.dispatch(job);
+    registry.dispatch(job, Optional.empty());
 
     registry.failJobAttempt(workerId, workerSessionId, hardwareFailure(job));
 
@@ -185,12 +189,13 @@ class HardwareEncoderFailureRegistryTest {
             registry.register(
                 workerIds.get(1), nvencWorker(workerIds.get(1), 2), collecting(responses.get(1))));
     var failed = h264Encode(false);
-    registry.dispatchTo(new ExecutionTargetId(sessionIds.get(failing).toString()), failed);
+    registry.dispatchTo(
+        new ExecutionTargetId(sessionIds.get(failing).toString()), failed, Optional.empty());
     registry.failJobAttempt(
         workerIds.get(failing), sessionIds.get(failing), hardwareFailure(failed));
     responses.forEach(List::clear);
 
-    registry.dispatch(h264Encode(true));
+    registry.dispatch(h264Encode(true), Optional.empty());
 
     assertThat(responses.get(failing)).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(responses.get(1 - failing))
@@ -214,16 +219,18 @@ class HardwareEncoderFailureRegistryTest {
             VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
 
     assertThat(withdrawn).isTrue();
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).isEmpty();
-    assertThat(registry.encodableVideoCodecFamilies(SOURCE_NAMESPACE_ID)).containsExactly("h264");
+    var withdrawnInventory = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+    assertThat(withdrawnInventory.hardwareCodecFamilies()).isEmpty();
+    assertThat(withdrawnInventory.codecFamilies()).containsExactly("h264");
 
     registry.changeVideoEncoders(
         workerId,
         workerSessionId,
         VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
 
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID))
-        .containsExactly("h264");
+    var returned = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+    assertThat(returned.hardwareCodecFamilies()).containsExactly("h264");
+    assertThat(returned.offersFor("h264"::equals)).isEqualTo(withdrawnInventory.advertised());
   }
 
   // No code runs between the replacement's removal and its additions, so no test can park a reader
@@ -261,10 +268,8 @@ class HardwareEncoderFailureRegistryTest {
                 return null;
               });
       while (!replacements.isDone()) {
-        if (!registry.verifiedHardwareVideoCodecFamilies(SOURCE_NAMESPACE_ID).contains("h264")) {
-          readsWithoutH264++;
-        }
-
+        var hardware = registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED).hardwareCodecFamilies();
+        readsWithoutH264 += hardware.contains("h264") ? 0 : 1;
         reads++;
         reading.countDown();
       }
@@ -302,7 +307,7 @@ class HardwareEncoderFailureRegistryTest {
 
     assertThat(twice).isFalse();
     assertThat(ended).isFalse();
-    assertThat(registry.hardwareEncodableVideoCodecFamilies(SOURCE_NAMESPACE_ID))
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies())
         .containsExactly("h264");
   }
 
@@ -319,17 +324,17 @@ class HardwareEncoderFailureRegistryTest {
         workerId,
         workerSessionId,
         VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
-    var admitted = registry.dispatch(h264Encode(false));
+    var admitted = registry.dispatch(h264Encode(false), Optional.empty());
     registry.changeVideoEncoders(
         workerId,
         workerSessionId,
         VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
     responses.clear();
 
-    var seek = registry.dispatch(h264Encode(false), PINNED_LIBX264);
+    var seek = registry.dispatch(h264Encode(false), Optional.of(PINNED_LIBX264));
 
-    assertThat(admitted).map(VariantDispatch::encoder).contains(Optional.of(PINNED_LIBX264));
-    assertThat(seek).map(VariantDispatch::encoder).contains(Optional.of(PINNED_LIBX264));
+    assertThat(admitted).contains(new VariantDispatch.Encode(PINNED_LIBX264));
+    assertThat(seek).contains(new VariantDispatch.Encode(PINNED_LIBX264));
     assertThat(responses)
         .singleElement()
         .extracting(response -> response.getStartVariant().getJob().getDecision().getVideo())
@@ -352,7 +357,7 @@ class HardwareEncoderFailureRegistryTest {
         VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
     responses.clear();
 
-    registry.dispatch(h264Encode(false));
+    registry.dispatch(h264Encode(false), Optional.empty());
 
     assertThat(responses)
         .singleElement()
@@ -377,9 +382,9 @@ class HardwareEncoderFailureRegistryTest {
                 workerSessionId,
                 VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build()));
 
-    var dispatched = registry.dispatch(h264Encode(false));
+    var dispatched = registry.dispatch(h264Encode(false), Optional.empty());
 
-    assertThat(dispatched).map(VariantDispatch::encoder).contains(Optional.of(PINNED_NVENC));
+    assertThat(dispatched).contains(new VariantDispatch.Encode(PINNED_NVENC));
   }
 
   @Test
@@ -392,7 +397,7 @@ class HardwareEncoderFailureRegistryTest {
             workerId, nvencWorker(workerId, 1), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(false);
     var streamSessionId = fromProto(job.getStreamSessionId());
-    registry.dispatch(job);
+    registry.dispatch(job, Optional.empty());
 
     registry.failJobAttempt(workerId, workerSessionId, hardwareFailure(job));
 
@@ -415,7 +420,7 @@ class HardwareEncoderFailureRegistryTest {
             workerId, nvencWorker(workerId, 2), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(false);
     var streamSessionId = fromProto(job.getStreamSessionId());
-    registry.dispatch(job);
+    registry.dispatch(job, Optional.empty());
     registry.changeVideoEncoders(
         workerId,
         workerSessionId,

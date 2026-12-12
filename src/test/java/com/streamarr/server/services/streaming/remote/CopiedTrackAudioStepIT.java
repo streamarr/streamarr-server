@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
@@ -138,7 +139,7 @@ class CopiedTrackAudioStepIT {
                 TranscodeDecisionRequest.builder()
                     .source(probe)
                     .capabilityDeclaration(declaration)
-                    .encodableVideoCodecFamilies(executor.encodableVideoCodecFamilies())
+                    .encodableVideoCodecFamilies(executor.encoders(FREE_NOW).codecFamilies())
                     .build())
             .orElseThrow();
     var step =

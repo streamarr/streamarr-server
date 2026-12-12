@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -30,6 +32,7 @@ import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -77,10 +80,11 @@ class BurnInWorkerEligibilityTest {
         registry.register(UUID.randomUUID(), workerBurningIn(format), collecting(withBurnIn));
     var job = burnInJob(format);
 
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision()))
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .containsExactly(new ExecutionTargetId(burnInSessionId.toString()));
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision())).isOne();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isOne();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(withBurnIn).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(withoutBurnIn).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
@@ -101,9 +105,11 @@ class BurnInWorkerEligibilityTest {
     registry.register(UUID.randomUUID(), workerBurningIn(advertised), collecting(responses));
     var job = burnInJob(needed);
 
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision())).isEmpty();
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision())).isZero();
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isZero();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
     assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -113,7 +119,7 @@ class BurnInWorkerEligibilityTest {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     registry.register(UUID.randomUUID(), worker(), collecting(responses));
 
-    assertThat(registry.dispatch(h264Encode())).isPresent();
+    assertThat(registry.dispatch(h264Encode(), Optional.empty())).isPresent();
     assertThat(responses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -128,7 +134,7 @@ class BurnInWorkerEligibilityTest {
     var job = h264Encode().toBuilder();
     job.getDecisionBuilder().setBurnedInSubtitle(subtitle);
 
-    assertThat(registry.dispatch(job.build())).isPresent();
+    assertThat(registry.dispatch(job.build(), Optional.empty())).isPresent();
     assertThat(responses)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
         .extracting(
@@ -147,9 +153,12 @@ class BurnInWorkerEligibilityTest {
     var job = burnInJob(ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS);
     registry.register(UUID.randomUUID(), worker(), collecting(new CopyOnWriteArrayList<>()));
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isZero();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isEmpty();
-    assertThat(registry.dispatch(job, pinned)).isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
+        .isZero();
+    assertThat(
+            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
+        .isEmpty();
+    assertThat(registry.dispatch(job, Optional.of(pinned))).isEmpty();
   }
 
   @Test
@@ -166,10 +175,12 @@ class BurnInWorkerEligibilityTest {
             workerBurningIn(ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS),
             collecting(new CopyOnWriteArrayList<>()));
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isOne();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), pinned))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
+        .isOne();
+    assertThat(
+            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
         .containsExactly(new ExecutionTargetId(burnInSessionId.toString()));
-    assertThat(registry.dispatch(job, pinned)).isPresent();
+    assertThat(registry.dispatch(job, Optional.of(pinned))).isPresent();
   }
 
   // A 10-bit encode that burns in a subtitle needs both on one worker: an encoder that writes 10
@@ -185,15 +196,22 @@ class BurnInWorkerEligibilityTest {
     var pgs = ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS;
     registry.register(UUID.randomUUID(), writing10Bits(worker()), collecting(tenBitOnly));
     registry.register(UUID.randomUUID(), workerBurningIn(pgs), collecting(burnInOnly));
-    var bothSessionId =
-        registry.register(UUID.randomUUID(), writing10Bits(workerBurningIn(pgs)), collecting(both));
     var job = burnInJob(pgs).toBuilder();
     job.getDecisionBuilder().getVideoBuilder().setOutputBitDepth(10);
 
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision()))
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isZero();
+    assertThat(registry.dispatch(job.build(), Optional.empty())).isEmpty();
+
+    var bothSessionId =
+        registry.register(UUID.randomUUID(), writing10Bits(workerBurningIn(pgs)), collecting(both));
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .containsExactly(new ExecutionTargetId(bothSessionId.toString()));
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision())).isOne();
-    assertThat(registry.dispatch(job.build())).isPresent();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isOne();
+    assertThat(registry.dispatch(job.build(), Optional.empty())).isPresent();
     assertThat(both).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(tenBitOnly).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(burnInOnly).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -221,12 +239,13 @@ class BurnInWorkerEligibilityTest {
     var job = burnInJob(pgs).toBuilder();
     job.getDecisionBuilder().getVideoBuilder().setSoftwareEncoder(true);
 
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision()))
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .containsExactly(new ExecutionTargetId(burnInSessionId.toString()));
-    assertThat(registry.dispatch(job.build()))
-        .flatMap(VariantDispatch::encoder)
-        .map(encoder -> encoder.backend().encoder())
-        .contains("libx264");
+    assertThat(registry.dispatch(job.build(), Optional.empty()))
+        .get()
+        .isInstanceOfSatisfying(
+            VariantDispatch.Encode.class,
+            encode -> assertThat(encode.encoder().backend().encoder()).isEqualTo("libx264"));
     assertThat(withBurnIn)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
         .extracting(response -> response.getStartVariant().getJob().getDecision())
@@ -258,16 +277,18 @@ class BurnInWorkerEligibilityTest {
                 VideoEncodeFeature.BURN_IN_DVB));
     var software = tuple("libx264", burnsIn);
 
-    assertThat(registry.encodableVideoEncoders(SOURCE_NAMESPACE_ID))
+    var free = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
+    var verified = registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED);
+    assertThat(free.advertised())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(hardware);
-    assertThat(registry.verifiedVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(verified.advertised())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(hardware);
-    assertThat(registry.encodableSoftwareVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(free.software())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(software);
-    assertThat(registry.verifiedSoftwareVideoEncoders(SOURCE_NAMESPACE_ID))
+    assertThat(verified.software())
         .extracting(encoder -> encoder.backend().encoder(), WorkerVerifiedEncoder::encodeFeatures)
         .containsExactly(software);
   }
@@ -288,10 +309,12 @@ class BurnInWorkerEligibilityTest {
         sessionId,
         VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
 
-    assertThat(registry.dispatch(burnInJob(vobSub)))
-        .flatMap(VariantDispatch::encoder)
-        .hasValueSatisfying(
-            encoder -> {
+    assertThat(registry.dispatch(burnInJob(vobSub), Optional.empty()))
+        .get()
+        .isInstanceOfSatisfying(
+            VariantDispatch.Encode.class,
+            encode -> {
+              var encoder = encode.encoder();
               assertThat(encoder.backend().encoder()).isEqualTo("h264_nvenc");
               assertThat(encoder.encodeFeatures()).contains(VideoEncodeFeature.BURN_IN_VOBSUB);
             });
@@ -319,10 +342,12 @@ class BurnInWorkerEligibilityTest {
     registry.register(
         UUID.randomUUID(), registration.build(), collecting(new CopyOnWriteArrayList<>()));
 
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, burnInJob(format).getDecision()))
+    assertThat(
+            registry.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, burnInJob(format).getDecision(), Optional.empty()))
         .isEmpty();
-    assertThat(registry.dispatch(burnInJob(format))).isEmpty();
-    assertThat(registry.dispatch(h264Encode())).isPresent();
+    assertThat(registry.dispatch(burnInJob(format), Optional.empty())).isEmpty();
+    assertThat(registry.dispatch(h264Encode(), Optional.empty())).isPresent();
   }
 
   // A worker that registers again states its capabilities afresh, and its new connection replaces
@@ -337,17 +362,20 @@ class BurnInWorkerEligibilityTest {
     var firstSessionId =
         registry.register(workerId, identifiedAs(workerId, workerBurningIn(pgs)), firstConnection);
     var eligibleAtFirst =
-        registry.eligibleWorkers(SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision());
+        registry.eligibleWorkers(
+            SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision(), Optional.empty());
 
     var secondConnection = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     registry.register(workerId, identifiedAs(workerId, worker()), collecting(secondConnection));
 
     assertThat(eligibleAtFirst).containsExactly(new ExecutionTargetId(firstSessionId.toString()));
     assertThat(firstConnection.end).isCompletedWithValue(Status.Code.ABORTED);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision()))
+    assertThat(
+            registry.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision(), Optional.empty()))
         .isEmpty();
-    assertThat(registry.dispatch(burnInJob(pgs))).isEmpty();
-    assertThat(registry.dispatch(h264Encode())).isPresent();
+    assertThat(registry.dispatch(burnInJob(pgs), Optional.empty())).isEmpty();
+    assertThat(registry.dispatch(h264Encode(), Optional.empty())).isPresent();
     assertThat(secondConnection).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(firstConnection.responses)
         .noneMatch(EstablishWorkerSessionResponse::hasStartVariant);

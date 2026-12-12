@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -23,6 +22,7 @@ import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Set;
 import java.util.UUID;
@@ -317,14 +317,14 @@ class SegmentRecoveryConcurrencyTest {
     private Runnable onNextLookup;
 
     @Override
-    public Set<ExecutionTargetId> executionTargets(TranscodeDecision decision) {
+    public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
       var publication = onNextLookup;
       onNextLookup = null;
       if (publication != null) {
         publication.run();
       }
 
-      return super.executionTargets(decision);
+      return super.executionTargets(requirements);
     }
   }
 
@@ -377,13 +377,13 @@ class SegmentRecoveryConcurrencyTest {
       }
 
       @Override
-      public Set<ExecutionTargetId> executionTargets(TranscodeDecision decision) {
+      public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
         if (Thread.currentThread() == first && pauseLookup.compareAndSet(true, false)) {
           lookingUpTargets.countDown();
           await(continueRecovery);
         }
 
-        return super.executionTargets(decision);
+        return super.executionTargets(requirements);
       }
 
       @Override

@@ -35,6 +35,7 @@ import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -78,6 +79,23 @@ class CopiedStreamsWithoutSamplesRegistryTest {
 
   static Stream<Arguments> copiedStreamsNamedWithoutSamples() {
     return Stream.of(
+        Arguments.of(
+            Named.of(
+                "a copied rendition beside encoded and unselected tracks",
+                CopiedStreamsReport.builder()
+                    .decision(copyingRenditions())
+                    .named(List.of(3, 2, 9, 2))
+                    .streamIndexes(Set.of(2, 3, 9))
+                    .build())),
+        Arguments.of(
+            Named.of(
+                "the copied multiplexed track and an unselected track",
+                CopiedStreamsReport.builder()
+                    .decision(copyingMultiplexedAudio())
+                    .named(List.of(9, 1, 9))
+                    .streamIndexes(Set.of(1, 9))
+                    .namesCopiedVideoOrMultiplexedTrack(true)
+                    .build())),
         Arguments.of(
             Named.of(
                 "a copied audio rendition",
@@ -330,7 +348,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
             .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
             .setDecision(decision)
             .build();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(worker.commands)
         .as("the worker received the job")
         .anySatisfy(

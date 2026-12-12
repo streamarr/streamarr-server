@@ -1,11 +1,10 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
-import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import java.time.Duration;
 import java.util.List;
@@ -18,14 +17,14 @@ public interface TranscodeExecutor {
 
   /**
    * Sentinel returned by {@link #availableSlots()} when the executor imposes no slot limit, and by
-   * {@link #availableSlots(TranscodeDecision)} for a copy, which takes no slot.
+   * {@link #availableSlots(VariantRequirements)} for an unpinned copy, which takes no slot.
    */
   int UNBOUNDED_SLOTS = Integer.MAX_VALUE;
 
   /**
    * Starts on the first execution target that can run the request; a pinned encoder starts only
    * where the same backend is advertised with the same keyframe-verified flag. The handle carries
-   * the accepting target's worker-verified encoder for an encode.
+   * the original pin on continuation and the accepting worker's encoder on the first encode.
    */
   TranscodeHandle start(TranscodeRequest request);
 
@@ -88,46 +87,22 @@ public interface TranscodeExecutor {
   int availableSlots();
 
   /**
-   * Free slots on the workers that can run a producer with this decision. A copy takes no slot, so
-   * a copy has {@link #UNBOUNDED_SLOTS} while any worker can run it, and none otherwise. An encode
-   * has the free slots of the workers that can encode the decision's video codec family.
+   * Free slots on workers that can run the variant. An unpinned copy has {@link #UNBOUNDED_SLOTS}
+   * while any worker can run it, and none otherwise.
    */
-  int availableSlots(TranscodeDecision decision);
+  int availableSlots(VariantRequirements requirements);
 
   /**
-   * Free slots on the workers that can run a later job attempt of a variant with this decision
-   * pinned to this worker-verified encoder: only workers that advertise the same encoder backend
-   * with the same keyframe-verified flag for its codec family.
+   * Eligible targets in failover order, including busy workers. A pin requires the same encoder
+   * backend and keyframe verification, with the requested features on the current offer.
    */
-  int availableSlots(TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder);
+  Set<ExecutionTargetId> executionTargets(VariantRequirements requirements);
 
   /**
-   * Identities eligible to run a producer with this decision right now: any worker for a copy, and
-   * for an encode only a worker that can encode the decision's video codec family. Iteration order
-   * drives failover order.
+   * Worker-verified encoders on connected workers with source access. VERIFIED includes busy
+   * workers. FREE_NOW includes only workers with a free encode slot. Neither read reserves a slot.
    */
-  Set<ExecutionTargetId> executionTargets(TranscodeDecision decision);
-
-  /**
-   * Identities eligible to run a later job attempt of a variant with this decision pinned to this
-   * worker-verified encoder: only workers that advertise the same encoder backend with the same
-   * keyframe-verified flag for its codec family. Iteration order drives failover order.
-   */
-  Set<ExecutionTargetId> executionTargets(
-      TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder);
-
-  /**
-   * The video codec families, such as {@code h264} or {@code av1}, that a connected worker with a
-   * free slot can encode with a worker-verified encoder. An encode of any other family has no
-   * execution target now.
-   */
-  Set<String> encodableVideoCodecFamilies();
-
-  /**
-   * The video codec families that a connected worker with a free slot can encode with a
-   * worker-verified hardware encoder.
-   */
-  Set<String> hardwareEncodableVideoCodecFamilies();
+  EncoderInventory encoders(EncoderInventory.Scope scope);
 
   /**
    * Each connected, source-accessible worker, busy or not, with the codec families it encodes with
@@ -135,12 +110,6 @@ public interface TranscodeExecutor {
    * the source, so a disconnected moment never reads as workers without encoders.
    */
   List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker();
-
-  /**
-   * The codec families of connected, source-accessible worker-verified hardware encoders, including
-   * busy workers.
-   */
-  Set<String> verifiedHardwareVideoCodecFamilies();
 
   /**
    * What each connected, source-accessible worker can deliver beyond passing a copied video stream
@@ -154,29 +123,4 @@ public interface TranscodeExecutor {
    * 0043). Sessions that no such worker can run multiplex their audio.
    */
   boolean deliversAudioRenditions();
-
-  /**
-   * The worker-verified encoders of connected, source-accessible workers with a free slot, with the
-   * encode features that each lists (#397). An encode that needs a feature runs only on a worker
-   * whose encoder of its codec family lists it.
-   */
-  List<WorkerVerifiedEncoder> encodableVideoEncoders();
-
-  /**
-   * The worker-verified encoders of connected, source-accessible workers, including busy workers,
-   * with the encode features that each lists.
-   */
-  List<WorkerVerifiedEncoder> verifiedVideoEncoders();
-
-  /**
-   * The software encoders of connected, source-accessible workers with a free slot, with the encode
-   * features that each lists. A software continuation runs only where one writes its range.
-   */
-  List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders();
-
-  /**
-   * The software encoders of connected, source-accessible workers, including busy workers, with the
-   * encode features that each lists.
-   */
-  List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders();
 }

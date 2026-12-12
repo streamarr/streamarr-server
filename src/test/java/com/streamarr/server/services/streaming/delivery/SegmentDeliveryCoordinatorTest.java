@@ -38,6 +38,7 @@ import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StoredSegment;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
@@ -2665,7 +2666,10 @@ class SegmentDeliveryCoordinatorTest {
     var switching = switchingLadderSession();
     assertThat(transcodeExecutor.runningExecutionTarget(switching.sessionId(), "480p"))
         .contains(TARGET_A);
-    assertThat(transcodeExecutor.availableSlots(session.getTranscodeDecision())).isOne();
+    assertThat(
+            transcodeExecutor.availableSlots(
+                VariantRequirements.initial(session.getTranscodeDecision())))
+        .isOne();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var switched = deliverAsync(session.getSessionId(), "480p", "480p/segment5.m4s");

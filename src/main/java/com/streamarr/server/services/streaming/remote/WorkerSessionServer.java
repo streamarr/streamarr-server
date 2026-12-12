@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -118,14 +119,8 @@ public final class WorkerSessionServer
     return runtime.server().getPort();
   }
 
-  public synchronized Optional<VariantDispatch> dispatch(VariantJob job) {
-    requireStarted();
-    return workerConnections.dispatch(job);
-  }
-
-  /** Dispatches only to a worker that advertises the pinned worker-verified encoder. */
   public synchronized Optional<VariantDispatch> dispatch(
-      VariantJob job, @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.dispatch(job, pinnedEncoder);
   }
@@ -179,30 +174,18 @@ public final class WorkerSessionServer
   }
 
   public synchronized Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job) {
-    requireStarted();
-    return workerConnections.dispatchTo(target, job);
-  }
-
-  /** Dispatches to the target only when it advertises the pinned worker-verified encoder. */
-  public synchronized Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job, @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      ExecutionTargetId target,
+      VariantJob job,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.dispatchTo(target, job, pinnedEncoder);
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   public synchronized Set<ExecutionTargetId> eligibleWorkers(
-      UUID sourceNamespaceId, com.streamarr.transcode.v1.TranscodeDecision decision) {
-    requireStarted();
-    return workerConnections.eligibleWorkers(sourceNamespaceId, decision);
-  }
-
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public synchronized Set<ExecutionTargetId> eligibleWorkers(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
-      @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder);
   }
@@ -284,47 +267,16 @@ public final class WorkerSessionServer
     return workerConnections.deliversAudioRenditions(sourceNamespaceId);
   }
 
-  public synchronized List<WorkerVerifiedEncoder> encodableVideoEncoders(UUID sourceNamespaceId) {
+  public synchronized EncoderInventory encoders(
+      UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
     requireStarted();
-    return workerConnections.encodableVideoEncoders(sourceNamespaceId);
-  }
-
-  public synchronized List<WorkerVerifiedEncoder> verifiedVideoEncoders(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.verifiedVideoEncoders(sourceNamespaceId);
-  }
-
-  public synchronized List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders(
-      UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.encodableSoftwareVideoEncoders(sourceNamespaceId);
-  }
-
-  public synchronized List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders(
-      UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.verifiedSoftwareVideoEncoders(sourceNamespaceId);
+    return workerConnections.encoders(sourceNamespaceId, scope);
   }
 
   /** Whether a connected worker can read the source namespace and probe at the version. */
   public synchronized boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
     requireStarted();
     return workerConnections.hasProbeWorker(sourceNamespaceId, probeVersion);
-  }
-
-  public synchronized Set<String> encodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.encodableVideoCodecFamilies(sourceNamespaceId);
-  }
-
-  public synchronized Set<String> hardwareEncodableVideoCodecFamilies(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.hardwareEncodableVideoCodecFamilies(sourceNamespaceId);
-  }
-
-  public synchronized Set<String> verifiedHardwareVideoCodecFamilies(UUID sourceNamespaceId) {
-    requireStarted();
-    return workerConnections.verifiedHardwareVideoCodecFamilies(sourceNamespaceId);
   }
 
   public synchronized int availableSlots(UUID sourceNamespaceId) {
@@ -334,16 +286,9 @@ public final class WorkerSessionServer
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   public synchronized int availableSlots(
-      UUID sourceNamespaceId, com.streamarr.transcode.v1.TranscodeDecision decision) {
-    requireStarted();
-    return workerConnections.availableSlots(sourceNamespaceId, decision);
-  }
-
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public synchronized int availableSlots(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
-      @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.availableSlots(sourceNamespaceId, decision, pinnedEncoder);
   }

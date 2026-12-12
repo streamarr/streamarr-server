@@ -50,6 +50,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
@@ -538,7 +539,7 @@ class AudioRenditionUploadTest {
               .setExecution(
                   TranscodeExecution.newBuilder().setStartSequenceNumber(startSequenceNumber))
               .build();
-      assertThat(registry.dispatch(job)).isPresent();
+      assertThat(registry.dispatch(job, Optional.empty())).isPresent();
       return job;
     }
 
@@ -555,7 +556,7 @@ class AudioRenditionUploadTest {
               .setJobAttemptId(toProto(UUID.randomUUID()))
               .setExecution(first.getExecution().toBuilder().setStartSequenceNumber(segment))
               .build();
-      assertThat(registry.dispatch(replacement)).isPresent();
+      assertThat(registry.dispatch(replacement, Optional.empty())).isPresent();
       return replacement;
     }
 

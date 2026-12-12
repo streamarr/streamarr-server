@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -22,7 +23,6 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
-import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.StoredSegments;
@@ -30,6 +30,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -575,24 +576,13 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public int availableSlots(TranscodeDecision decision) {
-      return delegate.availableSlots(decision);
+    public int availableSlots(VariantRequirements requirements) {
+      return delegate.availableSlots(requirements);
     }
 
     @Override
-    public int availableSlots(TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-      return delegate.availableSlots(decision, pinnedEncoder);
-    }
-
-    @Override
-    public Set<ExecutionTargetId> executionTargets(TranscodeDecision decision) {
-      return delegate.executionTargets(decision);
-    }
-
-    @Override
-    public Set<ExecutionTargetId> executionTargets(
-        TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-      return delegate.executionTargets(decision, pinnedEncoder);
+    public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
+      return delegate.executionTargets(requirements);
     }
 
     @Override
@@ -601,18 +591,8 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Set<String> encodableVideoCodecFamilies() {
-      return delegate.encodableVideoCodecFamilies();
-    }
-
-    @Override
-    public Set<String> hardwareEncodableVideoCodecFamilies() {
-      return delegate.hardwareEncodableVideoCodecFamilies();
-    }
-
-    @Override
-    public Set<String> verifiedHardwareVideoCodecFamilies() {
-      return delegate.verifiedHardwareVideoCodecFamilies();
+    public EncoderInventory encoders(EncoderInventory.Scope scope) {
+      return delegate.encoders(scope);
     }
 
     @Override
@@ -623,26 +603,6 @@ class HeldSegmentRequestConcurrencyIT {
     @Override
     public boolean deliversAudioRenditions() {
       return delegate.deliversAudioRenditions();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> encodableVideoEncoders() {
-      return delegate.encodableVideoEncoders();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> verifiedVideoEncoders() {
-      return delegate.verifiedVideoEncoders();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders() {
-      return delegate.encodableSoftwareVideoEncoders();
-    }
-
-    @Override
-    public List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders() {
-      return delegate.verifiedSoftwareVideoEncoders();
     }
   }
 

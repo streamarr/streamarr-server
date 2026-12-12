@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -12,6 +13,7 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
@@ -138,10 +140,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   private Set<ExecutionTargetId> candidateTargets(TranscodeRequest request) {
-    return request
-        .pinnedEncoder()
-        .map(pinned -> executionTargets(request.transcodeDecision(), pinned))
-        .orElseGet(() -> executionTargets(request.transcodeDecision()));
+    return executionTargets(
+        new VariantRequirements(request.transcodeDecision(), request.pinnedEncoder()));
   }
 
   @Override
@@ -500,27 +500,23 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     return Math.min(Math.min(availableSlots, freeJobSlots()), freeJobSlotsOn(executionTargets));
   }
 
-  // A copy needs no free slot, only a target that can run it.
   @Override
-  public int availableSlots(TranscodeDecision decision) {
-    if (!encodesVideo(decision)) {
-      return executionTargets(decision).isEmpty() ? 0 : UNBOUNDED_SLOTS;
+  public int availableSlots(VariantRequirements requirements) {
+    var decision = requirements.decision();
+    var pin = requirements.pinnedEncoder();
+    var targets = executionTargets(requirements);
+    if (pin.isEmpty() && !encodesVideo(decision)) {
+      return targets.isEmpty() ? 0 : UNBOUNDED_SLOTS;
     }
 
-    var targets = executionTargets(decision);
-    if (decision.softwareEncoder() && targets.isEmpty()) {
+    if (pin.isEmpty() && decision.softwareEncoder() && targets.isEmpty()) {
       return 0;
     }
 
     var slots = Math.min(availableSlots(), freeJobSlotsOn(targets));
-    return Math.min(slots, encodeSlots(decision.videoCodecFamily()));
-  }
-
-  @Override
-  public int availableSlots(TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    var slots =
-        Math.min(availableSlots(), freeJobSlotsOn(executionTargets(decision, pinnedEncoder)));
-    return Math.min(slots, encodeSlots(pinnedEncoder.backend().codecFamily()));
+    var family =
+        pin.map(encoder -> encoder.backend().codecFamily()).orElse(decision.videoCodecFamily());
+    return Math.min(slots, encodeSlots(family));
   }
 
   private int encodeSlots(String videoCodecFamily) {
@@ -602,18 +598,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Set<ExecutionTargetId> executionTargets(TranscodeDecision decision) {
+  public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
     return executionTargets.stream()
-        .filter(target -> canRun(target, decision))
-        .collect(Collectors.toCollection(LinkedHashSet::new));
-  }
-
-  @Override
-  public Set<ExecutionTargetId> executionTargets(
-      TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    return executionTargets.stream()
-        .filter(target -> advertises(target, pinnedEncoder))
-        .filter(target -> canRun(target, decision))
+        .filter(
+            target -> requirements.pinnedEncoder().map(pin -> advertises(target, pin)).orElse(true))
+        .filter(target -> canRun(target, requirements.decision()))
         .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
@@ -754,27 +743,32 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     return deliversAudioRenditions;
   }
 
-  /** The encoders that targets with a free job slot advertise. */
   @Override
-  public List<WorkerVerifiedEncoder> encodableVideoEncoders() {
-    return advertisedEncoders(encodersByTarget, target -> freeJobSlotsOn(target) > 0);
+  public EncoderInventory encoders(EncoderInventory.Scope scope) {
+    var verified = scope == EncoderInventory.Scope.VERIFIED;
+    Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
+    var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();
+    var advertised =
+        advertisedEncoders(encodersByTarget, included).stream()
+            .filter(encoder -> families.contains(encoder.backend().codecFamily()))
+            .toList();
+    var implicit = new LinkedHashSet<>(families);
+    advertised.forEach(encoder -> implicit.remove(encoder.backend().codecFamily()));
+    return new EncoderInventory(
+        Stream.concat(advertised.stream(), implicit.stream().map(this::encoderForFamily)).toList(),
+        advertisedEncoders(softwareEncodersByTarget, included));
   }
 
-  /** Busy targets' encoders count too. */
-  @Override
-  public List<WorkerVerifiedEncoder> verifiedVideoEncoders() {
-    return advertisedEncoders(encodersByTarget, _ -> true);
-  }
-
-  /** The software encoders that targets with a free job slot advertise. */
-  @Override
-  public List<WorkerVerifiedEncoder> encodableSoftwareVideoEncoders() {
-    return advertisedEncoders(softwareEncodersByTarget, target -> freeJobSlotsOn(target) > 0);
-  }
-
-  @Override
-  public List<WorkerVerifiedEncoder> verifiedSoftwareVideoEncoders() {
-    return advertisedEncoders(softwareEncodersByTarget, _ -> true);
+  // A test may specify just the slots for a family without naming a target or any features.
+  private WorkerVerifiedEncoder encoderForFamily(String family) {
+    var kind =
+        hardwareEncodableVideoCodecFamilies.contains(family)
+            ? EncoderBackend.Kind.HARDWARE
+            : EncoderBackend.Kind.SOFTWARE;
+    return WorkerVerifiedEncoder.builder()
+        .backend(EncoderBackend.builder().codecFamily(family).encoder(family).kind(kind).build())
+        .keyframeVerified(true)
+        .build();
   }
 
   private List<WorkerVerifiedEncoder> advertisedEncoders(
@@ -805,8 +799,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
    * A family whose encoders some targets advertise is encodable only while one of those targets has
    * a free job slot, so the encoders of one target share its job slots.
    */
-  @Override
-  public Set<String> encodableVideoCodecFamilies() {
+  private Set<String> familiesWithFreeSlots() {
     if (!healthy) {
       return Set.of();
     }
@@ -826,36 +819,6 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
             .toList();
     return !advertising.isEmpty()
         && advertising.stream().allMatch(target -> freeJobSlotsOn(target) <= 0);
-  }
-
-  @Override
-  public Set<String> hardwareEncodableVideoCodecFamilies() {
-    var encodable = encodableVideoCodecFamilies();
-    return Stream.concat(
-            hardwareEncodableVideoCodecFamilies.stream(),
-            advertisedHardwareFamilies(target -> freeJobSlotsOn(target) > 0))
-        .filter(encodable::contains)
-        .collect(Collectors.toUnmodifiableSet());
-  }
-
-  /** Busy targets' hardware encoders count too. */
-  @Override
-  public Set<String> verifiedHardwareVideoCodecFamilies() {
-    var verified = verifiedVideoCodecFamilies();
-    return Stream.concat(
-            hardwareEncodableVideoCodecFamilies.stream(), advertisedHardwareFamilies(_ -> true))
-        .filter(verified::contains)
-        .collect(Collectors.toUnmodifiableSet());
-  }
-
-  // The families of the hardware encoders that the matching targets advertise.
-  private Stream<String> advertisedHardwareFamilies(Predicate<ExecutionTargetId> targets) {
-    return encodersByTarget.entrySet().stream()
-        .filter(entry -> targets.test(entry.getKey()))
-        .flatMap(entry -> entry.getValue().values().stream())
-        .map(WorkerVerifiedEncoder::backend)
-        .filter(backend -> backend.kind() == EncoderBackend.Kind.HARDWARE)
-        .map(EncoderBackend::codecFamily);
   }
 
   /** Each listed family that has a free encode slot is encoded in hardware. */

@@ -45,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -187,7 +188,8 @@ class MeshMediaHandlerIT {
               () ->
                   !standaloneWorkerRig
                       .server
-                      .eligibleWorkers(MeshValidationServer.SOURCE_ID, streamCopyDecision())
+                      .eligibleWorkers(
+                          MeshValidationServer.SOURCE_ID, streamCopyDecision(), Optional.empty())
                       .isEmpty());
     }
 
