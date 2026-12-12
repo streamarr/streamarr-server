@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.subtitle;
 
 import com.streamarr.server.domain.subtitle.LostLineReason;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;

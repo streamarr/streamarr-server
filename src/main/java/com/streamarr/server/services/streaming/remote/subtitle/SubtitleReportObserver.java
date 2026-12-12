@@ -1,9 +1,10 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.subtitle;
 
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionTrack;
 import com.streamarr.server.domain.subtitle.SubtitleTrackSource;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions.ReportedAttempt;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
@@ -38,7 +39,7 @@ import lombok.extern.slf4j.Slf4j;
  * arrives, and ends the attempt when the call ends.
  */
 @Slf4j
-final class SubtitleReportObserver
+public final class SubtitleReportObserver
     implements StreamObserver<ReportSubtitleExtractionAttemptRequest> {
 
   private static final String UNFINISHED_FILE =
@@ -47,7 +48,7 @@ final class SubtitleReportObserver
       command -> Thread.ofVirtual().name("worker-subtitle-report-close").start(command);
 
   private final UUID authenticatedWorkerId;
-  private final LiveWorkerConnectionRegistry workerConnections;
+  private final SubtitleReportSessions workerConnections;
   private final SubtitleReportLimits limits;
   private final StreamObserver<ReportSubtitleExtractionAttemptResponse> call;
   private final Map<Integer, Set<SubtitleDocumentFormat>> documents = new HashMap<>();
@@ -55,7 +56,7 @@ final class SubtitleReportObserver
   private final Set<Integer> unsignedWebVttDocuments = new HashSet<>();
 
   // Unset until the metadata names an attempt that this call may report.
-  private SubtitleExtractionAttempts.ReportedAttempt attempt;
+  private ReportedAttempt attempt;
   private Uuid attemptId;
   // The document or delivered font whose chunks come next, until its last byte.
   private OutputStream file;
@@ -73,9 +74,9 @@ final class SubtitleReportObserver
   // Completes once the call reads no more and its file is closed.
   private final CompletableFuture<Void> closed = new CompletableFuture<>();
 
-  SubtitleReportObserver(
+  public SubtitleReportObserver(
       UUID authenticatedWorkerId,
-      LiveWorkerConnectionRegistry workerConnections,
+      SubtitleReportSessions workerConnections,
       StreamObserver<ReportSubtitleExtractionAttemptResponse> call) {
     this.authenticatedWorkerId = authenticatedWorkerId;
     this.workerConnections = workerConnections;

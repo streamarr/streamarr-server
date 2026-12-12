@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.subtitle;
 
 import com.streamarr.transcode.v1.SubtitleDocumentFormat;
 import java.util.Map;

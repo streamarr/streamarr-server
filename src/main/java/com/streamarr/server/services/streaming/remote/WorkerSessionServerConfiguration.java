@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static java.util.Objects.requireNonNullElse;
 
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import java.time.Duration;
 import lombok.Builder;
 import lombok.NonNull;

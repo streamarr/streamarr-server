@@ -33,6 +33,9 @@ import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtitleFormatMapper;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
@@ -107,7 +110,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
-final class LiveWorkerConnectionRegistry {
+final class LiveWorkerConnectionRegistry implements SubtitleReportSessions {
 
   private static final String INITIALIZATION_SEGMENT_MISMATCH_METRIC =
       "streamarr.streaming.initialization_segment_mismatches";
@@ -450,7 +453,8 @@ final class LiveWorkerConnectionRegistry {
     return subtitleExtractions;
   }
 
-  SubtitleReportLimits subtitleReportLimits() {
+  @Override
+  public SubtitleReportLimits subtitleReportLimits() {
     return subtitleReportLimits;
   }
 
@@ -458,10 +462,11 @@ final class LiveWorkerConnectionRegistry {
    * Decides whether a report call may report the subtitle extraction attempt that its metadata
    * names: an attempt of the authenticated worker's live session that no other call reports.
    */
-  SubtitleReportAdmission admitSubtitleReport(
+  @Override
+  public SubtitleReportAdmission admitSubtitleReport(
       UUID authenticatedWorkerId,
       SubtitleExtractionAttemptReportMetadata metadata,
-      SubtitleExtractionAttempts.ReportCall reportCall) {
+      ReportCall reportCall) {
     var connection = connections.get(authenticatedWorkerId);
     if (connection == null
         || !connection.isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker())) {

@@ -11,10 +11,13 @@ import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.Probe
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.VariantDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.probe.architecturefixture.ProbeUsingVariant;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import com.streamarr.server.services.streaming.remote.protocol.architecturefixture.ProtocolBackEdge;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
+import com.streamarr.server.services.streaming.remote.subtitle.architecturefixture.SubtitleSessionBackEdge;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.remote.variant.architecturefixture.VariantUsingProbe;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -59,6 +62,21 @@ class RemotePackageArchitectureTest {
   @ArchTest
   static final ArchRule remoteCannotDependOnProbe = noRemoteDependencyOn(REMOTE + ".probe..");
 
+  @ArchTest
+  static final ArchRule subtitleReportsCanOnlyUseRemoteProtocol =
+      onlyProtocolOutside(REMOTE + ".subtitle..");
+
+  private static ArchRule onlyProtocolOutside(String adapter) {
+    return noClasses()
+        .that()
+        .resideInAPackage(adapter)
+        .should()
+        .dependOnClassesThat(
+            resideInAPackage(REMOTE + "..")
+                .and(resideOutsideOfPackage(adapter))
+                .and(resideOutsideOfPackage(PROTOCOL)));
+  }
+
   private static ArchRule noRemoteDependencyOn(String adapter) {
     return noClasses()
         .that()
@@ -75,7 +93,7 @@ class RemotePackageArchitectureTest {
   static void shouldKeepRemotePackagesAcyclicWhenAdaptersDependOnEachOther(JavaClasses classes) {
     assertThat(Slices.assignedFrom(PACKAGES).transform(classes))
         .extracting(slice -> slice.getNamePart(1))
-        .contains(REMOTE, "protocol", "variant", "probe");
+        .contains(REMOTE, "protocol", "variant", "probe", "subtitle");
 
     acyclicRemotePackages.check(classes);
   }
@@ -140,6 +158,38 @@ class RemotePackageArchitectureTest {
             detail ->
                 assertThat(detail)
                     .contains(origin.getName(), RemoteFfprobeService.class.getName()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should reject a session dependency when a subtitle report reaches back into the server")
+  void shouldRejectASessionDependencyWhenASubtitleReportReachesBackIntoTheServer() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(SubtitleSessionBackEdge.class, WorkerSessionServer.class);
+
+    assertThat(
+            subtitleReportsCanOnlyUseRemoteProtocol
+                .evaluate(classes)
+                .getFailureReport()
+                .getDetails())
+        .anySatisfy(
+            detail ->
+                assertThat(detail)
+                    .contains(
+                        SubtitleSessionBackEdge.class.getName(),
+                        WorkerSessionServer.class.getName()));
+  }
+
+  @Test
+  @DisplayName("Should allow subtitle report limits when the worker session configures them")
+  void shouldAllowSubtitleReportLimitsWhenTheWorkerSessionConfiguresThem() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(WorkerSessionServerConfiguration.class, SubtitleReportLimits.class);
+
+    subtitleReportsCanOnlyUseRemoteProtocol.check(classes);
+    acyclicRemotePackages.check(classes);
   }
 
   @Test

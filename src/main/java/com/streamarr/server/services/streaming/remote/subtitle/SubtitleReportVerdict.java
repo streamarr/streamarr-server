@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.subtitle;
 
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import java.util.Optional;
