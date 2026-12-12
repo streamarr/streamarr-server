@@ -5,13 +5,19 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
-import static com.streamarr.server.fixtures.ProbeFixture.videoStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
+import static com.streamarr.server.services.streaming.AudioSessionRig.STEREO;
+import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
+import static com.streamarr.server.services.streaming.AudioSessionRig.directPlayableProbeBuilder;
+import static com.streamarr.server.services.streaming.AudioSessionRig.english;
+import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
@@ -19,11 +25,8 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
-import com.streamarr.server.fakes.FakeTranscodeExecutor;
-import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -31,7 +34,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,26 +42,14 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Short Copy Listener Tests")
 class ShortCopyListenerTest {
 
-  private final FakeSegmentStore segmentStore = new FakeSegmentStore();
+  private final AudioSessionRig rig = new AudioSessionRig();
+  private final FakeSegmentStore segmentStore = rig.segmentStore();
+  private final FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
+  private final ProducerLifecycleService lifecycle = rig.lifecycle();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
-  private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
-      new FakeRuntimeStreamSessionRegistry();
-  private ProducerLifecycleService lifecycle;
-  private ShortCopyListener listener;
-
-  @BeforeEach
-  void setUp() {
-    lifecycle =
-        StreamingRigFixture.streamingRigBuilder()
-            .transcodeExecutor(new FakeTranscodeExecutor())
-            .segmentStore(segmentStore)
-            .properties(
-                StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build())
-            .runtimeRegistry(runtimeRegistry)
-            .build()
-            .lifecycle();
-    listener = new ShortCopyListener(lifecycle, events);
-  }
+  private final ShortCopyListener listener = new ShortCopyListener(lifecycle, events);
+  private final PlaybackSessionService playback =
+      playbackServiceBuilder(rig.streamingService()).build();
 
   @Test
   @DisplayName(
@@ -205,27 +195,20 @@ class ShortCopyListenerTest {
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).hasSize(1);
   }
 
-  // ADR 0052 and streamarr/streamarr-server#503: every source stream counts, so an audio track that
-  // the session does not play keeps a short copy from ending normally while it has media after the
-  // copy's end.
+  // ADR 0052 counts every source stream. The third stream outlasts the copy by just over
+  // one segment even though the video and default audio both end with it.
   @Test
   @DisplayName(
-      "Should publish the failed copy when an audio track other than the default track has media"
-          + " after the copy's end")
-  void
-      shouldPublishTheFailedCopyWhenAnAudioTrackOtherThanTheDefaultTrackHasMediaAfterTheCopysEnd() {
-    var copy =
-        started(
-            defaultSessionBuilder()
-                .mediaProbe(probeWithASecondAudioTrackEndingAt(Duration.ofMillis(30_001)))
-                .build());
-    storeSegments(copy, 4);
+      "Should fall back to an encode when only the non-default audio track has media after the copy's end")
+  void shouldFallBackToAnEncodeWhenOnlyTheNonDefaultAudioTrackHasMediaAfterTheCopysEnd() {
+    var started = startCopy(fileWithSecondAudioTrackEndingAt(Duration.ofMillis(30_001)));
 
-    listener.onJobAttemptCompleted(completionBuilderOf(copy).build());
+    var recovered = completeAfterFourSegments(started);
 
-    assertThat(copy.getShortCopy()).contains(new ShortCopy(3, Duration.ofSeconds(24), false));
-    assertThat(copy.getNormalEnd()).isEmpty();
-    assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).hasSize(1);
+    assertThat(started.copy().getNormalEnd()).isEmpty();
+    assertThat(recovered.decisions())
+        .extracting(decision -> decision.video().delivery())
+        .containsExactly(PlaybackDelivery.COPY, PlaybackDelivery.ENCODE);
   }
 
   @Test
@@ -233,27 +216,19 @@ class ShortCopyListenerTest {
       "Should fall back to an encode when the audio ends before the copy's last segment ends and"
           + " the video runs past it")
   void shouldFallBackToAnEncodeWhenTheAudioEndsBeforeTheCopysEndAndTheVideoRunsPastIt() {
-    var source = defaultProbeBuilder().duration(Duration.ofSeconds(36)).build();
-    var video = videoStreamBuilder(source).endTime(Optional.of(Duration.ofSeconds(36))).build();
-    var audio =
-        audioStreamBuilder("aac").index(1).endTime(Optional.of(Duration.ofSeconds(18))).build();
-    var probe = source.toBuilder().streams(List.of(video, audio)).build();
-    var streams = new FakeCreatingStreamingService(runtimeRegistry);
-    streams.shapeSessions(session -> session.mediaProbe(probe));
-    var playback = playbackServiceBuilder(streams).build();
-    var command = startPlaybackBuilder().build();
-    var initial = acceptedPlayback(playback.start(command));
-    var copy =
-        lifecycle.startFirstListedVariant(
-            ((PlaybackFormatAttempt.Ready) initial.currentFormatAttempt()).session());
-    storeSegments(copy, 4);
+    var started =
+        startCopy(
+            sessionWith(
+                    english("aac", STEREO)
+                        .isDefault(true)
+                        .endTime(Optional.of(Duration.ofSeconds(18))))
+                .probe(directPlayableProbeBuilder().duration(Duration.ofSeconds(36)))
+                .videoEnd(Optional.of(Duration.ofSeconds(36))));
+    assertThat(renditionsOf(started.copy()).defaultTrackDecision().mode())
+        .isEqualTo(AudioMode.TRANSCODE);
 
-    listener.onJobAttemptCompleted(completionBuilderOf(copy).build());
-    events
-        .getEventsOfType(CopiedVariantRanShortEvent.class)
-        .forEach(playback::onCopiedVariantRanShort);
+    var recovered = completeAfterFourSegments(started);
 
-    var recovered = playback.access(playbackRequest(initial, command)).orElseThrow();
     assertThat(recovered.decisions())
         .extracting(decision -> decision.video().delivery())
         .containsExactly(PlaybackDelivery.COPY, PlaybackDelivery.ENCODE);
@@ -264,18 +239,16 @@ class ShortCopyListenerTest {
       "Should end playback normally when every audio track, the default track or not, has ended by"
           + " the copy's end")
   void shouldEndPlaybackNormallyWhenEveryAudioTrackTheDefaultTrackOrNotHasEndedByTheCopysEnd() {
-    var copy =
-        started(
-            defaultSessionBuilder()
-                .mediaProbe(probeWithASecondAudioTrackEndingAt(Duration.ofSeconds(24)))
-                .build());
-    storeSegments(copy, 4);
+    var started = startCopy(fileWithSecondAudioTrackEndingAt(Duration.ofSeconds(24)));
 
-    listener.onJobAttemptCompleted(completionBuilderOf(copy).build());
+    var ended = completeAfterFourSegments(started);
 
-    assertThat(copy.getShortCopy()).contains(new ShortCopy(3, Duration.ofSeconds(24), true));
-    assertThat(copy.getNormalEnd()).contains(Duration.ofSeconds(24));
+    assertThat(started.copy().getNormalEnd()).contains(Duration.ofSeconds(24));
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+    assertThat(ended.formatAttemptCount()).isOne();
+    assertThat(ended.decisions())
+        .extracting(decision -> decision.video().delivery())
+        .containsExactly(PlaybackDelivery.COPY);
   }
 
   @Test
@@ -300,18 +273,49 @@ class ShortCopyListenerTest {
         .build();
   }
 
-  // The default audio track ends with the fourth segment, and a second audio track at the end.
-  private static MediaProbe probeWithASecondAudioTrackEndingAt(Duration end) {
-    return defaultProbeBuilder()
-        .streams(
-            List.of(
-                audioStreamBuilder("aac")
-                    .index(1)
-                    .isDefault(true)
-                    .endTime(Optional.of(Duration.ofSeconds(24)))
-                    .build(),
-                audioStreamBuilder("ac3").index(2).endTime(Optional.of(end)).build()))
-        .build();
+  // The header advertises a fifth segment but exceeds the video by less than one segment,
+  // so HLS can copy the video. Encoding AC-3 to AAC keeps that fifth segment on the playlist.
+  private static AudioSessionRig.SessionRequest.SessionRequestBuilder
+      fileWithSecondAudioTrackEndingAt(Duration end) {
+    var copyEnd = Optional.of(Duration.ofSeconds(24));
+    return sessionWith(
+            english("ac3", STEREO).isDefault(true).endTime(copyEnd),
+            english("ac3", STEREO).endTime(Optional.of(end)))
+        .probe(directPlayableProbeBuilder().duration(Duration.ofSeconds(29)))
+        .videoEnd(copyEnd);
+  }
+
+  private record StartedCopy(StreamSession copy, PlaybackSessionRequest request) {}
+
+  private StartedCopy startCopy(AudioSessionRig.SessionRequest.SessionRequestBuilder file) {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var request = file.declaration(declaring()).build();
+    var command =
+        startPlaybackBuilder()
+            .mediaFileId(rig.storeFile(request))
+            .capabilityDeclaration(request.declaration())
+            .build();
+    var initial = acceptedPlayback(playback.start(command));
+    var copy = ((PlaybackFormatAttempt.Ready) initial.currentFormatAttempt()).session();
+    assertThat(copy.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(renditionsOf(copy).defaultTrackStreamIndex()).isEqualTo(1);
+    var playlists =
+        new HlsPlaylistService(
+            StreamingProperties.builder()
+                .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
+                .build());
+    assertThat(playlists.generateMediaPlaylist(copy, StreamSession.defaultVariant(), "t"))
+        .contains("segment4.m4s");
+    return new StartedCopy(copy, playbackRequest(initial, command));
+  }
+
+  private PlaybackSessionSnapshot completeAfterFourSegments(StartedCopy started) {
+    storeSegments(started.copy(), 4);
+    listener.onJobAttemptCompleted(completionBuilderOf(started.copy()).build());
+    events
+        .getEventsOfType(CopiedVariantRanShortEvent.class)
+        .forEach(playback::onCopiedVariantRanShort);
+    return playback.access(started.request()).orElseThrow();
   }
 
   private static MediaProbe probeWithoutStreamEndTimes() {

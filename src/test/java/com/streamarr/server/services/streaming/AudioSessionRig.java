@@ -76,6 +76,9 @@ final class AudioSessionRig {
 
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
+  private final FakeSegmentStore segmentStore = new FakeSegmentStore();
+  private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
+      new FakeRuntimeStreamSessionRegistry();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
   private final HlsStreamingService service;
@@ -94,8 +97,6 @@ final class AudioSessionRig {
             .targetSegmentDuration(SEGMENT_DURATION)
             .sessionTimeout(Duration.ofSeconds(60))
             .build();
-    var segmentStore = new FakeSegmentStore();
-    var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     var meters = new SimpleMeterRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -138,6 +139,18 @@ final class AudioSessionRig {
 
   FakeTranscodeExecutor transcodeExecutor() {
     return transcodeExecutor;
+  }
+
+  FakeSegmentStore segmentStore() {
+    return segmentStore;
+  }
+
+  FakeRuntimeStreamSessionRegistry runtimeRegistry() {
+    return runtimeRegistry;
+  }
+
+  ProducerLifecycleService lifecycle() {
+    return lifecycle;
   }
 
   FakeMediaFileRepository mediaFiles() {
