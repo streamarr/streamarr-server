@@ -214,8 +214,8 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var playback = accessible.get();
-    var track = new ChosenTrack.Audio(command.audioTrackPosition(), command.position());
-    return switch (playback.switchAudioTrack(command.streamSessionId(), track)) {
+    return switch (playback.switchAudioTrack(
+        command.streamSessionId(), command.selection(), command.position())) {
       case Outcome.Accepted(var trackSwitch) ->
           audioTrackSwitchOutcome(startTrackSwitch(playback, trackSwitch));
       case Outcome.Rejected(var rejections) -> Outcome.rejected(rejections);

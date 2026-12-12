@@ -288,13 +288,24 @@ public class StreamingResolver {
 
   private SwitchPlaybackAudioTrackPayload switchAudioTrack(
       SwitchPlaybackAudioTrackInput input, UUID playbackId, UUID streamId) {
+    if ((input.audioTrackPosition() == null) == (input.audioRenditionName() == null)) {
+      return MutationPayloads.inputError(
+          new PlaybackSessionError.InvalidAudioTrackSelectionError(
+              "Choose exactly one audio track by position or rendition name.", InputPath.of()),
+          SwitchPlaybackAudioTrackPayload::new);
+    }
+
+    var selection =
+        input.audioTrackPosition() != null
+            ? new SwitchPlaybackAudioTrackCommand.AtPosition(input.audioTrackPosition())
+            : new SwitchPlaybackAudioTrackCommand.Rendition(input.audioRenditionName());
     var outcome =
         playbackSessions.switchAudioTrack(
             SwitchPlaybackAudioTrackCommand.builder()
                 .playbackSessionId(playbackId)
                 .streamSessionId(streamId)
                 .identity(authorizationService.currentIdentity())
-                .audioTrackPosition(input.audioTrackPosition())
+                .selection(selection)
                 .position(toPosition(input.positionSeconds()))
                 .build());
     return MutationPayloads.payload(
@@ -306,6 +317,10 @@ public class StreamingResolver {
   private MutationError audioTrackSwitchError(AudioTrackSwitchRejection rejection) {
     return switch (rejection) {
       case AudioTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
+      case AudioTrackSwitchRejection.AudioRenditionNotFound() ->
+          new PlaybackSessionError.AudioRenditionNotFoundError(
+              "This audio rendition is unavailable. Choose another audio track.",
+              InputPath.of("audioRenditionName"));
       case AudioTrackSwitchRejection.AudioTrackNotInFile() ->
           new PlaybackSessionError.AudioTrackNotInFileError(
               "This video has no audio track there. Choose another audio track.",

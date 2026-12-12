@@ -174,6 +174,27 @@ public class StreamSession {
   }
 
   /**
+   * The position among all file audio tracks of the HLS rendition with this exact playlist NAME.
+   */
+  public OptionalInt audioRenditionPosition(@NonNull String name) {
+    if (delivery != StreamDelivery.HLS
+        || !(transcodeDecision.audioDelivery()
+            instanceof SessionAudioDelivery.Renditions renditions)) {
+      return OptionalInt.empty();
+    }
+
+    var names = renditions.audioGroupNames(mediaProbe);
+    var tracks = mediaProbe.audioStreamsInStreamOrder();
+    return IntStream.range(0, tracks.size())
+        .filter(
+            position -> {
+              var rendition = names.get(tracks.get(position).index());
+              return rendition != null && rendition.name().equals(name);
+            })
+        .findFirst();
+  }
+
+  /**
    * The audio tracks that a stream session replacing this one plays as its default track: those in
    * no audio rendition, and copyable TrueHD or DTS tracks that this one encodes (ADR 0043). Empty
    * for a direct-play session and for one that multiplexes its audio.

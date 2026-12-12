@@ -20,6 +20,12 @@ public sealed interface PlaybackSessionError extends MutationError {
 
   record PlaybackStartupFailedError(String message) implements PlaybackSessionError {}
 
+  record InvalidAudioTrackSelectionError(String message, List<String> inputPath)
+      implements PlaybackSessionError, InputMutationError {}
+
+  record AudioRenditionNotFoundError(String message, List<String> inputPath)
+      implements PlaybackSessionError, InputMutationError {}
+
   record AudioTrackNotInFileError(String message, List<String> inputPath)
       implements PlaybackSessionError, InputMutationError {}
 

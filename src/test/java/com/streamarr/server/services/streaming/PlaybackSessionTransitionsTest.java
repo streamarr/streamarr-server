@@ -465,7 +465,9 @@ class PlaybackSessionTransitionsTest {
   private TrackSwitchId switchTo(int audioTrackPosition) {
     var outcome =
         playback.switchAudioTrack(
-            firstId, new ChosenTrack.Audio(audioTrackPosition, VIEWER_POSITION));
+            firstId,
+            new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
+            VIEWER_POSITION);
     if (outcome instanceof Outcome.Accepted(TrackSwitch.StartsBeside(var id))) {
       return id;
     }
@@ -779,7 +781,9 @@ class PlaybackSessionTransitionsTest {
       var playing = last.currentFormatAttempt().streamSessionId();
       var outcome =
           session.switchAudioTrack(
-              playing, new ChosenTrack.Audio(audioTrackPosition, VIEWER_POSITION));
+              playing,
+              new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
+              VIEWER_POSITION);
       if (!(outcome instanceof Outcome.Accepted(var trackSwitch))) {
         return new TrackSwitch.Unchanged();
       }

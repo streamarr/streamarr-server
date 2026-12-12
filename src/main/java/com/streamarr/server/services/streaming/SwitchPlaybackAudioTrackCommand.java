@@ -7,14 +7,35 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The viewer's switch to another audio track. {@code audioTrackPosition} names the chosen track by
- * its position, counting from 0, among the file's audio tracks in stream order, and a stream
- * session that the switch starts begins at the viewer's {@code position}.
+ * A file position selects a direct-play or replacement audio track. A rendition name selects the
+ * track as the current HLS stream session delivers it, even when its copy is a replacement choice.
  */
 @Builder
 public record SwitchPlaybackAudioTrackCommand(
     @NonNull UUID playbackSessionId,
     @NonNull UUID streamSessionId,
     @NonNull AuthenticatedIdentity identity,
-    int audioTrackPosition,
-    @NonNull Duration position) {}
+    @NonNull Selection selection,
+    @NonNull Duration position) {
+
+  public sealed interface Selection {}
+
+  public record AtPosition(int audioTrackPosition) implements Selection {}
+
+  public record Rendition(@NonNull String name) implements Selection {
+    @Override
+    public String toString() {
+      return "Rendition[REDACTED]";
+    }
+  }
+
+  public static class SwitchPlaybackAudioTrackCommandBuilder {
+    public SwitchPlaybackAudioTrackCommandBuilder audioTrackPosition(int position) {
+      return selection(new AtPosition(position));
+    }
+
+    public SwitchPlaybackAudioTrackCommandBuilder audioRenditionName(String name) {
+      return selection(new Rendition(name));
+    }
+  }
+}

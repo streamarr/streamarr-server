@@ -366,10 +366,12 @@ class PlaybackSession {
     return locked(() -> reserveSubtitleTrackSwitch(streamSessionId, track));
   }
 
-  /** The viewer's switch to the audio track {@code track} while {@code streamSessionId} plays. */
+  /** Resolves the viewer's choice and reserves the switch while the same stream session plays. */
   Outcome<TrackSwitch, AudioTrackSwitchRejection> switchAudioTrack(
-      UUID streamSessionId, ChosenTrack.Audio track) {
-    return locked(() -> reserveAudioTrackSwitch(streamSessionId, track));
+      UUID streamSessionId,
+      SwitchPlaybackAudioTrackCommand.Selection selection,
+      Duration position) {
+    return locked(() -> reserveAudioTrackSwitch(streamSessionId, selection, position));
   }
 
   /**
@@ -1412,14 +1414,32 @@ class PlaybackSession {
   }
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackSwitch(
-      UUID streamSessionId, ChosenTrack.Audio track) {
+      UUID streamSessionId,
+      SwitchPlaybackAudioTrackCommand.Selection selection,
+      Duration position) {
     if (trackSwitches.beside().isPresent()
         || !isCurrentAttempt(streamSessionId)
         || !(current instanceof PlaybackFormatAttempt.Ready(var session))) {
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
-    return reserveAudioTrackAtPosition(session, track);
+    return switch (selection) {
+      case SwitchPlaybackAudioTrackCommand.AtPosition(var trackPosition) ->
+          reserveAudioTrackAtPosition(session, new ChosenTrack.Audio(trackPosition, position));
+      case SwitchPlaybackAudioTrackCommand.Rendition(var name) ->
+          reserveNamedAudioRendition(session, name, position);
+    };
+  }
+
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveNamedAudioRendition(
+      StreamSession session, String name, Duration position) {
+    var trackPosition = session.audioRenditionPosition(name);
+    if (trackPosition.isEmpty()) {
+      return Outcome.rejected(new AudioTrackSwitchRejection.AudioRenditionNotFound());
+    }
+
+    var track = new ChosenTrack.Audio(trackPosition.getAsInt(), position);
+    return Outcome.accepted(reserveAudioRenditionSwitch(session, track));
   }
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackAtPosition(

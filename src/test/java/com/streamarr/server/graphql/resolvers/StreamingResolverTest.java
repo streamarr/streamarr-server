@@ -1623,6 +1623,63 @@ class StreamingResolverTest {
   }
 
   @Test
+  @DisplayName("Should accept the playlist name when the viewer switches to an audio rendition")
+  void shouldAcceptThePlaylistNameWhenTheViewerSwitchesToAnAudioRendition() {
+    var playing = startPlaybackOf(sessionWithTwoReplacementAudioTracks());
+
+    var switched =
+        switchAudioTrack(
+            playing.playbackSessionId(),
+            playing.streamSessionId(),
+            "audioRenditionName: \"English\", positionSeconds: 73.25");
+
+    assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
+    assertThat(
+            switched.read(
+                SWITCHED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class))
+        .isEqualTo(playing.streamSessionId());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "positionSeconds: 73.25",
+        "audioTrackPosition: null, audioRenditionName: null, positionSeconds: 73.25",
+        "audioTrackPosition: 1, audioRenditionName: \"English\", positionSeconds: 73.25"
+      })
+  @DisplayName("Should return a typed input error when an audio switch has both choices or neither")
+  void shouldReturnATypedInputErrorWhenAnAudioSwitchHasBothChoicesOrNeither(String fields) {
+    var switched =
+        switchAudioTrack(UUID.randomUUID().toString(), UUID.randomUUID().toString(), fields);
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("InvalidAudioTrackSelectionError");
+    assertThat(switched.<List<String>>read(AUDIO_SWITCH_ERROR + ".inputPath")).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should point at the rendition name without echoing it when the stream session lacks it")
+  void shouldPointAtTheRenditionNameWithoutEchoingItWhenTheStreamSessionLacksIt() {
+    var playing = startPlaybackOf(sessionWithTwoReplacementAudioTracks());
+
+    var switched =
+        switchAudioTrack(
+            playing.playbackSessionId(),
+            playing.streamSessionId(),
+            "audioRenditionName: \"unlisted-title\", positionSeconds: 73.25");
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("AudioRenditionNotFoundError");
+    assertThat(switched.<List<String>>read(AUDIO_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("audioRenditionName");
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".message", String.class))
+        .doesNotContain("unlisted-title");
+  }
+
+  @Test
   @DisplayName("Should return a typed input error when the file has no audio track at the position")
   void shouldReturnATypedInputErrorWhenTheFileHasNoAudioTrackAtThePosition() {
     STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());

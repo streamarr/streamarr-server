@@ -551,15 +551,21 @@ type ReportPlaybackFormatFailurePayload {
 
 union ReportPlaybackFormatFailureError = InvalidIdError | PlaybackSessionClosedError
 
+"Supply exactly one of audioTrackPosition and audioRenditionName."
 input SwitchPlaybackAudioTrackInput {
     playbackSessionId: ID!
     "The stream session that plays now."
     streamSessionId: ID!
     """
-    The audio track that the viewer chose: its position, counting from 0, among the file's audio tracks in
-    stream order, as DirectPlayStreamSession.audioTrackPosition and ReplacementAudioTrack.position count.
+    The position among the file's audio tracks in stream order, counting from 0. Use this for direct
+    play and for a choice from HlsStreamSession.replacementAudioTracks.
     """
-    audioTrackPosition: Int!
+    audioTrackPosition: Int
+    """
+    The exact NAME of an audio rendition in this HLS stream session's multivariant playlist.
+    Selects the rendition even when the same track also has a replacement choice.
+    """
+    audioRenditionName: String
     """
     Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
     A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
@@ -572,7 +578,19 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | InvalidAudioTrackSelectionError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+
+"The input supplies both audio choices or neither. The empty path identifies the whole input."
+type InvalidAudioTrackSelectionError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
+"The current stream session has no selectable audio rendition with that name."
+type AudioRenditionNotFoundError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
 
 "The file has no audio track at the position that the input names."
 type AudioTrackNotInFileError implements InputMutationError & MutationError {

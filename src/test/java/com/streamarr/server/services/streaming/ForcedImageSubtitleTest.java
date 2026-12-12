@@ -23,6 +23,7 @@ import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
@@ -52,6 +53,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +63,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * ADR 0097: unless the subtitle mode is OFF, a stream session that plays no subtitle track burns in
@@ -432,6 +435,42 @@ class ForcedImageSubtitleTest {
     assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
   }
 
+  @Test
+  @DisplayName(
+      "Should burn in the forced image at the viewer's position when the second French rendition follows a dependent track")
+  void
+      shouldBurnInTheForcedImageAtTheViewersPositionWhenTheSecondFrenchRenditionFollowsADependentTrack() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var dependent = AudioStreamProperties.builder().dependent(true).build();
+    var english =
+        start(
+            sessionWith(
+                    english("aac", STEREO).isDefault(true),
+                    french().audioProperties(Optional.of(dependent)),
+                    french(),
+                    french(),
+                    forced("hdmv_pgs_subtitle", "fra"))
+                .declaration(declaring()));
+    var position = Duration.ofMillis(73_250);
+
+    var french =
+        accepted(
+            playback.switchAudioTrack(
+                audioChange(english)
+                    .audioRenditionName("French · AAC Stereo 2")
+                    .position(position)
+                    .build()));
+
+    var replacement = readySession(french);
+    assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
+    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(replacement.getMediaProbe().sessionAudioTrackPosition()).hasValue(3);
+    assertThat(replacement.getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(5, ImageSubtitleFormat.PGS));
+    assertThat(replacement.getStartPosition()).contains(position);
+    assertThat(french.formatAttemptCount()).isEqualTo(1);
+  }
+
   // Every source stream ended there, so the encode has no picture to draw the track on after it.
   @Test
   @DisplayName(
@@ -562,12 +601,15 @@ class ForcedImageSubtitleTest {
   @DisplayName(
       "Should copy the video again when an audio change leaves no forced image track to burn in")
   void shouldCopyTheVideoAgainWhenAnAudioChangeLeavesNoForcedImageTrackToBurnIn() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
     preference = noLanguagePreferenceBuilder().audioLanguages(List.of(Language.FR)).build();
     var forcedTrack = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
 
-    var switched = accepted(playback.switchAudioTrack(changingAudioTo(forcedTrack, ENGLISH_AUDIO)));
+    var switched = accepted(playback.switchAudioTrack(choosingRendition(forcedTrack, "English")));
 
     var replacement = readySession(switched);
+    assertThat(switched.playbackSessionId()).isEqualTo(forcedTrack.playbackSessionId());
+    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(forcedTrack).getSessionId());
     assertThat(readySession(forcedTrack).getTranscodeDecision().burnedInSubtitle())
         .contains(PGS_AT_INDEX_3);
     assertCopiesWithoutABurnedInTrack(replacement);
@@ -582,14 +624,20 @@ class ForcedImageSubtitleTest {
       "Should burn in the next forced track when an audio change alters it while the only job slot"
           + " encodes the earlier one")
   void shouldBurnInTheNextForcedTrackWhenAnAudioChangeAltersItWhileTheOnlyJobSlotEncodes() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
     rig.transcodeExecutor().limitJobSlots(1);
     var english =
         start(
             englishAndFrenchWith(
                 forced("hdmv_pgs_subtitle", "eng"), forced("hdmv_pgs_subtitle", "fra")));
 
-    var french = accepted(playback.switchAudioTrack(changingAudioTo(english, FRENCH_AUDIO)));
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
 
+    assertThat(readySession(english).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
+    assertThat(readySession(french).getSessionId())
+        .isNotEqualTo(readySession(english).getSessionId());
+    assertThat(french.formatAttemptCount()).isEqualTo(1);
     assertThat(readySession(french).getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
     assertThat(readySession(french).getStartPosition()).contains(VIEWER_POSITION);
@@ -729,12 +777,13 @@ class ForcedImageSubtitleTest {
       "Should keep showing the served text track without a forced track when the viewer changes"
           + " to French audio")
   void shouldKeepShowingTheServedTextTrackWithoutAForcedTrackWhenTheViewerChangesToFrenchAudio() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
     var english = storeEnglishTextTrackAt(0);
     var copy = start(englishAndFrenchWith(subtitleTrack("subrip"), forced("dvd_subtitle", "fra")));
     var text = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
     var startedJobs = rig.transcodeExecutor().getStartedRequests().size();
 
-    var french = accepted(playback.switchAudioTrack(changingAudioTo(text, FRENCH_AUDIO)));
+    var french = accepted(playback.switchAudioTrack(choosingRendition(text, "French")));
 
     assertThat(text.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
     assertThat(french.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
@@ -772,12 +821,15 @@ class ForcedImageSubtitleTest {
           + " after an audio change kept the stream session")
   void
       shouldBurnInTheForcedTrackOfTheChosenAudioWhenTheViewerTurnsSubtitlesOffAfterAnAudioChange() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
     var english =
         start(
             englishAndFrenchWith(
                 forced("hdmv_pgs_subtitle", "eng"), forced("hdmv_pgs_subtitle", "fra")));
     var chosen = accepted(switcher.switchSubtitleTrack(switchingTo(english, 0)));
-    var french = accepted(playback.switchAudioTrack(changingAudioTo(chosen, FRENCH_AUDIO)));
+    var jobs = rig.transcodeExecutor().getStartedRequests().size();
+    var french = accepted(playback.switchAudioTrack(choosingRendition(chosen, "French")));
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
 
     var off = accepted(switcher.switchSubtitleTrack(turningOff(french)));
 
@@ -797,8 +849,9 @@ class ForcedImageSubtitleTest {
       "Should play the chosen audio track in the next format attempt when an audio change kept the"
           + " stream session")
   void shouldPlayTheChosenAudioTrackInTheNextFormatAttemptWhenAnAudioChangeKeptTheSession() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
     var copy = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "deu")));
-    var kept = accepted(playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO)));
+    var kept = accepted(playback.switchAudioTrack(choosingRendition(copy, "French")));
 
     var recovered =
         playback
@@ -823,10 +876,11 @@ class ForcedImageSubtitleTest {
       "Should refuse the audio change and play the copy on when no worker burns in the forced"
           + " track of the chosen audio")
   void shouldRefuseTheAudioChangeAndPlayTheCopyOnWhenNoWorkerBurnsInTheChosenAudiosForcedTrack() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
     acceptOnlyPgsBurnIn();
     var copy = start(englishAndFrenchWith(forced("dvd_subtitle", "fra")));
 
-    var outcome = playback.switchAudioTrack(changingAudioTo(copy, FRENCH_AUDIO));
+    var outcome = playback.switchAudioTrack(choosingRendition(copy, "French"));
 
     assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
     assertThat(current(copy).currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
@@ -887,6 +941,104 @@ class ForcedImageSubtitleTest {
     var late = accepted(playback.switchAudioTrack(changingAudioTo(copy, ENGLISH_AUDIO)));
 
     assertThat(late.currentFormatAttempt()).isEqualTo(french.currentFormatAttempt());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
+  }
+
+  @Test
+  @DisplayName("Should start no job when the viewer changes renditions under subtitle mode OFF")
+  void shouldStartNoJobWhenTheViewerChangesRenditionsUnderSubtitleModeOff() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    preferOnlyTheModeOff();
+    var english = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    var jobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+
+    assertThat(french.currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
+    assertCopiesWithoutABurnedInTrack(readySession(french));
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"french", "French ", "fra", ""})
+  @DisplayName("Should refuse a rendition name when it is not an exact match")
+  void shouldRefuseARenditionNameWhenItIsNotAnExactMatch(String name) {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+
+    var outcome = playback.switchAudioTrack(choosingRendition(english, name));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.AudioRenditionNotFound());
+    assertThat(current(english).currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName("Should refuse a rendition name when playback is direct or multiplexes audio")
+  void shouldRefuseARenditionNameWhenPlaybackIsDirectOrMultiplexesAudio(StreamDelivery delivery) {
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+    var playing =
+        start(
+            switch (delivery) {
+              case DIRECT_PLAY -> directPlayableFileWith();
+              case HLS -> fileWith();
+            });
+    assertThat(readySession(playing).getDelivery()).isEqualTo(delivery);
+
+    var outcome = playback.switchAudioTrack(choosingRendition(playing, "Audio"));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.AudioRenditionNotFound());
+    assertThat(current(playing).currentFormatAttempt()).isEqualTo(playing.currentFormatAttempt());
+  }
+
+  @Test
+  @DisplayName("Should hide the available renditions when another viewer asks to switch")
+  void shouldHideTheAvailableRenditionsWhenAnotherViewerAsksToSwitch() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var playing = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    var other = identityFor(defaultPlaybackAuthorityBuilder().build());
+
+    var outcome =
+        playback.switchAudioTrack(
+            audioChange(playing).identity(other).audioRenditionName("unlisted").build());
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
+    assertThat(current(playing).currentFormatAttempt()).isEqualTo(playing.currentFormatAttempt());
+  }
+
+  @Test
+  @DisplayName(
+      "Should ignore a competing rendition name when a switch starts beside the current stream session")
+  void shouldIgnoreACompetingRenditionNameWhenASwitchStartsBesideTheCurrentStreamSession() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    var competing = new AtomicReference<PlaybackSessionSnapshot>();
+    whileTheNextStreamSessionStarts =
+        () ->
+            competing.set(
+                accepted(playback.switchAudioTrack(choosingRendition(english, "unlisted"))));
+
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+
+    assertThat(competing.get().currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
+    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
+  }
+
+  @Test
+  @DisplayName(
+      "Should ignore an unknown rendition name when the named stream session has been replaced")
+  void shouldIgnoreAnUnknownRenditionNameWhenTheNamedStreamSessionHasBeenReplaced() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var english = start(englishAndFrenchWith(forced("hdmv_pgs_subtitle", "fra")));
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+
+    var stale = accepted(playback.switchAudioTrack(choosingRendition(english, "unlisted")));
+
+    assertThat(stale.currentFormatAttempt()).isEqualTo(french.currentFormatAttempt());
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
   }
 
@@ -981,6 +1133,11 @@ class ForcedImageSubtitleTest {
     rig.transcodeExecutor()
         .setTargetEncoders(
             ExecutionTargetId.LOCAL, List.of(libx264(Set.of(VideoEncodeFeature.BURN_IN_PGS))));
+  }
+
+  private SwitchPlaybackAudioTrackCommand choosingRendition(
+      PlaybackSessionSnapshot snapshot, String name) {
+    return audioChange(snapshot).audioRenditionName(name).build();
   }
 
   private SwitchPlaybackAudioTrackCommand changingAudioTo(

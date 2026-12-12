@@ -9,6 +9,8 @@ public sealed interface AudioTrackSwitchRejection {
 
   record AudioTrackNotInFile() implements AudioTrackSwitchRejection {}
 
+  record AudioRenditionNotFound() implements AudioTrackSwitchRejection {}
+
   /** The replacement audio track's media end is at or before the viewer's position (ADR 0043). */
   record AudioTrackEnded() implements AudioTrackSwitchRejection {}
 
