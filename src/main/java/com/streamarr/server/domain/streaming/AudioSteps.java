@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.ToLongFunction;
 import lombok.NonNull;
 
 /**
@@ -36,16 +37,16 @@ public record AudioSteps(@NonNull List<AudioDecision> highestFirst) {
   }
 
   /**
-   * The steps below the session's audio (ADR 0050's step track): the multichannel steps of its
+   * The candidates below the session's audio (ADR 0050's step track): the multichannel steps of its
    * E-AC-3, AC-3 or AAC encode, or else of the encode the server would choose, highest first with a
    * copied codec first at a tie, then AAC stereo steps, or one AAC mono step for a mono track.
    */
-  public static AudioSteps below(
+  public static Candidates below(
       @NonNull AudioDecision sessionAudio,
       @NonNull AudioTrackChannels track,
       @NonNull ClientCapabilityDeclaration declaration) {
     if (sessionAudio.mode() == AudioMode.NONE) {
-      return new AudioSteps(List.of(sessionAudio));
+      return new Candidates(List.of(sessionAudio));
     }
 
     var stepped = withinTheEncode(sessionAudio, track);
@@ -53,7 +54,7 @@ public record AudioSteps(@NonNull List<AudioDecision> highestFirst) {
     candidates.add(sessionAudio);
     candidates.addAll(multichannelSteps(sessionAudio, declaration, stepped));
     candidates.addAll(downmixSteps(HlsAudioEncodes.aacForTrack(declaration, stepped)));
-    return new AudioSteps(eachLowerThanTheStepsBefore(candidates));
+    return new Candidates(candidates);
   }
 
   // A step never raises the channels of the audio it steps from (#503), so an encode with fewer
@@ -169,14 +170,26 @@ public record AudioSteps(@NonNull List<AudioDecision> highestFirst) {
     return bitrates.stream().map(bitrate -> aac.toBuilder().bitrate(bitrate).build()).toList();
   }
 
-  private static List<AudioDecision> eachLowerThanTheStepsBefore(List<AudioDecision> candidates) {
-    var steps = new ArrayList<AudioDecision>();
-    for (var candidate : candidates) {
-      if (steps.isEmpty() || candidate.countedBitrate() < steps.getLast().countedBitrate()) {
-        steps.add(candidate);
-      }
+  public record Candidates(@NonNull List<AudioDecision> choices) {
+    public Candidates {
+      choices = List.copyOf(choices);
     }
 
-    return steps;
+    /** Keep the first choice and each cheaper step, counting the rendition's framing (ADR 0116). */
+    public AudioSteps countedBy(@NonNull ToLongFunction<AudioDecision> cost) {
+      var steps = new ArrayList<AudioDecision>();
+      var lastCost = 0L;
+      for (var candidate : choices) {
+        var count = cost.applyAsLong(candidate);
+        if (!steps.isEmpty() && count >= lastCost) {
+          continue;
+        }
+
+        steps.add(candidate);
+        lastCost = count;
+      }
+
+      return new AudioSteps(steps);
+    }
   }
 }

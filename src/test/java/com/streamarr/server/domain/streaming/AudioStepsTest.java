@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
@@ -370,7 +371,7 @@ class AudioStepsTest {
           + " AAC")
   void shouldStepASurroundTrackStraightToAacStereoWhenThePlayerDeclaresOnlyStereoAac() {
     var steps =
-        AudioSteps.below(
+        stepsBelow(
             copy("flac").channels(6).bitrate(2_500_000L).build(),
             trackOf(6),
             defaultDeclarationBuilder()
@@ -389,8 +390,7 @@ class AudioStepsTest {
     var declaration = defaultDeclarationBuilder().audio(entries(AudioCodec.AC3, 6)).build();
 
     var steps =
-        AudioSteps.below(
-            copy("ac3").channels(6).bitrate(640_000L).build(), trackOf(6), declaration);
+        stepsBelow(copy("ac3").channels(6).bitrate(640_000L).build(), trackOf(6), declaration);
 
     assertThat(steps.highestFirst().subList(1, steps.highestFirst().size()))
         .isNotEmpty()
@@ -415,7 +415,7 @@ class AudioStepsTest {
             .build();
 
     var steps =
-        AudioSteps.below(
+        stepsBelow(
             encode("aac", ChannelLayout.FIVE_POINT_ZERO).bitrate(384_000L).build(),
             trackOf(6),
             declaration);
@@ -437,7 +437,7 @@ class AudioStepsTest {
             .build();
 
     var steps =
-        AudioSteps.below(
+        stepsBelow(
             copy("aac").channels(8).bitrate(512_000L).build(),
             new AudioTrackChannels(8, Optional.of("7.1")),
             declaration);
@@ -463,7 +463,7 @@ class AudioStepsTest {
             .build();
 
     var steps =
-        AudioSteps.below(
+        stepsBelow(
             copy("aac").channels(7).bitrate(448_000L).build(),
             new AudioTrackChannels(7, Optional.of("7.0")),
             declaration);
@@ -491,6 +491,24 @@ class AudioStepsTest {
         .withMessageContaining("declaration");
   }
 
+  @ParameterizedTest(name = "FLAC counts {0} b/s")
+  @CsvSource({"96000, 'flac 1 95000'", "96001, 'flac 1 95000, aac 1 96000'"})
+  @DisplayName("Should keep only cheaper steps when framing changes the order")
+  void shouldKeepOnlyCheaperStepsWhenFramingChangesTheOrder(long count, String expected) {
+    var flac =
+        encode("flac", ChannelLayout.MONO)
+            .writtenSamples(Optional.of(new WrittenSamples(9_500, 16)))
+            .bitrate(95_000L)
+            .build();
+    var declaration = defaultDeclarationBuilder().audio(entries(AudioCodec.FLAC, 1)).build();
+
+    var steps =
+        AudioSteps.below(flac, trackOf(1), declaration)
+            .countedBy(step -> step.equals(flac) ? count : step.countedBitrate());
+
+    assertThat(describe(steps)).isEqualTo(expected);
+  }
+
   @Test
   @DisplayName(
       "Should step within the encode's own channels when an Opus encode holds fewer channels than"
@@ -500,7 +518,7 @@ class AudioStepsTest {
     var track = new AudioTrackChannels(2, Optional.of("stereo"));
     var opusMono = HlsAudioEncodes.opusEncode(declaration, track);
 
-    var steps = AudioSteps.below(opusMono, track, declaration);
+    var steps = stepsBelow(opusMono, track, declaration);
 
     assertThat(describe(steps)).isEqualTo("opus 1 96000, aac 1 96000");
   }
@@ -508,8 +526,7 @@ class AudioStepsTest {
   @Test
   @DisplayName("Should keep only the session's audio when the session has no audio")
   void shouldKeepOnlyTheSessionsAudioWhenTheSessionHasNoAudio() {
-    var steps =
-        AudioSteps.below(AudioDecision.none(), trackOf(2), defaultDeclarationBuilder().build());
+    var steps = stepsBelow(AudioDecision.none(), trackOf(2), defaultDeclarationBuilder().build());
 
     assertThat(steps.highestFirst()).containsExactly(AudioDecision.none());
     assertThat(steps.sessionAudio()).isEqualTo(AudioDecision.none());
@@ -646,7 +663,7 @@ class AudioStepsTest {
         new AudioTrackChannels(
             sessionAudio.channels(), Optional.ofNullable(stepsCase.trackLayout()));
 
-    var steps = AudioSteps.below(sessionAudio, track, declaration);
+    var steps = stepsBelow(sessionAudio, track, declaration);
 
     assertThat(
             String.join(
@@ -675,9 +692,14 @@ class AudioStepsTest {
     var declaration = defaultDeclarationBuilder().audio(stepsCase.entries()).build();
 
     var sessionAudio = stepsCase.sessionAudio();
-    var steps = AudioSteps.below(sessionAudio, trackOf(sessionAudio.channels()), declaration);
+    var steps = stepsBelow(sessionAudio, trackOf(sessionAudio.channels()), declaration);
 
     assertThat(describe(steps)).isEqualTo(String.join(", ", stepsCase.steps()));
+  }
+
+  private static AudioSteps stepsBelow(
+      AudioDecision audio, AudioTrackChannels track, ClientCapabilityDeclaration declaration) {
+    return AudioSteps.below(audio, track, declaration).countedBy(AudioDecision::countedBitrate);
   }
 
   private static String describe(AudioSteps steps) {

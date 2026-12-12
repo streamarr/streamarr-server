@@ -225,8 +225,7 @@ class AudioRenditionDecisionTest {
     assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(1, 16, 2, 16));
   }
 
-  // ADR 0115 counts 65% of 48,000 × 24 × 2 b/s. With framing, FLAC adds 1,500,246 b/s on
-  // average and 2,378,462 b/s at the peak of 121 frames (FlacEncodeBandwidthTest).
+  // With framing, FLAC adds 962,646 b/s on average and 2,378,462 b/s at the peak of 121 frames.
   @Test
   @DisplayName(
       "Should keep 24 bits when the default track is 24-bit WavPack and the client declares FLAC")
@@ -240,8 +239,8 @@ class AudioRenditionDecisionTest {
     var planned = renditionsOf(session);
     assertThat(delivered(planned)).containsExactly(Delivered.encoded(1, "flac", 2));
     assertThat(playlists.generateMultivariantPlaylist(session, "t"))
-        .contains("BANDWIDTH=8378462,AVERAGE-BANDWIDTH=6500246,");
-    assertThat(planned.defaultTrackDecision().bitrate()).isEqualTo(1_497_600L);
+        .contains("BANDWIDTH=8378462,AVERAGE-BANDWIDTH=5962646,");
+    assertThat(planned.defaultTrackDecision().bitrate()).isEqualTo(960_000L);
     assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(1, 24));
   }
 
@@ -750,7 +749,7 @@ class AudioRenditionDecisionTest {
                 .build());
   }
 
-  // Beside the FLAC 7.1 encode's 5,990.4 kb/s, no encoded tier fits 3,000 kb/s; beside E-AC-3
+  // Beside the FLAC 7.1 encode's 3,840 kb/s, no encoded tier fits 3,000 kb/s; beside E-AC-3
   // 5.1, one does.
   @Test
   @DisplayName(

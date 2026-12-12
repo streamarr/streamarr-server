@@ -59,7 +59,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * The codec in which a stream session delivers its default audio track (ADR 0043, ADR 0115), as the
  * job that the session starts carries it. Each file holds H.264 video, which the client copies, and
- * one 48 kHz audio track; a FLAC encode counts 65 % of its PCM bitrate.
+ * one 48 kHz audio track.
  */
 @Tag("UnitTest")
 @DisplayName("Session Audio Codec Tests")
@@ -122,7 +122,6 @@ class SessionAudioCodecTest {
                 .build());
   }
 
-  // 48 kHz × 24 bits × 8 channels is 9,216 kb/s of PCM, which counts 5,990.4 kb/s.
   @Test
   @DisplayName(
       "Should encode a TrueHD 7.1 track to 24-bit FLAC 7.1 when a FLAC entry accepts 8 channels")
@@ -134,14 +133,13 @@ class SessionAudioCodecTest {
     var audio = jobAudio();
     assertFlacEncode(audio, "7.1", 8);
     assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, 24));
-    assertThat(audio.bitrate()).isEqualTo(5_990_400L);
+    assertThat(audio.bitrate()).isEqualTo(3_840_000L);
     assertThat(session.getTranscodeDecision().audioDecision()).isEqualTo(audio);
     assertThat(session.getTranscodeDecision().reasons())
         .contains(DecisionReason.AUDIO_CODEC_NOT_DECLARED);
   }
 
-  // A FLAC encode of decoded lossy audio writes 16 bits and adds no second lossy generation. 48 kHz
-  // × 16 bits × 6 channels is 4,608 kb/s of PCM, which counts 2,995.2 kb/s.
+  // A FLAC encode of decoded lossy audio writes 16 bits and adds no second lossy generation.
   @ParameterizedTest(name = "{0}")
   @MethodSource("lossyTracksThatTheClientCannotCopy")
   @DisplayName(
@@ -154,7 +152,7 @@ class SessionAudioCodecTest {
     var audio = jobAudio();
     assertFlacEncode(audio, "5.1(side)", 6);
     assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, 16));
-    assertThat(audio.bitrate()).isEqualTo(2_995_200L);
+    assertThat(audio.bitrate()).isEqualTo(2_880_000L);
   }
 
   static Stream<Arguments> lossyTracksThatTheClientCannotCopy() {
@@ -167,8 +165,6 @@ class SessionAudioCodecTest {
                 .bitDepth(OptionalInt.of(24))));
   }
 
-  // The written bit depth (#503): a 16-bit lossless 7.1 track counts 48 kHz × 16 bits × 8
-  // channels, 6,144 kb/s of PCM, at 3,993.6 kb/s.
   @Test
   @DisplayName("Should write and count FLAC at 16 bits when a lossless 7.1 track has 16 bits")
   void shouldWriteAndCountFlacAt16BitsWhenALossless71TrackHas16Bits() {
@@ -178,24 +174,23 @@ class SessionAudioCodecTest {
     var audio = jobAudio();
     assertFlacEncode(audio, "7.1", 8);
     assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, 16));
-    assertThat(audio.bitrate()).isEqualTo(3_993_600L);
+    assertThat(audio.bitrate()).isEqualTo(3_840_000L);
   }
 
   @ParameterizedTest(name = "{0} without a probed depth writes {1} bits")
-  @CsvSource({"pcm_s16le, 16, 3993600", "truehd, 24, 5990400"})
+  @CsvSource({"pcm_s16le, 16", "truehd, 24"})
   @DisplayName("Should follow the source codec when the probe gives the track no bit depth")
   void shouldFollowTheSourceCodecWhenTheProbeGivesTheTrackNoBitDepth(
-      String codec, int writtenDepth, long bitrate) {
+      String codec, int writtenDepth) {
     createSession(sessionFor(track(codec, "7.1", 8), flacIn71()));
 
     var audio = jobAudio();
     assertThat(audio.writtenSamples()).contains(new WrittenSamples(SAMPLE_RATE, writtenDepth));
-    assertThat(audio.bitrate()).isEqualTo(bitrate);
+    assertThat(audio.bitrate()).isEqualTo(3_840_000L);
   }
 
   // Hexagonal's back centre needs 6.1, beside its back pair as the side pair, and no FLAC layout
-  // holds 7.1(wide)'s front-of-centre pair (ADR 0043, ADR 0105). Each 24-bit track counts 65 % of
-  // 48 kHz × 24 bits × the FLAC layout's channels.
+  // holds 7.1(wide)'s front-of-centre pair (ADR 0043, ADR 0105).
   @ParameterizedTest(name = "{0}")
   @MethodSource("losslessTracksInLayoutsThatFlacLacks")
   @DisplayName(
@@ -215,43 +210,42 @@ class SessionAudioCodecTest {
             .track(new TrackLayout("4.0", 4))
             .flacLayout("6.1")
             .flacChannels(7)
-            .bitrate(5_241_600L)
+            .bitrate(3_360_000L)
             .build(),
         FlacLayoutCase.builder()
             .track(new TrackLayout("2.1", 3))
             .flacLayout("5.1(side)")
             .flacChannels(6)
-            .bitrate(4_492_800L)
+            .bitrate(2_880_000L)
             .build(),
         FlacLayoutCase.builder()
             .track(new TrackLayout("7.0", 7))
             .flacLayout("7.1")
             .flacChannels(8)
-            .bitrate(5_990_400L)
+            .bitrate(3_840_000L)
             .build(),
         FlacLayoutCase.builder()
             .track(new TrackLayout("6.1(back)", 7))
             .flacLayout("6.1")
             .flacChannels(7)
-            .bitrate(5_241_600L)
+            .bitrate(3_360_000L)
             .build(),
         FlacLayoutCase.builder()
             .track(new TrackLayout("hexagonal", 6))
             .flacLayout("6.1")
             .flacChannels(7)
-            .bitrate(5_241_600L)
+            .bitrate(3_360_000L)
             .build(),
         FlacLayoutCase.builder()
             .track(new TrackLayout("7.1(wide)", 8))
             .flacLayout("7.1")
             .flacChannels(8)
-            .bitrate(5_990_400L)
+            .bitrate(3_840_000L)
             .build());
   }
 
   // ADR 0115: a FLAC entry of 6 or 7 takes a track of 7 or more channels in ADR 0105's downmix,
-  // 5.1(side), or 5.0(side) for 7.0, which gains no low-frequency channel. Each 24-bit track counts
-  // 65 % of 48 kHz × 24 bits × the written channels.
+  // 5.1(side), or 5.0(side) for 7.0, which gains no low-frequency channel.
   @ParameterizedTest(name = "{0}")
   @MethodSource("tracksOf7OrMoreChannelsUnderAFlacMaximumOf6Or7")
   @DisplayName(
@@ -275,35 +269,35 @@ class SessionAudioCodecTest {
             .flacMaximum(6)
             .flacLayout("5.1(side)")
             .flacChannels(6)
-            .bitrate(4_492_800L)
+            .bitrate(2_880_000L)
             .build(),
         CappedFlacCase.builder()
             .track(new TrackLayout("7.1", 8))
             .flacMaximum(7)
             .flacLayout("5.1(side)")
             .flacChannels(6)
-            .bitrate(4_492_800L)
+            .bitrate(2_880_000L)
             .build(),
         CappedFlacCase.builder()
             .track(new TrackLayout("7.0", 7))
             .flacMaximum(6)
             .flacLayout("5.0(side)")
             .flacChannels(5)
-            .bitrate(3_744_000L)
+            .bitrate(2_400_000L)
             .build(),
         CappedFlacCase.builder()
             .track(new TrackLayout("7.0", 7))
             .flacMaximum(7)
             .flacLayout("5.0(side)")
             .flacChannels(5)
-            .bitrate(3_744_000L)
+            .bitrate(2_400_000L)
             .build(),
         CappedFlacCase.builder()
             .track(new TrackLayout("6.1", 7))
             .flacMaximum(6)
             .flacLayout("5.1(side)")
             .flacChannels(6)
-            .bitrate(4_492_800L)
+            .bitrate(2_880_000L)
             .build());
   }
 
@@ -424,7 +418,7 @@ class SessionAudioCodecTest {
   }
 
   // ADR 0050: the steps below a FLAC encode are the E-AC-3, AC-3 or AAC encode's. The copied video
-  // counts the file's 5,000 kb/s, so beside the FLAC encode's 5,990.4 kb/s it exceeds 6,000 kb/s,
+  // counts the file's 5,000 kb/s, so beside the FLAC encode's 3,840 kb/s it exceeds 6,000 kb/s,
   // and beside E-AC-3 5.1 at 640 kb/s it fits.
   @Test
   @DisplayName(
@@ -446,7 +440,7 @@ class SessionAudioCodecTest {
   }
 
   // The client declares only H.264, so the server encodes the HEVC video. Beside the FLAC encode's
-  // 5,990.4 kb/s, no tier fits 3,000 kb/s; beside E-AC-3 5.1, the 360p tier's 800 kb/s does.
+  // 3,840 kb/s, no tier fits 3,000 kb/s; beside E-AC-3 5.1, the 360p tier's 800 kb/s does.
   @Test
   @DisplayName(
       "Should step a FLAC encode down to E-AC-3 5.1 when it leaves no encoded tier under the"

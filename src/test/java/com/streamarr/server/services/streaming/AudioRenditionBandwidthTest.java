@@ -9,6 +9,7 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.declaring;
 import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioCodec;
@@ -66,7 +67,7 @@ class AudioRenditionBandwidthTest {
   private static final Pattern BANDWIDTHS =
       Pattern.compile("BANDWIDTH=(\\d+),AVERAGE-BANDWIDTH=(\\d+),");
   private static final AudioDecision STEREO_16_BIT_FLAC =
-      lossless("flac", ChannelLayout.STEREO, 998_400L);
+      lossless("flac", ChannelLayout.STEREO, 960_000L);
 
   private final TranscodeDecisionService decisionService =
       new TranscodeDecisionService(
@@ -157,7 +158,7 @@ class AudioRenditionBandwidthTest {
         .contains("BANDWIDTH=4148352,AVERAGE-BANDWIDTH=3456960,");
   }
 
-  // 48,000 × 16 × 6 × 65 % = 2,995,200 b/s, plus 71 frames of 4,096 samples in 6 s: (64 + 71 × 16)
+  // 48,000 × 10 × 6 = 2,880,000 b/s, plus 71 frames of 4,096 samples in 6 s: (64 + 71 × 16)
   // × 8 ÷ 6 = 1,600 b/s. The peak's 72 frames are each ⌈(4 × 23 + 16 × 6 × 4,096 + 3) ÷ 8⌉ =
   // 49,164 bytes: (72 × 49,164 + 64 + 72 × 16) × 8 ÷ 6 = 4,721,365.3 b/s.
   @Test
@@ -166,7 +167,7 @@ class AudioRenditionBandwidthTest {
           + " when an ALAC encode is a rendition")
   void
       shouldAddTheAlacEncodesLargestFramesToEachEncodedVariantsVideoWhenAnAlacEncodeIsARendition() {
-    var alac = lossless("alac", ChannelLayout.FIVE_POINT_ONE, 2_995_200L);
+    var alac = lossless("alac", ChannelLayout.FIVE_POINT_ONE, 2_880_000L);
 
     var playlist =
         multivariantPlaylist(
@@ -174,8 +175,8 @@ class AudioRenditionBandwidthTest {
                 new AudioRendition(1, copy("alac", 2, 1_000_000L)), new AudioRendition(2, alac)));
 
     assertThat(playlist)
-        .contains("BANDWIDTH=10721366,AVERAGE-BANDWIDTH=7996800,")
-        .contains("BANDWIDTH=8321366,AVERAGE-BANDWIDTH=5996800,");
+        .contains("BANDWIDTH=10721366,AVERAGE-BANDWIDTH=7881600,")
+        .contains("BANDWIDTH=8321366,AVERAGE-BANDWIDTH=5881600,");
   }
 
   // The E-AC-3 encode peaks at 1.2 × 1,536,000 = 1,843,200 b/s, above the FLAC encode's 1,603,739.
@@ -226,7 +227,7 @@ class AudioRenditionBandwidthTest {
     assertThat(playlist).contains(copy.fullHdBandwidths()).contains(copy.hdBandwidths());
   }
 
-  // The FLAC encode counts 998,400 + 2,646 = 1,001,046 b/s and peaks at 1,603,739 b/s, as in
+  // The FLAC encode counts 960,000 + 2,646 = 962,646 b/s and peaks at 1,603,739 b/s, as in
   // FlacEncodeBandwidthTest. A copy's 6 s segment spans 8 keyframe intervals with an audio frame
   // each side: (8 × (bytes + 16 × 12) + 64) × 8 ÷ 6.
   static Stream<FlacBesideCopy> copiedFlacDefaultsBesideAFlacEncode() {
@@ -235,15 +236,15 @@ class AudioRenditionBandwidthTest {
             .scenario("the encode has the larger average and peak")
             .audioBytes(repeat(36, 100_000L))
             .copyBitrate(800_000L)
-            .fullHdBandwidths("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=6001046,")
-            .hdBandwidths("BANDWIDTH=5203739,AVERAGE-BANDWIDTH=4001046,")
+            .fullHdBandwidths("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=5962646,")
+            .hdBandwidths("BANDWIDTH=5203739,AVERAGE-BANDWIDTH=3962646,")
             .build(),
         FlacBesideCopy.builder()
             .scenario("the copy has the larger peak, at 2,082,133.3 b/s")
             .audioBytes(concat(repeat(12, 30_000L), repeat(6, 250_000L), repeat(18, 30_000L)))
             .copyBitrate(533_334L)
-            .fullHdBandwidths("BANDWIDTH=8082134,AVERAGE-BANDWIDTH=6001046,")
-            .hdBandwidths("BANDWIDTH=5682134,AVERAGE-BANDWIDTH=4001046,")
+            .fullHdBandwidths("BANDWIDTH=8082134,AVERAGE-BANDWIDTH=5962646,")
+            .hdBandwidths("BANDWIDTH=5682134,AVERAGE-BANDWIDTH=3962646,")
             .build());
   }
 
@@ -390,7 +391,7 @@ class AudioRenditionBandwidthTest {
                     new AudioRendition(1, rendition.decision()),
                     new AudioRendition(2, STEREO_16_BIT_FLAC))));
 
-    assertThat(playlist).contains("BANDWIDTH=8804507,AVERAGE-BANDWIDTH=7001686,");
+    assertThat(playlist).contains("BANDWIDTH=8804507,AVERAGE-BANDWIDTH=6963286,");
   }
 
   // The copied FLAC track holds 1,125,000 bytes a second in its first and last 5 s only, so it
@@ -513,7 +514,7 @@ class AudioRenditionBandwidthTest {
         .isEqualTo(audioRenditionsDeliverable);
   }
 
-  // The 48 kHz stereo track is encoded to FLAC at 998,400 b/s beside the container's 7,390,208 b/s,
+  // The 48 kHz stereo track is encoded to FLAC at 960,000 b/s beside the container's 7,428,608 b/s,
   // which reaches the 8,388,608 b/s cap rate exactly; its 2,646 b/s of framing takes it over.
   @ParameterizedTest(name = "audio renditions delivered: {0}")
   @ValueSource(booleans = {false, true})
@@ -535,7 +536,7 @@ class AudioRenditionBandwidthTest {
                         .isDefault(true)
                         .bitDepth(OptionalInt.of(16))
                         .build()))
-            .bitrate(8_388_608L - 998_400L)
+            .bitrate(8_388_608L - 960_000L)
             .build();
 
     var decision =
@@ -637,7 +638,68 @@ class AudioRenditionBandwidthTest {
         .isEqualTo(videoBitrateKnown);
   }
 
-  // The 48 kHz stereo track becomes FLAC at 16 bits, 998,400 b/s, which fits beside 5,000,000
+  // At 48 kHz, 6 s holds 120 FLAC or 71 ALAC frames. The 960,000 b/s of stereo adds
+  // (64 + 16 × frames) × 8 ÷ 6 b/s of framing, rounded up.
+  @ParameterizedTest(name = "{0} at {1} bits")
+  @CsvSource({"FLAC, 16, 962646", "FLAC, 24, 962646", "ALAC, 16, 961600", "ALAC, 24, 961600"})
+  @DisplayName("Should offer the 480p tier when the maximum covers the framed stereo encode")
+  void shouldOfferThe480pTierWhenTheMaximumCoversTheFramedStereoEncode(
+      AudioCodec codec, int depth, int audioCost) {
+    var limit = 1_500_000 + audioCost;
+    var exact = stereoEncode(codec, depth, limit);
+    var below = stereoEncode(codec, depth, limit - 1);
+
+    var encode = renditionsOf(exact).renditions().getLast().decision();
+    assertThat(encode.codec()).isEqualTo(codec.probedName());
+    assertThat(encode.writtenSamples()).contains(new WrittenSamples(48_000, depth));
+    assertThat(encode.bitrate()).isEqualTo(960_000L);
+    assertThat(exact.getVariants()).extracting(QualityVariant::label).contains("480p");
+    assertThat(averageBandwidths(multivariantPlaylist(exact))).contains((long) limit);
+    assertThat(below.getVariants()).extracting(QualityVariant::label).containsExactly("360p");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({"FLAC, 962646", "ALAC, 961600"})
+  @DisplayName(
+      "Should step to AAC when the framed stereo encode leaves one bit too little for 360p")
+  void shouldStepToAacWhenTheFramedStereoEncodeLeavesOneBitTooLittleFor360p(
+      AudioCodec codec, int audioCost) {
+    var limit = 800_000 + audioCost;
+    var exact = stereoEncode(codec, 24, limit);
+    var below = stereoEncode(codec, 24, limit - 1);
+
+    assertThat(averageBandwidths(multivariantPlaylist(exact))).containsExactly((long) limit);
+    var renditions = renditionsOf(exact).renditions();
+    assertThat(renditions).hasSize(2);
+    var copy = renditions.getFirst().decision();
+    assertThat(copy.mode()).isEqualTo(AudioMode.COPY);
+    assertThat(copy.channels()).isEqualTo(6);
+    assertThat(copy.bitrate()).isEqualTo(961_000L);
+    assertThat(renditions.getLast().decision().codec()).isEqualTo(codec.probedName());
+    assertThat(renditionsOf(below).renditions().getLast().decision().codec()).isEqualTo("aac");
+    assertThat(below.getTranscodeDecision().reasons())
+        .contains(DecisionReason.AUDIO_LOWERED_FOR_BITRATE_LIMIT);
+  }
+
+  // The 5.1 copy would step to E-AC-3. Framing puts the stereo encode above the copy's
+  // 961 kb/s, so the stereo track sets the step instead.
+  private static StreamSession stereoEncode(AudioCodec codec, int depth, int limit) {
+    var rig = new AudioSessionRig();
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    return rig.createSession(
+        sessionWith(
+                english(codec.probedName(), SURROUND)
+                    .isDefault(true)
+                    .bitrate(OptionalLong.of(961_000)),
+                english("truehd", STEREO)
+                    .language(Optional.of("fre"))
+                    .bitDepth(OptionalInt.of(depth)))
+            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .declaration(declaring(upTo(codec, 6), upTo(AudioCodec.EAC3, 6)))
+            .options(StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(limit)));
+  }
+
+  // The 48 kHz stereo track becomes FLAC at 16 bits, 960,000 b/s, which fits beside 5,000,000
   // b/s of copied video only without its 2,646 b/s of framing.
   @ParameterizedTest(name = "audio renditions delivered: {0}")
   @ValueSource(booleans = {false, true})
@@ -655,12 +717,12 @@ class AudioRenditionBandwidthTest {
                 .videoBitrate(OptionalLong.of(5_000_000))
                 .declaration(declaring(upTo(AudioCodec.FLAC, 2)))
                 .options(
-                    StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(6_000_000)));
+                    StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(5_962_645)));
 
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(averageBandwidths(multivariantPlaylist(session)))
         .isNotEmpty()
-        .allSatisfy(average -> assertThat(average).isLessThanOrEqualTo(6_000_000L));
+        .allSatisfy(average -> assertThat(average).isLessThanOrEqualTo(5_962_645L));
   }
 
   // Beside the French track's AAC 5.1 encode at 384 kb/s, the 480p tier's 1,500 kb/s exceeds the

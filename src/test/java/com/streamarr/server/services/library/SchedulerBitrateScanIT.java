@@ -2,10 +2,17 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.domain.streaming.StreamMeasurements.CURRENT_VERSION;
 import static com.streamarr.server.fixtures.BitrateScanChunkFixture.repeated;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.fixtures.StreamMeasurementFixture.concat;
+import static com.streamarr.server.fixtures.StreamMeasurementFixture.everySecond;
+import static com.streamarr.server.fixtures.StreamMeasurementFixture.repeat;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
+import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
@@ -17,7 +24,9 @@ import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.BitrateScanChunkOutcome;
 import com.streamarr.server.domain.streaming.BitrateScanChunkRequest;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
@@ -34,6 +43,8 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
+import com.streamarr.server.domain.streaming.StreamMeasurements;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbePublication;
@@ -48,6 +59,8 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.BitrateScanChunkFixture;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
+import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
@@ -55,6 +68,8 @@ import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.BitrateScanner;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
@@ -78,7 +93,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -98,6 +115,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -126,6 +144,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   @Autowired private DSLContext dsl;
   @Autowired private Serializer taskDataSerializer;
   @Autowired private HlsPlaylistService playlists;
+  @Autowired private TranscodeDecisionService decisions;
 
   private final BlockingQueue<ExecutionComplete> chunkCompletions = new LinkedBlockingQueue<>();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -247,6 +266,95 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
     // 4,100,000 payload bytes, 4,100 sample entries and 684 fragment headers over 4,100 s.
     assertThat(copyPlaylist(request)).contains("AVERAGE-BANDWIDTH=8257,");
+  }
+
+  // Video averages and peaks at 4,003,200 b/s. The FLAC encode adds 962,646 on average and
+  // peaks at 1,603,739 (121 frames of 9,924 bytes plus framing). The copy wins the average in
+  // the first case and the peak in the second, whose first segment counts seven intervals.
+  @ParameterizedTest(name = "FLAC bytes per second in each segment: {0}, {1}")
+  @CsvSource({
+    "130000, 130000, 'BANDWIDTH=5606939,AVERAGE-BANDWIDTH=5047286,'",
+    "200000, 20000, 'BANDWIDTH=5634624,AVERAGE-BANDWIDTH=4965846,'"
+  })
+  @DisplayName("Should reuse the packet measurement when copying FLAC and encoding AAC to FLAC")
+  void shouldReuseThePacketMeasurementWhenCopyingFlacAndEncodingAacToFlac(
+      long first, long last, String bandwidths) throws IOException {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(measuredFlacAndAac(first, last)).execute(request, ProbePriority.BACKGROUND);
+    var stored = reader.find(request.mediaFileId()).orElseThrow();
+    var probe = ((ProbeOutcome.Success) stored.outcome()).mediaProbe();
+    var declaration =
+        defaultDeclarationBuilder()
+            .audio(List.of(aacEntryBuilder().build(), audioEntryBuilder(AudioCodec.FLAC).build()))
+            .build();
+
+    var decision =
+        decisions
+            .decide(
+                TranscodeDecisionRequest.builder()
+                    .source(probe)
+                    .capabilityDeclaration(declaration)
+                    .encodableVideoCodecFamilies(Set.of("h264"))
+                    .audioRenditionsDeliverable(true)
+                    .build())
+            .orElseThrow();
+    var session =
+        StreamSessionFixture.defaultSessionBuilder()
+            .mediaFileId(request.mediaFileId())
+            .mediaProbe(probe)
+            .transcodeDecision(decision)
+            .build();
+
+    var tracks = renditionsOf(session).renditions();
+    assertThat(tracks).hasSize(2);
+    assertThat(tracks.getFirst().decision().mode()).isEqualTo(AudioMode.COPY);
+    var encode = tracks.getLast().decision();
+    assertThat(encode.codec()).isEqualTo("flac");
+    assertThat(encode.writtenSamples()).contains(new WrittenSamples(48_000, 16));
+    assertThat(encode.bitrate()).isEqualTo(960_000L);
+    assertThat(playlists.generateMultivariantPlaylist(session, "t")).contains(bandwidths);
+    assertThat(scheduledScanPriorities()).isEmpty();
+  }
+
+  private static ProbeOutcome.Success measuredFlacAndAac(long first, long last) {
+    var packets = List.of(32L, 31L, 31L, 31L);
+    var source =
+        StreamMeasurementFixture.CopySource.builder()
+            .duration(Duration.ofSeconds(12))
+            .keyframeMillis(everySecond(12))
+            .videoBytes(repeat(12, 500_000L))
+            .audioCodec("flac")
+            .audioBytes(concat(repeat(6, first), repeat(6, last)))
+            .audioPackets(concat(packets, packets, packets))
+            .build()
+            .probe();
+    var measured = source.streamMeasurements().orElseThrow().streams();
+    var aac =
+        StreamMeasurementFixture.measuredStreamBuilder(2, 192_000L)
+            .packetCount(564)
+            .measuredDuration(12_000)
+            .keyframeIntervalBytes(repeated(16_000, 12))
+            .keyframeIntervalPacketCounts(repeated(47, 12))
+            .build();
+    var measurement =
+        new StreamMeasurements(
+            StreamMeasurementSource.BITRATE_SCAN,
+            List.of(measured.getFirst(), measured.getLast(), aac));
+    return ProbeFixture.completeProbeBuilder(source)
+        .streams(
+            List.of(
+                source.streams().getFirst(),
+                stereo("flac", 1).isDefault(true).build(),
+                stereo("aac", 2).build()))
+        .streamMeasurements(Optional.of(measurement))
+        .build();
+  }
+
+  private static StreamInfo.StreamInfoBuilder stereo(String codec, int index) {
+    return ProbeFixture.audioStreamBuilder(codec)
+        .index(index)
+        .sampleRate(OptionalInt.of(48_000))
+        .channels(OptionalInt.of(2));
   }
 
   private String copyPlaylist(ProbeTaskRequest request) {

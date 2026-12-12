@@ -26,19 +26,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * An unmeasured FLAC encode's count in the multivariant playlist (#503): 65 % of its PCM bitrate,
- * and at its peak a 6 s segment's 120 frames and one more at FFmpeg's largest frame. Both add 64
- * bytes of framing for each segment and 16 for each frame.
+ * A FLAC encode counts ten bits per sample per output channel on average (ADR 0116), and at its
+ * peak a 6 s segment's 120 frames and one more at FFmpeg's largest frame. Both add 64 bytes of
+ * framing for each segment and 16 for each frame.
  */
 @Tag("UnitTest")
 @DisplayName("FLAC Encode Bandwidth Tests")
 class FlacEncodeBandwidthTest {
 
-  // 998,400 + (64 + 120 × 16) × 8 / 6 = 1,001,045.3 b/s on average. Each frame of 2,400 samples is
+  // 960,000 + (64 + 120 × 16) × 8 / 6 = 962,645.3 b/s on average. Each frame of 2,400 samples is
   // at most 16 + 2 × 3 + 33 × 2,400 / 8 + 2 = 9,924 bytes, with the side channel's extra bit, so
   // the peak is (121 × 9,924 + 64 + 121 × 16) × 8 / 6 = 1,603,738.7 b/s.
   private static final AudioDecision STEREO_16_BIT_FLAC =
-      flacEncode(ChannelLayout.STEREO, new WrittenSamples(48_000, 16), 998_400L);
+      flacEncode(ChannelLayout.STEREO, new WrittenSamples(48_000, 16), 960_000L);
 
   private final HlsPlaylistService service =
       new HlsPlaylistService(
@@ -58,8 +58,8 @@ class FlacEncodeBandwidthTest {
     var playlist = multivariantPlaylist(encodedLadder(STEREO_16_BIT_FLAC));
 
     assertThat(playlist)
-        .contains("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=6001046,")
-        .contains("BANDWIDTH=5203739,AVERAGE-BANDWIDTH=4001046,");
+        .contains("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=5962646,")
+        .contains("BANDWIDTH=5203739,AVERAGE-BANDWIDTH=3962646,");
   }
 
   // FFmpeg's largest FLAC frame (flac_get_max_frame_size): a 16-byte header, (bit depth + 14) ÷ 8
@@ -87,31 +87,31 @@ class FlacEncodeBandwidthTest {
         UnmeasuredFlacEncode.builder()
             .layout(ChannelLayout.STEREO)
             .samples(new WrittenSamples(48_000, 24))
-            .bitrate(1_497_600L)
-            .fullHdBandwidths("BANDWIDTH=8378462,AVERAGE-BANDWIDTH=6500246,")
+            .bitrate(960_000L)
+            .fullHdBandwidths("BANDWIDTH=8378462,AVERAGE-BANDWIDTH=5962646,")
             .build(),
         // Frames of 400 samples: 16 + 3 + 6,400 / 8 + 2 = 821 bytes, which peak at 135,121.3 b/s.
         // The PCM bitrate, 128,000 b/s, would count 774,400 bits of the 121 frames' 794,728.
         UnmeasuredFlacEncode.builder()
             .layout(ChannelLayout.MONO)
             .samples(new WrittenSamples(8_000, 16))
-            .bitrate(83_200L)
-            .fullHdBandwidths("BANDWIDTH=6135122,AVERAGE-BANDWIDTH=5085846,")
+            .bitrate(80_000L)
+            .fullHdBandwidths("BANDWIDTH=6135122,AVERAGE-BANDWIDTH=5082646,")
             .build(),
         // 16 + 6 × 4 + 345,600 / 8 + 2 = 43,242 bytes, which peak at 6,979,042.7 b/s.
         UnmeasuredFlacEncode.builder()
             .layout(ChannelLayout.FIVE_POINT_ONE_SIDE)
             .samples(new WrittenSamples(48_000, 24))
-            .bitrate(4_492_800L)
-            .fullHdBandwidths("BANDWIDTH=12979043,AVERAGE-BANDWIDTH=9495446,")
+            .bitrate(2_880_000L)
+            .fullHdBandwidths("BANDWIDTH=12979043,AVERAGE-BANDWIDTH=7882646,")
             .build(),
         // Frames of 2,205 samples: 16 + 2 × 3 + 72,765 / 8 rounded up + 2 = 9,120 bytes, which
         // peak at 1,474,026.7 b/s.
         UnmeasuredFlacEncode.builder()
             .layout(ChannelLayout.STEREO)
             .samples(new WrittenSamples(44_100, 16))
-            .bitrate(917_280L)
-            .fullHdBandwidths("BANDWIDTH=7474027,AVERAGE-BANDWIDTH=5919926,")
+            .bitrate(882_000L)
+            .fullHdBandwidths("BANDWIDTH=7474027,AVERAGE-BANDWIDTH=5884646,")
             .build());
   }
 
@@ -133,7 +133,7 @@ class FlacEncodeBandwidthTest {
 
     var playlist = multivariantPlaylist(session);
 
-    assertThat(playlist).contains("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=6001046,");
+    assertThat(playlist).contains("BANDWIDTH=7603739,AVERAGE-BANDWIDTH=5962646,");
   }
 
   // Segment 2 of the measured copy holds 902,400 video bytes, 1,203,200 b/s. On average, the copy
@@ -170,18 +170,18 @@ class FlacEncodeBandwidthTest {
 
   static Stream<MeasuredCopy> measuredCopiesBesideAFlacEncode() {
     return Stream.of(
-        // 1,203,200 + 1,603,738.7 b/s at the peak, and 539,178.7 + 998,400 b/s on average.
+        // 1,203,200 + 1,603,738.7 b/s at the peak, and 539,178.7 + 960,000 b/s on average.
         MeasuredCopy.builder()
             .scenario("stereo at 48 kHz and 16 bits")
             .audio(STEREO_16_BIT_FLAC)
-            .bandwidths("BANDWIDTH=2806939,AVERAGE-BANDWIDTH=1537579,")
+            .bandwidths("BANDWIDTH=2806939,AVERAGE-BANDWIDTH=1499179,")
             .build(),
-        // 121 frames of 821 bytes: 1,203,200 + 135,121.3 b/s at the peak, and 539,178.7 + 83,200
+        // 121 frames of 821 bytes: 1,203,200 + 135,121.3 b/s at the peak, and 539,178.7 + 80,000
         // b/s on average.
         MeasuredCopy.builder()
             .scenario("mono at 8 kHz and 16 bits")
-            .audio(flacEncode(ChannelLayout.MONO, new WrittenSamples(8_000, 16), 83_200L))
-            .bandwidths("BANDWIDTH=1338322,AVERAGE-BANDWIDTH=622379,")
+            .audio(flacEncode(ChannelLayout.MONO, new WrittenSamples(8_000, 16), 80_000L))
+            .bandwidths("BANDWIDTH=1338322,AVERAGE-BANDWIDTH=619179,")
             .build());
   }
 

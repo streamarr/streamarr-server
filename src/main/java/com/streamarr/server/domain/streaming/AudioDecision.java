@@ -10,7 +10,7 @@ import lombok.NonNull;
 /**
  * {@code channelLayout} names an encode's output layout (ADR 0105); a copy keeps the source's.
  * {@code writtenSamples} gives the rate and depth that a FLAC or ALAC encode writes, and its {@code
- * bitrate} counts those samples (ADR 0115).
+ * bitrate} counts the average before segment framing (ADR 0116).
  */
 @Builder(toBuilder = true)
 public record AudioDecision(
