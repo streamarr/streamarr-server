@@ -82,6 +82,20 @@ enum SwitchedTrack {
 
 extend type Subscription {
     """
+    The caller's playback session changed its format attempt or track selection, or learned the real
+    end of a short copy. Delivers the same current state as the playbackSession query. A failed attempt is
+    data. A null result with errors calls for another query and does not mean that playback ended.
+
+    Requires a selected Profile that may play. A refusal ends the operation with AUTHENTICATION_REQUIRED.
+    Only the caller that created the playback session receives changes. For another caller's id
+    or an unknown id the operation stays open and silent.
+    When the observed playback session ends, its owner's operation completes without a final value.
+
+    Subscribe, then query playbackSession using the same selection. Repeat after reconnecting.
+    """
+    playbackSessionChanged(playbackSessionId: ID!): PlaybackSession
+
+    """
     The playback session's current stream session started when no subtitle extraction of its media file was
     stored, and one is stored now. Delivers the playback session as the server reads it then: its current
     stream session lists the tracks in replacementSubtitleTracks. A delivery is null with errors when the

@@ -77,6 +77,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.ShortCopyEndedNormallyEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
@@ -416,6 +417,40 @@ class PlaybackSessionServiceTest {
     assertThat(afterFallback).isEqualTo(3);
     assertThat(afterTimeline).isEqualTo(4);
     assertThat(changesOf(initial)).isEqualTo(5);
+  }
+
+  @Test
+  @DisplayName("Should publish no change when a retired copy's normal end arrives late")
+  void shouldPublishNoChangeWhenARetiredCopysNormalEndArrivesLate() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var retired = initial.currentFormatAttempt().streamSessionId();
+    var replacement = service.reportFormatFailure(report(initial, command).build()).orElseThrow();
+    assertThat(replacement.currentFormatAttempt().streamSessionId()).isNotEqualTo(retired);
+    events.clear();
+
+    service.onShortCopyEndedNormally(new ShortCopyEndedNormallyEvent(retired));
+
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+    assertThat(service.observe(request(initial, command))).contains(replacement);
+  }
+
+  @Test
+  @DisplayName("Should announce one change when a viewer selects the same rendition twice")
+  void shouldAnnounceOneChangeWhenAViewerSelectsTheSameRenditionTwice() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var selection = audioSwitch(initial, command, 1);
+    events.clear();
+
+    accepted(service.switchAudioTrack(selection));
+    accepted(service.switchAudioTrack(selection));
+
+    assertThat(changesOf(initial)).isOne();
+    var current = service.observe(request(initial, command)).orElseThrow();
+    assertThat(current.chosenAudioTrackPosition()).hasValue(1);
+    assertThat(current.currentFormatAttempt()).isEqualTo(initial.currentFormatAttempt());
   }
 
   @Test
@@ -5560,6 +5595,23 @@ class PlaybackSessionServiceTest {
     playback.reapExpired(clock.instant(), RETENTION);
     drain(work);
     assertThat(playback.access(request(initial, command))).isEmpty();
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should expire idle playback when only a subscription observes its state")
+  void shouldExpireIdlePlaybackWhenOnlyASubscriptionObservesItsState() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var owner = request(initial, command);
+    streams.getAllSessions().iterator().next().setLastAccessedAt(clock.instant());
+
+    clock.advance(Duration.ofHours(23));
+    assertThat(service.observe(owner)).contains(initial);
+    clock.advance(Duration.ofHours(2));
+    service.reapExpired(clock.instant(), RETENTION);
+
+    assertThat(service.observe(owner)).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
   }
 

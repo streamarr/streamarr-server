@@ -4,6 +4,9 @@ package com.streamarr.server.services.streaming;
 sealed interface TrackSwitch {
   record Unchanged() implements TrackSwitch {}
 
+  /** The viewer chose an audio rendition in the current stream session. */
+  record AudioSelectionChanged() implements TrackSwitch {}
+
   /** The switch's stream session starts beside the stream session that it replaces. */
   record StartsBeside(TrackSwitchId id) implements TrackSwitch {}
 

@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.resolvers;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionBroadcasterFixture.changesThrough;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringAtOnce;
 import static com.streamarr.server.fixtures.ProbeFixture.completeProbe;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
@@ -48,6 +49,7 @@ import com.streamarr.server.services.streaming.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
@@ -350,6 +352,12 @@ class AdversarialPlaybackTest {
     @Bean
     FakePlaybackAuthorityGate authorityGate() {
       return authorityGate;
+    }
+
+    @Bean
+    KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent>
+        playbackSessionChangedBroadcaster() {
+      return changesThrough(Runnable::run);
     }
 
     @Bean

@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackSessionBroadcasterFixture.changesThrough;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
@@ -115,6 +116,7 @@ import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -150,6 +152,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -169,6 +172,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtEncodingException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import reactor.core.Disposable;
+import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
 
 @Tag("UnitTest")
@@ -185,6 +190,13 @@ import reactor.core.publisher.Flux;
     })
 @DisplayName("Streaming Resolver Tests")
 class StreamingResolverTest {
+
+  private final Disposable.Composite subscriptions = Disposables.composite();
+
+  @AfterEach
+  void cancelSubscriptions() {
+    subscriptions.dispose();
+  }
 
   private static final String CREATED_PLAYBACK = "data.createPlaybackSession.playbackSession";
   private static final String STARTING_SUBTITLE_RENDITION =
@@ -1201,7 +1213,7 @@ class StreamingResolverTest {
     var notice = noticeForAPlaybackSessionOfAnotherProfile();
     var foreign = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
     var absent = subscribeToTheFinishedExtractionOf(UUID.randomUUID());
-    var owners = Operation.receiving(finishedExtractions.register(notice.playbackSessionId()));
+    var owners = receiving(finishedExtractions.register(notice.playbackSessionId()));
 
     deliveriesHeld = true;
     IntStream.rangeClosed(0, OPERATION_BUFFER).forEach(_ -> broadcast(notice));
@@ -1211,6 +1223,92 @@ class StreamingResolverTest {
     assertThat(foreign.delivered).isEmpty();
     assertThat(foreign.isOpen()).isTrue();
     assertThat(absent.isOpen()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should refuse delivery when the caller loses permission before lazy registration")
+  void shouldRefuseDeliveryWhenTheCallerLosesPermissionBeforeLazyRegistration() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var changes = resolver.playbackSessionChanged(id.toString(), UNEXECUTED);
+    AUTHORITY_GATE.deny();
+    playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
+
+    var operation = receiving(changes);
+
+    assertThat(operation.errors)
+        .singleElement()
+        .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(operation.delivered).isEmpty();
+    assertThat(operation.completed).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should overflow only the owner's operation when delivery stalls")
+  void shouldOverflowOnlyTheOwnersOperationWhenDeliveryStalls() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var other = noticeForAPlaybackSessionOfAnotherProfile().playbackSessionId();
+    var owner = receiving(resolver.playbackSessionChanged(id.toString(), UNEXECUTED));
+    var foreign = receiving(resolver.playbackSessionChanged(other.toString(), UNEXECUTED));
+
+    deliveriesHeld = true;
+    IntStream.rangeClosed(0, OPERATION_BUFFER)
+        .forEach(
+            _ -> {
+              playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+              playbackChanges.broadcast(other, new PlaybackSessionChangedEvent(other));
+            });
+    deliverHeld();
+
+    assertThat(owner.errors).singleElement().isInstanceOf(SubscriptionOverflowException.class);
+    assertThat(foreign.delivered).isEmpty();
+    assertThat(foreign.isOpen()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should continue after a field error when a changed playback session cannot be signed")
+  void shouldContinueAfterAFieldErrorWhenAChangedPlaybackSessionCannotBeSigned() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var opened =
+        dgsQueryExecutor.execute(
+            """
+        subscription { playbackSessionChanged(playbackSessionId: "%s") { id } }
+        """
+                .formatted(id));
+    assertThat(opened.getErrors()).isEmpty();
+    var operation = receiving(opened.<Publisher<ExecutionResult>>getData());
+
+    beforeTokenEncoding =
+        _ -> {
+          throw new JwtEncodingException("Token signing unavailable");
+        };
+    playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+    var failed = operation.awaitDelivered(1).getFirst();
+    playbackChanges.broadcast(id, new PlaybackSessionChangedEvent(id));
+
+    assertThat(failed.getErrors())
+        .singleElement()
+        .satisfies(error -> assertThat(error.getPath()).containsExactly("playbackSessionChanged"));
+    assertThat(failed.<Map<String, Object>>getData()).containsEntry("playbackSessionChanged", null);
+    var signed = operation.awaitDelivered(2).getLast();
+    assertThat(signed.getErrors()).isEmpty();
+    assertThat(signed.<Map<String, Object>>getData())
+        .containsEntry("playbackSessionChanged", Map.of("id", id.toString()));
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should complete without a value when playback ends before lazy registration")
+  void shouldCompleteWithoutAValueWhenPlaybackEndsBeforeLazyRegistration() {
+    var id = noticeForANewPlaybackSession().playbackSessionId();
+    var changes = resolver.playbackSessionChanged(id.toString(), UNEXECUTED);
+    playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
+
+    var operation = receiving(changes);
+
+    assertThat(operation.completed).isTrue();
+    assertThat(operation.delivered).isEmpty();
+    assertThat(operation.errors).isEmpty();
   }
 
   // ADR 0042: the server authorizes the caller again before each delivery.
@@ -1302,7 +1400,7 @@ class StreamingResolverTest {
 
   private Operation<DataFetcherResult<PlaybackSessionDto>> subscribeToTheFinishedExtractionOf(
       UUID playbackSessionId) {
-    return Operation.receiving(
+    return receiving(
         resolver.playbackSubtitleExtractionFinished(playbackSessionId.toString(), UNEXECUTED));
   }
 
@@ -1324,7 +1422,18 @@ class StreamingResolverTest {
             """
                 .formatted(playbackSessionId));
     assertThat(opened.getErrors()).isEmpty();
-    return Operation.receiving(opened.<Publisher<ExecutionResult>>getData());
+    return receiving(opened.<Publisher<ExecutionResult>>getData());
+  }
+
+  private <T> Operation<T> receiving(Publisher<T> deliveries) {
+    var operation = new Operation<T>();
+    subscriptions.add(
+        Flux.from(deliveries)
+            .subscribe(
+                operation.delivered::add,
+                operation.errors::add,
+                () -> operation.completed.set(true)));
+    return operation;
   }
 
   /** What one subscription operation received. The broadcasting thread starts each delivery. */
@@ -1332,14 +1441,6 @@ class StreamingResolverTest {
     private final List<T> delivered = new CopyOnWriteArrayList<>();
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private final AtomicBoolean completed = new AtomicBoolean();
-
-    private static <T> Operation<T> receiving(Publisher<T> deliveries) {
-      var operation = new Operation<T>();
-      Flux.from(deliveries)
-          .subscribe(
-              operation.delivered::add, operation.errors::add, () -> operation.completed.set(true));
-      return operation;
-    }
 
     // GraphQL resolves a delivery's selected fields on its own threads.
     private List<T> awaitDelivered(int count) {
@@ -3980,6 +4081,12 @@ class StreamingResolverTest {
     }
 
     @Bean
+    KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent>
+        playbackSessionChangedBroadcaster() {
+      return changesThrough(TestConfig::deliverUnlessHeld);
+    }
+
+    @Bean
     KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
         playbackSubtitleExtractionFinishedBroadcaster() {
       return broadcasterDeliveringThrough(TestConfig::deliverUnlessHeld);
@@ -4030,6 +4137,9 @@ class StreamingResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private StreamingResolver resolver;
+
+  @Autowired
+  private KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;
 
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>

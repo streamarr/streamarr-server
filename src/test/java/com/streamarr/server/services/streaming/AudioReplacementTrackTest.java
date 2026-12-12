@@ -29,11 +29,13 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -44,6 +46,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +57,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -88,7 +94,9 @@ class AudioReplacementTrackTest {
               .build());
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
-  private final PlaybackSessionService playback = playbackServiceBuilder(streams).build();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final PlaybackSessionService playback =
+      playbackServiceBuilder(streams).eventPublisher(events).build();
   private StartPlaybackSessionCommand command = startPlaybackBuilder().build();
   private boolean frenchEncodes = false;
   private Runnable whileTheNextStreamSessionStarts = () -> {};
@@ -536,6 +544,84 @@ class AudioReplacementTrackTest {
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(creations.getLast().fixedMediaEnd()).isEmpty();
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
+  }
+
+  enum FailedReplacement {
+    REFUSED,
+    STARTUP_FAILURE,
+    TRACK_ENDED
+  }
+
+  @ParameterizedTest
+  @EnumSource(FailedReplacement.class)
+  @DisplayName(
+      "Should announce the pending return before starting the earlier audio track when a switch fails")
+  void shouldAnnounceThePendingReturnBeforeStartingTheEarlierAudioTrackWhenASwitchFails(
+      FailedReplacement failure) throws Exception {
+    var encoding = startEncodingAfterAFailedCopy();
+    var request = playbackRequest(encoding, command);
+    var change = new PlaybackSessionChangedEvent(encoding.playbackSessionId());
+    Optional<SwitchedTrack> expectedFailure =
+        failure == FailedReplacement.STARTUP_FAILURE
+            ? Optional.of(SwitchedTrack.AUDIO)
+            : Optional.empty();
+    events.clear();
+    var starting = new CompletableFuture<UUID>();
+    var release = new CompletableFuture<Void>();
+    streams.shapeSessionsByCommand(
+        (creation, session) -> {
+          var shaped = playingOneTrackBesideTheOther(creation, session);
+          if (creation.audioTrackPosition().isEmpty()) {
+            starting.complete(creation.streamSessionId());
+            release.orTimeout(10, TimeUnit.SECONDS).join();
+            return shaped;
+          }
+
+          if (failure == FailedReplacement.TRACK_ENDED) {
+            return shaped
+                .startPosition(VIEWER_POSITION)
+                .fixedMediaEnd(Optional.of(VIEWER_POSITION));
+          }
+
+          return shaped;
+        });
+    if (failure == FailedReplacement.REFUSED) {
+      streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+    }
+
+    if (failure == FailedReplacement.STARTUP_FAILURE) {
+      streams.whileNextSessionStarts(
+          () -> {
+            throw new TranscodeException("Worker unavailable");
+          });
+    }
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var answer =
+          executor.submit(() -> playback.switchAudioTrack(switchTo(encoding, FRENCH).build()));
+      UUID returning;
+      try {
+        returning = starting.get(10, TimeUnit.SECONDS);
+        assertThat(returning).isNotEqualTo(creations.get(creations.size() - 2).streamSessionId());
+        var observed = playback.observe(request).orElseThrow();
+        assertThat(observed.currentFormatAttempt())
+            .isEqualTo(new PlaybackFormatAttempt.Pending(returning));
+        assertThat(observed.trackSwitchFailure()).isEqualTo(expectedFailure);
+        assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+            .containsExactly(change, change);
+      } finally {
+        release.complete(null);
+      }
+
+      assertThat(answer.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Rejected.class);
+      var result = current(encoding);
+      assertThat(result.trackSwitchFailure()).isEqualTo(expectedFailure);
+      var settled = result.currentFormatAttempt();
+      assertThat(settled).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+      assertThat(settled.streamSessionId()).isEqualTo(returning);
+      assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+          .containsExactly(change, change, change);
+    }
   }
 
   @Test

@@ -2171,7 +2171,7 @@ class SubtitleTrackSwitchTest {
 
   private void afterThePlaybackSessionChanges(Object event) {
     if (onceTheLastStreamSessionIsReady.isEmpty()
-        || !(event instanceof PlaybackSessionChangedEvent(var playbackSessionId))
+        || !(event instanceof PlaybackSessionChangedEvent(var playbackSessionId, _))
         || !lastCreationIsReady(playbackSessionId)) {
       return;
     }

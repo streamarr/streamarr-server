@@ -4,7 +4,7 @@ Streamarr delivers live changes over GraphQL subscriptions.
 Every client with a selected Profile receives library status, additions and removals.
 Every client of a Profile receives that Profile's watch-state changes.
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0042-graphql-subscriptions-run-over-websocket-until-token-expiry.adoc[ADR 0042] records the decision.
-The schema descriptions in `src/main/resources/schema/root-subscription.graphqls` define each field.
+The schema descriptions in `src/main/resources/schema/` define each field.
 
 == Transport
 
@@ -47,9 +47,9 @@ A browser client that sees 1006 before `connection_ack` refreshes its token befo
 
 Each operation is authorized when the client subscribes.
 A refused caller gets a `next` message with an error code, then `complete`.
-`libraryStatusChanged` refuses a caller who is not a ServerAdmin with `FORBIDDEN`.
-Every other field refuses a token without a selected Profile with `PROFILE_REQUIRED`.
-It refuses a caller without the ViewProfileActivity permission for that Profile with `FORBIDDEN`.
+`libraryStatusChanged` and `activeStreamsChanged` require a ServerAdmin.
+Other fields require a selected Profile.
+The playback fields check permission to play, and library and watch-state fields check ViewProfileActivity.
 `AUTHORIZATION_UNAVAILABLE` means the server could not decide; retry later.
 
 == Access token expiry
@@ -117,6 +117,9 @@ A client stops and reports these codes instead of reconnecting.
 |`FORBIDDEN`
 |The caller may not subscribe to the field. The operation ends.
 
+|`AUTHENTICATION_REQUIRED`
+|The caller may no longer play. The operation ends.
+
 |`AUTHORIZATION_UNAVAILABLE`
 |The server could not decide authorization. Subscribe again later.
 
@@ -127,7 +130,8 @@ A client stops and reports these codes instead of reconnecting.
 |The connection already runs `GRAPHQL_SUBSCRIPTION_MAX_OPERATIONS_PER_CONNECTION` operations. Complete one first.
 |===
 
-A subscription never completes normally while the server runs.
+Library-content operations complete when their library disappears.
+The owner's `playbackSessionChanged` operation completes when the observed playback session ends.
 Another unexpected failure ends the operation with the error `Subscription error`.
 
 == Field errors
@@ -154,6 +158,51 @@ After a message that carries `errors`, the client runs its queries again through
 A library status client queries `libraries` again.
 A watch-state client runs the queries from <<Building current state>> again.
 The subscription stays open while those queries run.
+
+== Playback session changes
+
+Start from the mutation result and subscribe on the shared socket as the caller that created the playback session.
+Another sign-in, even one using the same Profile, gets the same silence as an unknown id.
+Use the same selection for the subscription and a one-time HTTP read after subscribing or reconnecting.
+The socket acknowledgement covers the connection only.
+There is no registration message, initial value or replay.
+
+[source,graphql]
+----
+subscription PlaybackChanges($id: ID!) {
+  playbackSessionChanged(playbackSessionId: $id) { ...CurrentPlayback }
+}
+
+query PlaybackState($id: ID!) {
+  playbackSession(id: $id) { ...CurrentPlayback }
+}
+
+fragment CurrentPlayback on PlaybackSession {
+  id playbackChoice formatChange formatAttemptCount
+  audioSelection { position chosenByViewer renditionName }
+  trackSwitchFailure { track message }
+  currentFormatAttempt {
+    __typename
+    ... on PendingPlaybackFormatAttempt { streamSessionId }
+    ... on ReadyPlaybackFormatAttempt {
+      streamSession { id streamUrl ... on HlsStreamSession { mediaEndSeconds } }
+    }
+    ... on FailedPlaybackFormatAttempt { streamSessionId error { __typename } }
+  }
+}
+----
+
+Apply a successful delivery directly.
+Several changes can deliver the same current state and an intermediate attempt can pass before delivery.
+The stream session can change without spending a format attempt.
+A change to the chosen audio or the discovery of a short copy's real end can keep the stream session id.
+`mediaEndSeconds` tells the player where to stop normally.
+Keep using `playbackSubtitleExtractionFinished` for newly available subtitles.
+
+A failed format attempt is playback data.
+On field errors, retain the last usable state and revalidate through the query.
+A null value with errors says nothing about whether playback ended.
+Normal completion ends the established owner's operation without a final value.
 
 == Client lifecycle
 
