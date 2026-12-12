@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls.storedSegmentName;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
@@ -36,6 +37,8 @@ import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtit
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
@@ -110,7 +113,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
-final class LiveWorkerConnectionRegistry implements SubtitleReportSessions {
+final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, SegmentUploadSessions {
 
   private static final String INITIALIZATION_SEGMENT_MISMATCH_METRIC =
       "streamarr.streaming.initialization_segment_mismatches";
@@ -986,7 +989,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions {
   }
 
   /** ADR 0037: data accepted for an authorized media segment upload is job attempt progress. */
-  void reportUploadProgress(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
+  @Override
+  public void reportUploadProgress(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
     if (!authorizesUpload(authenticatedWorkerId, metadata)) {
       return;
     }
@@ -1002,7 +1006,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions {
   }
 
   /** An ended upload's temporary file could not be deleted, so it stays in the segment folder. */
-  void countUploadDiscardFailure() {
+  @Override
+  public void countUploadDiscardFailure() {
     containedFailures.countSegmentUploadDiscardFailure();
   }
 
@@ -1112,7 +1117,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions {
         .filter(connection -> connection.workerSessionId().equals(workerSessionId));
   }
 
-  boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
+  @Override
+  public boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
     var connection = connections.get(authenticatedWorkerId);
     return connection != null && connection.authorizesUpload(metadata);
   }
@@ -1127,7 +1133,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions {
   }
 
   /** Empty when the upload no longer belongs to an active job attempt of this connection. */
-  Optional<SegmentPublication> publishIfAuthorized(
+  @Override
+  public Optional<SegmentPublication> publishIfAuthorized(
       UUID authenticatedWorkerId,
       SegmentUploadMetadata metadata,
       Supplier<SegmentPublication> publish) {
@@ -1188,17 +1195,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions {
             .segmentName(metadata.getSegmentName())
             .build());
     heldRequests.wakeAudioRendition(streamSessionId, streamIndex);
-  }
-
-  // The store keeps a rendition's segment under its stream index and a variant's under the
-  // variant's label (#1025).
-  static String storedSegmentName(SegmentUploadMetadata metadata) {
-    if (metadata.hasAudioRenditionSegment()) {
-      return SegmentNames.storedAudioRenditionSegmentName(
-          metadata.getAudioRenditionSegment().getStreamIndex(), metadata.getSegmentName());
-    }
-
-    return SegmentNames.storedSegmentName(metadata.getVariantLabel(), metadata.getSegmentName());
   }
 
   private final class WorkerConnection implements WorkerCapacityMeters.Session {

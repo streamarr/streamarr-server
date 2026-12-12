@@ -1,12 +1,13 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.upload;
 
-import static com.streamarr.server.services.streaming.remote.SegmentUploadTickets.admitted;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.server.services.streaming.remote.upload.SegmentUploadTickets.admitted;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
+import com.streamarr.server.services.streaming.remote.UploadWorkerFixture;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -43,18 +44,20 @@ class SegmentUploadReclaimTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
-    var workerConnections = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var workerSessionId =
-        workerConnections.register(
-            workerId, registration(worker, sourceNamespaceId), noOpResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(workerConnections.dispatch(job)).isPresent();
+    var session =
+        UploadWorkerFixture.builder()
+            .workerId(workerId)
+            .registration(registration(worker, sourceNamespaceId))
+            .job(job)
+            .build();
+    assertThat(session.dispatch()).isPresent();
 
     var error = new AtomicReference<Throwable>();
     var observer =
         SegmentUploadObserver.builder()
             .authenticatedWorkerId(workerId)
-            .workerConnections(workerConnections)
+            .workerConnections(session.uploads())
             .segmentStore(new FakeSegmentStore())
             .responseObserver(errorCapturingResponseObserver(error))
             .uploadTicket(admitted(admission.tryAdmit(workerId)))
@@ -63,7 +66,7 @@ class SegmentUploadReclaimTest {
     observer.onNext(
         UploadSegmentRequest.newBuilder()
             .setMetadata(
-                metadataBuilder(workerSessionId, worker, job)
+                metadataBuilder(session.workerSessionId(), worker, job)
                     .setContentLengthBytes(partialData.size() + 1L))
             .build());
     observer.onNext(UploadSegmentRequest.newBuilder().setData(partialData).build());
@@ -90,12 +93,14 @@ class SegmentUploadReclaimTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
-    var workerConnections = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var workerSessionId =
-        workerConnections.register(
-            workerId, registration(worker, sourceNamespaceId), noOpResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(workerConnections.dispatch(job)).isPresent();
+    var session =
+        UploadWorkerFixture.builder()
+            .workerId(workerId)
+            .registration(registration(worker, sourceNamespaceId))
+            .job(job)
+            .build();
+    assertThat(session.dispatch()).isPresent();
     var discarded = new AtomicBoolean();
     // The ticket expires and a successor reclaims it after the upload reserved its bytes and
     // before the upload learns of the reclaim.
@@ -117,7 +122,7 @@ class SegmentUploadReclaimTest {
     var observer =
         SegmentUploadObserver.builder()
             .authenticatedWorkerId(workerId)
-            .workerConnections(workerConnections)
+            .workerConnections(session.uploads())
             .segmentStore(store)
             .responseObserver(errorCapturingResponseObserver(error))
             .uploadTicket(admitted(admission.tryAdmit(workerId)))
@@ -125,7 +130,8 @@ class SegmentUploadReclaimTest {
 
     observer.onNext(
         UploadSegmentRequest.newBuilder()
-            .setMetadata(metadataBuilder(workerSessionId, worker, job).setContentLengthBytes(8L))
+            .setMetadata(
+                metadataBuilder(session.workerSessionId(), worker, job).setContentLengthBytes(8L))
             .build());
 
     assertThat(Status.fromThrowable(error.get()).getCode())
@@ -191,25 +197,6 @@ class SegmentUploadReclaimTest {
       @Override
       public void onCompleted() {
         // This observer records only terminal errors.
-      }
-    };
-  }
-
-  private static <T> StreamObserver<T> noOpResponseObserver() {
-    return new StreamObserver<>() {
-      @Override
-      public void onNext(T value) {
-        // No response is relevant to this reclaim test.
-      }
-
-      @Override
-      public void onError(Throwable throwable) {
-        // No response is relevant to this reclaim test.
-      }
-
-      @Override
-      public void onCompleted() {
-        // No response is relevant to this reclaim test.
       }
     };
   }

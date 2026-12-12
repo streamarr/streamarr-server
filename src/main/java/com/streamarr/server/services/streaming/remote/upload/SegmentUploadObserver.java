@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.upload;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
@@ -23,7 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest> {
 
   private final UUID authenticatedWorkerId;
-  private final LiveWorkerConnectionRegistry workerConnections;
+  private final SegmentUploadSessions workerConnections;
   private final SegmentStore segmentStore;
   private final StreamObserver<UploadSegmentResponse> responseObserver;
   @NonNull private final SegmentUploadAdmission.Ticket uploadTicket;
@@ -120,7 +120,7 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
   }
 
   private String storedSegmentName() {
-    return LiveWorkerConnectionRegistry.storedSegmentName(metadata);
+    return SegmentUploadCalls.storedSegmentName(metadata);
   }
 
   private void rejectStorageFailure(RuntimeException failure) {

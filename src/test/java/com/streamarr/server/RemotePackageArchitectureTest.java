@@ -10,6 +10,7 @@ import com.streamarr.server.services.streaming.remote.RemoteSessionFixture;
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.ProbeDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.VariantDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
+import com.streamarr.server.services.streaming.remote.UploadWorkerFixture;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
@@ -17,7 +18,11 @@ import com.streamarr.server.services.streaming.remote.probe.architecturefixture.
 import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import com.streamarr.server.services.streaming.remote.protocol.architecturefixture.ProtocolBackEdge;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportObserver;
 import com.streamarr.server.services.streaming.remote.subtitle.architecturefixture.SubtitleSessionBackEdge;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
+import com.streamarr.server.services.streaming.remote.upload.architecturefixture.UploadSessionBackEdge;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.remote.variant.architecturefixture.VariantUsingProbe;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -66,6 +71,9 @@ class RemotePackageArchitectureTest {
   static final ArchRule subtitleReportsCanOnlyUseRemoteProtocol =
       onlyProtocolOutside(REMOTE + ".subtitle..");
 
+  @ArchTest
+  static final ArchRule uploadsCanOnlyUseRemoteProtocol = onlyProtocolOutside(REMOTE + ".upload..");
+
   private static ArchRule onlyProtocolOutside(String adapter) {
     return noClasses()
         .that()
@@ -93,7 +101,7 @@ class RemotePackageArchitectureTest {
   static void shouldKeepRemotePackagesAcyclicWhenAdaptersDependOnEachOther(JavaClasses classes) {
     assertThat(Slices.assignedFrom(PACKAGES).transform(classes))
         .extracting(slice -> slice.getNamePart(1))
-        .contains(REMOTE, "protocol", "variant", "probe", "subtitle");
+        .contains(REMOTE, "protocol", "variant", "probe", "subtitle", "upload");
 
     acyclicRemotePackages.check(classes);
   }
@@ -160,13 +168,12 @@ class RemotePackageArchitectureTest {
                     .contains(origin.getName(), RemoteFfprobeService.class.getName()));
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(classes = {WorkerSessionServer.class, SegmentUploadCalls.class})
   @DisplayName(
-      "Should reject a session dependency when a subtitle report reaches back into the server")
-  void shouldRejectASessionDependencyWhenASubtitleReportReachesBackIntoTheServer() {
-    var classes =
-        new ClassFileImporter()
-            .importClasses(SubtitleSessionBackEdge.class, WorkerSessionServer.class);
+      "Should reject a subtitle report dependency when it reaches into the session or uploads")
+  void shouldRejectASubtitleReportDependencyWhenItReachesIntoTheSessionOrUploads(Class<?> target) {
+    var classes = new ClassFileImporter().importClasses(SubtitleSessionBackEdge.class, target);
 
     assertThat(
             subtitleReportsCanOnlyUseRemoteProtocol
@@ -176,9 +183,33 @@ class RemotePackageArchitectureTest {
         .anySatisfy(
             detail ->
                 assertThat(detail)
-                    .contains(
-                        SubtitleSessionBackEdge.class.getName(),
-                        WorkerSessionServer.class.getName()));
+                    .contains(SubtitleSessionBackEdge.class.getName(), target.getName()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(classes = {WorkerSessionServer.class, SubtitleReportObserver.class})
+  @DisplayName(
+      "Should reject an upload dependency when it reaches into the session or subtitle reports")
+  void shouldRejectAnUploadDependencyWhenItReachesIntoTheSessionOrSubtitleReports(Class<?> target) {
+    var classes = new ClassFileImporter().importClasses(UploadSessionBackEdge.class, target);
+
+    assertThat(uploadsCanOnlyUseRemoteProtocol.evaluate(classes).getFailureReport().getDetails())
+        .anySatisfy(
+            detail ->
+                assertThat(detail)
+                    .contains(UploadSessionBackEdge.class.getName(), target.getName()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should allow a worker session to supply upload authority when it uses the upload contract")
+  void shouldAllowAWorkerSessionToSupplyUploadAuthorityWhenItUsesTheUploadContract() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(UploadWorkerFixture.class, SegmentUploadSessions.class);
+
+    uploadsCanOnlyUseRemoteProtocol.check(classes);
+    acyclicRemotePackages.check(classes);
   }
 
   @Test
