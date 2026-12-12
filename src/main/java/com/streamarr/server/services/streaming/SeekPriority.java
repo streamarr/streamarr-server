@@ -48,7 +48,7 @@ public class SeekPriority {
   private final TranscodeExecutor transcodeExecutor;
   private final SegmentStore segmentStore;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
-  private final HeldSegmentRequests heldRequests;
+  private final HeldRequestQuery heldRequests;
   private final StreamingProperties properties;
   private final Clock clock;
   private final Counter yieldedAttempts;
@@ -69,7 +69,7 @@ public class SeekPriority {
       @NonNull TranscodeExecutor transcodeExecutor,
       @NonNull SegmentStore segmentStore,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
-      @NonNull HeldSegmentRequests heldRequests,
+      @NonNull HeldRequestQuery heldRequests,
       @NonNull StreamingProperties properties,
       @NonNull MeterRegistry meterRegistry,
       Clock clock) {

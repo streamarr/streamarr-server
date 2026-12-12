@@ -2,8 +2,8 @@ package com.streamarr.server.config;
 
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.WorkerSessionProperties;
-import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.remote.ProbeReportLimits;
 import com.streamarr.server.services.streaming.remote.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.WorkerSessionKeepalive;

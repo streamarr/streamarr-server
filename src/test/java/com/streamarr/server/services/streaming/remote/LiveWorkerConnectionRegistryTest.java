@@ -12,6 +12,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_HLG;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_PQ;
+import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ;
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_HLG;
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ;
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT;
@@ -26,10 +27,10 @@ import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
-import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
@@ -66,6 +67,7 @@ import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoDynamicRange;
 import com.streamarr.transcode.v1.VideoEncodeFeature;
+import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.VideoMode;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
@@ -1274,11 +1276,13 @@ class LiveWorkerConnectionRegistryTest {
 
   // A later job attempt must run the pinned backend, which decides the variant's initialization
   // segment, but encode features that its output does not need must not keep it off a worker.
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("encodes")
   @DisplayName(
-      "Should restart a pinned 8-bit SDR variant on a worker whose same encoder lists encode"
-          + " features that the pin did not list")
-  void shouldRestartAPinnedSdrVariantOnAWorkerWhoseSameEncoderListsFeaturesThatThePinDidNotList() {
+      "Should restart a pinned variant on a worker when its same encoder lists encode features that"
+          + " the pin did not list")
+  void shouldRestartAPinnedVariantOnAWorkerWhenItsSameEncoderListsFeaturesThatThePinDidNotList(
+      Av1EncodeCase encode) {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var sessionId =
         registry.register(
@@ -1287,42 +1291,50 @@ class LiveWorkerConnectionRegistryTest {
                 WORKER_ID,
                 svtAv1Encoder(
                     List.of(
-                        VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT,
-                        VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ))),
+                        VIDEO_ENCODE_FEATURE_TEN_BIT,
+                        VIDEO_ENCODE_FEATURE_HLG,
+                        VIDEO_ENCODE_FEATURE_PQ,
+                        VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ))),
             new CancellableObserver());
     var pinned = WorkerVerifiedEncoderFixture.libsvtav1();
-    var sdr = encodeJob(av1Encode(sdrRange()).setOutputBitDepth(8));
+    var job = encodeJob(videoFor(encode));
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, sdr.getDecision(), pinned)).isOne();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, sdr.getDecision(), pinned))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isOne();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), pinned))
         .containsExactly(new ExecutionTargetId(sessionId.toString()));
-    assertThat(registry.dispatch(sdr, pinned)).isPresent();
+    assertThat(registry.dispatch(job, pinned)).isPresent();
   }
 
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  @Test
-  @DisplayName(
-      "Should keep a pinned HDR10 variant off a worker whose same encoder does not list PQ")
-  void shouldKeepAPinnedHdr10VariantOffAWorkerWhoseSameEncoderDoesNotListPq() {
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    registry.register(
-        WORKER_ID,
-        registration(
-            WORKER_ID, svtAv1Encoder(List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT))),
-        new CancellableObserver());
-    var pinned =
-        WorkerVerifiedEncoder.builder()
-            .backend(WorkerVerifiedEncoderFixture.libsvtav1().backend())
-            .keyframeVerified(true)
-            .encodeFeatures(Set.of(com.streamarr.server.domain.streaming.VideoEncodeFeature.PQ))
-            .build();
-    var hdr10 =
-        encodeJob(av1Encode(rangeOf(CompatibleBase.COMPATIBLE_BASE_PQ)).setOutputBitDepth(10));
+  static Stream<Av1EncodeCase> encodes() {
+    return Av1EncodeCase.encodes();
+  }
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, hdr10.getDecision(), pinned)).isZero();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, hdr10.getDecision(), pinned))
-        .isEmpty();
-    assertThat(registry.dispatch(hdr10, pinned)).isEmpty();
+  static Stream<Arguments> neededFeaturesMissingFromThePinnedEncoder() {
+    return Av1EncodeCase.encodes()
+        .flatMap(
+            encode -> encode.features().stream().map(missing -> Arguments.of(encode, missing)));
+  }
+
+  // The pin listed every needed feature, so only the worker's current encoder can refuse the job.
+  @ParameterizedTest(name = "{0}, missing {1}")
+  @MethodSource("neededFeaturesMissingFromThePinnedEncoder")
+  @DisplayName(
+      "Should keep a pinned variant off a worker when its same encoder lacks a feature that the"
+          + " output needs")
+  void shouldKeepAPinnedVariantOffAWorkerWhenItsSameEncoderLacksAFeatureThatTheOutputNeeds(
+      Av1EncodeCase encode, VideoEncodeFeature missing) {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var remaining = encode.features().stream().filter(feature -> feature != missing).toList();
+    registry.register(
+        WORKER_ID, registration(WORKER_ID, svtAv1Encoder(remaining)), new CancellableObserver());
+    var pinned =
+        RemoteEncoderBackendMapper.workerVerifiedEncoder(svtAv1Encoder(encode.features()))
+            .orElseThrow();
+    var job = encodeJob(videoFor(encode));
+
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isEmpty();
+    assertThat(registry.dispatch(job, pinned)).isEmpty();
   }
 
   private static VideoDecision.Builder av1Encode(VideoDynamicRange outputRange) {
@@ -1646,6 +1658,47 @@ class LiveWorkerConnectionRegistryTest {
     } finally {
       gated.dispatchRelease.countDown();
     }
+  }
+
+  // The gated worker admitted the same encoder, so only the withdrawn feature refuses the next one.
+  @Test
+  @DisplayName(
+      "Should send no start to the worker ordered next when its encoder stops listing Dolby Vision"
+          + " conversion while the dispatch waits on the first worker")
+  void
+      shouldSendNoStartToTheWorkerOrderedNextWhenItsEncoderStopsListingDolbyVisionConversionWhileTheDispatchWaitsOnTheFirstWorker()
+          throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var dolbyVisionToPq = svtAv1Encoder(Av1EncodeCase.DOLBY_VISION_TO_PQ.features());
+    var gated = new GatedDispatchObserver();
+    var gatedSession =
+        registry.register(WORKER_ID, registration(WORKER_ID, dolbyVisionToPq), gated);
+    var nextWorkerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    var nextResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var nextSession =
+        registry.register(
+            nextWorkerId, registration(nextWorkerId, dolbyVisionToPq), collecting(nextResponses));
+    var pqOnly =
+        VideoEncodersChanged.newBuilder()
+            .addVideoEncoders(svtAv1Encoder(List.of(VIDEO_ENCODE_FEATURE_PQ)))
+            .build();
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var dispatching =
+          executor.submit(
+              () -> registry.dispatch(encodeJob(videoFor(Av1EncodeCase.DOLBY_VISION_TO_PQ))));
+      assertThat(gated.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+
+      assertThat(registry.changeVideoEncoders(nextWorkerId, nextSession, pqOnly)).isTrue();
+      registry.disconnect(WORKER_ID, gatedSession);
+      gated.dispatchRelease.countDown();
+
+      assertThat(dispatching.get(5, TimeUnit.SECONDS)).isEmpty();
+    } finally {
+      gated.dispatchRelease.countDown();
+    }
+
+    assertThat(nextResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
   private static ExecutionTargetId registerSoftwareThenHardwareAv1Workers(

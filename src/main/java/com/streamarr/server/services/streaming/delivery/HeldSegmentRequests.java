@@ -1,5 +1,6 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.services.streaming.HeldRequestQuery;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -17,7 +18,7 @@ import lombok.NonNull;
  * takes its variant's or rendition's next wake before it looks for its segment, so a segment stored
  * or a job attempt ended while it looks still wakes it.
  */
-public final class HeldSegmentRequests {
+public final class HeldSegmentRequests implements HeldRequestQuery {
 
   private static final String HELD_REQUESTS_METRIC = "streamarr.streaming.held_segment_requests";
 
@@ -72,6 +73,7 @@ public final class HeldSegmentRequests {
    * Whether a segment request of the variant holds its next wake or waits on the variant's job
    * attempt as an audio rendition's request does: a player waits on it.
    */
+  @Override
   public boolean holdsRequestsOn(UUID sessionId, String variantLabel) {
     var key = new VariantKey(sessionId, variantLabel);
     return wakes.containsKey(key) || renditionDemands.containsKey(key);

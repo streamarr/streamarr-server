@@ -62,7 +62,7 @@ public class HlsStreamingService implements StreamingService {
   private final PlaybackAuthorityGate authorityGate;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final ProducerLifecycleService producerLifecycle;
-  private final SegmentDeliveryCoordinator deliveryCoordinator;
+  private final SessionDeliveryCleanup deliveryCoordinator;
   private final MeterRegistry meterRegistry;
   @NonNull private final UnservedSegments unservedSegments;
   @NonNull private final SessionMedia.Chooser sessionMedia;

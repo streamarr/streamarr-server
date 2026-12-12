@@ -1,5 +1,6 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.services.streaming.StoredSegment;
 import lombok.NonNull;
 
 /** Terminal outcome of one segment delivery attempt (ADR 0019). */

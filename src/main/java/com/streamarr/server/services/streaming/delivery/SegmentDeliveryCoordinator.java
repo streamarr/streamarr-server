@@ -1,5 +1,11 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.SegmentRequest;
+import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
+import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
@@ -19,7 +25,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 @Builder
-public class SegmentDeliveryCoordinator {
+public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   private final SegmentStore segmentStore;
   private final ProducerLifecycleService producerLifecycle;
@@ -216,6 +222,7 @@ public class SegmentDeliveryCoordinator {
   }
 
   /** Drops recovery state after session destruction and wakes the session's held requests. */
+  @Override
   public void forgetSession(UUID sessionId) {
     fetchedAudioTracks.remove(sessionId);
     passedOverAudioSegments.forgetSession(sessionId);

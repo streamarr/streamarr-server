@@ -39,7 +39,7 @@ public class UnservedSegments {
     }
   }
 
-  void served(UUID sessionId, String storedSegmentName) {
+  public void served(UUID sessionId, String storedSegmentName) {
     var segments = followedBySession.get(sessionId);
     if (segments != null) {
       segments.served().add(storedSegmentName);

@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.delivery;
 
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import lombok.NonNull;
