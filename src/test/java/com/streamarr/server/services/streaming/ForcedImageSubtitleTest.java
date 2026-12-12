@@ -852,17 +852,28 @@ class ForcedImageSubtitleTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  @DisplayName("Should recover padded French when German loses padding as the video copy fails")
-  void shouldRecoverPaddedFrenchWhenGermanLosesPaddingAsTheVideoCopyFails(boolean byName) {
+  @CsvSource({"true,true", "false,true", "true,false"})
+  @DisplayName("Should keep French playing when German loses padding during startup")
+  void shouldKeepFrenchPlayingWhenGermanLosesPaddingDuringStartup(
+      boolean byName, boolean copyFails) {
     var french = playingShortFrenchAac();
-    whileTheNextStreamSessionStarts = () -> failCopyAndLoseRenditions(french);
+    whileTheNextStreamSessionStarts =
+        copyFails
+            ? () -> failCopyAndLoseRenditions(french)
+            : () -> rig.transcodeExecutor().setDeliversAudioRenditions(false);
     var german =
         byName ? choosingRendition(french, "German") : changingAudioTo(french, GERMAN_AUDIO);
 
     var outcome = playback.switchAudioTrack(german);
 
     assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    if (!copyFails) {
+      assertThat(current(french)).isEqualTo(french);
+      assertThat(preferredAmongLateForcedTracks(readySession(french))).hasValue(FRENCH_AUDIO);
+      assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+      return;
+    }
+
     var recovered = current(french);
     assertFrenchRenditionAt(recovered, VIEWER_POSITION);
     assertThat(readySession(recovered).getTranscodeDecision().audioDelivery())
@@ -882,21 +893,6 @@ class ForcedImageSubtitleTest {
     assertPgsOverFrenchRendition(chosen, VIEWER_POSITION);
     assertThat(readySession(chosen).getTranscodeDecision().audioDelivery())
         .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
-  }
-
-  @Test
-  @DisplayName("Should keep the original French rendition when only German loses padding")
-  void shouldKeepTheOriginalFrenchRenditionWhenOnlyGermanLosesPadding() {
-    var french = playingShortFrenchAac();
-    whileTheNextStreamSessionStarts =
-        () -> rig.transcodeExecutor().setDeliversAudioRenditions(false);
-
-    var outcome = playback.switchAudioTrack(choosingRendition(french, "German"));
-
-    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
-    assertThat(current(french)).isEqualTo(french);
-    assertThat(preferredAmongLateForcedTracks(readySession(french))).hasValue(FRENCH_AUDIO);
-    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
   }
 
   @Test
