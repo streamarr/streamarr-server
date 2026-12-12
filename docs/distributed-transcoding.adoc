@@ -410,7 +410,20 @@ streamarr_compose cp -a postgres:/var/lib/postgresql/. - > "$backup/postgres.tar
 Check each archive with `tar -tf` before removing any container. A database archive must contain `18/docker/PG_VERSION`.
 Run `streamarr_compose down` without `-v` only after verifying the backups.
 Switch to the new Compose file in the same shell, keep the credentials and media mount, and prepare empty destinations for the files you are moving.
-Check `streamarr_compose config` before creating containers. If keeping the database, confirm that `/var/lib/postgresql` still uses its original source.
+Before creating containers, use `jq` to display only the PostgreSQL mount. The full configuration contains credentials.
+
+[source,bash]
+----
+streamarr_compose config --format json | jq -e '
+  . as $project
+  | .services.postgres.volumes[]?
+  | select(.target == "/var/lib/postgresql")
+  | {source, target, volume: $project.volumes[.source].name}'
+----
+
+If keeping the database, confirm that `volume` matches the original Docker volume name, including any project prefix.
+For a bind mount, `volume` is null. Check the original host path against `source`.
+Stop if the mount is missing or points to the wrong storage.
 
 [source,bash]
 ----
