@@ -1218,6 +1218,108 @@ class ForcedImageSubtitleTest {
     assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Should restore the Profile's padded French when German loses padding at startup")
+  void shouldRestoreTheProfilesPaddedFrenchWhenGermanLosesPaddingAtStartup(boolean confirmed) {
+    var french = playingTheProfilesFrench();
+    if (confirmed) {
+      var same = accepted(playback.switchAudioTrack(choosingRendition(french, "French")));
+      assertThat(readySession(same)).isSameAs(readySession(french));
+    }
+
+    whileTheNextStreamSessionStarts =
+        () -> rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var refused = playback.switchAudioTrack(choosingRendition(french, "German"));
+
+    assertThat(rejectionOf(refused)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    var recovered = current(french);
+    assertThat(readySession(recovered).getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
+    assertPaddedFrenchPlays(recovered, false, Duration.ofSeconds(130));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the Profile's original encode when German lacks padding before admission")
+  void shouldKeepTheProfilesOriginalEncodeWhenGermanLacksPaddingBeforeAdmission() {
+    var french = playingTheProfilesFrench();
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var refused = playback.switchAudioTrack(choosingRendition(french, "German"));
+
+    assertThat(rejectionOf(refused)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(current(french)).isEqualTo(french);
+    assertThat(rig.transcodeExecutor().getStopped()).isEmpty();
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  @Test
+  @DisplayName(
+      "Should restore the Profile's French when the admitted German encode fails before playing")
+  void shouldRestoreTheProfilesFrenchWhenTheAdmittedGermanEncodeFailsBeforePlaying() {
+    var french = playingTheProfilesFrench();
+    var german = accepted(playback.switchAudioTrack(choosingRendition(french, "German")));
+    assertPlayingAt(german, GERMAN_AUDIO, VIEWER_POSITION);
+    assertThat(readySession(german).getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(5, ImageSubtitleFormat.PGS));
+    preference = noLanguagePreferenceBuilder().build();
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    failTheSpecificationOf(german);
+
+    var recovered = current(german);
+    assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(readySession(recovered).getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
+    assertPaddedFrenchPlays(recovered, false, Duration.ofSeconds(130));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Should keep the Profile's padded French when another subtitle replaces its PGS")
+  void shouldKeepTheProfilesPaddedFrenchWhenAnotherSubtitleReplacesItsPgs(boolean confirmed) {
+    var french = playingTheProfilesFrench();
+    if (confirmed) {
+      var same = accepted(playback.switchAudioTrack(changingAudioTo(french, FRENCH_AUDIO)));
+      assertThat(readySession(same)).isSameAs(readySession(french));
+    }
+
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var chosen = choosingPgsAt(french, VIEWER_POSITION);
+
+    assertThat(readySession(chosen).getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(5, ImageSubtitleFormat.PGS));
+    assertPaddedFrenchPlays(chosen, false, Duration.ofSeconds(130));
+  }
+
+  private PlaybackSessionSnapshot playingTheProfilesFrench() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    preference = noLanguagePreferenceBuilder().audioLanguages(List.of(Language.FR)).build();
+    var duration = Duration.ofSeconds(130);
+    var early = Optional.of(Duration.ofSeconds(70));
+    var french =
+        start(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(duration)),
+                    french().endTime(early),
+                    english("aac", STEREO).language(Optional.of("deu")).endTime(early),
+                    forced("hdmv_pgs_subtitle", "fra"),
+                    forced("hdmv_pgs_subtitle", "deu"))
+                .probe(defaultProbeBuilder().duration(duration))
+                .videoEnd(Optional.of(duration))
+                .scannedEnds(true)
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+    storeFirstSegment(french);
+    assertThat(readySession(french).getMediaProbe().sessionAudioTrackPosition())
+        .hasValue(FRENCH_AUDIO);
+    assertThat(readySession(french).getTranscodeDecision().defaultTrackAudio().mode())
+        .isEqualTo(AudioMode.TRANSCODE);
+    return french;
+  }
+
   private PlaybackSessionSnapshot playingPaddedFrench() {
     var french = startingPaddedFrench();
     storeFirstSegment(french);

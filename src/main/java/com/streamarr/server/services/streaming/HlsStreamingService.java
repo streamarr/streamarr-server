@@ -103,7 +103,7 @@ public class HlsStreamingService implements StreamingService {
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
   private TranscodeDecisionRequest withRankedDefaultTrack(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
-    if (command.audioTrackPosition().isPresent()) {
+    if (command.audioTrackPosition().isPresent() || request.chosenRendition().isPresent()) {
       return request;
     }
 

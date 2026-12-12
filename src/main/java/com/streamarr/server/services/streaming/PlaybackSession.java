@@ -311,12 +311,10 @@ class PlaybackSession {
   // A replacement can pad its default with an encode different from the original rendition.
   // Remember the delivery it actually started, including for rollback before its first segment.
   private void keepAdmittedRendition(@NonNull StreamSession session) {
-    var chosen = viewerChoices.audioTrackPosition();
-    if (chosen.isEmpty()
-        || session.getDelivery() != StreamDelivery.HLS
+    if (session.getDelivery() != StreamDelivery.HLS
         || !(session.getTranscodeDecision().audioDelivery()
             instanceof SessionAudioDelivery.Renditions group)
-        || !chosen.equals(session.getMediaProbe().sessionAudioTrackPosition())) {
+        || !playsTheChosenAudio(session)) {
       return;
     }
 
@@ -1583,11 +1581,15 @@ class PlaybackSession {
   // Confirming the same rendition by position keeps its admitted delivery too.
   private void keepRenditionAudioTrack(
       StreamSession playing, int trackPosition, Optional<AudioRendition> named) {
+    var selected = viewerChoices.audioTrackPosition();
+    var previous =
+        selected.isPresent() ? selected : playing.getMediaProbe().sessionAudioTrackPosition();
+    var rendition =
+        previous.equals(OptionalInt.of(trackPosition))
+            ? named.or(viewerChoices::chosenRendition)
+            : named;
+    var encoded = rendition.filter(track -> track.decision().mode() == AudioMode.TRANSCODE);
     viewerChoices = viewerChoices.withAudioTrack(trackPosition);
-    var encoded =
-        named
-            .or(viewerChoices::chosenRendition)
-            .filter(track -> track.decision().mode() == AudioMode.TRANSCODE);
     if (encoded.isPresent()) {
       viewerChoices = viewerChoices.toBuilder().chosenRendition(encoded).build();
       knownMediaEnds = knownMediaEnds.forTheEncodedRendition(playing);
