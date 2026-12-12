@@ -7,6 +7,7 @@ import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.Task;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
@@ -125,6 +126,10 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
     }
 
     return requests;
+  }
+
+  void startScheduler(ProbeSchedulerStarter starter, List<Task<?>> tasks, Clock clock) {
+    scheduler = starter.startTasks(tasks, new AbstractSchedulerListener() {}, clock).scheduler();
   }
 
   SchedulerClient startScheduler(ProbeExecution execution, AbstractSchedulerListener listener) {

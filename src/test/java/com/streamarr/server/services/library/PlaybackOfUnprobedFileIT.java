@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
@@ -11,11 +12,14 @@ import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.media.ProbedMediaFile;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.exceptions.ProbeCancelledException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
@@ -25,6 +29,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.MutableNanoClock;
+import com.streamarr.server.fixtures.BitrateScanRequesters;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.CappedExponentialBackoff;
@@ -36,12 +41,14 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
+import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.ProbeWorkers;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.support.ControlledClockConfiguration;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -57,11 +64,16 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import javax.sql.DataSource;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -77,6 +89,8 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
   private static final MutableNanoClock ELAPSED = new MutableNanoClock();
 
   @Autowired private StreamingService streamingService;
+  @Autowired private DataSource dataSource;
+  @Autowired private BitrateScanRequester bitrateScanRequester;
   @Autowired private ProbeTaskRequests scheduling;
   @Autowired private MutableClock clock;
   @Autowired private ProbeSchedulingProperties probeScheduling;
@@ -126,6 +140,81 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
     worker.releaseAll();
     viewers.shutdownNow();
     assertThat(viewers.awaitTermination(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(ProbePriority.class)
+  @DisplayName("Should use the free background unit when playback is busy and backfill is blocked")
+  void shouldUseTheFreeBackgroundUnitWhenPlaybackIsBusyAndBackfillIsBlocked(ProbePriority priority)
+      throws Exception {
+    var files = createUnchangedFiles(3);
+    var playing = files.get(1);
+    var requested = files.getLast();
+    try (var lock = dataSource.getConnection()) {
+      blockBackfill(lock, files.getFirst());
+      var first = createSession(playing);
+      pickUpPlaybackRequests(1);
+      worker.awaitStarted(playing);
+      worker.answerAtOnce(requested);
+
+      requestWhileBackfillIsBlocked(requested, priority);
+
+      assertThat(worker.finished()).containsExactly(sourceOf(requested));
+      assertThat(first).isNotDone();
+    }
+  }
+
+  private void requestWhileBackfillIsBlocked(ProbeTaskRequest requested, ProbePriority priority)
+      throws Exception {
+    if (priority == ProbePriority.BACKGROUND) {
+      scheduling.request(requested);
+      checkForDueExecutions();
+      worker.awaitFinished(requested);
+      return;
+    }
+
+    var second = createSession(requested);
+    pickUpPlaybackRequests(1);
+    assertThat(accepted(second.get(BOUND_SECONDS, TimeUnit.SECONDS)).getMediaFileId())
+        .isEqualTo(requested.mediaFileId());
+  }
+
+  private void blockBackfill(Connection lock, ProbeTaskRequest file) throws Exception {
+    var producer = new FakeFfprobeService();
+    producer.setDefaultProbe(
+        defaultProbeBuilder().audioCodec("flac").videoCodec("mpeg2video").build());
+    probeExecution.toBuilder()
+        .producer(producer)
+        .bitrateScans(BitrateScanRequesters.none())
+        .build()
+        .execute(file, ProbePriority.BACKGROUND);
+    var probed = new ProbedMediaFile(file.mediaFileId(), file.filepathUri());
+    var backfill = new FlacMeasurementBackfill((_, _) -> List.of(probed), bitrateScanRequester);
+    lock.setAutoCommit(false);
+    var connection = DSL.using(lock, SQLDialect.POSTGRES);
+    connection.execute(
+        "INSERT INTO {0} (task_name,task_instance,execution_time,picked,version) VALUES ({1},{2},now(),false,1)",
+        DSL.table(KeyframeScanScheduledTasks.TABLE_NAME),
+        DSL.val(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME),
+        DSL.val(file.mediaFileId().toString()));
+    var pid =
+        connection.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+    var starter =
+        probeSchedulerStarter().toBuilder()
+            .threads(4)
+            .probeCapacity(
+                () ->
+                    ProbeCapacity.builder()
+                        .freePlaybackProbeUnits(1)
+                        .freeBackgroundProbeUnits(1)
+                        .build())
+            .build();
+    var execution = probeExecution.toBuilder().producer(worker).build();
+    var probe = MediaProbeTask.create(execution, starter.completion(), clock);
+    startScheduler(starter, List.of(probe, backfill.task(clock)), clock);
+    try (var observer = dataSource.getConnection()) {
+      awaitBlockedBackendPidRunning(observer, pid, "%keyframe_scan_scheduled_tasks%");
+    }
   }
 
   @Test

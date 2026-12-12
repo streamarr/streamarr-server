@@ -5,6 +5,7 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
+import com.github.kagkarlsson.scheduler.event.ExecutionInterceptor;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
 import com.github.kagkarlsson.scheduler.task.Task;
@@ -84,16 +85,18 @@ record ProbeSchedulerStarter(
     var listeners = new ArrayList<SchedulerListener>(applicationListeners);
     listeners.add(listener);
     var serializer = customizer.serializer().orElseThrow();
+    var picking = pickingCustomizer();
+    var claims = (ExecutionInterceptor) picking.jdbcCustomization().orElseThrow();
     var scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
-            pickingCustomizer(),
+            picking,
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,
             tasks,
             listeners,
-            List.of());
+            List.of(claims));
     var client = SchedulerClient.Builder.create(dataSource, tasks).serializer(serializer).build();
     scheduler.start();
     return new StartedProbeScheduler(scheduler, client);

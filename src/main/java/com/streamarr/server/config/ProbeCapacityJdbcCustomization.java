@@ -6,9 +6,14 @@ import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.table;
 
+import com.github.kagkarlsson.scheduler.event.ExecutionChain;
+import com.github.kagkarlsson.scheduler.event.ExecutionInterceptor;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
+import com.github.kagkarlsson.scheduler.task.CompletionHandler;
+import com.github.kagkarlsson.scheduler.task.ExecutionContext;
 import com.github.kagkarlsson.scheduler.task.Priority;
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.services.library.FlacMeasurementBackfill;
@@ -17,6 +22,7 @@ import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.ProbeExecutionsInProgress;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
 import lombok.Builder;
 import lombok.NonNull;
 import org.jooq.Condition;
@@ -32,7 +38,8 @@ import org.jooq.impl.DSL;
  * (ADR 0074), leaving the rest pending. db-scheduler asks for its limit minus the executions it
  * runs, so the difference counts those in progress, including any not yet on a worker.
  */
-public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomization {
+public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomization
+    implements ExecutionInterceptor {
 
   private static final String PROBE_TABLE = JdbcTaskRepository.DEFAULT_TABLE_NAME;
   private static final Field<String> TASK_NAME = field(name("task_name"), String.class);
@@ -46,6 +53,7 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
   private static final DSLContext RENDERER =
       DSL.using(SQLDialect.POSTGRES, new Settings().withRenderQuotedNames(RenderQuotedNames.NEVER));
 
+  private final AtomicInteger runningBackfills = new AtomicInteger();
   private final ProbeCapacitySource capacitySource;
   private final PlaybackProbeClaims playbackProbeClaims;
   private final SubtitleExtractionCapacitySource extractionCapacitySource;
@@ -102,10 +110,27 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
     };
   }
 
+  // db-scheduler includes every occupied slot in its limit. A backfill occupies a scheduler
+  // slot but needs no probe unit. Only discount it while this scheduler runs the page.
+  @Override
+  public CompletionHandler<?> execute(
+      TaskInstance<?> instance, ExecutionContext context, ExecutionChain chain) {
+    if (!FlacMeasurementBackfill.NAME.equals(instance.getTaskName())) {
+      return chain.proceed(instance, context);
+    }
+
+    runningBackfills.incrementAndGet();
+    try {
+      return chain.proceed(instance, context);
+    } finally {
+      runningBackfills.decrementAndGet();
+    }
+  }
+
   private String probeClaim(int limit, String requiredAndCondition, boolean orderByPriority) {
     var inProgress =
         ProbeExecutionsInProgress.builder()
-            .executions(probeSchedulerUpperLimit - limit)
+            .executions(probeSchedulerUpperLimit - limit - runningBackfills.get())
             .playbackExecutions(playbackProbeClaims.inProgress())
             .build();
     var claim = capacitySource.probeCapacity().probesToClaim(inProgress);
