@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.StoredBitrateScanChunk;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -61,8 +62,11 @@ final class BitrateScanAssembly {
   /** Only the exact requested outputs, including the intervals before a late track starts. */
   static Optional<FlacMeasurement.Measured> assembleFlac(
       List<StoredBitrateScanChunk> chunks, int keyframeCount, Map<Integer, FlacOutput> outputs) {
-    if (chunks.stream().anyMatch(chunk -> !matches(chunk, outputs))) {
-      return Optional.empty();
+    var endByStream = new HashMap<Integer, Long>();
+    for (var chunk : chunks) {
+      if (!matches(chunk, outputs) || !continuesFlacFrames(chunk, endByStream)) {
+        return Optional.empty();
+      }
     }
 
     return assemble(chunks, keyframeCount)
@@ -90,6 +94,24 @@ final class BitrateScanAssembly {
     }
 
     return remaining.isEmpty();
+  }
+
+  // A frame may cross a video boundary. Empty chunks leave the last audio end unchanged.
+  private static boolean continuesFlacFrames(
+      StoredBitrateScanChunk chunk, Map<Integer, Long> endByStream) {
+    for (var stream : chunk.streams()) {
+      if (stream.packetTimes().isEmpty()) {
+        continue;
+      }
+
+      var times = stream.packetTimes().orElseThrow();
+      var previousEnd = endByStream.put(stream.streamIndex(), times.endTime());
+      if (previousEnd != null && previousEnd != times.firstPresentationTime()) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   private static boolean consistentFrames(MeasuredChunkStream stream) {
