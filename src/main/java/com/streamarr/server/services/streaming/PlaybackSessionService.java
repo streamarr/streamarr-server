@@ -437,6 +437,15 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private Optional<PlaybackSession> accessibleSession(
       UUID playbackSessionId, AuthenticatedIdentity identity) {
+    var owned = ownedSession(playbackSessionId, identity);
+    owned.ifPresent(
+        playback ->
+            authorityGate.requireAllowed(identity, playback.identity().playbackAuthority()));
+    return owned;
+  }
+
+  private Optional<PlaybackSession> ownedSession(
+      UUID playbackSessionId, AuthenticatedIdentity identity) {
     var playback = sessions.get(playbackSessionId);
     if (playback == null) {
       return Optional.empty();
@@ -451,7 +460,6 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
-    authorityGate.requireAllowed(identity, owner);
     return Optional.of(playback);
   }
 

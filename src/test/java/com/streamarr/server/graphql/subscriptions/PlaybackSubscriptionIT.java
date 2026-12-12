@@ -49,10 +49,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 
 @Tag("IntegrationTest")
-@DisplayName("Playback Subtitle Subscription Integration Tests")
+@DisplayName("Playback Subscription Integration Tests")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(PlaybackSubtitleSubscriptionIT.StreamsWithoutAWorker.class)
-class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
+@Import(PlaybackSubscriptionIT.StreamsWithoutAWorker.class)
+class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
   private static final String FIELD = "playbackSubtitleExtractionFinished";
   private static final String OPERATION = "subtitles";
@@ -232,9 +232,14 @@ class PlaybackSubtitleSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private GraphQlTransportWsTestClient subscribe(String bearer, String playbackId) {
+    var socket = connect(bearer);
+    socket.subscribe(OPERATION, subscription(playbackId));
+    return socket;
+  }
+
+  private GraphQlTransportWsTestClient connect(String bearer) {
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, bearer);
     sockets.add(socket);
-    socket.subscribe(OPERATION, subscription(playbackId));
     return socket;
   }
 
