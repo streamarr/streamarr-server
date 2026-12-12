@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -160,27 +161,9 @@ public class HlsStreamingService implements StreamingService {
     var mediaFileId = command.mediaFileId();
     var options = command.options();
     var unranked =
-        TranscodeDecisionRequest.builder()
-            .source(probe)
-            .capabilityDeclaration(command.capabilityDeclaration())
-            .videoFormatConstraint(command.videoFormatConstraint())
-            .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
-            .excludedEncodeFormats(command.excludedEncodeFormats())
-            .excludedHardwareEncodeCodecFamilies(command.excludedHardwareEncodeCodecFamilies())
-            .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
-            .hardwareEncodableVideoCodecFamilies(
-                transcodeExecutor.hardwareEncodableVideoCodecFamilies())
-            .verifiedVideoCodecFamilies(
-                WorkerVerifiedCodecFamilies.codecFamiliesOfAny(verifiedWorkers))
-            .viewerLimits(ViewerLimits.of(options))
-            .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
-            .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
+        decisionRequest(command, probe, verifiedWorkers)
             .directPlayRefusals(directPlay.refusals())
-            .softwareContinuation(command.softwareContinuation())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
-            .fixedMediaEnd(command.fixedMediaEnd())
-            .foundMediaEnd(command.foundMediaEnd())
-            .streamsEndingEarly(command.streamsEndingEarly())
             .build();
     var request = withRankedDefaultTrack(command, withVideoEncoders(unranked));
     var rankedProbe = request.source();
@@ -272,6 +255,30 @@ public class HlsStreamingService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder decisionRequest(
+      CreateStreamSessionCommand command,
+      MediaProbe probe,
+      List<WorkerVerifiedCodecFamilies> verifiedWorkers) {
+    return TranscodeDecisionRequest.builder()
+        .source(probe)
+        .capabilityDeclaration(command.capabilityDeclaration())
+        .videoFormatConstraint(command.videoFormatConstraint())
+        .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
+        .excludedEncodeFormats(command.excludedEncodeFormats())
+        .excludedHardwareEncodeCodecFamilies(command.excludedHardwareEncodeCodecFamilies())
+        .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
+        .hardwareEncodableVideoCodecFamilies(
+            transcodeExecutor.hardwareEncodableVideoCodecFamilies())
+        .verifiedVideoCodecFamilies(WorkerVerifiedCodecFamilies.codecFamiliesOfAny(verifiedWorkers))
+        .viewerLimits(ViewerLimits.of(command.options()))
+        .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
+        .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
+        .softwareContinuation(command.softwareContinuation())
+        .fixedMediaEnd(command.fixedMediaEnd())
+        .foundMediaEnd(command.foundMediaEnd())
+        .streamsEndingEarly(command.streamsEndingEarly());
   }
 
   // A new audio track can end before the found end, at the end chosen for that track (ADR 0107).
