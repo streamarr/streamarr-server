@@ -644,15 +644,31 @@ class ForcedImageSubtitleTest {
     assertThat(readySession(french).getNormalEnd()).isEmpty();
   }
 
-  @ParameterizedTest
-  @ValueSource(ints = {100, 130})
-  @DisplayName("Should play English again when a replacement loses rendition padding as it starts")
-  void shouldPlayEnglishAgainWhenAReplacementLosesRenditionPaddingAsItStarts(int videoSeconds) {
+  @ParameterizedTest(name = "Video end {0}, close during startup {1}")
+  @CsvSource({"100,false", "130,false", "100,true", "130,true"})
+  @DisplayName("Should restore English only for open playback when a replacement loses padding")
+  void shouldRestoreEnglishOnlyForOpenPlaybackWhenAReplacementLosesPadding(
+      int videoSeconds, boolean close) {
     var english = start(scannedTracks(videoSeconds, shortFrenchAac(), forcedFrenchPgs()));
+    var request = requestFor(english);
     whileTheNextStreamSessionStarts =
-        () -> rig.transcodeExecutor().setDeliversAudioRenditions(false);
+        () -> {
+          rig.transcodeExecutor().setDeliversAudioRenditions(false);
+          if (close) {
+            playback.close(request);
+          }
+        };
 
     var outcome = playback.switchAudioTrack(choosingRendition(english, "French"));
+
+    if (close) {
+      assertThat(rejectionOf(outcome))
+          .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
+      assertThat(playback.access(request)).isEmpty();
+      assertThat(rig.streamingService().getAllSessions()).isEmpty();
+      assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
+      return;
+    }
 
     assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
     var playing = current(english);
@@ -661,27 +677,6 @@ class ForcedImageSubtitleTest {
     assertThat(readySession(playing).getNormalEnd()).isEmpty();
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(playing));
     assertThat(playing.formatAttemptCount()).isEqualTo(english.formatAttemptCount());
-  }
-
-  @ParameterizedTest
-  @ValueSource(ints = {100, 130})
-  @DisplayName("Should discard a finished audio replacement when the viewer closes during startup")
-  void shouldDiscardAFinishedAudioReplacementWhenTheViewerClosesDuringStartup(int videoSeconds) {
-    var english = start(scannedTracks(videoSeconds, shortFrenchAac(), forcedFrenchPgs()));
-    var request = requestFor(english);
-    whileTheNextStreamSessionStarts =
-        () -> {
-          rig.transcodeExecutor().setDeliversAudioRenditions(false);
-          playback.close(request);
-        };
-
-    var outcome = playback.switchAudioTrack(choosingRendition(english, "French"));
-
-    assertThat(rejectionOf(outcome))
-        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
-    assertThat(playback.access(request)).isEmpty();
-    assertThat(rig.streamingService().getAllSessions()).isEmpty();
-    assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
   }
 
   @Test
@@ -1740,32 +1735,19 @@ class ForcedImageSubtitleTest {
   }
 
   @Test
-  @DisplayName(
-      "Should ignore a competing rendition name when a switch starts beside the current stream session")
-  void shouldIgnoreACompetingRenditionNameWhenASwitchStartsBesideTheCurrentStreamSession() {
+  @DisplayName("Should ignore an unknown rendition name when the request competes or arrives late")
+  void shouldIgnoreAnUnknownRenditionNameWhenTheRequestCompetesOrArrivesLate() {
     var english = startRenditionsWith(forcedFrenchPgs());
+    var request = choosingRendition(english, "unlisted");
     var competing = new AtomicReference<PlaybackSessionSnapshot>();
     whileTheNextStreamSessionStarts =
-        () ->
-            competing.set(
-                accepted(playback.switchAudioTrack(choosingRendition(english, "unlisted"))));
+        () -> competing.set(accepted(playback.switchAudioTrack(request)));
 
     var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+    var stale = accepted(playback.switchAudioTrack(request));
 
     assertThat(competing.get().currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
     assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
-    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
-  }
-
-  @Test
-  @DisplayName(
-      "Should ignore an unknown rendition name when the named stream session has been replaced")
-  void shouldIgnoreAnUnknownRenditionNameWhenTheNamedStreamSessionHasBeenReplaced() {
-    var english = startRenditionsWith(forcedFrenchPgs());
-    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
-
-    var stale = accepted(playback.switchAudioTrack(choosingRendition(english, "unlisted")));
-
     assertThat(stale.currentFormatAttempt()).isEqualTo(french.currentFormatAttempt());
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
   }
