@@ -62,17 +62,20 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<BitrateScanInputs> lockBitrateScanInputs(UUID mediaFileId) {
-    var locked =
-        dsl.select(MEDIA_FILE.ID)
-            .from(MEDIA_FILE)
-            .where(MEDIA_FILE.ID.eq(mediaFileId))
-            .forUpdate()
-            .fetchOptional();
-    if (locked.isEmpty()) {
+    if (!lockFile(mediaFileId)) {
       return Optional.empty();
     }
 
     return readBitrateScanInputs(mediaFileId);
+  }
+
+  private boolean lockFile(UUID mediaFileId) {
+    return dsl.select(MEDIA_FILE.ID)
+        .from(MEDIA_FILE)
+        .where(MEDIA_FILE.ID.eq(mediaFileId))
+        .forUpdate()
+        .fetchOptional()
+        .isPresent();
   }
 
   private Optional<BitrateScanInputs> readBitrateScanInputs(UUID mediaFileId) {
