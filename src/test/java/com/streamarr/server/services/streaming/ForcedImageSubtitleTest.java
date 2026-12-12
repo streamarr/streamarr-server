@@ -710,16 +710,10 @@ class ForcedImageSubtitleTest {
   }
 
   private static Stream<Arguments> frenchRenditionBoundaries() {
-    return Stream.of(
-        Arguments.of(100, 71_999),
-        Arguments.of(100, 72_000),
-        Arguments.of(100, 90_000),
-        Arguments.of(100, 99_999),
-        Arguments.of(100, 100_000),
-        Arguments.of(100, 110_250),
-        Arguments.of(130, 71_999),
-        Arguments.of(130, 72_000),
-        Arguments.of(130, 90_000));
+    return Stream.concat(
+        Stream.of(71_999, 72_000, 90_000, 99_999, 100_000, 110_250)
+            .map(position -> Arguments.of(100, position)),
+        Stream.of(71_999, 72_000, 90_000).map(position -> Arguments.of(130, position)));
   }
 
   @ParameterizedTest

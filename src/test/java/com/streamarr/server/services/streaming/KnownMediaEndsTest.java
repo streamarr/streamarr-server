@@ -40,11 +40,14 @@ class KnownMediaEndsTest {
       new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(EARLIER_FOUND_END));
 
   @Test
-  @DisplayName("Should require the playing session when keeping a rendition end")
-  void shouldRequireThePlayingSessionWhenKeepingARenditionEnd() {
+  @DisplayName("Should require the session and position when checking rendition bounds")
+  void shouldRequireTheSessionAndPositionWhenCheckingRenditionBounds() {
     assertThatNullPointerException()
         .isThrownBy(() -> BOTH.forTheEncodedRendition(null))
         .withMessageContaining("playing");
+    assertThatNullPointerException()
+        .isThrownBy(() -> CHOSEN_ONLY.sourceEndedAtOrBefore(null))
+        .withMessageContaining("position");
   }
 
   @Test

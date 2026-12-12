@@ -80,6 +80,7 @@ class PlaybackSessionTransitionsTest {
                   audioStreamBuilder("ac3")
                       .index(FRENCH_STREAM)
                       .language(Optional.of("fre"))
+                      .endTime(Optional.of(VIEWER_POSITION))
                       .build(),
                   subtitleStream("subrip", 3),
                   subtitleStream("hdmv_pgs_subtitle", 4)))
@@ -786,6 +787,8 @@ class PlaybackSessionTransitionsTest {
               playing,
               new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
               VIEWER_POSITION);
+      assertThat(outcome)
+          .isNotEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded()));
       if (!(outcome instanceof Outcome.Accepted(var trackSwitch))) {
         return new TrackSwitch.Unchanged();
       }
