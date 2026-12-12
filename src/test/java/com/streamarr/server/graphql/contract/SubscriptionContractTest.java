@@ -29,7 +29,19 @@ class SubscriptionContractTest {
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
-  private static final List<String> PLAYBACK_FIELDS = List.of("playbackSubtitleExtractionFinished");
+  private static final List<String> PLAYBACK_FIELDS =
+      List.of("playbackSessionChanged", "playbackSubtitleExtractionFinished");
+
+  @ParameterizedTest
+  @MethodSource("playbackFields")
+  @DisplayName("Should return the playback session when subscribing by playback session id")
+  void shouldReturnThePlaybackSessionWhenSubscribingByPlaybackSessionId(String field) {
+    var change = subscriptionField(field);
+    assertThat(AstPrinter.printAst(change.getType())).isEqualTo("PlaybackSession");
+    assertThat(change.getInputValueDefinitions())
+        .extracting(input -> input.getName() + ": " + AstPrinter.printAst(input.getType()))
+        .containsExactly("playbackSessionId: ID!");
+  }
 
   @Test
   @DisplayName("Should name the transport and recovery when the Subscription type is documented")

@@ -19,6 +19,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.ShortCopyEndedNormallyEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Clock;
@@ -184,6 +185,21 @@ public class PlaybackSessionService implements AutoCloseable {
         .flatMap(PlaybackSession::snapshot);
   }
 
+  /** Check permission again when the operation actually registers, even if playback just ended. */
+  public boolean ownsOpenSession(@NonNull PlaybackSessionRequest request) {
+    requirePlaybackAuthority(request.identity());
+    return ownedSession(request.playbackSessionId(), request.identity())
+        .filter(PlaybackSession::isOpen)
+        .isPresent();
+  }
+
+  /** Recheck authority even when losing it already closed the playback session. */
+  public Optional<PlaybackSessionSnapshot> observe(@NonNull PlaybackSessionRequest request) {
+    requirePlaybackAuthority(request.identity());
+    return ownedSession(request.playbackSessionId(), request.identity())
+        .flatMap(PlaybackSession::observedState);
+  }
+
   public Optional<PlaybackSessionSnapshot> reportFormatFailure(
       @NonNull ReportPlaybackFormatFailureCommand command) {
     return accessibleSession(command.playbackSessionId(), command.identity())
@@ -301,6 +317,10 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, TrackSwitch trackSwitch) {
     return switch (trackSwitch) {
       case TrackSwitch.Unchanged() -> playback.currentSnapshot();
+      case TrackSwitch.AudioSelectionChanged() -> {
+        changed(playback);
+        yield playback.currentSnapshot();
+      }
       case TrackSwitch.StartsBeside(var id) ->
           answeringOnce(playback, id, () -> startReplacement(playback, id));
       case TrackSwitch.StartsAfter(var id) ->
@@ -513,6 +533,14 @@ public class PlaybackSessionService implements AutoCloseable {
     handleJobFailure(
         new StreamSessionFailure.CopyFailed(
             event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch()));
+  }
+
+  @EventListener
+  public void onShortCopyEndedNormally(@NonNull ShortCopyEndedNormallyEvent event) {
+    streamOwners
+        .ownerOf(event.streamSessionId())
+        .filter(playback -> playback.playsToNormalEnd(event.streamSessionId()))
+        .ifPresent(this::changed);
   }
 
   /** A copy that ran short while a source stream still has media fails as a copy does. */
@@ -888,7 +916,13 @@ public class PlaybackSessionService implements AutoCloseable {
   /** A client's timeline report changed what its playback session plays. */
   @EventListener
   public void onStreamSessionTimelineReported(@NonNull StreamSessionTimelineReportedEvent event) {
-    streamOwners.ownerOf(event.streamSessionId()).ifPresent(this::changed);
+    streamOwners
+        .ownerOf(event.streamSessionId())
+        .ifPresent(
+            playback ->
+                eventPublisher.publishEvent(
+                    new PlaybackSessionChangedEvent(
+                        playback.id(), PlaybackSessionChangedEvent.Change.TIMELINE)));
   }
 
   /**

@@ -73,6 +73,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.SwitchedTrack;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.watchprogress.MarkUnwatchedRejection;
 import com.streamarr.server.services.watchprogress.MarkWatchedRejection;
@@ -117,6 +118,7 @@ public class StreamingResolver {
 
   private final KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
       finishedSubtitleExtractions;
+  private final KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackChanges;
 
   private final SubscriptionPayloads payloads;
   private final SubtitleTrackSwitcher subtitleTrackSwitcher;
@@ -424,6 +426,25 @@ public class StreamingResolver {
         () ->
             MutationPayloads.inputError(
                 invalidPlaybackId(PLAYBACK_SESSION_ID), DestroyPlaybackSessionPayload::new));
+  }
+
+  @DgsSubscription
+  public Publisher<DataFetcherResult<PlaybackSessionDto>> playbackSessionChanged(
+      @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
+    var request = playbackRequest(parseUuid(playbackSessionId));
+    var changes =
+        playbackSessions.ownsOpenSession(request)
+            ? playbackChanges.register(
+                request.playbackSessionId(), () -> playbackSessions.ownsOpenSession(request))
+            : playbackChanges.registerWithoutKey();
+    return changes.handle(
+        (_, delivery) ->
+            playbackSessions
+                .observe(request)
+                .map(
+                    snapshot ->
+                        payloads.read(field, () -> toPlaybackDto(snapshot, request.identity())))
+                .ifPresentOrElse(delivery::next, delivery::complete));
   }
 
   // Each delivery reads the playback session as its caller again (ADR 0042), and only a refusal

@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.properties.SubscriptionProperties;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
@@ -39,6 +40,19 @@ class GraphQlSubscriptionConfiguration {
   }
 
   // Keyed by playback session id, so each notice reaches only the operations that named it.
+  @Bean
+  KeyedSubscriptionBroadcaster<UUID, PlaybackSessionChangedEvent> playbackSessionChangedBroadcaster(
+      MeterRegistry meterRegistry,
+      Scheduler graphQlSubscriptionDeliveryScheduler,
+      SubscriptionProperties properties) {
+    return KeyedSubscriptionBroadcaster.<UUID, PlaybackSessionChangedEvent>builder()
+        .field("playbackSessionChanged")
+        .meterRegistry(meterRegistry)
+        .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)
+        .operationBuffer(properties.operationBuffer())
+        .build();
+  }
+
   @Bean
   KeyedSubscriptionBroadcaster<UUID, PlaybackSubtitleExtractionFinishedEvent>
       playbackSubtitleExtractionFinishedBroadcaster(

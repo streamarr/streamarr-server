@@ -1,5 +1,8 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -8,16 +11,32 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.events.subtitle.SubtitleExtractionFinishedEvent;
-import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
+import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
+import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
+import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
@@ -31,7 +50,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,6 +60,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -47,6 +69,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 
 @Tag("IntegrationTest")
 @DisplayName("Playback Subscription Integration Tests")
@@ -56,6 +80,21 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
   private static final String FIELD = "playbackSubtitleExtractionFinished";
   private static final String OPERATION = "subtitles";
+  private static final String CHANGED = "playbackSessionChanged";
+  private static final String STATE =
+      """
+      id formatAttemptCount playbackChoice formatChange
+      audioSelection { position chosenByViewer }
+      trackSwitchFailure { track message }
+      currentFormatAttempt {
+        __typename
+        ... on PendingPlaybackFormatAttempt { streamSessionId }
+        ... on ReadyPlaybackFormatAttempt {
+          streamSession { id ... on HlsStreamSession { mediaEndSeconds } }
+        }
+        ... on FailedPlaybackFormatAttempt { streamSessionId error { __typename } }
+      }
+      """;
   private static final String CAPABILITIES =
       """
       {video: [{codecFamily: H264, codecProfiles: [{profile: H264_HIGH, maxLevel: 41}], \
@@ -66,11 +105,15 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   @LocalServerPort private int port;
 
   @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private UserAccountRepository accounts;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MovieRepository movieRepository;
   @Autowired private ApplicationEventPublisher eventPublisher;
   @Autowired private StoredExtractions storedExtractions;
+  @Autowired private TransactionTemplate transactions;
+  @Autowired private FakeCreatingStreamingService streams;
+  @Autowired private SegmentStore segments;
 
   private final List<TestIdentity> identities = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
@@ -85,8 +128,14 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
     @Bean
     @Primary
-    StreamingService streamsWithoutAWorker() {
-      return new FakeCreatingStreamingService();
+    FakeRuntimeStreamSessionRegistry fakeRegistry() {
+      return new FakeRuntimeStreamSessionRegistry();
+    }
+
+    @Bean
+    @Primary
+    FakeCreatingStreamingService streamsWithoutAWorker(FakeRuntimeStreamSessionRegistry registry) {
+      return new FakeCreatingStreamingService(registry);
     }
 
     @Bean
@@ -113,6 +162,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void openClients() {
+    streams.shapeSessions(session -> session);
     activeSubscriptions = new ActiveSubscriptions(meterRegistry);
     http = new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)));
     viewer = authTestSupport.createIdentity();
@@ -121,11 +171,11 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
 
   @AfterEach
   void releaseResources() {
+    sockets.forEach(GraphQlTransportWsTestClient::close);
+    activeSubscriptions.awaitNoneActive();
     var viewerBearer = authTestSupport.profileBearer(viewer);
     openPlaybacks.forEach(id -> http.execute(viewerBearer, destroyMutation(id)));
-    sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
-    activeSubscriptions.awaitNoneActive();
     identities.forEach(authTestSupport::deleteIdentity);
   }
 
@@ -217,6 +267,383 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     };
 
     abstract TestIdentity of(AuthTestSupport support, TestIdentity owner);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Should deliver pending then ready or failed when a failed copy needs an encode")
+  void shouldDeliverPendingThenReadyOrFailedWhenAFailedCopyNeedsAnEncode(boolean refused) {
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    var stream = currentStream(id);
+    if (refused) {
+      streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
+    }
+
+    var pending =
+        pendingDuring(
+            socket,
+            () ->
+                eventPublisher.publishEvent(
+                    new VideoCopyOutputMismatchEvent(
+                        stream, UUID.randomUUID(), StreamSession.defaultVariant())));
+    var result = nextState(socket);
+    assertThat(result).isEqualTo(currentState(id));
+    var attempt = result.path("currentFormatAttempt");
+    assertThat(result.path("formatAttemptCount").asInt()).isEqualTo(2);
+    assertThat(attempt.path("__typename").asString())
+        .isEqualTo(refused ? "FailedPlaybackFormatAttempt" : "ReadyPlaybackFormatAttempt");
+    assertThat(attempt.at(refused ? "/streamSessionId" : "/streamSession/id").asString())
+        .isEqualTo(pending)
+        .isNotEqualTo(stream.toString());
+  }
+
+  @Test
+  @DisplayName("Should deliver a new stream without spending a format attempt when hardware fails")
+  void shouldDeliverANewStreamWithoutSpendingAFormatAttemptWhenHardwareFails() {
+    streams.shapeSessions(session -> session.transcodeDecision(fullTranscodeDecision("h264")));
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    var stream = currentStream(id);
+
+    var pending =
+        pendingDuring(
+            socket,
+            () ->
+                eventPublisher.publishEvent(
+                    new RequestedVariantHardwareEncoderFailedEvent(
+                        stream, StreamSession.defaultVariant())));
+
+    var continued = nextState(socket);
+    assertThat(continued).isEqualTo(currentState(id));
+    assertThat(continued.path("formatAttemptCount").asInt()).isOne();
+    assertThat(continued.at("/currentFormatAttempt/streamSession/id").asString())
+        .isEqualTo(pending)
+        .isNotEqualTo(stream.toString());
+  }
+
+  // Hold the retired stream until the pending attempt reaches the socket.
+  private String pendingDuring(GraphQlTransportWsTestClient socket, Runnable trigger) {
+    var release = new CompletableFuture<Void>();
+    streams.beforeNextDestroy(() -> release.orTimeout(10, TimeUnit.SECONDS).join());
+    try {
+      trigger.run();
+      var pending = nextState(socket).path("currentFormatAttempt");
+      assertThat(pending.path("__typename").asString()).isEqualTo("PendingPlaybackFormatAttempt");
+      return pending.path("streamSessionId").asString();
+    } finally {
+      release.complete(null);
+    }
+  }
+
+  @Test
+  @DisplayName("Should deliver the return to the earlier subtitle choice when a switch fails")
+  void shouldDeliverTheReturnToTheEarlierSubtitleChoiceWhenASwitchFails() {
+    var file = savedMovieFile();
+    var id = startPlayback(file);
+    var original = currentStream(id);
+    var socket = observe(id);
+    finishExtraction(file);
+    streams.shapeSessions(session -> session.subtitles(storedExtractions.byMediaFile.get(file)));
+    var mutation =
+        """
+        mutation {
+          switchPlaybackSubtitleTrack(input: {
+            playbackSessionId: "%s", streamSessionId: "%s", subtitleTrackPosition: 3, positionSeconds: 0
+          }) { playbackSession { %s } userErrors { __typename } }
+        }
+        """
+            .formatted(id, original, STATE);
+
+    var response = http.execute(authTestSupport.profileBearer(viewer), mutation);
+    assertThat(response.at("/data/switchPlaybackSubtitleTrack/userErrors"))
+        .as(response.toString())
+        .isEmpty();
+    var switched = nextState(socket);
+    assertThat(switched)
+        .isEqualTo(response.at("/data/switchPlaybackSubtitleTrack/playbackSession"));
+    var replacement = currentStream(id);
+    assertThat(replacement).isNotEqualTo(original);
+    streams.shapeSessions(session -> session);
+
+    var pending = pendingDuring(socket, () -> fail(replacement));
+
+    var returned = nextState(socket);
+    assertThat(returned).isEqualTo(currentState(id));
+    assertThat(returned.at("/trackSwitchFailure/track").asString()).isEqualTo("SUBTITLE");
+    assertThat(returned.at("/currentFormatAttempt/streamSession/id").asString())
+        .isEqualTo(pending)
+        .isNotEqualTo(replacement.toString());
+  }
+
+  @Test
+  @DisplayName("Should deliver the viewer's audio selection when the same stream keeps playing")
+  void shouldDeliverTheViewersAudioSelectionWhenTheSameStreamKeepsPlaying() {
+    var probe =
+        defaultProbeBuilder()
+            .streams(
+                List.of(
+                    audioStreamBuilder("aac").index(1).build(),
+                    audioStreamBuilder("aac").index(2).build()))
+            .build();
+    streams.shapeSessions(session -> session.mediaProbe(probe));
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    var stream = currentStream(id);
+    var mutation =
+        """
+        mutation {
+          switchPlaybackAudioTrack(input: {
+            playbackSessionId: "%s", streamSessionId: "%s", selection: {position: 1}, positionSeconds: 0
+          }) { playbackSession { %s } }
+        }
+        """
+            .formatted(id, stream, STATE);
+
+    var response = http.execute(authTestSupport.profileBearer(viewer), mutation);
+
+    var playing = response.at("/data/switchPlaybackAudioTrack/playbackSession");
+    assertThat(playing.at("/audioSelection/position").asInt()).isOne();
+    assertThat(playing.at("/audioSelection/chosenByViewer").asBoolean()).isTrue();
+    assertThat(playing.at("/currentFormatAttempt/streamSession/id").asString())
+        .isEqualTo(stream.toString());
+    assertThat(nextState(socket)).isEqualTo(playing);
+  }
+
+  @Test
+  @DisplayName("Should deliver the real end when a running copy runs short on the same stream")
+  void shouldDeliverTheRealEndWhenARunningCopyRunsShortOnTheSameStream() {
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    var stream = currentStream(id);
+    var attempt = UUID.randomUUID();
+    streams
+        .findSession(stream)
+        .orElseThrow()
+        .setHandle(TranscodeHandle.remoteDispatch(attempt, TranscodeStatus.ACTIVE, 0));
+    var completion =
+        JobAttemptCompletedEvent.builder()
+            .streamSessionId(stream)
+            .jobAttemptId(attempt)
+            .variantLabel(StreamSession.defaultVariant())
+            .build();
+    try {
+      segments.storeSegment(stream, SegmentNames.mediaSegmentName(0), new byte[] {1});
+      eventPublisher.publishEvent(completion);
+      eventPublisher.publishEvent(completion);
+
+      var ended = currentState(id);
+      assertThat(ended.at("/currentFormatAttempt/streamSession/mediaEndSeconds").asDouble())
+          .isEqualTo(6.0);
+      assertThat(currentStream(id)).isEqualTo(stream);
+      assertThat(nextState(socket)).isEqualTo(ended);
+      destroy(id);
+      assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
+    } finally {
+      segments.deleteSession(stream);
+    }
+  }
+
+  @Test
+  @DisplayName("Should discard the change when its transaction rolls back")
+  void shouldDiscardTheChangeWhenItsTransactionRollsBack() {
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    var stream = currentStream(id);
+    var change = new PlaybackSessionChangedEvent(UUID.fromString(id));
+
+    transactions.executeWithoutResult(
+        status -> {
+          eventPublisher.publishEvent(change);
+          status.setRollbackOnly();
+        });
+    fail(stream);
+
+    assertThat(nextState(socket)).isEqualTo(currentState(id));
+    destroy(id);
+    assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
+  }
+
+  @Test
+  @DisplayName("Should skip activity updates when only the timeline and produced range move")
+  void shouldSkipActivityUpdatesWhenOnlyTheTimelineAndProducedRangeMove() {
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    var stream = currentStream(id);
+
+    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(stream));
+    eventPublisher.publishEvent(new MediaSegmentStoredEvent(stream, "segment0.m4s"));
+    eventPublisher.publishEvent(new RequestedVariantChangedEvent(stream));
+    fail(stream);
+
+    assertThat(nextState(socket)).isEqualTo(currentState(id));
+    destroy(id);
+    assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
+  }
+
+  @Test
+  @DisplayName("Should deliver the current failure as data when a running stream fails")
+  void shouldDeliverTheCurrentFailureAsDataWhenARunningStreamFails() {
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    var stream = currentStream(id);
+
+    fail(stream);
+
+    var failed = nextState(socket);
+    assertThat(failed.at("/currentFormatAttempt/error/__typename").asString())
+        .isEqualTo("PlaybackInvalidSpecificationError");
+    assertThat(failed).isEqualTo(currentState(id));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Outsider.class)
+  @DisplayName("Should complete only the owner's operation when the observed playback session ends")
+  void shouldCompleteOnlyTheOwnersOperationWhenTheObservedPlaybackSessionEnds(Outsider outsider) {
+    var id = startPlayback(savedMovieFile());
+    var other = startPlayback(savedMovieFile());
+    var owner = observe(id);
+    var stranger = outsider.of(authTestSupport, viewer);
+    identities.add(stranger);
+    var foreign = connect(authTestSupport.profileBearer(stranger));
+    foreign.subscribe(CHANGED, changes(id));
+    foreign.subscribe("unknown", changes(UUID.randomUUID().toString()));
+    activeSubscriptions.awaitCount(CHANGED, 3);
+
+    destroy(other);
+    fail(currentStream(id));
+    assertThat(nextState(owner)).isEqualTo(currentState(id));
+    destroy(id);
+
+    assertThat(owner.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
+    activeSubscriptions.awaitCount(CHANGED, 2);
+    foreign.awaitSentMessagesHandled();
+    assertThat(foreign.receivedMessages())
+        .extracting(message -> message.path("type").asString())
+        .containsExactly("connection_ack", "pong");
+    foreign.complete(CHANGED);
+    foreign.complete("unknown");
+    activeSubscriptions.awaitNoneActive();
+  }
+
+  @Test
+  @DisplayName("Should release only the operation when the owner cancels on the shared socket")
+  void shouldReleaseOnlyTheOperationWhenTheOwnerCancelsOnTheSharedSocket() {
+    var id = startPlayback(savedMovieFile());
+    var socket = observe(id);
+    socket.subscribe(OPERATION, subscription(id));
+    activeSubscriptions.awaitCount(FIELD, 1);
+
+    socket.complete(CHANGED);
+    activeSubscriptions.awaitCount(CHANGED, 0);
+    fail(currentStream(id));
+    destroy(id);
+    socket.awaitSentMessagesHandled();
+
+    assertThat(activeSubscriptions.count(FIELD)).isOne();
+    assertThat(socket.receivedMessages())
+        .extracting(message -> message.path("type").asString())
+        .containsExactly("connection_ack", "pong");
+  }
+
+  @Test
+  @DisplayName("Should refuse a malformed id when registering for playback changes")
+  void shouldRefuseAMalformedIdWhenRegisteringForPlaybackChanges() {
+    assertRefused(authTestSupport.profileBearer(viewer), "invalid", "INVALID_INPUT");
+  }
+
+  @Test
+  @DisplayName("Should refuse a playback operation when the token has no selected Profile")
+  void shouldRefuseAPlaybackOperationWhenTheTokenHasNoSelectedProfile() {
+    assertRefused(
+        authTestSupport.accountBearer(viewer), UUID.randomUUID().toString(), "PROFILE_REQUIRED");
+  }
+
+  private void assertRefused(String bearer, String id, String code) {
+    var socket = connect(bearer);
+    socket.subscribe(CHANGED, changes(id));
+
+    var refusal = socket.nextMessageFor(CHANGED);
+    assertThat(refusal.path("type").asString()).isEqualTo("next");
+    assertThat(refusal.at("/payload/errors/0/extensions/code").asString()).isEqualTo(code);
+    assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
+    activeSubscriptions.awaitNoneActive();
+  }
+
+  @Test
+  @DisplayName("Should refuse the next delivery when the owner's account is disabled")
+  void shouldRefuseTheNextDeliveryWhenTheOwnersAccountIsDisabled() {
+    var id = startPlayback(savedMovieFile());
+    var stream = currentStream(id);
+    var bearer = authTestSupport.profileBearer(viewer);
+    var socket = observe(id);
+    var account = accounts.findById(viewer.account().getId()).orElseThrow();
+    account.setEnabled(false);
+    accounts.saveAndFlush(account);
+
+    fail(stream);
+
+    var error = socket.nextMessageFor(CHANGED);
+    assertThat(error.path("type").asString()).isEqualTo("error");
+    assertThat(error.at("/payload/0/extensions/code").asString())
+        .isEqualTo("AUTHENTICATION_REQUIRED");
+    activeSubscriptions.awaitNoneActive();
+    socket.awaitSentMessagesHandled();
+    assertRefused(bearer, id, "AUTHENTICATION_REQUIRED");
+  }
+
+  private void destroy(String id) {
+    var response = http.execute(authTestSupport.profileBearer(viewer), destroyMutation(id));
+    assertThat(response.at("/data/destroyPlaybackSession/playbackSessionId").asString())
+        .isEqualTo(id);
+    openPlaybacks.remove(id);
+  }
+
+  private void fail(UUID stream) {
+    eventPublisher.publishEvent(
+        TerminalTranscodeFailureEvent.builder()
+            .streamSessionId(stream)
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
+  }
+
+  private GraphQlTransportWsTestClient observe(String id) {
+    var socket = connect(authTestSupport.profileBearer(viewer));
+    socket.subscribe(CHANGED, changes(id));
+    activeSubscriptions.awaitCount(CHANGED, 1);
+    return socket;
+  }
+
+  private static String changes(String id) {
+    return """
+        subscription { playbackSessionChanged(playbackSessionId: "%s") { %s } }
+        """
+        .formatted(id, STATE);
+  }
+
+  private JsonNode currentState(String id) {
+    var query =
+        """
+        query { playbackSession(id: "%s") { %s } }
+        """
+            .formatted(id, STATE);
+    var response = http.execute(authTestSupport.profileBearer(viewer), query);
+    assertThat(response.has("errors")).as("errors in %s", response).isFalse();
+    return response.at("/data/playbackSession");
+  }
+
+  private UUID currentStream(String id) {
+    return UUID.fromString(
+        currentState(id).at("/currentFormatAttempt/streamSession/id").asString());
+  }
+
+  private static JsonNode nextState(GraphQlTransportWsTestClient socket) {
+    var next = socket.nextMessageFor(CHANGED);
+    assertThat(next.path("type").asString()).isEqualTo("next");
+    assertThat(next.path("payload").has("errors")).as("errors in %s", next).isFalse();
+    return next.at("/payload/data/" + CHANGED);
   }
 
   private void finishExtraction(UUID mediaFileId) {

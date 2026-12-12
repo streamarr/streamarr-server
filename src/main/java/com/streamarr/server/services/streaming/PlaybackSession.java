@@ -504,6 +504,11 @@ class PlaybackSession {
     return locked(this::snapshotWhileOpen);
   }
 
+  /** Subscription deliveries leave the viewer's last access time alone. */
+  Optional<PlaybackSessionSnapshot> observedState() {
+    return locked(() -> closed ? Optional.empty() : Optional.of(currentState()));
+  }
+
   OptionalInt chosenAudioFor(StreamSession session) {
     return locked(
         () -> {
@@ -527,6 +532,10 @@ class PlaybackSession {
 
   boolean isOpen() {
     return locked(() -> !closed);
+  }
+
+  boolean playsToNormalEnd(UUID streamSessionId) {
+    return locked(() -> isCurrentAttempt(streamSessionId) && endedNormally());
   }
 
   /** What the current format attempt plays, or empty once the playback session closed. */
@@ -1532,8 +1541,10 @@ class PlaybackSession {
     var chosenAudio = OptionalInt.of(track.trackPosition());
     var subtitle = subtitleTrackFor(session, viewerChoices.subtitleTrackChoice(), chosenAudio);
     if (session.getBurnedInSubtitle().equals(burnedInBy(subtitle))) {
+      var alreadyChosen = viewerChoices.audioTrackPosition().equals(chosenAudio);
       keepRenditionAudioTrack(session, track.trackPosition(), named);
-      return Outcome.accepted(new TrackSwitch.Unchanged());
+      return Outcome.accepted(
+          alreadyChosen ? new TrackSwitch.Unchanged() : new TrackSwitch.AudioSelectionChanged());
     }
 
     return reserveHlsAudioReplacement(session, track, subtitle);
