@@ -872,9 +872,7 @@ class PlaybackSessionTransitionsTest {
       switch (scenario.switchEnd().result()) {
         case STARTS -> adoptOrName(created.get(nextId), nextAfterTheEncode.orElseThrow());
         case IS_REFUSED -> {
-          session
-              .trackSwitchRefused(id, new ReplacementFailure.StreamSessionRefused(NO_CAPACITY))
-              .ifPresent(this::startAtOnce);
+          session.trackSwitchRefused(id, NO_CAPACITY).ifPresent(this::startAtOnce);
           name(nextId);
         }
         case FAILS_TO_START -> failToStartAfterTheEncode(nextId);

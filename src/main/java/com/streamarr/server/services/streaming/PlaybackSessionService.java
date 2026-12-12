@@ -647,12 +647,6 @@ public class PlaybackSessionService implements AutoCloseable {
       var streamId = next.streamSessionId();
       var outcome = streamingService.createSession(playback.commandFor(next));
       switch (outcome) {
-        case Outcome.Accepted(var session)
-            when session.isFinishedResume()
-                && work.trackSwitch().filter(playback::switchesAudio).isPresent() -> {
-          refuseSwitch(work, new ReplacementFailure.AudioTrackEnded());
-          streamingService.destroySession(streamId);
-        }
         case Outcome.Accepted(var session) -> settle(playback, session, next.playsWhenEncoding());
         case Outcome.Rejected(var rejections) -> {
           refused(work, switchStreamSessionId, rejections.getFirst());
@@ -667,14 +661,6 @@ public class PlaybackSessionService implements AutoCloseable {
 
       failFormatAttempt(work, failure, false);
     }
-  }
-
-  // Worker availability can change the admitted grid after reservation. A finished replacement
-  // returns to the earlier track just as a refusal does.
-  private void refuseSwitch(FormatAttemptReservation work, ReplacementFailure.Refusal refusal) {
-    work.playback()
-        .trackSwitchRefused(work.trackSwitch().orElseThrow(), refusal)
-        .ifPresent(this::startFormatAttempt);
   }
 
   // A switch's stream session returns to the earlier choices (ADR 0106), and a software encode of
@@ -719,7 +705,9 @@ public class PlaybackSessionService implements AutoCloseable {
       CreateStreamSessionRejection rejection) {
     var playback = work.playback();
     if (work.trackSwitch().isPresent()) {
-      refuseSwitch(work, new ReplacementFailure.StreamSessionRefused(rejection));
+      playback
+          .trackSwitchRefused(work.trackSwitch().get(), rejection)
+          .ifPresent(this::startFormatAttempt);
       return;
     }
 
@@ -864,6 +852,7 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, StreamSession session, PlayingChoice choiceWhenEncoding) {
     var settled = playback.streamSessionStarted(session, choiceWhenEncoding);
     if (!settled.adopted()) {
+      settled.continuation().ifPresent(this::startFormatAttempt);
       streamingService.destroySession(session.getSessionId());
       return;
     }

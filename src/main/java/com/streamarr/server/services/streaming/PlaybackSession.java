@@ -155,6 +155,16 @@ class PlaybackSession {
             return Settled.REFUSED;
           }
 
+          // Admission can lose the padding that made the switch playable. Only this pending
+          // attempt may refuse the switch and return to the earlier choice.
+          var audioSwitch =
+              startingTrackSwitchOf(session.getSessionId())
+                  .filter(change -> change.track() instanceof ChosenTrack.Audio);
+          if (session.isFinishedResume() && audioSwitch.isPresent()) {
+            var earlier = refuse(audioSwitch.get().id(), new ReplacementFailure.AudioTrackEnded());
+            return new Settled(false, earlier);
+          }
+
           adopt(session, choiceWhenEncoding);
           return new Settled(true, continueAfterAHardwareFailureAsItStarted(session));
         });
@@ -419,8 +429,8 @@ class PlaybackSession {
 
   /** The streaming service refused the stream session of switch {@code id} after its encode. */
   Optional<FormatAttemptReservation> trackSwitchRefused(
-      TrackSwitchId id, ReplacementFailure.Refusal rejection) {
-    return locked(() -> refuse(id, rejection));
+      TrackSwitchId id, CreateStreamSessionRejection rejection) {
+    return locked(() -> refuse(id, new ReplacementFailure.StreamSessionRefused(rejection)));
   }
 
   // A software continuation's first media segment can close its switch while the continuation
@@ -469,15 +479,6 @@ class PlaybackSession {
               .trackSwitch(Optional.of(id))
               .build();
         });
-  }
-
-  boolean switchesAudio(TrackSwitchId id) {
-    return locked(
-        () ->
-            trackSwitches
-                .find(id)
-                .filter(change -> change.track() instanceof ChosenTrack.Audio)
-                .isPresent());
   }
 
   /** The answer of switch {@code id} after its encode ended and its stream session started. */

@@ -653,6 +653,27 @@ class ForcedImageSubtitleTest {
     assertThat(playing.formatAttemptCount()).isEqualTo(english.formatAttemptCount());
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {100, 130})
+  @DisplayName("Should discard a finished audio replacement when the viewer closes during startup")
+  void shouldDiscardAFinishedAudioReplacementWhenTheViewerClosesDuringStartup(int videoSeconds) {
+    var english = start(scannedTracks(videoSeconds, shortFrenchAac(), forcedFrenchPgs()));
+    var request = requestFor(english);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          rig.transcodeExecutor().setDeliversAudioRenditions(false);
+          playback.close(request);
+        };
+
+    var outcome = playback.switchAudioTrack(choosingRendition(english, "French"));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
+    assertThat(playback.access(request)).isEmpty();
+    assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
+  }
+
   @Test
   @DisplayName(
       "Should refuse ended French and recover English when the copy fails as padding disappears")
