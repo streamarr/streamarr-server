@@ -24,6 +24,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;

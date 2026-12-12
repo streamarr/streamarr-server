@@ -24,6 +24,7 @@ import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.RenditionName;

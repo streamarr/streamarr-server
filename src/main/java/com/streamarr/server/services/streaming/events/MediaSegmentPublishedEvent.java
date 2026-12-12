@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
-import com.streamarr.server.services.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;

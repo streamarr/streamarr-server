@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.domain.streaming;
 
 import lombok.NonNull;
 

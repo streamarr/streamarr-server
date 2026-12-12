@@ -14,10 +14,10 @@ import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import com.streamarr.server.services.streaming.ExecutionTargetId;
 import com.streamarr.transcode.v1.BurnedInSubtitle;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.ImageSubtitleFormat;

@@ -86,10 +86,8 @@ import com.streamarr.server.services.library.architecturefixture.SystemWorkThrea
 import com.streamarr.server.services.library.architecturefixture.SystemWorkThreadFixtures.OrdinaryTimer;
 import com.streamarr.server.services.library.architecturefixture.SystemWorkThreadFixtures.OrdinaryVirtualThreadStart;
 import com.streamarr.server.services.library.architecturefixture.SystemWorkThreadFixtures.SystemWorkThreads;
-import com.streamarr.server.services.streaming.ExecutionTargetId;
 import com.streamarr.server.services.streaming.RootStreamingCycleFixture;
-import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
-import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent.MediaSegmentPublishedEventBuilder;
+import com.streamarr.server.services.streaming.RootStreamingValueFixture;
 import com.streamarr.server.services.streaming.events.StreamingEventFixture;
 import com.streamarr.server.services.streaming.events.StreamingEventFixture.RemoteDependency;
 import com.streamarr.server.services.streaming.remote.RemoteStreamingCycleFixture;
@@ -155,13 +153,7 @@ class ArchitectureTest {
   private static final ServiceDomainSliceAssignment STREAMING_SLICES =
       new ServiceDomainSliceAssignment(STREAMING_PACKAGE);
   private static final ArchRule streamingPackagesMustBeFreeOfCycles =
-      slices()
-          .assignedFrom(STREAMING_SLICES)
-          .should()
-          .beFreeOfCycles()
-          // Remove both exceptions once the publication event can name its target outside the root.
-          .ignoreDependency(MediaSegmentPublishedEvent.class, ExecutionTargetId.class)
-          .ignoreDependency(MediaSegmentPublishedEventBuilder.class, ExecutionTargetId.class);
+      slices().assignedFrom(STREAMING_SLICES).should().beFreeOfCycles();
 
   @Test
   @DisplayName("Should exclude worker implementations when importing production code")
@@ -704,7 +696,7 @@ class ArchitectureTest {
             .importClasses(
                 RootStreamingCycleFixture.class,
                 StreamingEventFixture.class,
-                ExecutionTargetId.class);
+                RootStreamingValueFixture.class);
 
     assertThatThrownBy(() -> streamingPackagesMustBeFreeOfCycles.check(classes))
         .isInstanceOf(AssertionError.class)
@@ -735,7 +727,7 @@ class ArchitectureTest {
             .importClasses(
                 RemoteStreamingCycleFixture.class,
                 StreamingEventFixture.class,
-                ExecutionTargetId.class);
+                RootStreamingValueFixture.class);
 
     streamingPackagesMustBeFreeOfCycles.check(classes);
   }

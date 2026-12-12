@@ -5,6 +5,7 @@ import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
