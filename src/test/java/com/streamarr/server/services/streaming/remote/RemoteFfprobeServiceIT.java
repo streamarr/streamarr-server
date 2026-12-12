@@ -80,6 +80,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import lombok.NonNull;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -559,6 +560,45 @@ class RemoteFfprobeServiceIT {
             .measuredStreamIndexes(List.of())
             .flacOutput(1, output)
             .build();
+    var stream =
+        chunkAudioStream()
+            .setFirstPresentationTime(98_400)
+            .setEndTime(194_400)
+            .setMeasuredBytes(40_000)
+            .setPacketCount(40);
+    var counts =
+        intervals(1)
+            .addAllKeyframeIntervalBytes(List.of(19_000, 21_000))
+            .addAllKeyframeIntervalPacketCounts(List.of(19, 21));
+
+    var result = scanFlac(request, stream, counts);
+
+    assertThat(result.chunk().getEndPresentationTime()).isEqualTo(363_000);
+    assertThat(result.outcome())
+        .isEqualTo(
+            new BitrateScanChunkOutcome.Measured(
+                List.of(
+                    MeasuredChunkStream.builder()
+                        .streamIndex(1)
+                        .flacOutput(Optional.of(output))
+                        .measuredBytes(40_000)
+                        .packetCount(40)
+                        .timeBaseNumerator(1)
+                        .timeBaseDenominator(48_000)
+                        .packetTimes(Optional.of(new PacketTimes(98_400, 194_400)))
+                        .keyframeIntervalBytes(KeyframeIntervalCounts.of(19_000, 21_000))
+                        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(19, 21))
+                        .build())));
+  }
+
+  private record FlacScan(
+      @NonNull BitrateScanChunk chunk, @NonNull BitrateScanChunkOutcome outcome) {}
+
+  private FlacScan scanFlac(
+      BitrateScanChunkRequest request,
+      BitrateScanChunkStream.Builder stream,
+      StreamMeasurementIntervals.Builder counts)
+      throws Exception {
     try (var server = server()) {
       server.start();
       var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
@@ -566,21 +606,10 @@ class RemoteFfprobeServiceIT {
           var scan = BoundedTask.start(() -> service.scanBitrateScanChunk(request))) {
         var dispatched = worker.nextResponse().getStartProbe().getRequest();
         var chunk = dispatched.getBitrateScanChunk();
-        assertThat(chunk.getEndPresentationTime()).isEqualTo(363_000);
-        var flac = chunk.getFlacOutputsByStreamIndexOrThrow(1);
-        var stream =
-            chunkAudioStream()
-                .setFlacOutput(flac)
-                .setFirstPresentationTime(98_400)
-                .setEndTime(194_400)
-                .setMeasuredBytes(40_000)
-                .setPacketCount(40);
+        stream.setFlacOutput(chunk.getFlacOutputsByStreamIndexOrThrow(stream.getStreamIndex()));
         worker.report(
             ProbeAttemptReport.newBuilder()
-                .addStreamMeasurementIntervals(
-                    intervals(1)
-                        .addAllKeyframeIntervalBytes(List.of(19_000, 21_000))
-                        .addAllKeyframeIntervalPacketCounts(List.of(19, 21)))
+                .addStreamMeasurementIntervals(counts)
                 .setResult(
                     answer(dispatched)
                         .setBitrateScanChunk(
@@ -588,22 +617,7 @@ class RemoteFfprobeServiceIT {
                                 .setMeasured(
                                     BitrateScanChunkStreams.newBuilder().addStreams(stream))))
                 .build());
-
-        assertThat(scan.await(Duration.ofSeconds(5)))
-            .isEqualTo(
-                new BitrateScanChunkOutcome.Measured(
-                    List.of(
-                        MeasuredChunkStream.builder()
-                            .streamIndex(1)
-                            .flacOutput(Optional.of(output))
-                            .measuredBytes(40_000)
-                            .packetCount(40)
-                            .timeBaseNumerator(1)
-                            .timeBaseDenominator(48_000)
-                            .packetTimes(Optional.of(new PacketTimes(98_400, 194_400)))
-                            .keyframeIntervalBytes(KeyframeIntervalCounts.of(19_000, 21_000))
-                            .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(19, 21))
-                            .build())));
+        return new FlacScan(chunk, scan.await(Duration.ofSeconds(5)));
       }
     }
   }

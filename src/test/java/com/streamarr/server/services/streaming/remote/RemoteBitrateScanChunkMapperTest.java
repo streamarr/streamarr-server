@@ -433,27 +433,32 @@ class RemoteBitrateScanChunkMapperTest {
   }
 
   private static BitrateScanChunkRequest stereoRequest() {
+    return stereoRequest(48_000);
+  }
+
+  private static BitrateScanChunkRequest stereoRequest(int rate) {
     return chunkRequest()
         .measurementVersion(3)
         .measuredStreamIndexes(List.of())
-        .flacOutput(AUDIO, new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(48_000, 16)))
+        .flacOutput(AUDIO, new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(rate, 16)))
         .build();
   }
 
   private static ProbeAttemptReport stereoFrames(int frames, int bytes) {
-    var stream =
-        audio()
-            .setMeasuredBytes(bytes)
-            .setPacketCount(frames)
-            .setEndTime(2_400L * frames)
-            .setFlacOutput(
-                FlacEncodeOutput.newBuilder()
-                    .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)
-                    .setBitDepth(16)
-                    .setSampleRateHz(48_000));
+    var stream = stereoStream(48_000).setEndTime(2_400L * frames);
     var counts =
         intervals(AUDIO, bytes, 0).toBuilder().setKeyframeIntervalPacketCounts(0, frames).build();
-    return report(measured(stream), List.of(counts));
+    return timedFrames(stream, counts);
+  }
+
+  private static BitrateScanChunkStream.Builder stereoStream(int rate) {
+    return audio()
+        .setTimeBaseDenominator(rate)
+        .setFlacOutput(
+            FlacEncodeOutput.newBuilder()
+                .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)
+                .setBitDepth(16)
+                .setSampleRateHz(rate));
   }
 
   @Test

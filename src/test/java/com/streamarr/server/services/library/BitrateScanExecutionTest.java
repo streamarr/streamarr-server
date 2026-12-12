@@ -54,6 +54,7 @@ class BitrateScanExecutionTest {
 
   @TempDir Path tempDir;
 
+  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final FakeBitrateScanRepository scans = new FakeBitrateScanRepository();
   private final List<BitrateScanChunkRequest> chunks = new CopyOnWriteArrayList<>();
   private Path source;
@@ -213,7 +214,7 @@ class BitrateScanExecutionTest {
               }
             })
         .fileSystem(FileSystems.getDefault())
-        .meterRegistry(new SimpleMeterRegistry())
+        .meterRegistry(meterRegistry)
         .build();
   }
 
