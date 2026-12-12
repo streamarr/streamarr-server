@@ -6,6 +6,8 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;

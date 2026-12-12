@@ -42,6 +42,7 @@ import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;

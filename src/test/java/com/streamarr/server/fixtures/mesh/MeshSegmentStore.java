@@ -2,7 +2,7 @@ package com.streamarr.server.fixtures.mesh;
 
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.Fmp4Fixture;
-import com.streamarr.server.services.streaming.SegmentNames;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;

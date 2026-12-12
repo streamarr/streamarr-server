@@ -14,6 +14,9 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.ViewerLimits;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -163,7 +166,8 @@ class PlaybackSession {
     }
 
     offeredChoices =
-        QualityTier.offeredChoicesFor(session.getMediaProbe(), command.capabilityDeclaration());
+        QualityLadderService.offeredChoicesFor(
+            session.getMediaProbe(), command.capabilityDeclaration());
     imageSubtitleTracks = ImageSubtitleTrack.allOf(session.getMediaProbe());
   }
 

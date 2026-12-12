@@ -738,7 +738,7 @@ class ArchitectureTest {
       JavaClasses classes) {
     assertThat(Slices.assignedFrom(STREAMING_SLICES).transform(classes))
         .extracting(slice -> slice.getNamePart(1))
-        .contains(STREAMING_PACKAGE, "events", "local", "remote");
+        .contains(STREAMING_PACKAGE, "decision", "events", "local", "playlist", "remote");
 
     streamingPackagesMustBeFreeOfCycles.check(classes);
   }

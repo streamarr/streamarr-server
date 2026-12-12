@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;

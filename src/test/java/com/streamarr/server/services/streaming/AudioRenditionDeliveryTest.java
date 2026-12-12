@@ -20,6 +20,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.ArrayList;

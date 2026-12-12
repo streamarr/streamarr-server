@@ -32,6 +32,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
+import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;

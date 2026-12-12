@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;

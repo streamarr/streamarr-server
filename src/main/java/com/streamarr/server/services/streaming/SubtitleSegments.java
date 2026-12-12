@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.WebVttDocument;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;

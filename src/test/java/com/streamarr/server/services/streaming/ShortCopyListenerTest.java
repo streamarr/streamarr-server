@@ -30,6 +30,8 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
+import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;

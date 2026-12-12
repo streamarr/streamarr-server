@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;

@@ -23,6 +23,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.ArrayList;

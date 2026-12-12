@@ -20,6 +20,8 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
+import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;

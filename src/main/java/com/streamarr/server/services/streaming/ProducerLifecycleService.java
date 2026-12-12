@@ -21,6 +21,8 @@ import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
+import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

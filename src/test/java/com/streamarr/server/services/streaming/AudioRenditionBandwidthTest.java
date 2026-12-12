@@ -33,6 +33,11 @@ import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
+import com.streamarr.server.services.streaming.playlist.CopyMediaPlaylistFixture;
+import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -371,52 +376,20 @@ class AudioRenditionBandwidthTest {
     assertThat(playlist).contains("BANDWIDTH=12000000,AVERAGE-BANDWIDTH=10000000,");
   }
 
-  // Only the video is measured, at 6,000,640 b/s with its framing, so the copy without audio costs
-  // more than the copied rendition's own unmeasured 384,000 b/s. The rendition has no share left,
-  // and its peak stays at its count with headroom.
   @Test
   @DisplayName(
-      "Should give a copied rendition no share of the copy's average when the copy without audio"
-          + " costs more than the rendition")
-  void shouldGiveACopiedRenditionNoShareWhenTheCopyWithoutAudioCostsMoreThanTheRendition() {
-    var measured =
-        StreamMeasurementFixture.CopySource.builder()
-            .duration(Duration.ofSeconds(12))
-            .keyframeMillis(List.of(0L, 6_000L))
-            .videoBytes(List.of(4_500_000L, 4_500_000L))
-            .build()
-            .probeFrom(
-                StreamSessionFixture.defaultProbeBuilder()
-                    .bitrate(0L)
-                    .audioCodec("flac")
-                    .audioBitrate(OptionalLong.empty()));
-    var video = measured.streams().getFirst().toBuilder().bitrate(OptionalLong.empty()).build();
-    var copied =
-        ProbeFixture.audioStreamBuilder("flac").index(1).bitrate(OptionalLong.empty()).build();
-    var encoded = ProbeFixture.audioStreamBuilder("pcm_s16le").index(2).build();
-    var probe = measured.toBuilder().streams(List.of(video, copied, encoded)).build();
-    var copyDecision = copy("flac", 2, 384_000L);
-    var rendition = new CountedAudioRendition(probe, copyDecision, Duration.ofSeconds(6));
-
-    var share =
-        VideoCopyBandwidth.copiedAudioShare(
-            rendition,
-            CopyMediaPlaylist.of(
-                probe,
-                StreamingProperties.builder()
-                    .targetSegmentDuration(Duration.ofSeconds(6))
-                    .sessionTimeout(Duration.ofSeconds(60))
-                    .build()));
+      "Should keep the copied audio peak at its count with headroom when only video is measured")
+  void shouldKeepTheCopiedAudioPeakAtItsCountWithHeadroomWhenOnlyVideoIsMeasured() {
+    var rendition = CopyMediaPlaylistFixture.unmeasuredAudioBesideMeasuredVideo();
     var playlist =
         multivariantPlaylist(
             copySession(
-                probe,
+                rendition.probe(),
                 withRenditions(
                     StreamSessionFixture.remuxDecisionBuilder().build(),
-                    new AudioRendition(copied.index(), copyDecision),
-                    new AudioRendition(encoded.index(), STEREO_16_BIT_FLAC))));
+                    new AudioRendition(1, rendition.decision()),
+                    new AudioRendition(2, STEREO_16_BIT_FLAC))));
 
-    assertThat(share).isZero();
     assertThat(playlist).contains("BANDWIDTH=8804507,AVERAGE-BANDWIDTH=7001686,");
   }
 

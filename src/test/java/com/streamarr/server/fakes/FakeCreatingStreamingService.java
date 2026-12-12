@@ -11,7 +11,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.VideoFormatConstraint;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
