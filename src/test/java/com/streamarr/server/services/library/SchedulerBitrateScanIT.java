@@ -115,6 +115,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import lombok.NonNull;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.SQLDialect;
@@ -148,11 +149,12 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   private static final long VIDEO_BYTES_PER_INTERVAL = 1_000;
   private static final long AUDIO_BYTES_PER_INTERVAL = 100;
 
+  @Autowired private FlacMeasurementBackfill backfill;
   @Autowired private List<Task<?>> tasks;
   @Autowired private DataSource dataSource;
   private final List<Scheduler> backfills = new ArrayList<>();
-  private final BlockingQueue<Boolean> pageActors = new LinkedBlockingQueue<>();
-  private final BlockingQueue<ExecutionComplete> pageCompletions = new LinkedBlockingQueue<>();
+  private final BlockingQueue<PageCompletion> pageCompletions = new LinkedBlockingQueue<>();
+  private Instant nextPoll = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(60);
   @Autowired private BitrateScanRepository bitrateScans;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private BitrateScanRequester bitrateScanRequester;
@@ -1123,31 +1125,29 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   private static Stream<Arguments> noBackgroundUnits() {
-    return Stream.of(
-        arguments("no workers", ProbeCapacity.NONE),
-        arguments(
-            "only playback and keyframe packet scan units",
-            ProbeCapacity.builder()
-                .freePlaybackProbeUnits(1)
-                .freeKeyframePacketScanUnits(1)
-                .build()));
+    var playbackAndScans =
+        ProbeCapacity.builder().freePlaybackProbeUnits(1).freeKeyframePacketScanUnits(1).build();
+    return Stream.of(0, 16)
+        .flatMap(
+            others ->
+                Stream.of(
+                    arguments("no workers", ProbeCapacity.NONE, others),
+                    arguments(
+                        "only playback and keyframe packet scan units", playbackAndScans, others)));
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest(name = "{0}, {2} other successful probes")
   @MethodSource("noBackgroundUnits")
   @DisplayName("Should queue FLAC and leave a probe pending when no background units are free")
   void shouldQueueFlacAndLeaveAProbePendingWhenNoBackgroundUnitsAreFree(
-      String ignoredName, ProbeCapacity capacity) throws Exception {
-    var requests = requestUnchangedFiles(2);
-    var id = requests.getFirst().mediaFileId();
-    storeOutcome(requests.getFirst(), uncopyable(losslessFile(2)));
+      String ignoredName, ProbeCapacity capacity, int others) throws Exception {
+    var requests = requestUnchangedFiles(others + 1);
+    var file = afterUnrelatedProbes(requests, others).getFirst();
+    storeOutcome(file, uncopyable(losslessFile(2)));
 
-    startBackfill(capacity, Instant.now().plusSeconds(1));
-    var page = nextPage();
-    stopBackfills();
+    finishBackfill(capacity, pageStarts());
 
-    assertThat(page.getExecution().getId()).isEqualTo("3");
-    assertThat(queuedFlacFiles()).containsOnlyOnce(id);
+    assertThat(queuedFlacFiles()).containsOnlyOnce(file.mediaFileId());
     assertThat(
             dsl.selectCount()
                 .from(DSL.table("scheduled_tasks"))
@@ -1155,36 +1155,44 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
                 .and(DSL.field("picked", Boolean.class).isFalse())
                 .fetchSingle()
                 .value1())
-        .isEqualTo(2);
+        .isEqualTo(requests.size());
   }
 
   private static Stream<Arguments> unusablePositions() {
     var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
-    return Stream.of(
-        arguments("unknown encoding", Map.of(positions.ENCODED_TIMES, new byte[] {2})),
-        arguments("two positions recorded as three", Map.of(positions.KEYFRAME_COUNT, 3)));
+    return Stream.of(0, 16)
+        .flatMap(
+            others ->
+                Stream.of(
+                    arguments(
+                        "unknown encoding",
+                        Map.of(positions.ENCODED_TIMES, new byte[] {2}),
+                        others),
+                    arguments(
+                        "two positions recorded as three",
+                        Map.of(positions.KEYFRAME_COUNT, 3),
+                        others)));
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest(name = "{0}, {2} other successful probes")
   @MethodSource("unusablePositions")
   @DisplayName("Should queue the next file when stored keyframe positions are unusable")
   void shouldQueueTheNextFileWhenStoredKeyframePositionsAreUnusable(
-      String ignoredName, Map<Field<?>, Object> damage) throws Exception {
-    var files = filesInBackfillOrder(2);
+      String ignoredName, Map<Field<?>, Object> damage, int others) throws Exception {
+    var files = afterUnrelatedProbes(createUnchangedFiles(others + 2), others);
     var broken = files.getFirst();
     var id = broken.mediaFileId();
     var healthy = files.getLast().mediaFileId();
     var source = uncopyable(losslessFile(2));
-    files.forEach(file -> storeOutcome(file, source));
+    storeOutcome(broken, source);
+    storeOutcome(files.getLast(), source);
     var key = bitrateScans.findBitrateScanInputs(id).orElseThrow().key();
     dsl.update(MEDIA_FILE_KEYFRAME_POSITIONS)
         .set(damage)
         .where(MEDIA_FILE_KEYFRAME_POSITIONS.MEDIA_FILE_ID.eq(id))
         .execute();
 
-    startBackfill(ProbeCapacity.NONE, Instant.now());
-    nextPage();
-    stopBackfills();
+    finishBackfill(ProbeCapacity.NONE, pageStarts());
 
     assertThat(queuedFlacFiles()).contains(healthy).doesNotContain(id);
     assertThat(bitrateScans.findBitrateScanInputs(id)).isEmpty();
@@ -1206,21 +1214,22 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(queuedFlacFiles()).containsOnlyOnce(id, healthy);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0} other successful probes")
+  @ValueSource(ints = {0, 14, 16})
   @DisplayName("Should replay the same page after restart when a scan cannot be queued")
-  void shouldReplayTheSamePageAfterRestartWhenAScanCannotBeQueued() throws Exception {
-    var files = filesInBackfillOrder(2);
+  void shouldReplayTheSamePageAfterRestartWhenAScanCannotBeQueued(int others) throws Exception {
+    var files = afterUnrelatedProbes(createUnchangedFiles(others + 2), others);
     files.forEach(file -> storeOutcome(file, uncopyable(losslessFile(2))));
     var first = files.getFirst().mediaFileId();
     var last = files.getLast().mediaFileId();
-    var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    var remaining = advanceToPageContaining(last);
     var table = DSL.table(KeyframeScanScheduledTasks.TABLE_NAME);
     dsl.execute(
         "ALTER TABLE {0} ADD CONSTRAINT refuse_last_scan CHECK (task_instance <> {1})",
         table, DSL.inline(last.toString()));
     try {
-      startBackfill(ProbeCapacity.NONE, now);
-      var failed = awaitPage(ExecutionComplete.Result.FAILED);
+      startBackfill(ProbeCapacity.NONE);
+      var failed = awaitPage(remaining.getFirst(), ExecutionComplete.Result.FAILED);
       assertThat(ConstraintViolations.constraintName(failed.getCause().orElseThrow()))
           .isEqualTo("refuse_last_scan");
     } finally {
@@ -1230,67 +1239,52 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
     assertThat(queuedFlacFiles()).contains(first).doesNotContain(last);
 
-    startBackfill(ProbeCapacity.NONE, now.plusSeconds(10));
-    var retried = nextPage();
-    stopBackfills();
+    finishBackfill(ProbeCapacity.NONE, remaining);
 
-    assertThat(retried.getExecution().taskInstance.getData()).isEqualTo(new UUID(0, 0));
     assertThat(queuedFlacFiles()).containsOnlyOnce(first, last);
-    assertThat(backfillTime(backfillTask())).isEqualTo(Schedule.NEVER);
   }
 
-  @Test
+  @ParameterizedTest(name = "{0} other successful probes")
+  @ValueSource(ints = {0, 17})
   @DisplayName("Should resume FLAC backfill at the next file when two servers contend then restart")
-  void shouldResumeFlacBackfillAtTheNextFileWhenTwoServersContendThenRestart() throws Exception {
-    var probed = filesInBackfillOrder(18);
-    storeOutcome(probed.getFirst(), uncopyable(copyableOutcome(OptionalLong.empty(), 2)));
-    var files = probed.subList(1, probed.size());
+  void shouldResumeFlacBackfillAtTheNextFileWhenTwoServersContendThenRestart(int others)
+      throws Exception {
+    var probed = createUnchangedFiles(others + 17);
+    var fixtureIds = probed.stream().map(ProbeTaskRequest::mediaFileId).toList();
+    var files = afterUnrelatedProbes(probed, others);
     files.forEach(file -> storeOutcome(file, uncopyable(losslessFile(2))));
-    // Each page includes every successful probe, even files with no FLAC work.
-    var firstPageEnd =
-        dsl.select(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID)
-            .from(MEDIA_FILE_CONTAINER_INFO)
-            .where(MEDIA_FILE_CONTAINER_INFO.PROBE_ERROR.isNull())
-            .orderBy(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID)
-            .offset(15)
-            .limit(1)
-            .fetchSingle()
-            .value1();
     var eligible = files.stream().map(ProbeTaskRequest::mediaFileId).toList();
-    var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-    var task = backfillTask();
+    var remaining = advanceToPageContaining(eligible.getFirst());
+    var pageEnd = remaining.get(1);
 
-    contendForPage(files.getFirst(), now);
-    var first = nextPage();
-    stopBackfills();
+    contendForPage(files.getFirst());
+    awaitPage(remaining.getFirst(), ExecutionComplete.Result.OK);
 
-    assertThat(first.getExecution().getId()).isEqualTo("3");
-    assertThat(first.getExecution().taskInstance.getData()).isEqualTo(new UUID(0, 0));
     assertThat(queuedFlacFiles())
-        .doesNotContain(probed.getFirst().mediaFileId())
-        .filteredOn(eligible::contains)
+        .filteredOn(fixtureIds::contains)
         .containsExactlyInAnyOrderElementsOf(
             eligible.stream()
-                .filter(id -> PostgresUuidOrder.ORDER.compare(id, firstPageEnd) <= 0)
+                .filter(id -> PostgresUuidOrder.ORDER.compare(id, pageEnd) <= 0)
                 .toList());
 
-    startBackfill(ProbeCapacity.NONE, now.plusSeconds(10));
-    var resumed = nextPage();
-    stopBackfills();
+    finishBackfill(ProbeCapacity.NONE, remaining.subList(1, remaining.size()));
 
-    assertThat(resumed.getExecution().taskInstance.getData()).isEqualTo(firstPageEnd);
     assertThat(queuedFlacFiles())
-        .filteredOn(eligible::contains)
+        .filteredOn(fixtureIds::contains)
         .containsExactlyInAnyOrderElementsOf(eligible);
-    startBackfill(ProbeCapacity.NONE, now.plus(Duration.ofDays(1)));
-    assertThat(backfillTime(task)).isEqualTo(Schedule.NEVER);
+    startBackfill(ProbeCapacity.NONE);
+    assertThat(backfillTime(backfillTask())).isEqualTo(Schedule.NEVER);
     assertThat(pageCompletions).isEmpty();
   }
 
-  private List<ProbeTaskRequest> filesInBackfillOrder(int count) throws IOException {
-    return createUnchangedFiles(count).stream()
-        .sorted(Comparator.comparing(ProbeTaskRequest::mediaFileId, PostgresUuidOrder.ORDER))
-        .toList();
+  private List<ProbeTaskRequest> afterUnrelatedProbes(List<ProbeTaskRequest> files, int others) {
+    var ordered =
+        files.stream()
+            .sorted(Comparator.comparing(ProbeTaskRequest::mediaFileId, PostgresUuidOrder.ORDER))
+            .toList();
+    var unrelated = uncopyable(copyableOutcome(OptionalLong.empty(), 2));
+    ordered.stream().limit(others).forEach(file -> storeOutcome(file, unrelated));
+    return ordered.subList(others, ordered.size());
   }
 
   private Task<?> backfillTask() {
@@ -1301,8 +1295,8 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         .orElseThrow();
   }
 
-  // Park the first page at a real insert while a second server tries to claim the same job.
-  private void contendForPage(ProbeTaskRequest first, Instant now) throws SQLException {
+  // Park an insert while a second server tries to claim the same scheduled task.
+  private void contendForPage(ProbeTaskRequest first) throws SQLException {
     bitrateScanRequester.requestIfNeeded(first.mediaFileId(), first.filepathUri());
     try (var lock = dataSource.getConnection();
         var observer = dataSource.getConnection()) {
@@ -1312,41 +1306,96 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
           "LOCK TABLE {0} IN SHARE MODE", DSL.table(KeyframeScanScheduledTasks.TABLE_NAME));
       var blocker =
           connection.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-      startBackfill(ProbeCapacity.NONE, now);
+      startBackfill(ProbeCapacity.NONE);
       awaitBlockedBackendPidRunning(observer, blocker, "%keyframe_scan_scheduled_tasks%");
-      startBackfill(ProbeCapacity.NONE, now);
+      startBackfill(ProbeCapacity.NONE);
       lock.commit();
     }
   }
 
-  private void startBackfill(ProbeCapacity capacity, Instant now) {
+  private void startBackfill(ProbeCapacity capacity) {
     var listener =
         new AbstractSchedulerListener() {
           @Override
           public void onExecutionComplete(ExecutionComplete complete) {
-            pageActors.add(SystemWork.isRunningAsSystemActor());
-            pageCompletions.add(complete);
+            pageCompletions.add(new PageCompletion(complete, SystemWork.isRunningAsSystemActor()));
           }
         };
+    // Use one clock for both the scheduler and the backfill's retry delay.
+    var clock = Clock.fixed(nextPoll, ZoneOffset.UTC);
+    var definitions = new ArrayList<>(tasks);
+    definitions.remove(backfillTask());
+    definitions.add(backfill.task(clock));
     backfills.add(
         probeSchedulerStarter().toBuilder()
             .probeCapacity(() -> capacity)
             .build()
-            .startTasks(tasks, listener, Clock.fixed(now, ZoneOffset.UTC))
+            .startTasks(definitions, listener, clock)
             .scheduler());
   }
 
-  private ExecutionComplete nextPage() throws InterruptedException {
-    return awaitPage(ExecutionComplete.Result.OK);
+  // Snapshot the ordered identifiers once. A full final page needs one more claim to finish.
+  private List<UUID> pageStarts() {
+    var probes = MEDIA_FILE_CONTAINER_INFO;
+    var ids =
+        dsl.select(probes.MEDIA_FILE_ID)
+            .from(probes)
+            .where(probes.PROBE_ERROR.isNull())
+            .orderBy(probes.MEDIA_FILE_ID)
+            .fetch(probes.MEDIA_FILE_ID);
+    var cursors = new ArrayList<UUID>();
+    cursors.add(new UUID(0, 0));
+    for (var i = 15; i < ids.size(); i += 16) {
+      cursors.add(ids.get(i));
+    }
+
+    return cursors;
   }
 
-  private ExecutionComplete awaitPage(ExecutionComplete.Result expected)
+  private List<UUID> advanceToPageContaining(UUID id) throws InterruptedException {
+    var cursors = pageStarts();
+    var prior =
+        Math.toIntExact(
+                cursors.stream()
+                    .takeWhile(cursor -> PostgresUuidOrder.ORDER.compare(cursor, id) < 0)
+                    .count())
+            - 1;
+    runPages(ProbeCapacity.NONE, cursors.subList(0, prior));
+    return cursors.subList(prior, cursors.size());
+  }
+
+  private void finishBackfill(ProbeCapacity capacity, List<UUID> cursors)
+      throws InterruptedException {
+    runPages(capacity, cursors);
+    assertThat(backfillTime(backfillTask())).isEqualTo(Schedule.NEVER);
+  }
+
+  private void runPages(ProbeCapacity capacity, List<UUID> cursors) throws InterruptedException {
+    for (var cursor : cursors) {
+      startBackfill(capacity);
+      awaitPage(cursor, ExecutionComplete.Result.OK);
+    }
+  }
+
+  private record PageCompletion(@NonNull ExecutionComplete execution, boolean systemActor) {}
+
+  private ExecutionComplete awaitPage(UUID cursor, ExecutionComplete.Result expected)
       throws InterruptedException {
     var page = pageCompletions.poll(30, TimeUnit.SECONDS);
+    stopBackfills();
     assertThat(page).isNotNull();
-    assertThat(page.getResult()).isEqualTo(expected);
-    assertThat(pageActors.remove()).isTrue();
-    return page;
+    assertThat(page.systemActor()).isTrue();
+    assertThat(pageCompletions).isEmpty();
+    var complete = page.execution();
+    assertThat(complete.getResult()).isEqualTo(expected);
+    assertThat(complete.getExecution().getId()).isEqualTo("3");
+    assertThat(complete.getExecution().taskInstance.getData()).isEqualTo(cursor);
+    var scheduled = backfillTime(backfillTask());
+    if (!scheduled.equals(Schedule.NEVER)) {
+      nextPoll = scheduled;
+    }
+
+    return complete;
   }
 
   private Instant backfillTime(Task<?> task) {
