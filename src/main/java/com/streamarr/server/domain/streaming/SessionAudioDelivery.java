@@ -104,16 +104,11 @@ public sealed interface SessionAudioDelivery {
       return new GroupNames(Map.copyOf(renditionNames), Map.copyOf(replacementNames));
     }
 
-    /** The rendition to keep when the same file track also offers a standalone copy. */
-    public Optional<AudioRendition> renditionBesideACopy(@NonNull StreamInfo stream) {
-      return isReplacementAudioTrack(stream) ? renditionOf(stream) : Optional.empty();
-    }
-
     private boolean isReplacementAudioTrack(StreamInfo stream) {
       return replacementAudioTrackStreamIndexes.contains(stream.index());
     }
 
-    private Optional<AudioRendition> renditionOf(StreamInfo stream) {
+    Optional<AudioRendition> renditionOf(@NonNull StreamInfo stream) {
       return renditions.stream()
           .filter(rendition -> rendition.streamIndex() == stream.index())
           .findFirst();

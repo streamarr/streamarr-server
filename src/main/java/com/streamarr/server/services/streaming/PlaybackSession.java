@@ -1,12 +1,13 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
-import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -1457,13 +1458,14 @@ class PlaybackSession {
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveNamedAudioRendition(
       StreamSession session, String name, Duration position) {
-    var trackPosition = session.audioRenditionPosition(name);
-    if (trackPosition.isEmpty()) {
+    var named = session.audioRenditionNamed(name);
+    if (named.isEmpty()) {
       return Outcome.rejected(new AudioTrackSwitchRejection.AudioRenditionNotFound());
     }
 
-    var track = new ChosenTrack.Audio(trackPosition.getAsInt(), position);
-    return reserveAudioRenditionSwitch(session, track);
+    var track = new ChosenTrack.Audio(named.get().trackPosition(), position);
+    return reserveAudioRenditionSwitch(
+        session, track, named.map(StreamSession.NamedAudioRendition::rendition));
   }
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackAtPosition(
@@ -1492,7 +1494,7 @@ class PlaybackSession {
       StreamSession session, ChosenTrack.Audio track) {
     if (session.getReplacementAudioTracks().stream()
         .noneMatch(candidate -> candidate.position() == track.trackPosition())) {
-      return reserveAudioRenditionSwitch(session, track);
+      return reserveAudioRenditionSwitch(session, track, Optional.empty());
     }
 
     return reserveHlsAudioReplacement(
@@ -1505,11 +1507,11 @@ class PlaybackSession {
   // The player switches renditions itself unless the forced image track burned into the video
   // changes.
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioRenditionSwitch(
-      StreamSession session, ChosenTrack.Audio track) {
+      StreamSession session, ChosenTrack.Audio track, Optional<AudioRendition> named) {
     var chosenAudio = OptionalInt.of(track.trackPosition());
     var subtitle = subtitleTrackFor(session, viewerChoices.subtitleTrackChoice(), chosenAudio);
     if (session.getBurnedInSubtitle().equals(burnedInBy(subtitle))) {
-      keepRenditionAudioTrack(session, track.trackPosition());
+      keepRenditionAudioTrack(session, track.trackPosition(), named);
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
@@ -1550,19 +1552,18 @@ class PlaybackSession {
         .isPresent();
   }
 
-  private void keepRenditionAudioTrack(StreamSession playing, int trackPosition) {
+  // A confirmed encode can keep padding the playlist even if the next worker multiplexes
+  // the audio. A position alone still lets the next session choose its delivery and end.
+  private void keepRenditionAudioTrack(
+      StreamSession playing, int trackPosition, Optional<AudioRendition> named) {
     viewerChoices = viewerChoices.withAudioTrack(trackPosition);
-    knownMediaEnds = knownMediaEnds.forTheRenditionAudioTrack(playing, trackPosition);
-    if (!(playing.getTranscodeDecision().audioDelivery()
-        instanceof SessionAudioDelivery.Renditions group)) {
-      return;
+    var encoded = named.filter(track -> track.decision().mode() == AudioMode.TRANSCODE);
+    if (encoded.isPresent()) {
+      viewerChoices = viewerChoices.toBuilder().chosenRendition(encoded).build();
+      knownMediaEnds = knownMediaEnds.forTheEncodedRendition(playing);
+    } else {
+      knownMediaEnds = knownMediaEnds.forTheRenditionAudioTrack(playing, trackPosition);
     }
-
-    // Both choices name the same file track. Only a switch to its replacement should play
-    // the standalone copy instead of the rendition the viewer chose.
-    var track = playing.getMediaProbe().audioStreamsInStreamOrder().get(trackPosition);
-    viewerChoices =
-        viewerChoices.toBuilder().chosenRendition(group.renditionBesideACopy(track)).build();
   }
 
   // The replaced stream session stays the current format attempt until the replacement completes,

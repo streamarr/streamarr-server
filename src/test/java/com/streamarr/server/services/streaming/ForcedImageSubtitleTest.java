@@ -35,7 +35,9 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -773,7 +775,17 @@ class ForcedImageSubtitleTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"100,71999", "100,72000", "100,90000", "130,71999", "130,72000", "130,90000"})
+  @CsvSource({
+    "100,71999",
+    "100,72000",
+    "100,90000",
+    "100,99999",
+    "100,100000",
+    "100,110250",
+    "130,71999",
+    "130,72000",
+    "130,90000"
+  })
   @DisplayName("Should keep the French rendition playing when German burn-in is refused")
   void shouldKeepTheFrenchRenditionPlayingWhenGermanBurnInIsRefused(int videoSeconds, int millis) {
     var position = Duration.ofMillis(millis);
@@ -799,7 +811,17 @@ class ForcedImageSubtitleTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"100,71999", "100,72000", "100,90000", "130,71999", "130,72000", "130,90000"})
+  @CsvSource({
+    "100,71999",
+    "100,72000",
+    "100,90000",
+    "100,99999",
+    "100,100000",
+    "100,110250",
+    "130,71999",
+    "130,72000",
+    "130,90000"
+  })
   @DisplayName("Should keep the French rendition playing when the viewer chooses PGS")
   void shouldKeepTheFrenchRenditionPlayingWhenTheViewerChoosesPgs(int videoSeconds, int millis) {
     var position = Duration.ofMillis(millis);
@@ -890,14 +912,39 @@ class ForcedImageSubtitleTest {
             switching(french).subtitleTrackPosition(OptionalInt.of(1)).position(position).build()));
   }
 
-  private static void assertFrenchRenditionAt(StreamSession playing, Duration position) {
+  @Test
+  @DisplayName("Should bound a chosen rendition when the playing copy finds an earlier source end")
+  void shouldBoundAChosenRenditionWhenThePlayingCopyFindsAnEarlierSourceEnd() {
+    var french = playingTheFrenchRendition(130, VIEWER_POSITION);
+    var end = Duration.ofSeconds(96);
+    readySession(french).tryMarkShortCopy(new ShortCopy(15, end, true));
+
+    var chosen = choosingPgsAt(french, VIEWER_POSITION);
+
+    assertThat(readySession(chosen).getMediaEnd()).isEqualTo(end);
+    assertThat(readySession(chosen).getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(rig.transcodeExecutor().getStartedRequests().getLast().advertisedEnd())
+        .contains(end);
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  private void assertFrenchRenditionAt(StreamSession playing, Duration position) {
     assertThat(playing.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
     assertThat(playing.getNormalEnd()).isEmpty();
     assertThat(playing.getStartPosition()).contains(position);
     assertThat(playing.getTranscodeDecision().defaultTrackAudio().mode())
         .isEqualTo(AudioMode.TRANSCODE);
     assertThat(playing.getTranscodeDecision().defaultTrackAudio().codec()).isEqualTo("ac3");
-    assertThat(playing.getMediaEnd()).isGreaterThan(Duration.ofSeconds(90));
+    assertThat(playing.getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
+    var job = rig.transcodeExecutor().getStartedRequests().getLast();
+    assertThat(job.sessionId()).isEqualTo(playing.getSessionId());
+    assertThat(job.advertisedEnd()).contains(Duration.ofSeconds(130));
+    assertThat(job.transcodeDecision().transcodeMode().copiesVideo()).isFalse();
+    assertThat(job.videoEnd()).isEqualTo(playing.getMediaProbe().scannedVideoEnd());
+    assertThat(job.audioStreamEnds())
+        .contains(new SourceStreamEnd(FRENCH_STREAM_INDEX, Duration.ofSeconds(70)));
+    assertThat(job.transcodeDecision().defaultTrackAudio().mode()).isEqualTo(AudioMode.TRANSCODE);
+    assertThat(job.transcodeDecision().defaultTrackAudio().codec()).isEqualTo("ac3");
   }
 
   private PlaybackSessionSnapshot playingTheFrenchRendition(int videoSeconds, Duration position) {
@@ -928,6 +975,108 @@ class ForcedImageSubtitleTest {
                     .position(position)
                     .build()));
     assertThat(readySession(french)).isSameAs(readySession(english));
+    return french;
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Should recover padded French when German loses padding as the video copy fails")
+  void shouldRecoverPaddedFrenchWhenGermanLosesPaddingAsTheVideoCopyFails(boolean byName) {
+    var french = playingShortFrenchAac();
+    whileTheNextStreamSessionStarts =
+        () -> {
+          reportCopyFailureOnAnotherThread(french);
+          rig.transcodeExecutor().setDeliversAudioRenditions(false);
+        };
+    var german =
+        byName ? choosingRendition(french, "German") : changingAudioTo(french, GERMAN_AUDIO);
+
+    var outcome = playback.switchAudioTrack(german);
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    var recovered = current(french);
+    assertFrenchRenditionAt(readySession(recovered), VIEWER_POSITION);
+    assertThat(readySession(recovered).getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+    assertThat(readySession(recovered).getBurnedInSubtitle()).isEmpty();
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(recovered));
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  @Test
+  @DisplayName("Should keep padded French when PGS starts without rendition support")
+  void shouldKeepPaddedFrenchWhenPgsStartsWithoutRenditionSupport() {
+    var french = playingShortFrenchAac();
+    rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var chosen = choosingPgsAt(french, VIEWER_POSITION);
+
+    assertFrenchRenditionAt(readySession(chosen), VIEWER_POSITION);
+    assertThat(readySession(chosen).getTranscodeDecision().audioDelivery())
+        .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
+    assertThat(readySession(chosen).getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(5, ImageSubtitleFormat.PGS));
+    assertThat(chosen.formatAttemptCount()).isEqualTo(1);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(chosen));
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  @Test
+  @DisplayName("Should keep the original French rendition when only German loses padding")
+  void shouldKeepTheOriginalFrenchRenditionWhenOnlyGermanLosesPadding() {
+    var french = playingShortFrenchAac();
+    whileTheNextStreamSessionStarts =
+        () -> rig.transcodeExecutor().setDeliversAudioRenditions(false);
+
+    var outcome = playback.switchAudioTrack(choosingRendition(french, "German"));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(current(french)).isEqualTo(french);
+    assertThat(preferredAmongLateForcedTracks(readySession(french))).hasValue(FRENCH_AUDIO);
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  @Test
+  @DisplayName("Should play padded German when only the earlier video copy fails")
+  void shouldPlayPaddedGermanWhenOnlyTheEarlierVideoCopyFails() {
+    var french = playingShortFrenchAac();
+    whileTheNextStreamSessionStarts = () -> reportCopyFailureOnAnotherThread(french);
+
+    var german = accepted(playback.switchAudioTrack(choosingRendition(french, "German")));
+
+    var playing = readySession(german);
+    assertThat(playing.getMediaProbe().sessionAudioTrackPosition()).hasValue(GERMAN_AUDIO);
+    assertThat(playing.getNormalEnd()).isEmpty();
+    assertThat(playing.getStartPosition()).contains(VIEWER_POSITION);
+    assertThat(playing.getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
+    assertThat(playing.getTranscodeDecision().defaultTrackAudio().mode())
+        .isEqualTo(AudioMode.TRANSCODE);
+    assertThat(playing.getBurnedInSubtitle())
+        .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
+    assertThat(german.formatAttemptCount()).isEqualTo(1);
+    assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
+  }
+
+  private PlaybackSessionSnapshot playingShortFrenchAac() {
+    rig.transcodeExecutor().setDeliversAudioRenditions(true);
+    var duration = Duration.ofSeconds(130);
+    var early = Optional.of(Duration.ofSeconds(70));
+    var english =
+        start(
+            sessionWith(
+                    english("ac3", SURROUND).isDefault(true).endTime(Optional.of(duration)),
+                    french().endTime(early),
+                    english("aac", STEREO).language(Optional.of("deu")).endTime(early),
+                    forced("hdmv_pgs_subtitle", "deu"),
+                    subtitleTrack("hdmv_pgs_subtitle").language(Optional.of("deu")))
+                .probe(defaultProbeBuilder().duration(duration))
+                .videoEnd(Optional.of(duration))
+                .scannedEnds(true)
+                .declaration(declaring(upTo(AudioCodec.AC3, 6))));
+    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
+    assertThat(readySession(french)).isSameAs(readySession(english));
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(1);
     return french;
   }
 
@@ -1522,7 +1671,8 @@ class ForcedImageSubtitleTest {
     assertThat(preferred).hasValue(1);
     assertThat(readySession(french)).isSameAs(original);
     assertThat(original.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
-    assertThat(original.audioRenditionPosition("French")).hasValue(FRENCH_AUDIO);
+    assertThat(original.audioRenditionNamed("French").orElseThrow().trackPosition())
+        .isEqualTo(FRENCH_AUDIO);
   }
 
   @Test

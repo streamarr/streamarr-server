@@ -173,14 +173,15 @@ public class StreamSession {
     };
   }
 
-  /**
-   * The position among all file audio tracks of the HLS rendition with this exact playlist NAME.
-   */
-  public OptionalInt audioRenditionPosition(@NonNull String name) {
+  /** A playlist rendition and its position among all the audio tracks of the file. */
+  public record NamedAudioRendition(int trackPosition, @NonNull AudioRendition rendition) {}
+
+  /** The HLS rendition with this exact playlist NAME. */
+  public Optional<NamedAudioRendition> audioRenditionNamed(@NonNull String name) {
     if (delivery != StreamDelivery.HLS
         || !(transcodeDecision.audioDelivery()
             instanceof SessionAudioDelivery.Renditions renditions)) {
-      return OptionalInt.empty();
+      return Optional.empty();
     }
 
     var names = renditions.audioGroupNames(mediaProbe);
@@ -191,6 +192,10 @@ public class StreamSession {
               var rendition = names.get(tracks.get(position).index());
               return rendition != null && rendition.name().equals(name);
             })
+        .mapToObj(
+            position ->
+                new NamedAudioRendition(
+                    position, renditions.renditionOf(tracks.get(position)).orElseThrow()))
         .findFirst();
   }
 

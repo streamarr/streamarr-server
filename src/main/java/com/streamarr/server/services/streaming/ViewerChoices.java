@@ -10,8 +10,8 @@ import lombok.NonNull;
 /**
  * The audio track, the subtitle choice and the start position that the viewer chose, which every
  * later format attempt of a playback session plays. An empty audio track lets the stream session
- * choose one. A rendition listed alongside a replacement keeps its delivery until the viewer
- * chooses another track or the replacement.
+ * choose one. An encoded rendition keeps its delivery until the viewer chooses another track or the
+ * replacement.
  */
 @Builder(toBuilder = true)
 record ViewerChoices(

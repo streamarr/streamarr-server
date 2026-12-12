@@ -668,7 +668,8 @@ public class TranscodeDecisionService {
 
     // A copy ends with the video, while its media playlist runs to the session's media end; an
     // encode holds the last frame up to that end (ADR 0037, early ends).
-    if (source.videoEndsEarly(properties.targetSegmentDuration())) {
+    if (source.videoEndsEarly(properties.targetSegmentDuration())
+        || holdsPictureForRendition(request)) {
       return new PlanChoice.Refused(List.of(DecisionReason.VIDEO_ENDS_EARLY));
     }
 
@@ -682,6 +683,17 @@ public class TranscodeDecisionService {
     }
 
     return new PlanChoice.Refused(List.of(refusal.get().reason()));
+  }
+
+  // An earlier default can have audio beyond the last picture. The confirmed rendition keeps
+  // that playlist end, so the new video must hold its last frame through the remaining silence.
+  private static boolean holdsPictureForRendition(TranscodeDecisionRequest request) {
+    return request.chosenRendition().isPresent()
+        && request
+            .fixedMediaEnd()
+            .map(request::noLaterThanTheFoundEnd)
+            .filter(end -> end.compareTo(request.source().mediaEnd()) > 0)
+            .isPresent();
   }
 
   // The copy plan that a video capability entry accepts with why it leaves part of the source out,
