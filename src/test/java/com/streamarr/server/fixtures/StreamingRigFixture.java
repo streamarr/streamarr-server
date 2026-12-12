@@ -1,5 +1,6 @@
 package com.streamarr.server.fixtures;
 
+import com.streamarr.server.config.StreamingConfig;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -43,15 +44,19 @@ public final class StreamingRigFixture {
     var unservedSegments = UnservedSegmentsFixture.unservedSegmentsCountingInto(meters);
     var held = heldRequests == null ? new HeldSegmentRequests(meters) : heldRequests;
     var seekPriority =
-        SeekPriority.builder()
-            .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
-            .runtimeRegistry(runtimeRegistry)
-            .properties(properties)
-            .heldRequests(held)
-            .meterRegistry(meters)
-            .clock(seekPriorityClock == null ? Clock.systemUTC() : seekPriorityClock)
-            .build();
+        seekPriorityClock == null
+            ? new StreamingConfig()
+                .seekPriority(
+                    transcodeExecutor, segmentStore, properties, runtimeRegistry, held, meters)
+            : SeekPriority.builder()
+                .transcodeExecutor(transcodeExecutor)
+                .segmentStore(segmentStore)
+                .runtimeRegistry(runtimeRegistry)
+                .properties(properties)
+                .heldRequests(held)
+                .meterRegistry(meters)
+                .clock(seekPriorityClock)
+                .build();
     var lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
