@@ -93,6 +93,9 @@ spec:
         app.kubernetes.io/component: control-plane
     spec:
       serviceAccountName: streamarr-server
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
       # Outlasts the 30 s shutdown drain of library operations.
       terminationGracePeriodSeconds: 45
       containers:
@@ -163,14 +166,24 @@ spec:
               value: cccccccc-cccc-cccc-cccc-cccccccccccc
             - name: STREAMING_REMOTE_SOURCE_ROOT
               value: /media
+            - name: IMAGE_STORAGE_PATH
+              value: /data/artwork
+            - name: SUBTITLE_STORAGE_PATH
+              value: /data/subtitles
           volumeMounts:
+            - name: data
+              mountPath: /data
             - name: media
               mountPath: /media
               readOnly: true
       volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: streamarr-data
         - name: media
           persistentVolumeClaim:
             claimName: streamarr-media
+            readOnly: true
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -49,8 +49,8 @@ class WorkerSessionDeploymentTest {
   }
 
   @Test
-  @DisplayName("Should share the server network and media when using the default Compose worker")
-  void shouldShareServerNetworkAndMediaWhenUsingDefaultComposeWorker() throws IOException {
+  @DisplayName("Should share the server network when using the default Compose worker")
+  void shouldShareServerNetworkWhenUsingDefaultComposeWorker() throws IOException {
     var deployment =
         new ObjectMapper()
             .valueToTree(new Yaml().load(Files.readString(Path.of("docker-compose.yml"))));
@@ -71,8 +71,34 @@ class WorkerSessionDeploymentTest {
         .isEqualTo(server.path("environment").path("STREAMING_WORKER_SESSION_PORT"));
     assertThat(server.path("environment").has("STREAMING_WORKER_SESSION_LOOPBACK_ENABLED"))
         .isFalse();
-    assertThat(worker.path("volumes")).isEqualTo(server.path("volumes"));
     assertThat(worker.has("ports")).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should keep artwork and subtitles on a claim when Kubernetes replaces the server")
+  void shouldKeepArtworkAndSubtitlesOnAClaimWhenKubernetesReplacesTheServer() throws IOException {
+    var server = kubernetesDeployments().get("streamarr-server");
+    var pod = server.at("/spec/template/spec");
+
+    assertThat(environment(server))
+        .containsEntry("IMAGE_STORAGE_PATH", "/data/artwork")
+        .containsEntry("SUBTITLE_STORAGE_PATH", "/data/subtitles");
+
+    var mount =
+        pod.at("/containers/0/volumeMounts").values().stream()
+            .filter(candidate -> "/data".equals(candidate.path("mountPath").asString()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(mount.path("readOnly").asBoolean(false)).isFalse();
+
+    var volume =
+        pod.path("volumes").values().stream()
+            .filter(candidate -> candidate.path("name").equals(mount.required("name")))
+            .findFirst()
+            .orElseThrow();
+    var claim = volume.path("persistentVolumeClaim");
+    assertThat(claim.path("claimName").asString()).isEqualTo("streamarr-data");
+    assertThat(claim.path("readOnly").asBoolean(false)).isFalse();
   }
 
   @Test

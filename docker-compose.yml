@@ -1,3 +1,6 @@
+# Before up or down, save artwork and subtitles in the server's /tmp even if the database persists.
+# If PostgreSQL used an anonymous volume, migrate it too or the new database starts empty.
+# See "Migrating an existing deployment" in docs/distributed-transcoding.adoc.
 services:
 
   postgres:
@@ -9,9 +12,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}postgres-data:/var/lib/postgresql
 
   streamarr-server:
-    image: ${STREAMARR_SERVER_IMAGE:-streamarr/streamarr-server:0.0.11-SNAPSHOT} # x-release-please-version
+    image: &server-image ${STREAMARR_SERVER_IMAGE:-streamarr/streamarr-server:0.0.11-SNAPSHOT} # x-release-please-version
     restart: always
     # Outlasts the 30 s shutdown drain of library operations.
     stop_grace_period: 45s
@@ -26,6 +31,8 @@ services:
       STREAMING_WORKER_SESSION_PORT: ${STREAMARR_WORKER_SESSION_PORT:-9090}
       STREAMING_REMOTE_SOURCE_NAMESPACE_ID: ${STREAMARR_SOURCE_NAMESPACE_ID:-cccccccc-cccc-cccc-cccc-cccccccccccc}
       STREAMING_REMOTE_SOURCE_ROOT: /media
+      IMAGE_STORAGE_PATH: /data/artwork
+      SUBTITLE_STORAGE_PATH: /data/subtitles
       # Only this server uses the folder, so at its start the server deletes what a server process
       # that ended without stopping left there.
       STREAMING_SEGMENT_BASE_PATH: /tmp/streamarr-server/segments
@@ -38,12 +45,28 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://prometheus:9090/api/v1/otlp
     volumes:
       - ${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro
+      - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}artwork:/data/artwork
+      - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}subtitles:/data/subtitles
     # Compose stops a service only after the services that depend on it. Without postgres here,
     # `docker compose down` stops PostgreSQL together with the worker, and the server's shutdown
     # then waits for connections that the pool can no longer make.
     depends_on:
-      - postgres
-      - prometheus
+      postgres:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      prepare-storage:
+        condition: service_completed_successfully
+
+  # Docker creates these volumes as root. Only change the volume roots, never host folders.
+  prepare-storage:
+    image: *server-image
+    network_mode: none
+    user: "0"
+    entrypoint: ["/bin/chown", "1002:1001", "/artwork", "/subtitles"]
+    volumes:
+      - artwork:/artwork
+      - subtitles:/subtitles
 
   prometheus:
     image: prom/prometheus:v3.13.4
@@ -95,4 +118,7 @@ services:
       - observability
 
 volumes:
+  postgres-data:
+  artwork:
+  subtitles:
   prometheus-data:

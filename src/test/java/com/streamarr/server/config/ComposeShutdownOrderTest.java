@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Tag("UnitTest")
@@ -24,9 +23,8 @@ class ComposeShutdownOrderTest {
             .valueToTree(new Yaml().load(Files.readString(Path.of("docker-compose.yml"))))
             .path("services");
 
-    assertThat(services.path("streamarr-server").path("depends_on").values())
+    assertThat(services.path("streamarr-server").path("depends_on").has("postgres"))
         .as("Compose stops PostgreSQL before the server unless the server depends on it")
-        .extracting(JsonNode::asString)
-        .contains("postgres");
+        .isTrue();
   }
 }

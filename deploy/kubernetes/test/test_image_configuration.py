@@ -1,4 +1,4 @@
-"""Exercise image-selection failures before deployment commands can run."""
+"""Check the images and storage selected by the deployment configuration."""
 
 import json
 import os
@@ -8,6 +8,8 @@ import shlex
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
+from uuid import uuid4
 from xml.etree import ElementTree
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -16,20 +18,18 @@ REPOSITORY = Path(__file__).resolve().parents[3]
 class WorkerImageConfigurationTests(unittest.TestCase):
     def test_compose_uses_pin_when_loading_example_environment(self):
         reference = "streamarr/streamarr-transcode-worker:0.2.0-SNAPSHOT@sha256:" + "b" * 64
-        environment = dict(os.environ)
-        environment.pop("STREAMARR_WORKER_IMAGE", None)
         with tempfile.TemporaryDirectory() as temporary:
             pin = Path(temporary) / "worker-image.env"
             pin.write_text("STREAMARR_WORKER_IMAGE=" + reference + "\n")
 
             result = subprocess.run(
-                ["docker", "compose", "--env-file", str(pin), "--env-file", ".env.example",
+                ["docker", "compose", "-f", "docker-compose.yml", "--env-file", str(pin), "--env-file", ".env.example",
                  "config", "--format", "json"],
-                cwd=REPOSITORY, env=environment, capture_output=True, text=True,
+                cwd=REPOSITORY, env=docker_environment(), capture_output=True, text=True,
                 timeout=10, check=False,
             )
 
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0)
         services = json.loads(result.stdout)["services"]
         self.assertEqual(services["transcode-worker"]["image"], reference)
 
@@ -98,16 +98,14 @@ class WorkerImageConfigurationTests(unittest.TestCase):
         arguments = shlex.split(command)
         arguments = arguments[:arguments.index("up")] + ["config", "--format", "json"]
         reference = "streamarr/streamarr-transcode-worker:0.2.0-SNAPSHOT@sha256:" + "c" * 64
-        environment = dict(os.environ)
-        environment.pop("STREAMARR_WORKER_IMAGE", None)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             shutil.copyfile(REPOSITORY / "docker-compose.yml", root / "docker-compose.yml")
             shutil.copyfile(REPOSITORY / ".env.example", root / ".env")
             (root / "worker-image.env").write_text("STREAMARR_WORKER_IMAGE=" + reference + "\n")
-            result = subprocess.run(arguments, cwd=root, env=environment, capture_output=True,
+            result = subprocess.run(arguments, cwd=root, env=docker_environment(), capture_output=True,
                                     text=True, timeout=10, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0)
         self.assertEqual(json.loads(result.stdout)["services"]["transcode-worker"]["image"], reference)
 
     def test_mesh_validation_rejects_missing_image_before_building_or_creating_a_cluster(self):
@@ -145,7 +143,7 @@ class ServerImageConfigurationTests(unittest.TestCase):
 
         result = compose_config_with_example_environment({})
 
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0)
         self.assertEqual(json.loads(result.stdout)["services"]["streamarr-server"]["image"],
                          "streamarr/streamarr-server:" + version)
 
@@ -154,7 +152,7 @@ class ServerImageConfigurationTests(unittest.TestCase):
 
         result = compose_config_with_example_environment({"STREAMARR_SERVER_IMAGE": reference})
 
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0)
         self.assertEqual(json.loads(result.stdout)["services"]["streamarr-server"]["image"],
                          reference)
 
@@ -170,14 +168,116 @@ class ServerImageConfigurationTests(unittest.TestCase):
                       "Release Please rewrites only lines marked x-release-please-version")
 
 
+class ComposeStorageTests(unittest.TestCase):
+    def test_compose_ignores_exported_application_settings(self):
+        marker = uuid4().hex
+        with patch.dict(os.environ, TMDB_API_TOKEN=marker, POSTGRES_PASSWORD=marker, STREAMARR_WORKER_ID=marker):
+            result = compose_config_with_example_environment({})
+
+        self.assertEqual(result.returncode, 0)
+        self.assertFalse(any(marker in output for output in (result.stdout, result.stderr)),
+                         "Compose inherited application settings")
+
+    def test_worker_mounts_only_the_same_read_only_media_as_the_server(self):
+        for media, expected in (("", "/srv/media"), ("/srv/example-media", "/srv/example-media")):
+            with self.subTest(media=media):
+                result = compose_config_with_example_environment({"STREAMARR_MEDIA_PATH": media})
+                self.assertEqual(result.returncode, 0)
+                services = json.loads(result.stdout)["services"]
+                worker = services["transcode-worker"]
+                self.assertEqual(len(worker.get("volumes", [])), 1)
+                self.assertFalse(worker.get("volumes_from"))
+                for name in ("streamarr-server", "transcode-worker"):
+                    mounts = {mount["target"]: mount for mount in services[name]["volumes"]}
+                    self.assertIn("/media", mounts, name)
+                    self.assertEqual(mounts["/media"]["type"], "bind", name)
+                    self.assertEqual(mounts["/media"]["source"], expected, name)
+                    self.assertTrue(mounts["/media"].get("read_only"), name)
+
+    def test_only_the_server_can_write_the_host_artwork_and_subtitle_folders(self):
+        root = Path("/srv/streamarr")
+        result = compose_config_with_example_environment({"STREAMARR_DATA_PATH": str(root)})
+        self.assertEqual(result.returncode, 0)
+        services = json.loads(result.stdout)["services"]
+
+        for folder in (root / "artwork", root / "subtitles"):
+            writers = {
+                name for name, service in services.items()
+                for mount in service.get("volumes", [])
+                if mount["type"] == "bind" and not mount.get("read_only")
+                and folder.is_relative_to(mount["source"])
+            }
+            self.assertEqual(writers, {"streamarr-server"}, folder)
+
+    def test_server_can_write_fresh_named_volumes_at_startup(self):
+        with tempfile.TemporaryDirectory(prefix="streamarr-storage-") as directory:
+            root = Path(directory)
+            override = root / "probe.yml"
+            # Keep the storage dependencies and replace the JVM with a write as its image user.
+            override.write_text("""\
+services:
+  streamarr-server:
+    depends_on:
+      postgres: !reset null
+      prometheus: !reset null
+""")
+            environment = docker_environment(
+                STREAMARR_MEDIA_PATH=directory, STREAMARR_DATA_PATH="",
+                STREAMARR_SERVER_IMAGE="busybox:1.37.0@sha256:"
+                                       "a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+            )
+            compose = ["docker", "compose", "-p", root.name, "-f", "docker-compose.yml",
+                       "-f", str(override), "--env-file", "worker-image.env", "--env-file", ".env.example"]
+            try:
+                result = subprocess.run(
+                    [*compose, "run", "--rm", "-T", "--user", "1002:1001", "--entrypoint", "sh",
+                     "streamarr-server", "-ec",
+                     'test -z "$TMDB_API_TOKEN" && touch "$IMAGE_STORAGE_PATH/test" "$SUBTITLE_STORAGE_PATH/test"'],
+                    cwd=REPOSITORY, env=environment, capture_output=True, text=True, timeout=90, check=False,
+                )
+                self.assertEqual(result.returncode, 0, "The isolated first write failed")
+            finally:
+                subprocess.run([*compose, "down", "--volumes"], cwd=REPOSITORY, env=environment,
+                               capture_output=True, timeout=30, check=True)
+
+    def test_compose_mounts_the_database_and_server_files_on_writable_storage(self):
+        for root in ("", "/srv/streamarr"):
+            with self.subTest(data_path=root):
+                result = compose_config_with_example_environment({"STREAMARR_DATA_PATH": root})
+                self.assertEqual(result.returncode, 0)
+                config = json.loads(result.stdout)
+                services = config["services"]
+                server = services["streamarr-server"]
+                environment = server["environment"]
+                for service, target, folder in (
+                    (services["postgres"], "/var/lib/postgresql", "postgres-data"),
+                    (server, environment["IMAGE_STORAGE_PATH"], "artwork"),
+                    (server, environment["SUBTITLE_STORAGE_PATH"], "subtitles"),
+                ):
+                    mounts = {mount["target"]: mount for mount in service.get("volumes", [])}
+                    self.assertIn(target, mounts, folder)
+                    mount = mounts[target]
+                    self.assertFalse(mount.get("read_only"), folder)
+                    self.assertEqual(mount["type"], "bind" if root else "volume")
+                    self.assertEqual(mount["source"], str(Path(root) / folder))
+                    if not root:
+                        self.assertIn(mount["source"], config["volumes"])
+
+
+def docker_environment(**settings):
+    # Shell settings override --env-file. Pass through only the Docker client environment.
+    client = {"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP",
+              "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"}
+    return {key: value for key, value in os.environ.items()
+            if key in client or key.startswith("DOCKER_")} | settings
+
+
 def compose_config_with_example_environment(variables):
-    environment = dict(os.environ)
-    environment.pop("STREAMARR_SERVER_IMAGE", None)
-    environment.update(variables)
     return subprocess.run(
-        ["docker", "compose", "--env-file", "worker-image.env", "--env-file", ".env.example",
-         "config", "--format", "json"],
-        cwd=REPOSITORY, env=environment, capture_output=True, text=True, timeout=10, check=False,
+        ["docker", "compose", "-f", "docker-compose.yml", "--env-file", "worker-image.env",
+         "--env-file", ".env.example", "config", "--format", "json"],
+        cwd=REPOSITORY, env=docker_environment(**variables), capture_output=True, text=True,
+        timeout=10, check=False,
     )
 
 
