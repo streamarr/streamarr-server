@@ -85,7 +85,7 @@ class RemoteVariantJobMapperTest {
           .mode(AudioMode.TRANSCODE)
           .codec("flac")
           .channels(6)
-          .bitrate(4_492_800L)
+          .bitrate(2_880_000L)
           .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE))
           .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)))
           .build();
@@ -315,7 +315,7 @@ class RemoteVariantJobMapperTest {
             .mode(AudioMode.TRANSCODE)
             .codec("flac")
             .channels(layout.getChannels())
-            .bitrate(5_990_400L)
+            .bitrate(480_000L * channels)
             .channelLayout(Optional.of(layout))
             .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)))
             .build();
@@ -326,8 +326,7 @@ class RemoteVariantJobMapperTest {
     assertThat(job.getDecision().getAudio().getChannelLayout()).isEqualTo(contractLayout);
   }
 
-  // The server sends the depth that it counted, so the encode and the count agree. The
-  // rate stays the source's, which the job leaves out.
+  // The rate stays the source's, which the job leaves out.
   @ParameterizedTest(name = "{0} bits")
   @ValueSource(ints = {16, 24})
   @DisplayName("Should name the written bit depth when the job encodes the audio to FLAC")
@@ -337,7 +336,7 @@ class RemoteVariantJobMapperTest {
             .mode(AudioMode.TRANSCODE)
             .codec("flac")
             .channels(6)
-            .bitrate(4_492_800L)
+            .bitrate(2_880_000L)
             .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE))
             .writtenSamples(Optional.of(new WrittenSamples(48_000, bitDepth)))
             .build();
@@ -474,7 +473,7 @@ class RemoteVariantJobMapperTest {
                         .setMode(com.streamarr.transcode.v1.AudioMode.AUDIO_MODE_TRANSCODE)
                         .setCodec("flac")
                         .setChannels(6)
-                        .setBitrateBitsPerSecond(4_492_800L)
+                        .setBitrateBitsPerSecond(2_880_000L)
                         .setChannelLayout(
                             AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE_SIDE)
                         .setOutputBitDepth(24))));

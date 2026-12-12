@@ -226,8 +226,6 @@ public final class HlsAudioEncodes {
     return FlacLayouts.downmixLayout(Math.min(channelsToEncode(track), maximum));
   }
 
-  // The encode of the track in a lossless codec, which counts 65 % of the PCM bitrate of the
-  // samples it writes (#503).
   private static AudioDecision losslessDecision(
       String codec, ChannelLayout layout, WrittenSamples samples) {
     return AudioDecision.builder()
@@ -236,7 +234,7 @@ public final class HlsAudioEncodes {
         .channels(layout.getChannels())
         .channelLayout(Optional.of(layout))
         .writtenSamples(Optional.of(samples))
-        .bitrate(samples.unmeasuredBitrate(layout.getChannels()))
+        .bitrate(samples.averageBitrate(layout.getChannels()))
         .build();
   }
 

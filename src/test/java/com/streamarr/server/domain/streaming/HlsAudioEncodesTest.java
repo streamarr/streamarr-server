@@ -469,15 +469,10 @@ class HlsAudioEncodesTest {
     assertThat(encode.channelLayout()).map(ChannelLayout::getFfmpegName).contains(flacLayout);
   }
 
-  // A FLAC encode has no target bitrate, so it counts 65 % of its PCM bitrate, at the source's
-  // rate and the written depth (#503).
   @ParameterizedTest(name = "{0}")
   @MethodSource("flacEncodesAndTheirCounts")
-  @DisplayName(
-      "Should count a FLAC encode at 65 percent of the PCM bitrate of its rate and depth when"
-          + " unmeasured")
-  void shouldCountAFlacEncodeAt65PercentOfThePcmBitrateOfItsRateAndDepthWhenUnmeasured(
-      FlacCount count) {
+  @DisplayName("Should count the output rate and channels when encoding FLAC")
+  void shouldCountTheOutputRateAndChannelsWhenEncodingFlac(FlacCount count) {
     assertThat(HlsAudioEncodes.flacEncode(flacIn71(), count.track(), count.stream()))
         .contains(count.encode());
   }
@@ -490,7 +485,7 @@ class HlsAudioEncodesTest {
                     .bitDepth(OptionalInt.of(16))
                     .build())
             .track(new AudioTrackChannels(2, Optional.of("stereo")))
-            .encode(flacEncode(ChannelLayout.STEREO, new WrittenSamples(48_000, 16), 998_400L))
+            .encode(flacEncode(ChannelLayout.STEREO, new WrittenSamples(48_000, 16), 960_000L))
             .build(),
         FlacCount.builder().scenario("16-bit stereo PCM at 44.1 kHz").stream(
                 ProbeFixture.audioStreamBuilder("pcm_s16le")
@@ -498,7 +493,7 @@ class HlsAudioEncodesTest {
                     .bitDepth(OptionalInt.of(16))
                     .build())
             .track(new AudioTrackChannels(2, Optional.of("stereo")))
-            .encode(flacEncode(ChannelLayout.STEREO, new WrittenSamples(44_100, 16), 917_280L))
+            .encode(flacEncode(ChannelLayout.STEREO, new WrittenSamples(44_100, 16), 882_000L))
             .build(),
         FlacCount.builder().scenario("24-bit 5.1 TrueHD at 48 kHz").stream(
                 ProbeFixture.audioStreamBuilder("truehd")
@@ -508,14 +503,14 @@ class HlsAudioEncodesTest {
             .track(new AudioTrackChannels(6, Optional.of("5.1(side)")))
             .encode(
                 flacEncode(
-                    ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 24), 4_492_800L))
+                    ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 24), 2_880_000L))
             .build(),
         FlacCount.builder().scenario("AC-3 5.1 at 48 kHz, decoded at 16 bits").stream(
                 ProbeFixture.audioStreamBuilder("ac3").sampleRate(OptionalInt.of(48_000)).build())
             .track(new AudioTrackChannels(6, Optional.of("5.1(side)")))
             .encode(
                 flacEncode(
-                    ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 16), 2_995_200L))
+                    ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 16), 2_880_000L))
             .build());
   }
 

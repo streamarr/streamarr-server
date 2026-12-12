@@ -208,7 +208,7 @@ class AudioDecisionTest {
         .mode(AudioMode.TRANSCODE)
         .codec("flac")
         .channels(6)
-        .bitrate(4_492_800L)
+        .bitrate(2_880_000L)
         .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE_SIDE))
         .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)));
   }
@@ -218,7 +218,7 @@ class AudioDecisionTest {
         .mode(AudioMode.TRANSCODE)
         .codec("alac")
         .channels(6)
-        .bitrate(4_492_800L)
+        .bitrate(2_880_000L)
         .channelLayout(Optional.of(ChannelLayout.FIVE_POINT_ONE))
         .writtenSamples(Optional.of(new WrittenSamples(48_000, 24)));
   }

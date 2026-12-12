@@ -3,21 +3,15 @@ package com.streamarr.server.domain.streaming;
 import java.util.List;
 import java.util.Set;
 
-/**
- * The samples that a FLAC or ALAC encode writes: the source's sample rate, which the encode keeps,
- * at the written bit depth of 16 or 24 bits. A FLAC or ALAC encode has no target bitrate, so its
- * count comes from these samples (#503).
- */
+/** The sample rate and bit depth that a FLAC or ALAC encode writes. */
 public record WrittenSamples(int sampleRateHz, int bitDepth) {
 
   private static final Set<Integer> BIT_DEPTHS = Set.of(16, 24);
+  private static final long AVERAGE_BITS_PER_SAMPLE_PER_CHANNEL = 10L;
   // The worker's FLAC frames hold the sample rate ÷ 20 samples, rounded down (#503).
   private static final int FLAC_FRAMES_PER_SECOND = 20;
   // The worker's ALAC frames hold 4,096 samples each (#503).
   private static final int ALAC_FRAME_SAMPLES = 4_096;
-  // A FLAC encode that the server has not measured counts 65 % of its PCM bitrate (#503).
-  private static final long UNMEASURED_PERCENT_OF_PCM = 65;
-  private static final long PERCENT = 100;
   // FFmpeg's FLAC encoder writes a frame that does not compress as plain samples, and keeps any
   // smaller frame: its flac_get_max_frame_size bounds every frame, with these sizes.
   private static final int FLAC_FRAME_HEADER_BYTES = 16;
@@ -46,14 +40,9 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
     return sampleRateHz >= FLAC_FRAMES_PER_SECOND;
   }
 
-  /** The PCM bitrate of this many channels of these samples: rate × depth × channels. */
-  public long pcmBitrate(int channels) {
-    return (long) sampleRateHz * bitDepth * channels;
-  }
-
-  /** 65 % of the PCM bitrate of this many channels, rounded up (#503). */
-  public long unmeasuredBitrate(int channels) {
-    return Math.ceilDiv(pcmBitrate(channels) * UNMEASURED_PERCENT_OF_PCM, PERCENT);
+  /** The average before segment framing, the same for both written depths (ADR 0116). */
+  public long averageBitrate(int channels) {
+    return AVERAGE_BITS_PER_SAMPLE_PER_CHANNEL * sampleRateHz * channels;
   }
 
   /** The samples in each FLAC frame that the worker writes. */

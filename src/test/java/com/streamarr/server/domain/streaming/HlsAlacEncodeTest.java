@@ -105,12 +105,8 @@ class HlsAlacEncodeTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("alacEncodesAndTheirCounts")
-  @DisplayName(
-      "Should write the track's rate at its written depth and count 65 percent of that PCM bitrate"
-          + " when the server encodes ALAC")
-  void
-      shouldWriteTheTracksRateAtItsWrittenDepthAndCount65PercentOfThatPcmBitrateWhenTheServerEncodesAlac(
-          AlacCount count) {
+  @DisplayName("Should count the output rate and channels when encoding ALAC")
+  void shouldCountTheOutputRateAndChannelsWhenEncodingAlac(AlacCount count) {
     assertThat(HlsAudioEncodes.alacEncode(alacUpTo(8), count.track(), count.stream()))
         .contains(count.encode());
   }
@@ -122,19 +118,19 @@ class HlsAlacEncodeTest {
             .track(surround)
             .layout(ChannelLayout.FIVE_POINT_ONE)
             .samples(new WrittenSamples(48_000, 24))
-            .bitrate(4_492_800L)
+            .bitrate(2_880_000L)
             .build(),
         AlacCount.builder().scenario("AC-3 5.1 at 48 kHz").stream(ac3At(48_000))
             .track(surround)
             .layout(ChannelLayout.FIVE_POINT_ONE)
             .samples(new WrittenSamples(48_000, 16))
-            .bitrate(2_995_200L)
+            .bitrate(2_880_000L)
             .build(),
         AlacCount.builder().scenario("AC-3 stereo at 44.1 kHz").stream(ac3At(44_100))
             .track(new AudioTrackChannels(2, Optional.of("stereo")))
             .layout(ChannelLayout.STEREO)
             .samples(new WrittenSamples(44_100, 16))
-            .bitrate(917_280L)
+            .bitrate(882_000L)
             .build());
   }
 
