@@ -605,13 +605,21 @@ class ForcedImageSubtitleTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
+  @CsvSource({"true, false", "false, false", "true, true", "false, true"})
   @DisplayName(
       "Should refuse a burn-in for a rendition alone when the copy found the end at the viewer")
-  void shouldRefuseABurnInForARenditionAloneWhenTheCopyFoundTheEndAtTheViewer(boolean byName) {
+  void shouldRefuseABurnInForARenditionAloneWhenTheCopyFoundTheEndAtTheViewer(
+      boolean byName, boolean duringStartup) {
     var english = startRenditionsWith(forcedFrenchPgs());
     assertThat(readySession(english).getReplacementAudioTracks()).isEmpty();
-    readySession(english).tryMarkShortCopy(new ShortCopy(14, VIEWER_POSITION, true));
+    Runnable report =
+        () -> readySession(english).tryMarkShortCopy(new ShortCopy(14, VIEWER_POSITION, true));
+    if (duringStartup) {
+      whileTheNextStreamSessionStarts = report;
+    } else {
+      report.run();
+    }
+
     var change =
         byName ? choosingRendition(english, "French") : changingAudioTo(english, FRENCH_AUDIO);
 
@@ -619,6 +627,8 @@ class ForcedImageSubtitleTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
+    assertThat(current(english)).isEqualTo(english);
+    assertThat(rig.transcodeExecutor().getRunningCount()).isOne();
   }
 
   @Test

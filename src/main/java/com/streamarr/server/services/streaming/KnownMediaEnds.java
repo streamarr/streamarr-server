@@ -35,6 +35,10 @@ record KnownMediaEnds(@NonNull Optional<Duration> chosenEnd, @NonNull Optional<D
     return new KnownMediaEnds(chosenEnd, found.or(() -> foundEnd));
   }
 
+  boolean sourceEndedAtOrBefore(@NonNull Duration position) {
+    return foundEnd.filter(end -> position.compareTo(end) >= 0).isPresent();
+  }
+
   /** An audio switch's new track has no chosen end yet: its stream session chooses one. */
   KnownMediaEnds forAnotherAudioTrack() {
     return new KnownMediaEnds(Optional.empty(), foundEnd);

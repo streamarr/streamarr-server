@@ -290,12 +290,7 @@ class PlaybackSession {
         && currentId.equals(childId);
   }
 
-  // A copy can find where every source stream ended after a switch reserved its replacement.
   private void adopt(StreamSession session, PlayingChoice choiceWhenEncoding) {
-    if (current instanceof PlaybackFormatAttempt.Ready(var stopped)) {
-      knownMediaEnds = knownMediaEnds.withEndsFoundBy(stopped);
-    }
-
     current = new PlaybackFormatAttempt.Ready(session);
     knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session);
     keepAdmittedRendition(session);
@@ -1560,8 +1555,7 @@ class PlaybackSession {
     var source = session.getMediaProbe().withSessionAudioTrackAt(track.trackPosition());
     var ends = knownMediaEnds.withEndsFoundBy(session);
     var position = track.position();
-    if (position.compareTo(source.mediaEnd()) >= 0
-        || ends.foundEnd().filter(end -> position.compareTo(end) >= 0).isPresent()) {
+    if (position.compareTo(source.mediaEnd()) >= 0 || ends.sourceEndedAtOrBefore(position)) {
       return true;
     }
 
@@ -1628,6 +1622,11 @@ class PlaybackSession {
       return new EndedReplacement.Abandoned(session.getSessionId(), Optional.empty());
     }
 
+    // A copy can find where every source stream ended after the switch reserved its replacement.
+    if (current instanceof PlaybackFormatAttempt.Ready(var playing)) {
+      knownMediaEnds = knownMediaEnds.withEndsFoundBy(playing);
+    }
+
     var trackSwitch = taken.get();
     var failure = failureOf(trackSwitch, session);
     if (failure.isPresent()) {
@@ -1677,9 +1676,8 @@ class PlaybackSession {
     return new EndedReplacement.Abandoned(streamId, recovery);
   }
 
-  // The first of these fails the replacement: a worker's failure of its stream session, a
-  // subtitle track that it lacks because the stored extraction changed after the tracks were
-  // listed, or the output that failed in the replaced stream session.
+  // A worker failure takes precedence over an ended audio track, a missing subtitle track or
+  // a repeated output that already failed.
   private Optional<ReplacementFailure> failureOf(
       OpenTrackSwitch trackSwitch, StreamSession replacement) {
     var beside = trackSwitch.beside().orElseThrow();
@@ -1687,9 +1685,9 @@ class PlaybackSession {
       return Optional.of(new ReplacementFailure.StreamSessionFailed());
     }
 
-    if (replacement.isFinishedResume()
-        && trackSwitch.track() instanceof ChosenTrack.Audio
-        && !(beside.replacedOutput() instanceof FailedFormatAttempt.DirectPlay)) {
+    if (trackSwitch.track() instanceof ChosenTrack.Audio(_, var position, _)
+        && !(beside.replacedOutput() instanceof FailedFormatAttempt.DirectPlay())
+        && (replacement.isFinishedResume() || knownMediaEnds.sourceEndedAtOrBefore(position))) {
       return Optional.of(new ReplacementFailure.AudioTrackEnded());
     }
 
