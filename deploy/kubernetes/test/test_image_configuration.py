@@ -171,6 +171,22 @@ class ServerImageConfigurationTests(unittest.TestCase):
 
 
 class ComposeStorageTests(unittest.TestCase):
+    def test_worker_mounts_only_the_same_read_only_media_as_the_server(self):
+        for media, expected in (("", "/srv/media"), ("/srv/example-media", "/srv/example-media")):
+            with self.subTest(media=media):
+                result = compose_config_with_example_environment({"STREAMARR_MEDIA_PATH": media})
+                self.assertEqual(result.returncode, 0)
+                services = json.loads(result.stdout)["services"]
+                worker = services["transcode-worker"]
+                self.assertEqual(len(worker.get("volumes", [])), 1)
+                self.assertFalse(worker.get("volumes_from"))
+                for name in ("streamarr-server", "transcode-worker"):
+                    mounts = {mount["target"]: mount for mount in services[name]["volumes"]}
+                    self.assertIn("/media", mounts, name)
+                    self.assertEqual(mounts["/media"]["type"], "bind", name)
+                    self.assertEqual(mounts["/media"]["source"], expected, name)
+                    self.assertTrue(mounts["/media"].get("read_only"), name)
+
     def test_only_the_server_can_write_the_host_artwork_and_subtitle_folders(self):
         root = Path("/srv/streamarr")
         result = compose_config_with_example_environment({"STREAMARR_DATA_PATH": str(root)})

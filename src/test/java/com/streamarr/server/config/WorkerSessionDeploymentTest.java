@@ -49,8 +49,8 @@ class WorkerSessionDeploymentTest {
   }
 
   @Test
-  @DisplayName("Should share the server network and media when using the default Compose worker")
-  void shouldShareServerNetworkAndMediaWhenUsingDefaultComposeWorker() throws IOException {
+  @DisplayName("Should share the server network when using the default Compose worker")
+  void shouldShareServerNetworkWhenUsingDefaultComposeWorker() throws IOException {
     var deployment =
         new ObjectMapper()
             .valueToTree(new Yaml().load(Files.readString(Path.of("docker-compose.yml"))));
@@ -71,11 +71,6 @@ class WorkerSessionDeploymentTest {
         .isEqualTo(server.path("environment").path("STREAMING_WORKER_SESSION_PORT"));
     assertThat(server.path("environment").has("STREAMING_WORKER_SESSION_LOOPBACK_ENABLED"))
         .isFalse();
-    var media = "${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro";
-    assertThat(worker.path("volumes").values())
-        .extracting(JsonNode::asString)
-        .containsExactly(media);
-    assertThat(server.path("volumes").values()).extracting(JsonNode::asString).contains(media);
     assertThat(worker.has("ports")).isFalse();
   }
 
