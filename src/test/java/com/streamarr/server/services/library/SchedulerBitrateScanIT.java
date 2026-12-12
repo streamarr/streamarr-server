@@ -1095,8 +1095,10 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should resume a packet task when its stored request predates FLAC")
-  void shouldResumeAPacketTaskWhenItsStoredRequestPredatesFlac() throws Exception {
+  @DisplayName(
+      "Should resume the scheduled task for packet measurements when its stored request predates FLAC")
+  void shouldResumeTheScheduledTaskForPacketMeasurementsWhenItsStoredRequestPredatesFlac()
+      throws Exception {
     var request = requestUnchangedFiles(1).getFirst();
     probe(losslessFile(2)).execute(request, ProbePriority.BACKGROUND);
     var packet = pendingScan().request();

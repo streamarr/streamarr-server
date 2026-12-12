@@ -23,7 +23,7 @@ public record BitrateScanTaskRequest(
     Integer flacDeferrals) {
 
   public BitrateScanTaskRequest {
-    // Packet tasks written before FLAC scheduling have no deferral count.
+    // Scheduled tasks for packet measurements used to have no FLAC deferral count.
     if (flacDeferrals == null) {
       flacDeferrals = 0;
     }

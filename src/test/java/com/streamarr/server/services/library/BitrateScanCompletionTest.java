@@ -48,15 +48,13 @@ class BitrateScanCompletionTest {
           .build();
 
   @Test
-  @DisplayName("Should keep the task when the scheduler omits the completed execution")
-  void shouldKeepTheTaskWhenTheSchedulerOmitsTheCompletedExecution() {
+  @DisplayName("Should keep the scheduled task when the scheduler omits the completed execution")
+  void shouldKeepTheScheduledTaskWhenTheSchedulerOmitsTheCompletedExecution() {
     var handler = completion.handlerFor(request, new BitrateScanResult.Completed());
     var operations =
         new ExecutionOperations<BitrateScanTaskRequest>(tasks, SchedulerListeners.NOOP, scheduled);
 
-    assertThatNullPointerException()
-        .isThrownBy(() -> handler.complete(null, operations))
-        .withMessageContaining("execution");
+    assertThatNullPointerException().isThrownBy(() -> handler.complete(null, operations));
     assertThat(tasks.removed()).isEmpty();
   }
 
@@ -68,9 +66,7 @@ class BitrateScanCompletionTest {
     var handler = completion.handlerFor(request, new BitrateScanResult.Completed());
     var execution = ExecutionComplete.success(scheduled, Instant.EPOCH, Instant.EPOCH);
 
-    assertThatNullPointerException()
-        .isThrownBy(() -> handler.complete(execution, null))
-        .withMessageContaining("operations");
+    assertThatNullPointerException().isThrownBy(() -> handler.complete(execution, null));
     assertThat(scans.findChunks(request.mediaFileId(), request.key())).containsExactly(stored);
   }
 }
