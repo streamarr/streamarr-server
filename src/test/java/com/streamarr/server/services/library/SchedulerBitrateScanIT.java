@@ -71,6 +71,7 @@ import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.BitrateScanner;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
+import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.support.ConstraintViolations;
@@ -1121,6 +1122,42 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
             outcome -> assertThat(outcome).isInstanceOf(FlacMeasurement.Measured.class));
   }
 
+  private static Stream<Arguments> noBackgroundUnits() {
+    return Stream.of(
+        arguments("no workers", ProbeCapacity.NONE),
+        arguments(
+            "only playback and keyframe packet scan units",
+            ProbeCapacity.builder()
+                .freePlaybackProbeUnits(1)
+                .freeKeyframePacketScanUnits(1)
+                .build()));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("noBackgroundUnits")
+  @DisplayName("Should queue FLAC and leave a probe pending when no background units are free")
+  void shouldQueueFlacAndLeaveAProbePendingWhenNoBackgroundUnitsAreFree(
+      String ignoredName, ProbeCapacity capacity) throws Exception {
+    var requests = requestUnchangedFiles(2);
+    var id = requests.getFirst().mediaFileId();
+    storeOutcome(requests.getFirst(), uncopyable(losslessFile(2)));
+
+    startBackfill(capacity, Instant.now().plusSeconds(1));
+    var page = nextPage();
+    stopBackfills();
+
+    assertThat(page.getExecution().getId()).isEqualTo("3");
+    assertThat(queuedFlacFiles()).containsOnlyOnce(id);
+    assertThat(
+            dsl.selectCount()
+                .from(DSL.table("scheduled_tasks"))
+                .where(DSL.field("task_name", String.class).eq(MediaProbeTask.NAME))
+                .and(DSL.field("picked", Boolean.class).isFalse())
+                .fetchSingle()
+                .value1())
+        .isEqualTo(2);
+  }
+
   private static Stream<Arguments> unusablePositions() {
     var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
     return Stream.of(
@@ -1145,7 +1182,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         .where(MEDIA_FILE_KEYFRAME_POSITIONS.MEDIA_FILE_ID.eq(id))
         .execute();
 
-    startBackfill(backfillTask(), Instant.now());
+    startBackfill(ProbeCapacity.NONE, Instant.now());
     nextPage();
     stopBackfills();
 
@@ -1182,7 +1219,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         "ALTER TABLE {0} ADD CONSTRAINT refuse_last_scan CHECK (task_instance <> {1})",
         table, DSL.inline(last.toString()));
     try {
-      startBackfill(backfillTask(), now);
+      startBackfill(ProbeCapacity.NONE, now);
       var failed = awaitPage(ExecutionComplete.Result.FAILED);
       assertThat(ConstraintViolations.constraintName(failed.getCause().orElseThrow()))
           .isEqualTo("refuse_last_scan");
@@ -1193,7 +1230,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
     assertThat(queuedFlacFiles()).contains(first).doesNotContain(last);
 
-    startBackfill(backfillTask(), now.plusSeconds(10));
+    startBackfill(ProbeCapacity.NONE, now.plusSeconds(10));
     var retried = nextPage();
     stopBackfills();
 
@@ -1223,7 +1260,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     var task = backfillTask();
 
-    contendForPage(task, files.getFirst(), now);
+    contendForPage(files.getFirst(), now);
     var first = nextPage();
     stopBackfills();
 
@@ -1237,7 +1274,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
                 .filter(id -> PostgresUuidOrder.ORDER.compare(id, firstPageEnd) <= 0)
                 .toList());
 
-    startBackfill(task, now.plusSeconds(10));
+    startBackfill(ProbeCapacity.NONE, now.plusSeconds(10));
     var resumed = nextPage();
     stopBackfills();
 
@@ -1245,7 +1282,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(queuedFlacFiles())
         .filteredOn(eligible::contains)
         .containsExactlyInAnyOrderElementsOf(eligible);
-    startBackfill(task, now.plus(Duration.ofDays(1)));
+    startBackfill(ProbeCapacity.NONE, now.plus(Duration.ofDays(1)));
     assertThat(backfillTime(task)).isEqualTo(Schedule.NEVER);
     assertThat(pageCompletions).isEmpty();
   }
@@ -1265,8 +1302,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   }
 
   // Park the first page at a real insert while a second server tries to claim the same job.
-  private void contendForPage(Task<?> task, ProbeTaskRequest first, Instant now)
-      throws SQLException {
+  private void contendForPage(ProbeTaskRequest first, Instant now) throws SQLException {
     bitrateScanRequester.requestIfNeeded(first.mediaFileId(), first.filepathUri());
     try (var lock = dataSource.getConnection();
         var observer = dataSource.getConnection()) {
@@ -1276,14 +1312,14 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
           "LOCK TABLE {0} IN SHARE MODE", DSL.table(KeyframeScanScheduledTasks.TABLE_NAME));
       var blocker =
           connection.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
-      startBackfill(task, now);
+      startBackfill(ProbeCapacity.NONE, now);
       awaitBlockedBackendPidRunning(observer, blocker, "%keyframe_scan_scheduled_tasks%");
-      startBackfill(task, now);
+      startBackfill(ProbeCapacity.NONE, now);
       lock.commit();
     }
   }
 
-  private void startBackfill(Task<?> task, Instant now) {
+  private void startBackfill(ProbeCapacity capacity, Instant now) {
     var listener =
         new AbstractSchedulerListener() {
           @Override
@@ -1293,8 +1329,10 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
           }
         };
     backfills.add(
-        probeSchedulerStarter()
-            .startTasks(List.of(task), listener, Clock.fixed(now, ZoneOffset.UTC))
+        probeSchedulerStarter().toBuilder()
+            .probeCapacity(() -> capacity)
+            .build()
+            .startTasks(tasks, listener, Clock.fixed(now, ZoneOffset.UTC))
             .scheduler());
   }
 

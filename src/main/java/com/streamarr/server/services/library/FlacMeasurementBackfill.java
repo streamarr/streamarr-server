@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class FlacMeasurementBackfill {
 
+  public static final String NAME = "flac-measurement-backfill";
+
   private static final int PAGE_SIZE = 16;
   private static final UUID BEFORE_EVERY_ID = new UUID(0, 0);
 
@@ -26,7 +28,7 @@ public class FlacMeasurementBackfill {
   private final BitrateScanRequester scans;
 
   public Task<UUID> task(Clock clock) {
-    return Tasks.custom("flac-measurement-backfill", UUID.class)
+    return Tasks.custom(NAME, UUID.class)
         .defaultPriority(Priority.LOW)
         .scheduleOnStartup(
             Integer.toString(FlacOutput.MEASUREMENT_VERSION), BEFORE_EVERY_ID, Function.identity())

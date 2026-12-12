@@ -11,6 +11,7 @@ import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
 import com.github.kagkarlsson.scheduler.task.Priority;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
+import com.streamarr.server.services.library.FlacMeasurementBackfill;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.ProbeExecutionsInProgress;
@@ -35,6 +36,7 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
 
   private static final String PROBE_TABLE = JdbcTaskRepository.DEFAULT_TABLE_NAME;
   private static final Field<String> TASK_NAME = field(name("task_name"), String.class);
+  private static final Condition BACKFILL = TASK_NAME.eq(FlacMeasurementBackfill.NAME);
   private static final Field<String> TASK_INSTANCE = field(name("task_instance"), String.class);
   private static final Field<Integer> PRIORITY = field(name("priority"), Integer.class);
   private static final Field<Boolean> PICKED = field(name("picked"), Boolean.class);
@@ -107,13 +109,16 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
             .playbackExecutions(playbackProbeClaims.inProgress())
             .build();
     var claim = capacitySource.probeCapacity().probesToClaim(inProgress);
+    // The low-priority backfill only queues work in the database. With no free probe units,
+    // allow just that task. Otherwise playback probes still claim their slots first.
+    var eligible =
+        claim.total() == 0
+            ? BACKFILL
+            : BACKFILL.or(oldestBackgroundProbesOnly(claim.backgroundProbes()));
     return super.createGenericSelectForUpdateQuery(
         PROBE_TABLE,
-        Math.min(limit, claim.total()),
-        requiredAndCondition
-            + " AND "
-            + RENDERER.renderInlined(oldestBackgroundProbesOnly(claim.backgroundProbes()))
-            + " ",
+        Math.min(limit, Math.max(1, claim.total())),
+        requiredAndCondition + " AND " + RENDERER.renderInlined(eligible) + " ",
         orderByPriority);
   }
 
@@ -128,7 +133,7 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
                 .in(
                     select(TASK_NAME, TASK_INSTANCE)
                         .from(table(name(PROBE_TABLE)))
-                        .where(PICKED.isFalse().and(PRIORITY.lt(Priority.HIGH)))
+                        .where(PICKED.isFalse().and(PRIORITY.lt(Priority.HIGH)).and(BACKFILL.not()))
                         .orderBy(EXECUTION_TIME.asc(), TASK_INSTANCE.asc())
                         .limit(backgroundProbes)));
   }

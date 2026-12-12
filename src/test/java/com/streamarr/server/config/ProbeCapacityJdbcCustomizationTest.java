@@ -87,19 +87,22 @@ class ProbeCapacityJdbcCustomizationTest {
             .backgroundProbes(3)
             .build(),
         ProbeClaimCase.builder()
-            .description("no unit is free")
-            .limit(4)
-            .capacity(free(0, 0).runningProbes(4).build())
-            .claimed(0)
-            .backgroundProbes(0)
-            .build(),
-        ProbeClaimCase.builder()
             .description("the scheduler asks for fewer probes than the free units")
             .limit(2)
             .capacity(free(2, 20).build())
             .claimed(2)
             .backgroundProbes(14)
             .build());
+  }
+
+  @Test
+  @DisplayName("Should limit claims to the FLAC backfill when no probe units are free")
+  void shouldLimitClaimsToTheFlacBackfillWhenNoProbeUnitsAreFree() {
+    var capacity = free(0, 0).runningProbes(4).build();
+
+    var query = customization(capacity).createGenericSelectForUpdateQuery(PROBE_TABLE, 4, "", true);
+
+    assertThat(query).contains("task_name = 'flac-measurement-backfill'").endsWith("LIMIT 1");
   }
 
   @ParameterizedTest(name = "limit={0}, free scans={1}, running scans={2} -> {3}")
