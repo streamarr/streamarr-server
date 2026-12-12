@@ -11,6 +11,7 @@ import com.streamarr.server.domain.streaming.FlacMeasurement;
 import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.MeasuredChunkStream;
+import com.streamarr.server.domain.streaming.MeasuredChunkStream.PacketTimes;
 import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
@@ -151,6 +152,121 @@ class BitrateScanAssemblyTest {
     assertThat(surround.keyframeIntervalBytes()).isEqualTo(KeyframeIntervalCounts.of(120_000, 0));
     assertThat(surround.keyframeIntervalPacketCounts()).isEqualTo(KeyframeIntervalCounts.of(20, 0));
     assertThat(measured.tracks().getLast().frames().measuredBytes()).isEqualTo(240_000);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("discontinuousSpans")
+  @DisplayName(
+      "Should reject every FLAC output when one track skips or repeats samples across chunks")
+  void shouldRejectEveryFlacOutputWhenOneTrackSkipsOrRepeatsSamplesAcrossChunks(
+      String ignoredName, PacketTimes secondSpan) {
+    var first = flacChunk(0, flacPart(new PacketTimes(1_200, 49_200), 20), stereo(0).build());
+    var second = flacChunk(1, stereo(1).build(), flacPart(secondSpan, 1));
+
+    assertThat(
+            BitrateScanAssembly.assembleFlac(
+                List.of(first, second), 2, Map.of(AUDIO, SURROUND, 3, STEREO)))
+        .isEmpty();
+  }
+
+  private static Stream<Arguments> discontinuousSpans() {
+    return Stream.of(
+        arguments(
+            "second part repeats the end of a crossing frame", new PacketTimes(48_000, 49_200)),
+        arguments("one sample overlaps", new PacketTimes(49_199, 50_400)),
+        arguments("one sample is missing", new PacketTimes(49_201, 50_400)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should reject FLAC when a track resumes after two empty chunks with missing samples")
+  void shouldRejectFlacWhenATrackResumesAfterTwoEmptyChunksWithMissingSamples() {
+    var chunks =
+        List.of(
+            flacChunk(0, flacPart(new PacketTimes(0, 58_368), 25)),
+            flacChunk(1, emptyFlacStream()),
+            flacChunk(2, emptyFlacStream()),
+            flacChunk(3, flacPart(new PacketTimes(4_320_000, 4_322_400), 1)));
+
+    assertThat(BitrateScanAssembly.assembleFlac(chunks, 4, Map.of(AUDIO, SURROUND))).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should join crossing FLAC frames when matching streams change order across chunks")
+  void shouldJoinCrossingFlacFramesWhenMatchingStreamsChangeOrderAcrossChunks() {
+    var first = flacChunk(0, flacPart(new PacketTimes(1_200, 49_200), 20), stereo(0).build());
+    var second = flacChunk(1, stereo(1).build(), flacPart(new PacketTimes(49_200, 50_400), 1));
+
+    var result =
+        BitrateScanAssembly.assembleFlac(
+                List.of(first, second), 2, Map.of(AUDIO, SURROUND, 3, STEREO))
+            .orElseThrow();
+
+    var joined = result.tracks().getFirst().frames();
+    assertThat(joined.measuredDuration()).isEqualTo(49_200);
+    assertThat(joined.measuredBytes()).isEqualTo(126_000);
+    assertThat(joined.keyframeIntervalPacketCounts()).isEqualTo(KeyframeIntervalCounts.of(20, 1));
+    assertThat(result.tracks().getLast().frames().measuredDuration()).isEqualTo(96_000);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep empty FLAC intervals when a crossing frame covers the entire middle chunk")
+  void shouldKeepEmptyFlacIntervalsWhenACrossingFrameCoversTheEntireMiddleChunk() {
+    var chunks =
+        List.of(
+            flacChunk(0, emptyFlacStream()),
+            flacChunk(1, flacPart(new PacketTimes(46_800, 49_200), 1)),
+            flacChunk(2, emptyFlacStream()),
+            flacChunk(3, flacPart(new PacketTimes(49_200, 50_400), 1)),
+            flacChunk(4, emptyFlacStream()));
+
+    var result = BitrateScanAssembly.assembleFlac(chunks, 5, Map.of(AUDIO, SURROUND)).orElseThrow();
+
+    var joined = result.tracks().getFirst().frames();
+    assertThat(joined.measuredDuration()).isEqualTo(3_600);
+    assertThat(joined.keyframeIntervalPacketCounts())
+        .isEqualTo(KeyframeIntervalCounts.of(0, 1, 0, 1, 0));
+  }
+
+  @Test
+  @DisplayName("Should join the worker's offset audio grid when a shorter track has already ended")
+  void shouldJoinTheWorkersOffsetAudioGridWhenAShorterTrackHasAlreadyEnded() {
+    var first =
+        flacChunk(
+            0,
+            flacPart(new PacketTimes(0, 58_368), 25),
+            stereoPart(new PacketTimes(336, 1_440_336)));
+    var next = flacChunk(1, stereoPart(new PacketTimes(1_440_336, 2_880_336)), emptyFlacStream());
+
+    var result =
+        BitrateScanAssembly.assembleFlac(
+                List.of(first, next), 2, Map.of(AUDIO, SURROUND, 3, STEREO))
+            .orElseThrow();
+
+    assertThat(result.tracks().getFirst().frames().measuredDuration()).isEqualTo(58_368);
+    var active = result.tracks().getLast().frames();
+    assertThat(active.measuredDuration()).isEqualTo(2_880_000);
+    assertThat(active.packetCount()).isEqualTo(1_200);
+  }
+
+  private static MeasuredChunkStream stereoPart(PacketTimes times) {
+    return stereo(0)
+        .packetTimes(Optional.of(times))
+        .packetCount(600)
+        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(600))
+        .build();
+  }
+
+  private static MeasuredChunkStream flacPart(PacketTimes times, int frames) {
+    var bytes = 6_000L * frames;
+    return flacStream(0)
+        .packetTimes(Optional.of(times))
+        .packetCount(frames)
+        .measuredBytes(bytes)
+        .keyframeIntervalBytes(KeyframeIntervalCounts.of(bytes))
+        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(frames))
+        .build();
   }
 
   @ParameterizedTest(name = "{0}")
