@@ -14,8 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Handler Names Tests")
 class HandlerNamesTest {
 
-  // Issues #60 and #503 and ADR 0043 (handler names): FFmpeg 8.1's MP4 muxer (libavformat/movenc.c)
-  // writes these names when a stream has no handler name of its own.
+  // FFmpeg 8.1.3, streamarr/streamarr-ffmpeg at 8947c4aa, libavformat/movenc.c:3539-3578.
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -26,7 +25,8 @@ class HandlerNamesTest {
         "PictureHandler",
         "DataHandler",
         "HintHandler",
-        "TimeCodeHandler"
+        "TimeCodeHandler",
+        "GoPro MET"
       })
   @DisplayName("Should treat a handler name as generic when FFmpeg's MP4 muxer writes it")
   void shouldTreatAHandlerNameAsGenericWhenFfmpegsMp4MuxerWritesIt(String handlerName) {
@@ -112,6 +112,7 @@ class HandlerNamesTest {
         "Descriptive audio",
         "English SDH",
         "Director's Commentary",
+        "GoPro MET Commentary",
         "main"
       })
   @DisplayName("Should keep a handler name when someone wrote it for the track")

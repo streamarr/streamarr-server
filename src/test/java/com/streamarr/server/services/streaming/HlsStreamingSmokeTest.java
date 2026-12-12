@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
@@ -23,30 +22,36 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.VideoQuality;
-import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.Fmp4Fixture;
-import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.fixtures.StoredSegments;
-import com.streamarr.server.fixtures.UnservedSegmentsFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
+import com.streamarr.server.fixtures.WorkerContainerFixture.AudioPacket;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.OutcomeTestSupport;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +68,9 @@ class HlsStreamingSmokeTest {
   private FakeMediaFileContainerInfoRepository probeRepository;
   private LocalSegmentStore segmentStore;
   private HlsStreamingService streamingService;
+  private StreamingRig rig;
+  private final ConcurrentHashMap<String, CompletableFuture<AudioRenditionSegmentStoredEvent>>
+      audioUploads = new ConcurrentHashMap<>();
   private HlsPlaylistService playlistService;
   private Path segmentBaseDir;
   private WorkerStreamingSmokeFixture workerFixture;
@@ -79,9 +87,13 @@ class HlsStreamingSmokeTest {
     workerFixture =
         WorkerStreamingSmokeFixture.builder()
             .sourceRoot(sourceRoot)
+            .eventPublisher(this::onWorkerEvent)
             .ffmpegScript(
                 """
                 if [[ -f /media/hold-producer ]]; then
+                  if [[ -f /media/limit-source-read ]]; then
+                    set -- -t 18 "$@"
+                  fi
                   ffmpeg "$@" || exit $?
                   while IFS= read -r -n 1 input; do
                     if [[ "$input" == q ]]; then exit 0; fi
@@ -101,6 +113,22 @@ class HlsStreamingSmokeTest {
             workerFixture.workerSessions(),
             workerFixture.sourceNamespaceId(),
             testVideo.getParent());
+    var properties =
+        StreamingProperties.builder()
+            .maxConcurrentTranscodes(3)
+            .targetSegmentDuration(Duration.ofSeconds(6))
+            .sessionTimeout(Duration.ofSeconds(60))
+            .build();
+    var sessionRegistry = new InMemoryStreamSessionRegistry();
+    rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(sessionRegistry)
+            .properties(properties)
+            .heldRequests(workerFixture.workerSessions().heldSegmentRequests())
+            .build();
+    workerFixture.creditUploadsTo(rig.mediaSegmentPublications());
     workerFixture.start();
     workerFixture
         .worker()
@@ -136,36 +164,9 @@ class HlsStreamingSmokeTest {
     probeRepository.setDefaultOutcome(probe(testVideo));
 
     var qualityLadderService = new QualityLadderService();
-    var properties =
-        StreamingProperties.builder()
-            .maxConcurrentTranscodes(3)
-            .targetSegmentDuration(Duration.ofSeconds(6))
-            .sessionTimeout(Duration.ofSeconds(60))
-            .build();
     var decisionService = new TranscodeDecisionService(properties, new SimpleMeterRegistry());
 
     mediaFileRepository = new FakeMediaFileRepository();
-    var sessionRegistry = new InMemoryStreamSessionRegistry();
-    var seekPriority =
-        seekPriorityBuilder()
-            .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
-            .runtimeRegistry(sessionRegistry)
-            .properties(properties)
-            .build();
-    var producerLifecycle =
-        ProducerLifecycleService.builder()
-            .transcodeExecutor(transcodeExecutor)
-            .eventPublisher(new CapturingEventPublisher())
-            .segmentStore(segmentStore)
-            .properties(properties)
-            .runtimeRegistry(sessionRegistry)
-            .sessionMutex(new MutexFactory<>())
-            .serverSettings(ServerSettingsFixture.defaultServerSettings())
-            .seekPriority(seekPriority)
-            .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
-    var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     streamingService =
         hlsStreamingServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
@@ -178,23 +179,32 @@ class HlsStreamingSmokeTest {
             .properties(properties)
             .authorityGate((_, _) -> PlaybackAuthorityDecision.ALLOWED)
             .runtimeRegistry(sessionRegistry)
-            .producerLifecycle(producerLifecycle)
-            .deliveryCoordinator(
-                SegmentDeliveryCoordinator.builder()
-                    .segmentStore(segmentStore)
-                    .producerLifecycle(producerLifecycle)
-                    .heldRequests(workerFixture.workerSessions().heldSegmentRequests())
-                    .eventPublisher(new CapturingEventPublisher())
-                    .unservedSegments(unservedSegments)
-                    .runtimeRegistry(sessionRegistry)
-                    .passedOverAudioSegments(new PassedOverAudioSegments(sessionRegistry))
-                    .answeredWithoutSegment(
-                        new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
-                    .build())
-            .unservedSegments(unservedSegments)
+            .producerLifecycle(rig.lifecycle())
+            .deliveryCoordinator(rig.coordinator())
+            .unservedSegments(rig.unservedSegments())
             .build();
 
     playlistService = new HlsPlaylistService(properties);
+  }
+
+  private void onWorkerEvent(Object event) {
+    switch (event) {
+      case AudioRenditionSegmentStoredEvent stored -> {
+        rig.passedOverAudioSegments().onAudioRenditionSegmentStored(stored);
+        audioUpload(stored.streamIndex(), stored.segmentName()).complete(stored);
+      }
+      case JobAttemptCompletedEvent completed ->
+          rig.passedOverAudioSegments().onJobAttemptCompleted(completed);
+      default -> {
+        // Only audio stores and completions contribute evidence of passed-over segments.
+      }
+    }
+  }
+
+  private CompletableFuture<AudioRenditionSegmentStoredEvent> audioUpload(
+      int streamIndex, String name) {
+    var segment = SegmentNames.storedAudioRenditionSegmentName(streamIndex, name);
+    return audioUploads.computeIfAbsent(segment, _ -> new CompletableFuture<>());
   }
 
   @AfterEach
@@ -639,7 +649,7 @@ class HlsStreamingSmokeTest {
       "Should send the named audio track over HLS when the request names a later track of the file")
   void shouldSendTheNamedAudioTrackOverHlsWhenTheRequestNamesALaterTrackOfTheFile()
       throws Exception {
-    var source = generateStereoThenMonoAudioTracks();
+    var source = generateStereoThenMonoAudioTracks(8);
     probeRepository.setDefaultOutcome(probe(source));
     var file = seedMediaFile(source);
 
@@ -670,9 +680,88 @@ class HlsStreamingSmokeTest {
         .isEqualTo("mono");
   }
 
+  @Test
+  @DisplayName(
+      "Should relocate twice when audio requests a distant segment then the segment just before it")
+  void shouldRelocateTwiceWhenAudioRequestsADistantSegmentThenTheSegmentJustBeforeIt()
+      throws Exception {
+    // The held producer closes its final audio segment only at end of output, so leave media
+    // beyond segment 9.
+    var source = generateStereoThenMonoAudioTracks(72);
+    probeRepository.setDefaultOutcome(probe(source));
+    var file = seedMediaFile(source);
+    var mono = workerFixture.worker().audioPackets(source, "a:1");
+    // Keep each attempt alive until stopped. The first reads only 18 s, so segment 8 at 48 s
+    // stays beyond the 24 s relocation gap even if the worker runs ahead.
+    Files.createFile(source.getParent().resolve("hold-producer"));
+    var limit = Files.createFile(source.getParent().resolve("limit-source-read"));
+    var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
+    var original = session.getHandle().orElseThrow();
+    var audio = renditionsOf(session);
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(audio.defaultTrackStreamIndex()).isEqualTo(1);
+    assertThat(audio.renditions()).hasSize(2);
+    var second = audio.renditions().getLast().streamIndex();
+    var sessionId = session.getSessionId();
+    var initialization = requestAudio(sessionId, second, "init.mp4");
+    assertThat(requestAudio(sessionId, second, "segment0.m4s")).isNotEmpty();
+    Files.delete(limit);
+    assertThat(original.startSequenceNumber()).isZero();
+    assertThat(workerFixture.worker().processRunning(original.attemptId())).isTrue();
+
+    var distant = requestAudio(sessionId, second, "segment8.m4s");
+    var relocated = session.getHandle().orElseThrow();
+    assertThat(relocated.attemptId()).isNotEqualTo(original.attemptId());
+    assertThat(relocated.startSequenceNumber()).isEqualTo(8);
+    // The file is readable before its upload event runs. Segment 9 supplies positive evidence
+    // that this attempt covers 8, while the request below must still be able to recover 7.
+    var storedAtEight = audioUpload(second, "segment8.m4s").get(30, TimeUnit.SECONDS);
+    assertThat(storedAtEight.jobAttemptId()).isEqualTo(relocated.attemptId());
+    assertThat(audioUpload(second, "segment9.m4s").get(30, TimeUnit.SECONDS).jobAttemptId())
+        .isEqualTo(relocated.attemptId());
+    assertThat(rig.passedOverAudioSegments().passedOver(sessionId, second, 8)).isTrue();
+    assertThat(workerFixture.worker().processRunning(relocated.attemptId())).isTrue();
+
+    var preceding = requestAudio(sessionId, second, "segment7.m4s");
+    assertThat(storedAtEight.startSequenceNumber()).isEqualTo(8);
+    var previous = session.getHandle().orElseThrow();
+    assertThat(previous.attemptId()).isNotIn(original.attemptId(), relocated.attemptId());
+    assertThat(previous.startSequenceNumber()).isEqualTo(7);
+    assertThat(deliveredPackets(initialization, distant))
+        .containsExactlyElementsOf(interval(mono, 48, 54));
+    assertThat(deliveredPackets(initialization, preceding))
+        .containsExactlyElementsOf(interval(mono, 42, 48));
+  }
+
+  private byte[] requestAudio(UUID sessionId, int streamIndex, String segment) throws Exception {
+    try (var request =
+        BoundedTask.start(
+            () ->
+                StoredSegments.bytes(
+                    rig.coordinator().deliverAudioRendition(sessionId, streamIndex, segment)))) {
+      return request.await(Duration.ofSeconds(30));
+    }
+  }
+
+  private List<AudioPacket> deliveredPackets(byte[] initialization, byte[] segment)
+      throws Exception {
+    var media = Files.write(temporaryDirectory.resolve("rendition.mp4"), initialization);
+    Files.write(media, segment, StandardOpenOption.APPEND);
+    return workerFixture.worker().audioPackets(media, "a:0");
+  }
+
+  private static List<AudioPacket> interval(List<AudioPacket> source, int start, int end) {
+    var packets =
+        source.stream()
+            .filter(packet -> packet.seconds() >= start && packet.seconds() < end)
+            .toList();
+    assertThat(packets).isNotEmpty();
+    return packets;
+  }
+
   // A stereo audio track first and a mono audio track second, beside an H.264 picture that the
   // default declaration copies.
-  private Path generateStereoThenMonoAudioTracks() throws Exception {
+  private Path generateStereoThenMonoAudioTracks(int seconds) throws Exception {
     return workerFixture
         .worker()
         .generateMedia(
@@ -681,15 +770,15 @@ class HlsStreamingSmokeTest {
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc=size=320x180:rate=24:duration=8",
+                "testsrc=size=320x180:rate=24:duration=" + seconds,
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=frequency=440:duration=8",
+                "sine=frequency=440:duration=" + seconds,
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=frequency=880:duration=8",
+                "sine=frequency=880:duration=" + seconds,
                 "-map",
                 "0:v",
                 "-map",
