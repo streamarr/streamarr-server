@@ -7,12 +7,16 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture;
+import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.ProbeDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.VariantDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
+import com.streamarr.server.services.streaming.remote.probe.architecturefixture.ProbeUsingVariant;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import com.streamarr.server.services.streaming.remote.protocol.architecturefixture.ProtocolBackEdge;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.remote.variant.architecturefixture.VariantUsingProbe;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -23,6 +27,8 @@ import com.tngtech.archunit.library.dependencies.Slices;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Remote Worker Package Architecture Tests")
@@ -50,6 +56,9 @@ class RemotePackageArchitectureTest {
   @ArchTest
   static final ArchRule remoteCannotDependOnVariant = noRemoteDependencyOn(REMOTE + ".variant..");
 
+  @ArchTest
+  static final ArchRule remoteCannotDependOnProbe = noRemoteDependencyOn(REMOTE + ".probe..");
+
   private static ArchRule noRemoteDependencyOn(String adapter) {
     return noClasses()
         .that()
@@ -66,7 +75,7 @@ class RemotePackageArchitectureTest {
   static void shouldKeepRemotePackagesAcyclicWhenAdaptersDependOnEachOther(JavaClasses classes) {
     assertThat(Slices.assignedFrom(PACKAGES).transform(classes))
         .extracting(slice -> slice.getNamePart(1))
-        .contains(REMOTE, "protocol", "variant");
+        .contains(REMOTE, "protocol", "variant", "probe");
 
     acyclicRemotePackages.check(classes);
   }
@@ -104,20 +113,44 @@ class RemotePackageArchitectureTest {
                         ProtocolBackEdge.class.getName(), WorkerSessionServer.class.getName()));
   }
 
-  @Test
-  @DisplayName("Should reject a dependency on the executor when the worker session references it")
-  void shouldRejectADependencyOnTheExecutorWhenTheWorkerSessionReferencesIt() {
-    var classes =
-        new ClassFileImporter()
-            .importClasses(VariantDependency.class, RemoteTranscodeExecutor.class);
+  @ParameterizedTest
+  @ValueSource(classes = {VariantDependency.class, ProbeUsingVariant.class})
+  @DisplayName(
+      "Should reject a dependency on variant execution when the session or probe references it")
+  void shouldRejectADependencyOnVariantExecutionWhenTheSessionOrProbeReferencesIt(Class<?> origin) {
+    var classes = new ClassFileImporter().importClasses(origin, RemoteTranscodeExecutor.class);
 
     assertThat(remoteCannotDependOnVariant.evaluate(classes).getFailureReport().getDetails())
         .anySatisfy(
             detail ->
                 assertThat(detail)
-                    .contains(
-                        VariantDependency.class.getName(),
-                        RemoteTranscodeExecutor.class.getName()));
+                    .contains(origin.getName(), RemoteTranscodeExecutor.class.getName()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(classes = {ProbeDependency.class, VariantUsingProbe.class})
+  @DisplayName(
+      "Should reject a dependency on probing when the session or variant executor references it")
+  void shouldRejectADependencyOnProbingWhenTheSessionOrVariantExecutorReferencesIt(
+      Class<?> origin) {
+    var classes = new ClassFileImporter().importClasses(origin, RemoteFfprobeService.class);
+
+    assertThat(remoteCannotDependOnProbe.evaluate(classes).getFailureReport().getDetails())
+        .anySatisfy(
+            detail ->
+                assertThat(detail)
+                    .contains(origin.getName(), RemoteFfprobeService.class.getName()));
+  }
+
+  @Test
+  @DisplayName("Should allow dispatch when the probe service calls the worker session")
+  void shouldAllowDispatchWhenTheProbeServiceCallsTheWorkerSession() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(RemoteFfprobeService.class, WorkerSessionServer.class);
+
+    remoteCannotDependOnProbe.check(classes);
+    acyclicRemotePackages.check(classes);
   }
 
   @Test

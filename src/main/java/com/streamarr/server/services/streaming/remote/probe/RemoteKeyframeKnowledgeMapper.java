@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.probe;
 
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePacketScanReason;

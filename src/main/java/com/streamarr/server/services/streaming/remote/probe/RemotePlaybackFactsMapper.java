@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.probe;
 
 import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.media.ProbeVersion;

@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.probe;
 
 import static com.streamarr.server.fixtures.WorkerProbeResultFixture.pqDolbyVisionOf;
 import static com.streamarr.server.fixtures.WorkerProbeResultFixture.reportedEnhancementLayer;
