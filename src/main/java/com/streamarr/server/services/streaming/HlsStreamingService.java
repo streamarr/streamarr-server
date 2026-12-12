@@ -16,6 +16,17 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.decision.DirectPlayChoice;
+import com.streamarr.server.services.streaming.decision.DirectPlayRequest;
+import com.streamarr.server.services.streaming.decision.QualityLadder;
+import com.streamarr.server.services.streaming.decision.QualityLadderRequest;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
+import com.streamarr.server.services.streaming.decision.ViewerLimits;
+import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -51,10 +62,10 @@ public class HlsStreamingService implements StreamingService {
   private final PlaybackAuthorityGate authorityGate;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final ProducerLifecycleService producerLifecycle;
-  private final SegmentDeliveryCoordinator deliveryCoordinator;
+  private final SessionDeliveryCleanup deliveryCoordinator;
   private final MeterRegistry meterRegistry;
   @NonNull private final UnservedSegments unservedSegments;
-  @NonNull private final SessionMediaChooser sessionMedia;
+  @NonNull private final SessionMedia.Chooser sessionMedia;
 
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
@@ -99,6 +110,21 @@ public class HlsStreamingService implements StreamingService {
         .build();
   }
 
+  private static DirectPlayRequest directPlayRequestFor(
+      @NonNull CreateStreamSessionCommand command, @NonNull SessionMedia media) {
+    return DirectPlayRequest.builder()
+        .source(media.probe())
+        .capabilityDeclaration(command.capabilityDeclaration())
+        .videoFormatConstraint(command.videoFormatConstraint())
+        .viewerLimits(ViewerLimits.of(command.options()))
+        .startsSubtitleRendition(media.startingSubtitleRendition().isPresent())
+        .namesASubtitleTrack(
+            command.subtitleTrackChoice() instanceof SubtitleTrackChoice.AtPosition)
+        .selectedSubtitle(media.selectedSubtitle())
+        .subtitleMode(media.subtitleMode())
+        .build();
+  }
+
   private Outcome<StreamSession, CreateStreamSessionRejection> startSession(
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     var probe = media.probe();
@@ -112,7 +138,7 @@ public class HlsStreamingService implements StreamingService {
     }
 
     // Direct play uses no worker time, so it needs no connected worker (ADR 0045).
-    var directPlayRequest = DirectPlayRequest.of(command, media);
+    var directPlayRequest = directPlayRequestFor(command, media);
     var directPlay = transcodeDecisionService.decideDirectPlay(directPlayRequest);
     if (directPlay instanceof DirectPlayChoice.Accepted(var container, var audioTrackPosition)) {
       return startDirectPlay(

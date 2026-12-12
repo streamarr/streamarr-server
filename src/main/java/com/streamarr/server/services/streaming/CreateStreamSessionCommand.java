@@ -4,6 +4,8 @@ import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;

@@ -1,7 +1,9 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -9,17 +11,15 @@ import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.services.streaming.ExecutionTargetId;
-import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
-import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -685,11 +685,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
             .videoSource()
             .map(facts -> facts.dynamicRange().compatibleBase())
             .orElse(CompatibleBase.UNSPECIFIED);
-    var needed = new HashSet<>(decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase));
-    decision
-        .burnedInSubtitle()
-        .map(burnedIn -> burnedIn.format().burnInFeature())
-        .ifPresent(needed::add);
+    var burnIn = decision.burnedInSubtitle().map(BurnedInSubtitle::format);
+    var needed = decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase, burnIn);
     return advertisedEncoder(target, decision)
         .map(encoder -> encoder.encodeFeatures().containsAll(needed))
         .orElse(needed.isEmpty() && !decision.softwareEncoder());

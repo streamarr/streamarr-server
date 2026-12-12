@@ -3,6 +3,9 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions.ReportCall;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions.ReportedAttempt;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.transcode.v1.CancelSubtitleExtractionCommand;
@@ -21,7 +24,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -68,29 +70,6 @@ final class SubtitleExtractionAttempts {
      * which this ends.
      */
     void stopWaiting();
-  }
-
-  /** An attempt whose report call the server admitted. */
-  interface ReportedAttempt {
-
-    SubtitleReportTarget target();
-
-    /**
-     * Ends the attempt as its report call ends, which frees its unit. False when the attempt ended
-     * first, which ends the call too.
-     */
-    boolean end(Optional<SubtitleExtractionAttemptEnd> end);
-  }
-
-  /** The admitted report call of an attempt, as the attempt's end sees it. */
-  @FunctionalInterface
-  interface ReportCall {
-
-    /**
-     * Ends the call with the status unless it has ended, and never waits. The stage completes once
-     * the call can create and write no file of the attempt.
-     */
-    CompletionStage<Void> end(Status status);
   }
 
   /**

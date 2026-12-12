@@ -1,8 +1,8 @@
 package com.streamarr.server.fixtures;
 
-import com.streamarr.server.services.streaming.SegmentDelivery;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;

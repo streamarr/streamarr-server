@@ -25,6 +25,7 @@ import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttemptEnd;

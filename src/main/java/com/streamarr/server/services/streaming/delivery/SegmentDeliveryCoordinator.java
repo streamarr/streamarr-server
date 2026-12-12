@@ -1,0 +1,391 @@
+package com.streamarr.server.services.streaming.delivery;
+
+import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.SegmentRequest;
+import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
+import com.streamarr.server.services.streaming.UnservedSegments;
+import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import lombok.Builder;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Component;
+
+/** Waits for advertised segment bytes while the lifecycle owner coordinates producer recovery. */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+@Builder
+public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
+
+  private final SegmentStore segmentStore;
+  private final ProducerLifecycleService producerLifecycle;
+  private final HeldSegmentRequests heldRequests;
+  @NonNull private final ApplicationEventPublisher eventPublisher;
+  @NonNull private final UnservedSegments unservedSegments;
+  @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
+  @NonNull private final AnsweredWithoutSegmentMetrics answeredWithoutSegment;
+  @NonNull private final PassedOverAudioSegments passedOverAudioSegments;
+
+  private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
+      new ConcurrentHashMap<>();
+
+  /**
+   * Answers one segment request, applying ADR 0089's on-demand rules once before the wait, so a
+   * held request never restarts a stopped variant or moves one a newer request positioned. Past a
+   * short copy's end it waits for the session's end (ADR 0052).
+   */
+  public SegmentDelivery deliver(UUID sessionId, String variantLabel, String segmentName) {
+    var refusal = refusal(sessionId, segmentName);
+    if (refusal.isPresent()) {
+      return refusal.get();
+    }
+
+    var request = producerLifecycle.prepareRequestedVariant(sessionId, variantLabel, segmentName);
+    return deliverUntilStored(request, new VideoHold(sessionId, variantLabel));
+  }
+
+  /**
+   * Answers one audio rendition's segment request, held while the requested variant's job attempt
+   * will write the segment (ADR 0043). Its delivery completes no video variant switch.
+   */
+  public SegmentDelivery deliverAudioRendition(
+      @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
+    var refusal = refusal(sessionId, segmentName);
+    if (refusal.isPresent()) {
+      return refusal.get();
+    }
+
+    var request =
+        producerLifecycle.prepareAudioRenditionRequest(sessionId, streamIndex, segmentName);
+    return deliverUntilStored(request, new AudioRenditionHold(sessionId, streamIndex, request));
+  }
+
+  private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
+    try (held) {
+      var pass = nextPass(request, held);
+      while (pass.outcome().isEmpty()) {
+        pass = nextPass(pass.request(), held);
+      }
+
+      return pass.outcome().get();
+    }
+  }
+
+  private Pass nextPass(SegmentRequest request, HeldRequest held) {
+    try (var wake = held.nextWake()) {
+      return deliverPass(request, wake, held);
+    }
+  }
+
+  private Pass deliverPass(
+      SegmentRequest request, HeldSegmentRequests.Wake wake, HeldRequest held) {
+    var stored = tryRead(request.sessionId(), request.segmentName());
+    if (stored != null) {
+      return new Pass(request, Optional.of(completed(request, stored, held)));
+    }
+
+    var passedOver = passedOverDelivery(request);
+    if (passedOver.isPresent()) {
+      return new Pass(request, Optional.of(completed(request, passedOver.get(), held)));
+    }
+
+    var recovery = producerLifecycle.recoverResolved(request);
+    var examined = recovery.examined();
+    // Seek priority reconsiders a variant's holds when a request of it waits, so the demand must
+    // name the variant recovery examined by then (ADR 0043).
+    held.examined(examined);
+    var terminal = terminalDelivery(recovery.result(), examined);
+    if (terminal.isPresent()) {
+      return new Pass(examined, Optional.of(completed(examined, terminal.get(), held)));
+    }
+
+    producerLifecycle.segmentRequestWaits(examined);
+    if (!tryAwait(wake, examined)) {
+      return new Pass(examined, Optional.of(new SegmentDelivery.Cancelled()));
+    }
+
+    return new Pass(examined, Optional.empty());
+  }
+
+  // A job attempt that started at or before the segment passed it over, so no job attempt will
+  // store it (ADR 0043). A segment stored after the first read still wins, and a terminal answer
+  // checks again, because evidence can arrive while recovery runs.
+  private Optional<SegmentDelivery> passedOverDelivery(SegmentRequest request) {
+    if (!request.isAudioRendition()) {
+      return Optional.empty();
+    }
+
+    var segmentIndex = SegmentNames.indexOf(request.segmentName());
+    if (segmentIndex.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var streamIndex = request.audioRenditionStreamIndex().orElseThrow();
+    if (!passedOverAudioSegments.passedOver(
+        request.sessionId(), streamIndex, segmentIndex.getAsInt())) {
+      return Optional.empty();
+    }
+
+    var stored = tryRead(request.sessionId(), request.segmentName());
+    if (stored != null) {
+      return Optional.of(stored);
+    }
+
+    answeredWithoutSegment.countPassedOver();
+    return Optional.of(new SegmentDelivery.PassedOver());
+  }
+
+  private Optional<SegmentDelivery> terminalDelivery(
+      ProducerLifecycleService.RecoveryResult result, SegmentRequest examined) {
+    return switch (result) {
+      case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
+          passedOverDelivery(examined)
+              .or(
+                  () ->
+                      Optional.of(
+                          unrecoverableDelivery(examined.sessionId(), examined.segmentName())));
+      case HARDWARE_ENCODER_FAILED ->
+          passedOverDelivery(examined).or(() -> Optional.of(continueInSoftware(examined)));
+      case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
+      case WAITING, PAST_THE_NORMAL_END -> Optional.empty();
+    };
+  }
+
+  private SegmentDelivery completed(
+      SegmentRequest request, SegmentDelivery outcome, HeldRequest held) {
+    if (!(outcome instanceof SegmentDelivery.Ready(var segment))) {
+      return outcome;
+    }
+
+    try {
+      held.complete(request);
+      return outcome;
+    } catch (RuntimeException e) {
+      segment.close();
+      throw e;
+    }
+  }
+
+  private Optional<SegmentDelivery> refusal(UUID sessionId, String segmentName) {
+    if (!SegmentNames.matchesNamingScheme(segmentName)) {
+      // Waiting on a name no run can produce would misread the frontier and stall-kill a healthy
+      // producer; an unknown name is a 404, never a recovery trigger.
+      log.debug(
+          "Rejected segment request matching no naming scheme: session {} name {}",
+          sessionId,
+          segmentName);
+      return Optional.of(new SegmentDelivery.SessionEnded());
+    }
+
+    // Media that outlasts its probed duration can leave segments past the advertised count in the
+    // store; the playlist never lists them, so they are not found rather than served.
+    if (producerLifecycle.isUnadvertisedMediaSegment(sessionId, segmentName)) {
+      return Optional.of(new SegmentDelivery.SessionEnded());
+    }
+
+    return Optional.empty();
+  }
+
+  // Only the variant that the player requests continues on the software encoder; the player reads
+  // the new format attempt once its segment request ends as unrecoverable. A held request for a
+  // variant that the player has left just ends (ADR 0044).
+  private SegmentDelivery continueInSoftware(SegmentRequest request) {
+    if (!producerLifecycle.isRequestedVariant(request.sessionId(), request.variantLabel())) {
+      return unrecoverableDelivery(request.sessionId(), request.segmentName());
+    }
+
+    eventPublisher.publishEvent(
+        RequestedVariantHardwareEncoderFailedEvent.builder()
+            .streamSessionId(request.sessionId())
+            .variantLabel(request.variantLabel())
+            .build());
+    return unrecoverableDelivery(request.sessionId(), request.segmentName());
+  }
+
+  private SegmentDelivery unrecoverableDelivery(UUID sessionId, String segmentName) {
+    var lastPublication = tryRead(sessionId, segmentName);
+    if (lastPublication != null) {
+      return lastPublication;
+    }
+
+    return new SegmentDelivery.Unrecoverable();
+  }
+
+  /** Drops recovery state after session destruction and wakes the session's held requests. */
+  @Override
+  public void forgetSession(UUID sessionId) {
+    fetchedAudioTracks.remove(sessionId);
+    passedOverAudioSegments.forgetSession(sessionId);
+    producerLifecycle.forgetRecovery(sessionId);
+    heldRequests.wakeSession(sessionId);
+  }
+
+  private SegmentDelivery tryRead(UUID sessionId, String segmentName) {
+    var segment = segmentStore.openSegment(sessionId, segmentName);
+    if (segment.isEmpty()) {
+      return null;
+    }
+
+    unservedSegments.served(sessionId, segmentName);
+    return new SegmentDelivery.Ready(segment.get());
+  }
+
+  private boolean tryAwait(HeldSegmentRequests.Wake wake, SegmentRequest request) {
+    try {
+      awaitNextPass(wake, request);
+      return true;
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  // A stored segment, an ended job attempt or a destroyed session fires the wake; only a stall has
+  // no event, so the wait ends at the stall deadline. No attempt makes a segment past a short
+  // copy's normal end, so only the session's end wakes that request (ADR 0052).
+  private void awaitNextPass(HeldSegmentRequests.Wake wake, SegmentRequest request)
+      throws InterruptedException {
+    if (producerLifecycle.liesPastTheNormalEnd(request.sessionId(), request.segmentName())) {
+      wake.await();
+      return;
+    }
+
+    wake.await(producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel()));
+  }
+
+  // The outcome is empty while the request waits for its next wake.
+  private record Pass(SegmentRequest request, Optional<SegmentDelivery> outcome) {}
+
+  private interface HeldRequest extends AutoCloseable {
+
+    HeldSegmentRequests.Wake nextWake();
+
+    void examined(SegmentRequest examined);
+
+    void complete(SegmentRequest delivered);
+
+    @Override
+    void close();
+  }
+
+  private final class VideoHold implements HeldRequest {
+
+    private final UUID sessionId;
+    private final String variantLabel;
+
+    private VideoHold(UUID sessionId, String variantLabel) {
+      this.sessionId = sessionId;
+      this.variantLabel = variantLabel;
+    }
+
+    @Override
+    public HeldSegmentRequests.Wake nextWake() {
+      return heldRequests.nextWake(sessionId, variantLabel);
+    }
+
+    @Override
+    public void examined(SegmentRequest examined) {
+      // A video request's recovery examines the request itself, so nothing moves.
+    }
+
+    @Override
+    public void complete(SegmentRequest delivered) {
+      producerLifecycle.segmentDelivered(delivered);
+      producerLifecycle.completeVariantSwitch(delivered);
+    }
+
+    @Override
+    public void close() {
+      // A video request holds no demand to release.
+    }
+  }
+
+  // An audio rendition's request holds its rendition's next wake and counts as demand on the
+  // variant recovery examined, which the player may have switched to while it waited (ADR 0043).
+  private final class AudioRenditionHold implements HeldRequest {
+
+    private final UUID sessionId;
+    private final int streamIndex;
+    private String demanded;
+
+    private AudioRenditionHold(UUID sessionId, int streamIndex, SegmentRequest arrived) {
+      this.sessionId = sessionId;
+      this.streamIndex = streamIndex;
+      this.demanded = arrived.variantLabel();
+      heldRequests.holdRenditionDemand(sessionId, this.demanded);
+    }
+
+    @Override
+    public HeldSegmentRequests.Wake nextWake() {
+      return heldRequests.nextAudioRenditionWake(sessionId, streamIndex);
+    }
+
+    @Override
+    public void examined(SegmentRequest examined) {
+      if (demanded.equals(examined.variantLabel())) {
+        return;
+      }
+
+      heldRequests.releaseRenditionDemand(sessionId, demanded);
+      demanded = examined.variantLabel();
+      heldRequests.holdRenditionDemand(sessionId, demanded);
+    }
+
+    // No variant switch completes with a rendition's segment (ADR 0043).
+    @Override
+    public void complete(SegmentRequest delivered) {
+      producerLifecycle.segmentDelivered(delivered);
+      if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()) {
+        // An initialization segment carries no audio, so it never changes the fetched track.
+        return;
+      }
+
+      var fetched =
+          fetchedAudioTracks.compute(sessionId, (_, tracked) -> trackedWhileLive(tracked));
+      if (fetched != null) {
+        fetched.updateTo(sessionId, streamIndex);
+      }
+    }
+
+    @Override
+    public void close() {
+      heldRequests.releaseRenditionDemand(sessionId, demanded);
+    }
+
+    // Destruction removes the session from the registry before forgetSession drops its entry, so
+    // looking inside the entry's compute never recreates a destroyed session's entry.
+    private FetchedAudioTrack trackedWhileLive(FetchedAudioTrack tracked) {
+      if (tracked != null || runtimeRegistry.findById(sessionId).isEmpty()) {
+        return tracked;
+      }
+
+      return new FetchedAudioTrack();
+    }
+  }
+
+  // The update and the announcement share one monitor per stream session, so the announcements
+  // end on the track the client fetched last even when a listener is slow (ADR 0043).
+  private final class FetchedAudioTrack {
+
+    private OptionalInt lastStreamIndex = OptionalInt.empty();
+
+    synchronized void updateTo(UUID sessionId, int streamIndex) {
+      if (lastStreamIndex.isPresent() && lastStreamIndex.getAsInt() == streamIndex) {
+        return;
+      }
+
+      lastStreamIndex = OptionalInt.of(streamIndex);
+      eventPublisher.publishEvent(new FetchedAudioTrackChangedEvent(sessionId, streamIndex));
+    }
+  }
+}

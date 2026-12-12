@@ -20,7 +20,7 @@ import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.streaming.HlsPlaylistService;
+import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.support.HlsPlaylistLines;
 import java.time.Duration;
 import java.util.List;

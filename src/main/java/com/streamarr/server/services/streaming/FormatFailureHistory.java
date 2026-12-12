@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;

@@ -2,8 +2,8 @@ package com.streamarr.server.fixtures;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;

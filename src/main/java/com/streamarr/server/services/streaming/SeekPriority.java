@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -8,6 +9,8 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -45,7 +48,7 @@ public class SeekPriority {
   private final TranscodeExecutor transcodeExecutor;
   private final SegmentStore segmentStore;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
-  private final HeldSegmentRequests heldRequests;
+  private final HeldRequestQuery heldRequests;
   private final StreamingProperties properties;
   private final Clock clock;
   private final Counter yieldedAttempts;
@@ -66,7 +69,7 @@ public class SeekPriority {
       @NonNull TranscodeExecutor transcodeExecutor,
       @NonNull SegmentStore segmentStore,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
-      @NonNull HeldSegmentRequests heldRequests,
+      @NonNull HeldRequestQuery heldRequests,
       @NonNull StreamingProperties properties,
       @NonNull MeterRegistry meterRegistry,
       Clock clock) {

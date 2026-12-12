@@ -2,13 +2,13 @@ package com.streamarr.server.config;
 
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.WorkerSessionProperties;
-import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.remote.ProbeReportLimits;
-import com.streamarr.server.services.streaming.remote.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.WorkerSessionKeepalive;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

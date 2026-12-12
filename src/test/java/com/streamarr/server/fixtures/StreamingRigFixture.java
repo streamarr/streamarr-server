@@ -1,20 +1,21 @@
 package com.streamarr.server.fixtures;
 
+import com.streamarr.server.config.StreamingConfig;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
-import com.streamarr.server.services.streaming.AnsweredWithoutSegmentMetrics;
-import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
-import com.streamarr.server.services.streaming.PassedOverAudioSegments;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SeekPriority;
-import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
+import com.streamarr.server.services.streaming.delivery.AnsweredWithoutSegmentMetrics;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.delivery.PassedOverAudioSegments;
+import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -43,15 +44,19 @@ public final class StreamingRigFixture {
     var unservedSegments = UnservedSegmentsFixture.unservedSegmentsCountingInto(meters);
     var held = heldRequests == null ? new HeldSegmentRequests(meters) : heldRequests;
     var seekPriority =
-        SeekPriority.builder()
-            .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
-            .runtimeRegistry(runtimeRegistry)
-            .properties(properties)
-            .heldRequests(held)
-            .meterRegistry(meters)
-            .clock(seekPriorityClock == null ? Clock.systemUTC() : seekPriorityClock)
-            .build();
+        seekPriorityClock == null
+            ? new StreamingConfig()
+                .seekPriority(
+                    transcodeExecutor, segmentStore, properties, runtimeRegistry, held, meters)
+            : SeekPriority.builder()
+                .transcodeExecutor(transcodeExecutor)
+                .segmentStore(segmentStore)
+                .runtimeRegistry(runtimeRegistry)
+                .properties(properties)
+                .heldRequests(held)
+                .meterRegistry(meters)
+                .clock(seekPriorityClock)
+                .build();
     var lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)

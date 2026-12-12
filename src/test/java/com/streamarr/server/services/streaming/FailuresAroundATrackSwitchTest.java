@@ -76,10 +76,10 @@ import static com.streamarr.server.services.streaming.PlaybackFormatChange.COPY_
 import static com.streamarr.server.services.streaming.PlaybackFormatChange.DOLBY_VISION_STRIPPED;
 import static com.streamarr.server.services.streaming.PlaybackFormatChange.STARTED_WITH_ENCODE;
 import static com.streamarr.server.services.streaming.PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED;
-import static com.streamarr.server.services.streaming.VideoFormatConstraint.COPY_OR_ENCODE;
-import static com.streamarr.server.services.streaming.VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE;
-import static com.streamarr.server.services.streaming.VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
-import static com.streamarr.server.services.streaming.VideoFormatConstraint.ENCODE_ONLY;
+import static com.streamarr.server.services.streaming.decision.VideoFormatConstraint.COPY_OR_ENCODE;
+import static com.streamarr.server.services.streaming.decision.VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE;
+import static com.streamarr.server.services.streaming.decision.VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
+import static com.streamarr.server.services.streaming.decision.VideoFormatConstraint.ENCODE_ONLY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -114,6 +114,8 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;

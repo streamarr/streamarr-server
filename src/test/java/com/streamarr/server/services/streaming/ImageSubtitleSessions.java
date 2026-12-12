@@ -32,6 +32,7 @@ import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.streaming.AudioSessionRig.SessionRequest;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;

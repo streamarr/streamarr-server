@@ -2,9 +2,11 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls.storedSegmentName;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
@@ -12,14 +14,12 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
-import com.streamarr.server.services.streaming.ExecutionTargetId;
-import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.ProbeCapacity;
-import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
-import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
@@ -30,7 +30,15 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtitleFormatMapper;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
@@ -105,7 +113,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
-final class LiveWorkerConnectionRegistry {
+final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, SegmentUploadSessions {
 
   private static final String INITIALIZATION_SEGMENT_MISMATCH_METRIC =
       "streamarr.streaming.initialization_segment_mismatches";
@@ -448,7 +456,8 @@ final class LiveWorkerConnectionRegistry {
     return subtitleExtractions;
   }
 
-  SubtitleReportLimits subtitleReportLimits() {
+  @Override
+  public SubtitleReportLimits subtitleReportLimits() {
     return subtitleReportLimits;
   }
 
@@ -456,10 +465,11 @@ final class LiveWorkerConnectionRegistry {
    * Decides whether a report call may report the subtitle extraction attempt that its metadata
    * names: an attempt of the authenticated worker's live session that no other call reports.
    */
-  SubtitleReportAdmission admitSubtitleReport(
+  @Override
+  public SubtitleReportAdmission admitSubtitleReport(
       UUID authenticatedWorkerId,
       SubtitleExtractionAttemptReportMetadata metadata,
-      SubtitleExtractionAttempts.ReportCall reportCall) {
+      ReportCall reportCall) {
     var connection = connections.get(authenticatedWorkerId);
     if (connection == null
         || !connection.isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker())) {
@@ -979,7 +989,8 @@ final class LiveWorkerConnectionRegistry {
   }
 
   /** ADR 0037: data accepted for an authorized media segment upload is job attempt progress. */
-  void reportUploadProgress(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
+  @Override
+  public void reportUploadProgress(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
     if (!authorizesUpload(authenticatedWorkerId, metadata)) {
       return;
     }
@@ -995,7 +1006,8 @@ final class LiveWorkerConnectionRegistry {
   }
 
   /** An ended upload's temporary file could not be deleted, so it stays in the segment folder. */
-  void countUploadDiscardFailure() {
+  @Override
+  public void countUploadDiscardFailure() {
     containedFailures.countSegmentUploadDiscardFailure();
   }
 
@@ -1105,7 +1117,8 @@ final class LiveWorkerConnectionRegistry {
         .filter(connection -> connection.workerSessionId().equals(workerSessionId));
   }
 
-  boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
+  @Override
+  public boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
     var connection = connections.get(authenticatedWorkerId);
     return connection != null && connection.authorizesUpload(metadata);
   }
@@ -1120,7 +1133,8 @@ final class LiveWorkerConnectionRegistry {
   }
 
   /** Empty when the upload no longer belongs to an active job attempt of this connection. */
-  Optional<SegmentPublication> publishIfAuthorized(
+  @Override
+  public Optional<SegmentPublication> publishIfAuthorized(
       UUID authenticatedWorkerId,
       SegmentUploadMetadata metadata,
       Supplier<SegmentPublication> publish) {
@@ -1181,17 +1195,6 @@ final class LiveWorkerConnectionRegistry {
             .segmentName(metadata.getSegmentName())
             .build());
     heldRequests.wakeAudioRendition(streamSessionId, streamIndex);
-  }
-
-  // The store keeps a rendition's segment under its stream index and a variant's under the
-  // variant's label (#1025).
-  static String storedSegmentName(SegmentUploadMetadata metadata) {
-    if (metadata.hasAudioRenditionSegment()) {
-      return SegmentNames.storedAudioRenditionSegmentName(
-          metadata.getAudioRenditionSegment().getStreamIndex(), metadata.getSegmentName());
-    }
-
-    return SegmentNames.storedSegmentName(metadata.getVariantLabel(), metadata.getSegmentName());
   }
 
   private final class WorkerConnection implements WorkerCapacityMeters.Session {

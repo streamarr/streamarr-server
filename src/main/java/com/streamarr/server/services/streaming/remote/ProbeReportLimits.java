@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import java.time.Duration;
 import lombok.Builder;
 import lombok.NonNull;

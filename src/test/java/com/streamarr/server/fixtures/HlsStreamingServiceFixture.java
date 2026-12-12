@@ -4,7 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.services.streaming.HlsStreamingService;
-import com.streamarr.server.services.streaming.SessionMediaChooser;
+import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 
 public final class HlsStreamingServiceFixture {
 

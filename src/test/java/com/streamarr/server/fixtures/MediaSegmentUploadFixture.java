@@ -1,9 +1,9 @@
 package com.streamarr.server.fixtures;
 
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.util.Optional;
 
 /** What the server publishes when a worker's upload stores a media segment. */

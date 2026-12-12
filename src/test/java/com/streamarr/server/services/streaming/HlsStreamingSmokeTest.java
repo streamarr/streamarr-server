@@ -1,5 +1,8 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
@@ -7,11 +10,15 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.streaming.AudioCodec;
+import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.DecimalSeconds;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -31,12 +38,16 @@ import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.fixtures.WorkerContainerFixture.AudioPacket;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
-import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
-import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.OutcomeTestSupport;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -757,6 +768,87 @@ class HlsStreamingSmokeTest {
             .toList();
     assertThat(packets).isNotEmpty();
     return packets;
+  }
+
+  @Test
+  @DisplayName("Should keep each speaker distinct when ALAC encodes 6.1 as 6.1(back)")
+  void shouldKeepEachSpeakerDistinctWhenAlacEncodes61As61Back() throws Exception {
+    var source = generateAlacAndSurroundTracks();
+    var probed = probe(source);
+    var surround = probed.mediaProbe().audioStreams().get(1);
+    assertThat(surround.audioProperties().orElseThrow().channelLayout()).contains("6.1");
+    probeRepository.setDefaultOutcome(probed);
+    var file = seedMediaFile(source);
+    var declaration =
+        defaultDeclarationBuilder()
+            .audio(
+                List.of(
+                    aacEntryBuilder().build(),
+                    audioEntryBuilder(AudioCodec.ALAC).maxChannels(8).build()))
+            .build();
+
+    var session =
+        OutcomeTestSupport.accepted(
+            streamingService.createSession(
+                createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+                    .capabilityDeclaration(declaration)
+                    .build()));
+
+    var rendition = renditionsOf(session).renditions().get(1);
+    assertThat(rendition.streamIndex()).isEqualTo(surround.index());
+    assertThat(rendition.decision().mode()).isEqualTo(AudioMode.TRANSCODE);
+    assertThat(rendition.decision().codec()).isEqualTo("alac");
+    assertThat(rendition.decision().channelLayout()).contains(ChannelLayout.SIX_POINT_ONE_BACK);
+    var segment = SegmentNames.storedAudioRenditionSegmentName(surround.index(), "segment0.m4s");
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> segmentStore.segmentExists(session.getSessionId(), segment));
+    var sent =
+        Files.write(
+            temporaryDirectory.resolve("surround.mp4"),
+            Fmp4Fixture.withInitializationSegmentBeside(
+                segmentStore, session.getSessionId(), segment));
+    var decoded = workerFixture.worker().decodedAudio(sent);
+
+    assertThat(decoded.channelLayout()).isEqualTo("6.1(back)");
+    var levels = decoded.channelLevels();
+    assertThat(levels).hasSize(7);
+    assertThat(levels.get(0)).as("FL").isCloseTo(-9.03, within(0.05));
+    assertThat(levels.get(1)).as("FR").isCloseTo(-15.05, within(0.05));
+    assertThat(levels.get(2)).as("FC").isCloseTo(-21.07, within(0.05));
+    assertThat(levels.get(3)).as("LFE").isCloseTo(-27.09, within(0.05));
+    assertThat(levels.get(4)).as("SL to BL").isCloseTo(-39.13, within(0.05));
+    assertThat(levels.get(5)).as("SR to BR").isCloseTo(-45.15, within(0.05));
+    assertThat(levels.get(6)).as("BC to BC").isCloseTo(-33.11, within(0.05));
+  }
+
+  // The copied default track selects ALAC for the FLAC rendition. In 6.1 order (FL FR FC LFE
+  // BC SL SR), each sine halves the preceding amplitude, spacing their RMS levels 6 dB apart.
+  private Path generateAlacAndSurroundTracks() throws Exception {
+    var worker = workerFixture.worker();
+    return worker.generateMedia(
+        testVideo.resolveSibling("surround.mkv"),
+        List.of(
+            "-i",
+            worker.containerPath(testVideo),
+            "-f",
+            "lavfi",
+            "-i",
+            "aevalsrc=sin(2*PI*240*t)/2|sin(2*PI*360*t)/4|sin(2*PI*480*t)/8"
+                + "|sin(2*PI*60*t)/16|sin(2*PI*600*t)/32|sin(2*PI*720*t)/64"
+                + "|sin(2*PI*840*t)/128:c=6.1:s=48000:d=10",
+            "-map",
+            "0:v",
+            "-map",
+            "0:a",
+            "-map",
+            "1:a",
+            "-c:v",
+            "copy",
+            "-c:a:0",
+            "alac",
+            "-c:a:1",
+            "flac"));
   }
 
   // A stereo audio track first and a mono audio track second, beside an H.264 picture that the

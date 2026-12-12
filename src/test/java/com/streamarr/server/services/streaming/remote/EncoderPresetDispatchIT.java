@@ -20,6 +20,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.transcode.v1.EncoderPreset;
 import io.grpc.ManagedChannel;

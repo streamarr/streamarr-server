@@ -1,12 +1,13 @@
 package com.streamarr.server.services.streaming.remote;
 
-import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
-import com.streamarr.transcode.v1.CompatibleBase;
+import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtitleFormatMapper;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoMode;
-import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -23,43 +24,33 @@ final class RemoteVideoEncodeRequirements {
       return Set.of();
     }
 
-    var features = new HashSet<>(outputFeatures(video));
-    burnInFeature(decision).ifPresent(features::add);
-    return features;
+    var burnIn =
+        RemoteImageSubtitleFormatMapper.fromProto(decision.getBurnedInSubtitle().getFormat());
+    return outputFormat(video).encodeFeaturesFrom(sourceBase(video), burnIn);
   }
 
-  private static Optional<VideoEncodeFeature> burnInFeature(TranscodeDecision decision) {
-    if (!decision.hasBurnedInSubtitle()) {
-      return Optional.empty();
-    }
-
-    return RemoteImageSubtitleFormatMapper.fromProto(decision.getBurnedInSubtitle().getFormat())
-        .map(ImageSubtitleFormat::burnInFeature);
-  }
-
-  private static Set<VideoEncodeFeature> outputFeatures(VideoDecision video) {
+  private static EncodeFormat outputFormat(VideoDecision video) {
     return switch (video.getOutputDynamicRange().getCompatibleBase()) {
-      case COMPATIBLE_BASE_PQ -> pqFeaturesFrom(video.getSourceDynamicRange().getCompatibleBase());
-      case COMPATIBLE_BASE_HLG -> Set.of(VideoEncodeFeature.HLG);
+      case COMPATIBLE_BASE_PQ -> EncodeFormat.hdr(VideoRange.PQ);
+      case COMPATIBLE_BASE_HLG -> EncodeFormat.hdr(VideoRange.HLG);
       case COMPATIBLE_BASE_UNSPECIFIED, COMPATIBLE_BASE_NONE, COMPATIBLE_BASE_SDR, UNRECOGNIZED ->
-          sdrFeaturesAt(video.getOutputBitDepth());
+          sdrFormatAt(video.getOutputBitDepth());
     };
   }
 
-  private static Set<VideoEncodeFeature> pqFeaturesFrom(CompatibleBase sourceBase) {
-    if (sourceBase == CompatibleBase.COMPATIBLE_BASE_NONE) {
-      return Set.of(VideoEncodeFeature.PQ, VideoEncodeFeature.DOLBY_VISION_TO_PQ);
-    }
-
-    return Set.of(VideoEncodeFeature.PQ);
+  // An omitted SDR depth reads as zero. Legacy jobs need 10-bit support for any depth above eight.
+  private static EncodeFormat sdrFormatAt(int outputBitDepth) {
+    return outputBitDepth > 8 ? EncodeFormat.SDR_10_BIT : EncodeFormat.SDR_8_BIT;
   }
 
-  private static Set<VideoEncodeFeature> sdrFeaturesAt(int outputBitDepth) {
-    if (outputBitDepth > 8) {
-      return Set.of(VideoEncodeFeature.TEN_BIT);
-    }
-
-    return Set.of();
+  private static CompatibleBase sourceBase(VideoDecision video) {
+    return switch (video.getSourceDynamicRange().getCompatibleBase()) {
+      case COMPATIBLE_BASE_NONE -> CompatibleBase.NONE;
+      case COMPATIBLE_BASE_SDR -> CompatibleBase.SDR;
+      case COMPATIBLE_BASE_PQ -> CompatibleBase.PQ;
+      case COMPATIBLE_BASE_HLG -> CompatibleBase.HLG;
+      case COMPATIBLE_BASE_UNSPECIFIED, UNRECOGNIZED -> CompatibleBase.UNSPECIFIED;
+    };
   }
 
   // Empty for a feature that this server does not know yet, which no decision needs.

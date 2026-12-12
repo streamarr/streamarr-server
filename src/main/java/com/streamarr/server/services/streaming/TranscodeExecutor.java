@@ -1,10 +1,12 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;

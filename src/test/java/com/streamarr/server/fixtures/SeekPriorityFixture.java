@@ -1,7 +1,7 @@
 package com.streamarr.server.fixtures;
 
-import com.streamarr.server.services.streaming.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.SeekPriority;
+import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 public final class SeekPriorityFixture {

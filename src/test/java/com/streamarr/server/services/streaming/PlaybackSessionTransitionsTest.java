@@ -21,6 +21,8 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -126,7 +128,13 @@ class PlaybackSessionTransitionsTest {
     assertThat(settled).isEqualTo(ADOPTED);
     assertThat(snapshot.currentFormatAttempt()).isEqualTo(new PlaybackFormatAttempt.Ready(session));
     assertThat(snapshot.offeredChoices())
-        .isEqualTo(QualityTier.offeredChoicesFor(PROBE, START.capabilityDeclaration()));
+        .containsExactly(
+            VideoQuality.ORIGINAL,
+            VideoQuality.AUTO,
+            VideoQuality.FULL_HD_1080P,
+            VideoQuality.HIGH_720P,
+            VideoQuality.MEDIUM_480P,
+            VideoQuality.LOW_360P);
     assertThat(snapshot.imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));

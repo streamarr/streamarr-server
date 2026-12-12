@@ -19,7 +19,7 @@ import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.SubtitleProperties;
-import com.streamarr.server.services.streaming.StreamSessionSubtitleAttempts;
+import com.streamarr.server.services.streaming.subtitle.StreamSessionSubtitleAttempts;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

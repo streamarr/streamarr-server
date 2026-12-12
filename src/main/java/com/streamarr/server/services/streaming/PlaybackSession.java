@@ -14,6 +14,9 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.ViewerLimits;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -163,7 +166,8 @@ class PlaybackSession {
     }
 
     offeredChoices =
-        QualityTier.offeredChoicesFor(session.getMediaProbe(), command.capabilityDeclaration());
+        QualityLadderService.offeredChoicesFor(
+            session.getMediaProbe(), command.capabilityDeclaration());
     imageSubtitleTracks = ImageSubtitleTrack.allOf(session.getMediaProbe());
   }
 
@@ -1307,12 +1311,12 @@ class PlaybackSession {
     return switch (choice) {
       case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
       case SubtitleTrackChoice.Off _ ->
-          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
+          SubtitleTrackChoice.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
       case SubtitleTrackChoice.LanguagePreferences _
           when session.getStartingSubtitleRendition().isPresent() ->
           Optional.<StreamInfo>empty();
       case SubtitleTrackChoice.LanguagePreferences _ ->
-          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleMode());
+          SubtitleTrackChoice.forcedImageTrack(probe, session.getSubtitleMode());
     };
   }
 

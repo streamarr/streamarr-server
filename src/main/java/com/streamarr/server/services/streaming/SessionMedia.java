@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -14,10 +15,16 @@ import lombok.Builder;
  * subtitles are off.
  */
 @Builder
-record SessionMedia(
+public record SessionMedia(
     MediaProbe probe,
     StreamSessionSubtitles subtitles,
     Optional<SubtitleRendition> startingSubtitleRendition,
     Optional<StreamInfo> selectedSubtitle,
     SubtitlePreferenceMode subtitleMode,
-    SubtitlePreferenceMode subtitleModeAfterOff) {}
+    SubtitlePreferenceMode subtitleModeAfterOff) {
+
+  @FunctionalInterface
+  public interface Chooser {
+    SessionMedia chooseFor(CreateStreamSessionCommand command, MediaFile file, MediaProbe probe);
+  }
+}

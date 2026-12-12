@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.support.NonUtf8LocaleProbeSupport.firstRegularFileUnder;
 import static com.streamarr.server.support.NonUtf8LocaleProbeSupport.report;
 
+import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.UUID;

@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.AudioSessionRig.TrackLayout;
+import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;

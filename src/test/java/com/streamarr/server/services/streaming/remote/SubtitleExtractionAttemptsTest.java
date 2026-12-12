@@ -23,6 +23,9 @@ import com.streamarr.server.fakes.FakeSubtitleExtractionRepository;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportObserver;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
@@ -680,7 +683,7 @@ class SubtitleExtractionAttemptsTest {
   }
 
   // Records how the attempt ended it, and can write no more once the test closes it.
-  private static final class ClosingReportCall implements SubtitleExtractionAttempts.ReportCall {
+  private static final class ClosingReportCall implements SubtitleReportSessions.ReportCall {
 
     private final CompletableFuture<Status> ended = new CompletableFuture<>();
     private final CountDownLatch waited = new CountDownLatch(1);
