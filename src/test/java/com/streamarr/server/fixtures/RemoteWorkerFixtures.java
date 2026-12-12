@@ -1,6 +1,10 @@
 package com.streamarr.server.fixtures;
 
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.remote.ProbeDispatch;
+import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
 import com.streamarr.server.services.streaming.remote.protocol.WorkerIdentityMetadata;
 import com.streamarr.transcode.v1.EncoderKind;
@@ -12,6 +16,8 @@ import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.Metadata;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.stub.MetadataUtils;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.util.UUID;
 import java.util.concurrent.Future;
 
@@ -55,6 +61,27 @@ public final class RemoteWorkerFixtures {
   public static WorkerSessionServerConfiguration.WorkerSessionServerConfigurationBuilder
       serverConfigurationBuilder() {
     return WorkerSessionServerConfiguration.builder().port(0);
+  }
+
+  public static WorkerSessionServer startedServer(SimpleMeterRegistry meterRegistry)
+      throws IOException {
+    var server =
+        WorkerSessionServer.builder()
+            .eventPublisher(new CapturingEventPublisher())
+            .configuration(serverConfigurationBuilder().build())
+            .segmentStore(new FakeSegmentStore())
+            .meterRegistry(meterRegistry)
+            .build();
+    server.start();
+    return server;
+  }
+
+  public static LoopbackProbeWorker.LoopbackProbeWorkerBuilder probeWorker(
+      WorkerSessionServer server) {
+    return LoopbackProbeWorker.builder()
+        .port(server.port())
+        .probeVersion(ProbeVersion.CURRENT)
+        .availableSlots(1);
   }
 
   public static NettyChannelBuilder plaintextChannelBuilder(int port, UUID workerId) {

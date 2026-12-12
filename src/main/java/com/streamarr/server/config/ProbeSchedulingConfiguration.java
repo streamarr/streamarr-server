@@ -66,10 +66,7 @@ public class ProbeSchedulingConfiguration {
       PlaybackProbeClaims playbackProbeClaims,
       SubtitleExtractionCapacitySource subtitleExtractionCapacitySource,
       Environment environment) {
-    var properties =
-        Binder.get(environment)
-            .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
-            .orElseGet(DbSchedulerProperties::new);
+    var properties = schedulerProperties(environment);
     var probeProperties =
         Binder.get(environment).bindOrCreate("probe", ProbeSchedulingProperties.class);
     var extractionProperties =
@@ -134,10 +131,7 @@ public class ProbeSchedulingConfiguration {
       ProbeSchedulingProperties properties,
       Clock clock,
       Environment environment) {
-    var schedulerProperties =
-        Binder.get(environment)
-            .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
-            .orElseGet(DbSchedulerProperties::new);
+    var schedulerProperties = schedulerProperties(environment);
     return KeyframePacketScanScheduler.builder()
         .schedulerProperties(schedulerProperties)
         .customizer(dbSchedulerCustomizer)
@@ -152,6 +146,12 @@ public class ProbeSchedulingConfiguration {
         .clock(clock)
         .autoStartup(schedulerProperties.isEnabled())
         .build();
+  }
+
+  private static DbSchedulerProperties schedulerProperties(Environment environment) {
+    return Binder.get(environment)
+        .bind("db-scheduler", Bindable.of(DbSchedulerProperties.class))
+        .orElseGet(DbSchedulerProperties::new);
   }
 
   /** Reports how many bitrate scans wait in the keyframe packet scan table (ADR 0054). */

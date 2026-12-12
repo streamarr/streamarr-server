@@ -8,7 +8,9 @@ import com.streamarr.transcode.v1.Fraction;
 import com.streamarr.transcode.v1.FrameRateRuleResult;
 import com.streamarr.transcode.v1.MasteringDisplayColorVolume;
 import com.streamarr.transcode.v1.OutputFrameRateBasis;
+import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeMediaInfo;
+import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.ProbeStreamInfo;
 import com.streamarr.transcode.v1.TransferCharacteristics;
 import com.streamarr.transcode.v1.VideoDynamicRange;
@@ -17,6 +19,16 @@ import lombok.experimental.UtilityClass;
 /** Worker probe results in the shape that probe version 4 reports. */
 @UtilityClass
 public class WorkerProbeResultFixture {
+
+  public static ProbeAttemptResult success(ProbeRequest request) {
+    var media = version4MediaBuilder();
+    media.getStreamsBuilder(0).setWidth(1920);
+    return ProbeAttemptResult.newBuilder()
+        .setProbeAttemptId(request.getProbeAttemptId())
+        .setProbeVersion(request.getProbeVersion())
+        .setMedia(media)
+        .build();
+  }
 
   /** One video stream at index 0, which the probe chose, at a declared 24000/1001 fps. */
   public static ProbeMediaInfo.Builder version4MediaBuilder() {

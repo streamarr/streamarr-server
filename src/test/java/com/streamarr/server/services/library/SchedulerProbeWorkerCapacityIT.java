@@ -1,8 +1,10 @@
 package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.probeWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
-import static com.streamarr.server.fixtures.WorkerProbeResultFixture.version4MediaBuilder;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.startedServer;
+import static com.streamarr.server.fixtures.WorkerProbeResultFixture.success;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.ProbePriority.PROBE_PRIORITY_BACKGROUND;
 import static com.streamarr.transcode.v1.ProbePriority.PROBE_PRIORITY_PLAYBACK;
@@ -752,27 +754,6 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
     }
   }
 
-  private static WorkerSessionServer startedServer(SimpleMeterRegistry meterRegistry)
-      throws IOException {
-    var server =
-        WorkerSessionServer.builder()
-            .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
-            .segmentStore(new FakeSegmentStore())
-            .meterRegistry(meterRegistry)
-            .build();
-    server.start();
-    return server;
-  }
-
-  private static LoopbackProbeWorker.LoopbackProbeWorkerBuilder probeWorker(
-      WorkerSessionServer server) {
-    return LoopbackProbeWorker.builder()
-        .port(server.port())
-        .probeVersion(ProbeVersion.CURRENT)
-        .availableSlots(1);
-  }
-
   private static List<ProbeRequest> startedProbes(LoopbackProbeWorker worker, int count)
       throws InterruptedException {
     var started = new ArrayList<ProbeRequest>();
@@ -925,16 +906,6 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
         .setProbeAttemptId(request.getProbeAttemptId())
         .setProbeVersion(request.getProbeVersion())
         .setFailure(ProbeFailure.PROBE_FAILURE_INVALID_MEDIA)
-        .build();
-  }
-
-  private static ProbeAttemptResult success(ProbeRequest request) {
-    var media = version4MediaBuilder();
-    media.getStreamsBuilder(0).setWidth(1920);
-    return ProbeAttemptResult.newBuilder()
-        .setProbeAttemptId(request.getProbeAttemptId())
-        .setProbeVersion(request.getProbeVersion())
-        .setMedia(media)
         .build();
   }
 

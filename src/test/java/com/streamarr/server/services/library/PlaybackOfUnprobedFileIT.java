@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
+import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
@@ -197,8 +198,7 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
         DSL.table(KeyframeScanScheduledTasks.TABLE_NAME),
         DSL.val(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME),
         DSL.val(file.mediaFileId().toString()));
-    var pid =
-        connection.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+    var pid = backendPid(lock);
     var starter =
         probeSchedulerStarter().toBuilder()
             .threads(4)
