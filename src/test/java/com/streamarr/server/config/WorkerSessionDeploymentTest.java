@@ -88,18 +88,22 @@ class WorkerSessionDeploymentTest {
     assertThat(environment(server))
         .containsEntry("IMAGE_STORAGE_PATH", "/data/artwork")
         .containsEntry("SUBTITLE_STORAGE_PATH", "/data/subtitles");
-    assertThat(pod.at("/containers/0/volumeMounts").values())
-        .anyMatch(
-            mount ->
-                "data".equals(mount.path("name").asString())
-                    && "/data".equals(mount.path("mountPath").asString())
-                    && !mount.path("readOnly").asBoolean(false));
-    assertThat(pod.path("volumes").values())
-        .anyMatch(
-            volume ->
-                "data".equals(volume.path("name").asString())
-                    && "streamarr-data"
-                        .equals(volume.at("/persistentVolumeClaim/claimName").asString()));
+
+    var mount =
+        pod.at("/containers/0/volumeMounts").values().stream()
+            .filter(candidate -> "/data".equals(candidate.path("mountPath").asString()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(mount.path("readOnly").asBoolean(false)).isFalse();
+
+    var volume =
+        pod.path("volumes").values().stream()
+            .filter(candidate -> candidate.path("name").equals(mount.required("name")))
+            .findFirst()
+            .orElseThrow();
+    var claim = volume.path("persistentVolumeClaim");
+    assertThat(claim.path("claimName").asString()).isEqualTo("streamarr-data");
+    assertThat(claim.path("readOnly").asBoolean(false)).isFalse();
   }
 
   @Test
