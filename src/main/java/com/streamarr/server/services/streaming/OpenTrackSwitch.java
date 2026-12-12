@@ -72,7 +72,7 @@ record OpenTrackSwitch(
     return switch (track) {
       case ChosenTrack.Audio(var trackPosition, var position, _) ->
           toBuilder().track(new ChosenTrack.Audio(trackPosition, position, encoded)).build();
-      case ChosenTrack.Subtitle _ -> this;
+      case ChosenTrack.Subtitle(_, _) -> this;
     };
   }
 
