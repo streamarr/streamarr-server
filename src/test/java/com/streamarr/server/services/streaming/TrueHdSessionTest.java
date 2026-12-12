@@ -496,13 +496,16 @@ class TrueHdSessionTest {
 
   private SwitchPlaybackAudioTrackCommand switchingTo(
       PlaybackSessionSnapshot snapshot, int trackPosition) {
+    return switchingFrom(snapshot).audioTrackPosition(trackPosition).build();
+  }
+
+  private SwitchPlaybackAudioTrackCommand.SwitchPlaybackAudioTrackCommandBuilder switchingFrom(
+      PlaybackSessionSnapshot snapshot) {
     return SwitchPlaybackAudioTrackCommand.builder()
         .playbackSessionId(snapshot.playbackSessionId())
         .streamSessionId(streamIdOf(snapshot))
         .identity(viewer)
-        .audioTrackPosition(trackPosition)
-        .position(VIEWER_POSITION)
-        .build();
+        .position(VIEWER_POSITION);
   }
 
   private static UUID streamIdOf(PlaybackSessionSnapshot snapshot) {

@@ -1419,6 +1419,11 @@ class PlaybackSession {
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
 
+    return reserveAudioTrackAtPosition(session, track);
+  }
+
+  private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackAtPosition(
+      StreamSession session, ChosenTrack.Audio track) {
     var trackPosition = track.trackPosition();
     if (trackPosition < 0 || trackPosition >= session.getMediaProbe().audioStreams().size()) {
       return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackNotInFile());
@@ -1439,28 +1444,35 @@ class PlaybackSession {
     return Outcome.accepted(reserveTrackSwitch(session, track));
   }
 
-  // A replacement audio track that ends at or before the viewer's position cannot start there. The
-  // player plays any other track as a rendition itself, so the stream session plays on unless the
-  // forced image track that it burns in changes with the audio's language.
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveHlsAudioSwitch(
       StreamSession session, ChosenTrack.Audio track) {
     var replacement =
         session.getReplacementAudioTracks().stream()
             .filter(candidate -> candidate.position() == track.trackPosition())
             .findFirst();
-    if (replacement.isPresent() && track.position().compareTo(replacement.get().mediaEnd()) >= 0) {
+    if (replacement.isEmpty()) {
+      return Outcome.accepted(reserveAudioRenditionSwitch(session, track));
+    }
+
+    if (track.position().compareTo(replacement.get().mediaEnd()) >= 0) {
       return Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded());
     }
 
+    return Outcome.accepted(reserveTrackSwitch(session, track));
+  }
+
+  // The player switches renditions itself unless the forced image track burned into the video
+  // changes.
+  private TrackSwitch reserveAudioRenditionSwitch(StreamSession session, ChosenTrack.Audio track) {
     var chosenAudio = OptionalInt.of(track.trackPosition());
     var burnedIn =
         burnedInBy(subtitleTrackFor(session, viewerChoices.subtitleTrackChoice(), chosenAudio));
-    if (replacement.isEmpty() && session.getBurnedInSubtitle().equals(burnedIn)) {
+    if (session.getBurnedInSubtitle().equals(burnedIn)) {
       keepRenditionAudioTrack(session, track.trackPosition());
-      return Outcome.accepted(new TrackSwitch.Unchanged());
+      return new TrackSwitch.Unchanged();
     }
 
-    return Outcome.accepted(reserveTrackSwitch(session, track));
+    return reserveTrackSwitch(session, track);
   }
 
   private void keepRenditionAudioTrack(StreamSession playing, int trackPosition) {
