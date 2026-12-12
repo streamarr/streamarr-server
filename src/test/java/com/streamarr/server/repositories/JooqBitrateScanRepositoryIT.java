@@ -449,13 +449,12 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
     var scan = flacScan(createFileNeedingScan());
     assertThat(repository.storeChunk(flacPublication(scan))).isTrue();
     var stream = MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM;
+    var removeDepth =
+        dsl.update(stream)
+            .setNull(stream.FLAC_BIT_DEPTH)
+            .where(stream.MEDIA_FILE_ID.eq(scan.mediaFileId()));
 
-    assertThatThrownBy(
-            () ->
-                dsl.update(stream)
-                    .setNull(stream.FLAC_BIT_DEPTH)
-                    .where(stream.MEDIA_FILE_ID.eq(scan.mediaFileId()))
-                    .execute())
+    assertThatThrownBy(removeDepth::execute)
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo("complete_flac_chunk_output");
@@ -524,10 +523,10 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
   @DisplayName("Should keep reading packets when a malformed FLAC interval fails to decode")
   void shouldKeepReadingPacketsWhenAMalformedFlacIntervalFailsToDecode() {
     var packet = createFileNeedingScan();
-    var scan = flacScan(packet);
-    var id = scan.mediaFileId();
+    var key = flacScan(packet).key();
+    var id = packet.mediaFileId();
     assertThat(repository.publishMeasurement(measurementOf(packet))).isTrue();
-    assertThat(repository.publishFlacMeasurement(id, scan.key(), measuredFlac())).isTrue();
+    assertThat(repository.publishFlacMeasurement(id, key, measuredFlac())).isTrue();
     var audio = MEDIA_FILE_MEASURED_FLAC_STREAM;
     assertThat(
             dsl.update(audio)
@@ -540,7 +539,7 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
         .executeWithoutResult(
             _ -> {
               assertThatExceptionOfType(MalformedStreamMeasurementException.class)
-                  .isThrownBy(() -> repository.findFlacMeasurement(id, scan.key()));
+                  .isThrownBy(() -> repository.findFlacMeasurement(id, key));
               assertThat(outcomes.findStreamMeasurements(id)).contains(measurement());
             });
   }
