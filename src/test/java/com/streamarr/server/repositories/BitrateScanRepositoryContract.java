@@ -408,8 +408,7 @@ public interface BitrateScanRepositoryContract {
             key.snapshot(), key.keyframePositionsDigest(), key.measurementVersion() - 1));
   }
 
-  private static BitrateScanChunkPublication publication(
-      StoredScan scan, StoredBitrateScanChunk chunk) {
+  static BitrateScanChunkPublication publication(StoredScan scan, StoredBitrateScanChunk chunk) {
     return BitrateScanChunkPublication.builder()
         .mediaFileId(scan.mediaFileId())
         .key(scan.key())

@@ -12,6 +12,8 @@ import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.jooq.generated.tables.records.MediaFileMeasuredStreamRecord;
 import java.util.UUID;
+import lombok.Builder;
+import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -80,47 +82,59 @@ final class StreamMeasurementRows {
         .where(measurement.MEDIA_FILE_ID.eq(mediaFileId))
         .andNotExists(
             storedOutcomeFollowing(
-                measurement.MEDIA_FILE_ID,
-                measurement.SOURCE_SIZE,
-                measurement.SOURCE_MODIFIED_EPOCH_SECOND,
-                measurement.SOURCE_MODIFIED_NANOS,
-                measurement.KEYFRAME_POSITIONS_DIGEST))
+                MeasurementKeyColumns.builder()
+                    .mediaFileId(measurement.MEDIA_FILE_ID)
+                    .size(measurement.SOURCE_SIZE)
+                    .modifiedEpochSecond(measurement.SOURCE_MODIFIED_EPOCH_SECOND)
+                    .modifiedNanos(measurement.SOURCE_MODIFIED_NANOS)
+                    .keyframePositionsDigest(measurement.KEYFRAME_POSITIONS_DIGEST)
+                    .build()))
         .execute();
     var flac = MEDIA_FILE_FLAC_MEASUREMENT;
     dsl.deleteFrom(flac)
         .where(flac.MEDIA_FILE_ID.eq(mediaFileId))
         .andNotExists(
             storedOutcomeFollowing(
-                flac.MEDIA_FILE_ID,
-                flac.SOURCE_SIZE,
-                flac.SOURCE_MODIFIED_EPOCH_SECOND,
-                flac.SOURCE_MODIFIED_NANOS,
-                flac.KEYFRAME_POSITIONS_DIGEST))
+                MeasurementKeyColumns.builder()
+                    .mediaFileId(flac.MEDIA_FILE_ID)
+                    .size(flac.SOURCE_SIZE)
+                    .modifiedEpochSecond(flac.SOURCE_MODIFIED_EPOCH_SECOND)
+                    .modifiedNanos(flac.SOURCE_MODIFIED_NANOS)
+                    .keyframePositionsDigest(flac.KEYFRAME_POSITIONS_DIGEST)
+                    .build()))
         .execute();
     var chunk = MEDIA_FILE_BITRATE_SCAN_CHUNK;
     dsl.deleteFrom(chunk)
         .where(chunk.MEDIA_FILE_ID.eq(mediaFileId))
         .andNotExists(
             storedOutcomeFollowing(
-                chunk.MEDIA_FILE_ID,
-                chunk.SOURCE_SIZE,
-                chunk.SOURCE_MODIFIED_EPOCH_SECOND,
-                chunk.SOURCE_MODIFIED_NANOS,
-                chunk.KEYFRAME_POSITIONS_DIGEST))
+                MeasurementKeyColumns.builder()
+                    .mediaFileId(chunk.MEDIA_FILE_ID)
+                    .size(chunk.SOURCE_SIZE)
+                    .modifiedEpochSecond(chunk.SOURCE_MODIFIED_EPOCH_SECOND)
+                    .modifiedNanos(chunk.SOURCE_MODIFIED_NANOS)
+                    .keyframePositionsDigest(chunk.KEYFRAME_POSITIONS_DIGEST)
+                    .build()))
         .execute();
   }
 
+  @Builder
+  private record MeasurementKeyColumns(
+      @NonNull Field<UUID> mediaFileId,
+      @NonNull Field<Long> size,
+      @NonNull Field<Long> modifiedEpochSecond,
+      @NonNull Field<Integer> modifiedNanos,
+      @NonNull Field<byte[]> keyframePositionsDigest) {}
+
   private SelectConditionStep<Record1<Integer>> storedOutcomeFollowing(
-      Field<UUID> mediaFileId,
-      Field<Long> size,
-      Field<Long> modifiedEpochSecond,
-      Field<Integer> modifiedNanos,
-      Field<byte[]> keyframePositionsDigest) {
-    return storedOutcome(mediaFileId)
-        .and(MEDIA_FILE_CONTAINER_INFO.SOURCE_SIZE.eq(size))
-        .and(MEDIA_FILE_CONTAINER_INFO.SOURCE_MODIFIED_EPOCH_SECOND.eq(modifiedEpochSecond))
-        .and(MEDIA_FILE_CONTAINER_INFO.SOURCE_MODIFIED_NANOS.eq(modifiedNanos))
-        .and(MEDIA_FILE_KEYFRAME_POSITIONS.POSITIONS_DIGEST.eq(keyframePositionsDigest));
+      MeasurementKeyColumns columns) {
+    return storedOutcome(columns.mediaFileId())
+        .and(MEDIA_FILE_CONTAINER_INFO.SOURCE_SIZE.eq(columns.size()))
+        .and(
+            MEDIA_FILE_CONTAINER_INFO.SOURCE_MODIFIED_EPOCH_SECOND.eq(
+                columns.modifiedEpochSecond()))
+        .and(MEDIA_FILE_CONTAINER_INFO.SOURCE_MODIFIED_NANOS.eq(columns.modifiedNanos()))
+        .and(MEDIA_FILE_KEYFRAME_POSITIONS.POSITIONS_DIGEST.eq(columns.keyframePositionsDigest()));
   }
 
   private SelectConditionStep<Record1<Integer>> storedOutcome(Field<UUID> mediaFileId) {

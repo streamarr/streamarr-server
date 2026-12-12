@@ -10,7 +10,7 @@ import lombok.NonNull;
 public record BitrateScanChunkPublication(
     @NonNull UUID mediaFileId, @NonNull BitrateScanKey key, @NonNull StoredBitrateScanChunk chunk) {
 
-  public boolean matchesMeasurementVersion() {
+  public boolean hasExpectedStreamOutputs() {
     var flac = key.measurementVersion() == FlacOutput.MEASUREMENT_VERSION;
     return !chunk.streams().isEmpty()
         && chunk.streams().stream().allMatch(stream -> stream.flacOutput().isPresent() == flac);
