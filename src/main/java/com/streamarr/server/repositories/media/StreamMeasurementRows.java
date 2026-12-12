@@ -2,6 +2,7 @@ package com.streamarr.server.repositories.media;
 
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
 import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
+import static com.streamarr.server.jooq.generated.tables.MediaFileFlacMeasurement.MEDIA_FILE_FLAC_MEASUREMENT;
 import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS;
 import static com.streamarr.server.jooq.generated.tables.MediaFileMeasuredStream.MEDIA_FILE_MEASURED_STREAM;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
@@ -84,6 +85,17 @@ final class StreamMeasurementRows {
                 measurement.SOURCE_MODIFIED_EPOCH_SECOND,
                 measurement.SOURCE_MODIFIED_NANOS,
                 measurement.KEYFRAME_POSITIONS_DIGEST))
+        .execute();
+    var flac = MEDIA_FILE_FLAC_MEASUREMENT;
+    dsl.deleteFrom(flac)
+        .where(flac.MEDIA_FILE_ID.eq(mediaFileId))
+        .andNotExists(
+            storedOutcomeFollowing(
+                flac.MEDIA_FILE_ID,
+                flac.SOURCE_SIZE,
+                flac.SOURCE_MODIFIED_EPOCH_SECOND,
+                flac.SOURCE_MODIFIED_NANOS,
+                flac.KEYFRAME_POSITIONS_DIGEST))
         .execute();
     var chunk = MEDIA_FILE_BITRATE_SCAN_CHUNK;
     dsl.deleteFrom(chunk)

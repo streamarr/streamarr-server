@@ -1,16 +1,24 @@
 package com.streamarr.server.services.library;
 
+import static com.streamarr.server.fixtures.BitrateScanChunkFixture.SURROUND;
+import static com.streamarr.server.fixtures.BitrateScanChunkFixture.flacChunk;
+import static com.streamarr.server.fixtures.BitrateScanChunkFixture.flacStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.FlacMeasurement;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.MeasuredChunkStream;
 import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.domain.task.StoredBitrateScanChunk;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +34,8 @@ class BitrateScanAssemblyTest {
 
   private static final int VIDEO = 0;
   private static final int AUDIO = 1;
+  private static final FlacOutput STEREO =
+      new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(48_000, 16));
 
   @Test
   @DisplayName(
@@ -117,6 +127,100 @@ class BitrateScanAssemblyTest {
         arguments(
             "another interval count",
             List.of(chunk(0, video), chunk(2, stream(VIDEO, 700, 300, 1).build()))));
+  }
+
+  @Test
+  @DisplayName(
+      "Should measure every requested FLAC output when chunks cover the file including an empty interval")
+  void shouldMeasureEveryRequestedFlacOutputWhenChunksCoverTheFileIncludingAnEmptyInterval() {
+    var first = flacChunk(0, flacStream(0).build(), stereo(0).build());
+    var last = flacChunk(1, stereo(1).build(), emptyFlacStream());
+    var expected = Map.of(AUDIO, SURROUND, 3, STEREO);
+
+    var measured =
+        BitrateScanAssembly.assembleFlac(List.of(first, last), 2, expected).orElseThrow();
+
+    assertThat(measured.tracks())
+        .extracting(FlacMeasurement.Track::output)
+        .containsExactly(SURROUND, STEREO);
+    var surround = measured.tracks().getFirst().frames();
+    assertThat(surround.streamIndex()).isEqualTo(AUDIO);
+    assertThat(surround.measuredBytes()).isEqualTo(120_000);
+    assertThat(surround.packetCount()).isEqualTo(20);
+    assertThat(surround.measuredDuration()).isEqualTo(48_000);
+    assertThat(surround.keyframeIntervalBytes()).isEqualTo(KeyframeIntervalCounts.of(120_000, 0));
+    assertThat(surround.keyframeIntervalPacketCounts()).isEqualTo(KeyframeIntervalCounts.of(20, 0));
+    assertThat(measured.tracks().getLast().frames().measuredBytes()).isEqualTo(240_000);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("invalidFlacChunks")
+  @DisplayName("Should leave FLAC unpublished when chunks disagree or leave a track without frames")
+  void shouldLeaveFlacUnpublishedWhenChunksDisagreeOrLeaveATrackWithoutFrames(
+      String ignoredName, List<StoredBitrateScanChunk> chunks) {
+    assertThat(BitrateScanAssembly.assembleFlac(chunks, 2, Map.of(AUDIO, SURROUND))).isEmpty();
+  }
+
+  private static Stream<Arguments> invalidFlacChunks() {
+    var first = flacChunk(0, flacStream(0).build());
+    var last = flacChunk(1, flacStream(1).build());
+    return Stream.of(
+        arguments("no chunks", List.of()),
+        arguments("gap", List.of(first, flacChunk(2, flacStream(2).build()))),
+        arguments("overlap", List.of(first, first, last)),
+        arguments("extra interval", List.of(first, last, flacChunk(2, flacStream(2).build()))),
+        arguments(
+            "extra track", List.of(first, flacChunk(1, flacStream(1).build(), stereo(1).build()))),
+        arguments("missing track", List.of(first, flacChunk(1))),
+        arguments(
+            "duplicate track",
+            List.of(first, flacChunk(1, flacStream(1).build(), flacStream(1).build()))),
+        arguments(
+            "another track", List.of(first, flacChunk(1, flacStream(1).streamIndex(3).build()))),
+        arguments(
+            "packet stream",
+            List.of(first, flacChunk(1, flacStream(1).flacOutput(Optional.empty()).build()))),
+        arguments(
+            "another output",
+            List.of(first, flacChunk(1, flacStream(1).flacOutput(Optional.of(STEREO)).build()))),
+        arguments(
+            "different time base",
+            List.of(first, flacChunk(1, flacStream(1).timeBaseDenominator(44_100).build()))),
+        arguments(
+            "wrong frame counts",
+            List.of(
+                first,
+                flacChunk(
+                    1,
+                    flacStream(1)
+                        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(20, 0))
+                        .build()))),
+        arguments(
+            "wrong byte total",
+            List.of(first, flacChunk(1, flacStream(1).measuredBytes(1).build()))),
+        arguments(
+            "wrong frame total",
+            List.of(first, flacChunk(1, flacStream(1).packetCount(1).build()))),
+        arguments(
+            "missing frame times",
+            List.of(first, flacChunk(1, flacStream(1).packetTimes(Optional.empty()).build()))),
+        arguments(
+            "no usable frames",
+            List.of(flacChunk(0, emptyFlacStream()), flacChunk(1, emptyFlacStream()))));
+  }
+
+  private static MeasuredChunkStream.MeasuredChunkStreamBuilder stereo(int interval) {
+    return flacStream(interval).streamIndex(3).flacOutput(Optional.of(STEREO));
+  }
+
+  private static MeasuredChunkStream emptyFlacStream() {
+    return flacStream(1)
+        .measuredBytes(0)
+        .packetCount(0)
+        .packetTimes(Optional.empty())
+        .keyframeIntervalBytes(KeyframeIntervalCounts.of(0))
+        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(0))
+        .build();
   }
 
   private static StoredBitrateScanChunk chunk(

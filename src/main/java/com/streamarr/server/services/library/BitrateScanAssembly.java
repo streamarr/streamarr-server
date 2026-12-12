@@ -1,5 +1,7 @@
 package com.streamarr.server.services.library;
 
+import com.streamarr.server.domain.streaming.FlacMeasurement;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.MeasuredChunkStream;
 import com.streamarr.server.domain.streaming.MeasuredStream;
@@ -7,7 +9,9 @@ import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.StoredBitrateScanChunk;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -52,6 +56,46 @@ final class BitrateScanAssembly {
     }
 
     return Optional.of(new StreamMeasurements(StreamMeasurementSource.BITRATE_SCAN, streams));
+  }
+
+  /** Only the exact requested outputs, including the intervals before a late track starts. */
+  static Optional<FlacMeasurement.Measured> assembleFlac(
+      List<StoredBitrateScanChunk> chunks, int keyframeCount, Map<Integer, FlacOutput> outputs) {
+    if (chunks.stream().anyMatch(chunk -> !matches(chunk, outputs))) {
+      return Optional.empty();
+    }
+
+    return assemble(chunks, keyframeCount)
+        .map(
+            measurements ->
+                new FlacMeasurement.Measured(
+                    measurements.streams().stream()
+                        .map(
+                            stream ->
+                                new FlacMeasurement.Track(
+                                    outputs.get(stream.streamIndex()), stream))
+                        .toList()))
+        .filter(measured -> measured.covers(outputs.keySet(), keyframeCount));
+  }
+
+  private static boolean matches(StoredBitrateScanChunk chunk, Map<Integer, FlacOutput> outputs) {
+    var remaining = new HashSet<>(outputs.keySet());
+    for (var stream : chunk.streams()) {
+      if (!remaining.remove(stream.streamIndex())
+          || !stream.flacOutput().equals(Optional.of(outputs.get(stream.streamIndex())))
+          || stream.keyframeIntervalPacketCounts().intervalCount() != chunk.keyframeIntervalCount()
+          || !consistentFrames(stream)) {
+        return false;
+      }
+    }
+
+    return remaining.isEmpty();
+  }
+
+  private static boolean consistentFrames(MeasuredChunkStream stream) {
+    return stream.measuredBytes() == stream.keyframeIntervalBytes().total()
+        && stream.packetCount() == stream.keyframeIntervalPacketCounts().total()
+        && stream.packetTimes().isPresent() == (stream.packetCount() > 0);
   }
 
   // One part of the stream from each chunk, each holding the chunk's intervals in one time base.

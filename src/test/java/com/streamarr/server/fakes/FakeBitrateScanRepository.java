@@ -1,5 +1,7 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.streaming.FlacMeasurement;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.BitrateScanChunkPublication;
@@ -33,12 +35,43 @@ public class FakeBitrateScanRepository implements BitrateScanRepository {
   // The key that the file's measurement or unavailable mark holds.
   private final Map<UUID, BitrateScanKey> finished = new ConcurrentHashMap<>();
 
+  private final Map<UUID, FlacResult> flacResults = new ConcurrentHashMap<>();
+
+  private record FlacResult(BitrateScanKey key, FlacMeasurement outcome) {}
+
+  @Override
+  public Optional<FlacMeasurement> findFlacMeasurement(UUID id, BitrateScanKey key) {
+    return Optional.ofNullable(flacResults.get(id))
+        .filter(result -> result.key().equals(key))
+        .map(FlacResult::outcome);
+  }
+
+  @Override
+  public boolean publishFlacMeasurement(UUID id, BitrateScanKey key, FlacMeasurement outcome) {
+    var source = inputs.get(id);
+    if (key.measurementVersion() != FlacOutput.MEASUREMENT_VERSION
+        || source == null
+        || !sameOutcome(key, source.key())) {
+      return false;
+    }
+
+    if (outcome instanceof FlacMeasurement.Measured measured
+        && !measured.covers(source.audioStreamIndexes(), source.positions().keyframes().size())) {
+      return false;
+    }
+
+    flacResults.put(id, new FlacResult(key, outcome));
+    return true;
+  }
+
   /**
    * Gives the file a stored outcome that needs a bitrate scan with these inputs. Like a stored
    * outcome in PostgreSQL, it deletes the chunks of another snapshot or other keyframe positions.
    */
   public void storeOutcomeNeedingScan(UUID mediaFileId, BitrateScanInputs needed) {
     inputs.put(mediaFileId, needed);
+    flacResults.computeIfPresent(
+        mediaFileId, (_, result) -> sameOutcome(result.key(), needed.key()) ? result : null);
     chunks.computeIfPresent(
         mediaFileId,
         (_, stored) ->
@@ -85,7 +118,8 @@ public class FakeBitrateScanRepository implements BitrateScanRepository {
   public boolean storeChunk(BitrateScanChunkPublication publication) {
     var id = publication.mediaFileId();
     var needed = inputs.get(id);
-    if (needed == null
+    if (!publication.matchesMeasurementVersion()
+        || needed == null
         || !sameOutcome(publication.key(), needed.key())
         || chunks(id).stream()
             .anyMatch(
