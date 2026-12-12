@@ -81,6 +81,23 @@ class CopiedStreamsWithoutSamplesRegistryTest {
     return Stream.of(
         Arguments.of(
             Named.of(
+                "a copied rendition beside encoded and unselected tracks",
+                CopiedStreamsReport.builder()
+                    .decision(copyingRenditions())
+                    .named(List.of(3, 2, 9, 2))
+                    .streamIndexes(Set.of(2, 3, 9))
+                    .build())),
+        Arguments.of(
+            Named.of(
+                "the copied multiplexed track and an unselected track",
+                CopiedStreamsReport.builder()
+                    .decision(copyingMultiplexedAudio())
+                    .named(List.of(9, 1, 9))
+                    .streamIndexes(Set.of(1, 9))
+                    .namesCopiedVideoOrMultiplexedTrack(true)
+                    .build())),
+        Arguments.of(
+            Named.of(
                 "a copied audio rendition",
                 CopiedStreamsReport.builder()
                     .decision(copyingRenditions())
