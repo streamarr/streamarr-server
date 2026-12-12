@@ -6,7 +6,6 @@ import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.ExecutionOperations;
 import com.github.kagkarlsson.scheduler.task.RescheduleUpdate;
 import com.streamarr.server.domain.streaming.FlacMeasurement;
-import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
@@ -127,7 +126,7 @@ public class BitrateScanCompletion {
       BitrateScanInputs inputs,
       List<StoredBitrateScanChunk> chunks) {
     var keyframeCount = inputs.positions().keyframes().size();
-    if (inputs.measuresFlac()) {
+    if (inputs.key().measuresFlac()) {
       return BitrateScanAssembly.assembleFlac(
               chunks, keyframeCount, inputs.flacOutputsByStreamIndex())
           .map(
@@ -188,7 +187,7 @@ public class BitrateScanCompletion {
       BitrateScanTaskRequest request,
       StreamMeasurementUnavailableReason reason,
       Completion completion) {
-    if (request.measurementVersion() == FlacOutput.MEASUREMENT_VERSION) {
+    if (request.key().measuresFlac()) {
       unavailableFlac(request, FlacMeasurement.Unavailable.FAILED_ATTEMPTS, completion);
       return;
     }
@@ -209,7 +208,7 @@ public class BitrateScanCompletion {
 
   // A probe cannot replace the file between packet publication and scheduling its FLAC scan.
   private void nextScan(BitrateScanTaskRequest request, Completion completion) {
-    if (request.measurementVersion() == FlacOutput.MEASUREMENT_VERSION) {
+    if (request.key().measuresFlac()) {
       completion.operations().remove();
       return;
     }
@@ -222,7 +221,7 @@ public class BitrateScanCompletion {
   }
 
   private void defer(BitrateScanTaskRequest request, Completion completion) {
-    if (request.measurementVersion() != FlacOutput.MEASUREMENT_VERSION) {
+    if (!request.key().measuresFlac()) {
       retryAfter(completion.execution(), request, properties.busyWorkerRetryDelay());
       return;
     }

@@ -1,6 +1,7 @@
 package com.streamarr.server.domain.task;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import lombok.NonNull;
 
 /**
@@ -10,4 +11,9 @@ import lombok.NonNull;
 public record BitrateScanKey(
     @NonNull SourceFileSnapshot snapshot,
     @NonNull String keyframePositionsDigest,
-    int measurementVersion) {}
+    int measurementVersion) {
+
+  public boolean measuresFlac() {
+    return measurementVersion == FlacOutput.MEASUREMENT_VERSION;
+  }
+}

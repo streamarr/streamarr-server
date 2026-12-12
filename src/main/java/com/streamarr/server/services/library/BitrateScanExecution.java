@@ -73,7 +73,7 @@ public class BitrateScanExecution {
 
     var file = fileOf(inputs);
     var chunk = BitrateScanChunks.next(file, covered);
-    if (inputs.measuresFlac()
+    if (inputs.key().measuresFlac()
         && file.measuredStreamCount() > file.measuredKeyframeIntervalLimit()) {
       return failed(request, chunk, "report_limit");
     }
@@ -124,7 +124,7 @@ public class BitrateScanExecution {
         .size(inputs.key().snapshot().size())
         .containerDuration(inputs.containerDuration())
         .measuredStreamCount(
-            inputs.measuresFlac()
+            inputs.key().measuresFlac()
                 ? inputs.flacOutputsByStreamIndex().size()
                 : measuredStreamIndexes(inputs).size())
         .measuredKeyframeIntervalLimit(scanner.measuredKeyframeIntervalLimit())
@@ -133,7 +133,7 @@ public class BitrateScanExecution {
 
   // The chosen video stream and every audio stream.
   private static List<Integer> measuredStreamIndexes(BitrateScanInputs inputs) {
-    if (inputs.measuresFlac()) {
+    if (inputs.key().measuresFlac()) {
       return List.of();
     }
 

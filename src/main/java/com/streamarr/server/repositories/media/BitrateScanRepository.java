@@ -15,8 +15,9 @@ import java.util.UUID;
 public interface BitrateScanRepository {
 
   /**
-   * The next scan of a successful probe with keyframe positions. A missing packet scan takes
-   * precedence over FLAC. FLAC eligibility is independent of the container and video codec.
+   * The next bitrate scan after a successful probe with keyframe positions. Missing packet
+   * measurements take precedence over FLAC. FLAC eligibility is independent of the container and
+   * the chosen video stream's codec family.
    */
   Optional<BitrateScanInputs> findBitrateScanInputs(UUID mediaFileId);
 

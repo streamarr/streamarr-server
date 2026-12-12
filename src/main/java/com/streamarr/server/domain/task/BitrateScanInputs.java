@@ -29,11 +29,7 @@ public record BitrateScanInputs(
     flacOutputsByStreamIndex = Map.copyOf(flacOutputsByStreamIndex);
   }
 
-  public boolean measuresFlac() {
-    return key.measurementVersion() == FlacOutput.MEASUREMENT_VERSION;
-  }
-
   public boolean hasInvalidSampleRate() {
-    return measuresFlac() && flacOutputsByStreamIndex.size() != audioStreamIndexes.size();
+    return key.measuresFlac() && flacOutputsByStreamIndex.size() != audioStreamIndexes.size();
   }
 }

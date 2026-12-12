@@ -752,13 +752,8 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(scheduledScanPriorities()).hasSize(1);
     var key = pendingScan().request().key();
     assertThat(key.measurementVersion()).isEqualTo(3);
-    var chunks = new CopyOnWriteArrayList<BitrateScanChunkRequest>();
-    startScanScheduler(
-        chunk -> {
-          chunks.add(chunk);
-          return flacMeasurement(chunk);
-        },
-        Clock.systemUTC());
+
+    var chunks = startRecordingFlacRequests();
     awaitChunkCompletions(1);
 
     var chunk = chunks.getFirst();
@@ -822,6 +817,17 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         source.keyframes());
   }
 
+  private List<BitrateScanChunkRequest> startRecordingFlacRequests() {
+    var chunks = new CopyOnWriteArrayList<BitrateScanChunkRequest>();
+    startScanScheduler(
+        chunk -> {
+          chunks.add(chunk);
+          return flacMeasurement(chunk);
+        },
+        Clock.systemUTC());
+    return chunks;
+  }
+
   private static BitrateScanChunkOutcome.Measured flacMeasurement(BitrateScanChunkRequest chunk) {
     return flacMeasurement(chunk, 0);
   }
@@ -858,9 +864,9 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("packetOutcomes")
-  @DisplayName("Should give FLAC fresh attempts when a packet scan ends")
-  void shouldGiveFlacFreshAttemptsWhenAPacketScanEnds(String status, BitrateScanner packets)
-      throws Exception {
+  @DisplayName("Should give FLAC fresh attempts when the bitrate scan finishes measuring packets")
+  void shouldGiveFlacFreshAttemptsWhenTheBitrateScanFinishesMeasuringPackets(
+      String status, BitrateScanner packets) throws Exception {
     var request = requestUnchangedFiles(1).getFirst();
     probe(losslessFile(2)).execute(request, ProbePriority.BACKGROUND);
     replacePendingScan(
@@ -957,14 +963,8 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     probe(new ProbeOutcome.Success(valid.container(), tracks, valid.keyframes()))
         .execute(request, ProbePriority.BACKGROUND);
     var key = pendingScan().request().key();
-    var chunks = new CopyOnWriteArrayList<BitrateScanChunkRequest>();
 
-    startScanScheduler(
-        chunk -> {
-          chunks.add(chunk);
-          return flacMeasurement(chunk);
-        },
-        Clock.systemUTC());
+    var chunks = startRecordingFlacRequests();
     awaitChunkCompletions(1);
     bitrateScanRequester.requestIfNeeded(request.mediaFileId(), request.filepathUri());
 

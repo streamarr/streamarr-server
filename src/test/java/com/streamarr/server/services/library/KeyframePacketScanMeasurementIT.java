@@ -193,8 +193,6 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
     void send(LoopbackProbeWorker worker, ProbeRequest scan);
   }
 
-  // Probes a file whose keyframes need a packet scan, and runs that scan to its end against a
-  // worker that answers it with the reply.
   @Test
   @DisplayName("Should queue only FLAC when a keyframe packet scan measures lossless audio")
   void shouldQueueOnlyFlacWhenAKeyframePacketScanMeasuresLosslessAudio() throws Exception {

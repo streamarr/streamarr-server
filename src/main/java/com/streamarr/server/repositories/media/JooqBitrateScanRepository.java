@@ -209,8 +209,8 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     return value == null ? OptionalInt.empty() : OptionalInt.of(value);
   }
 
-  // ADR 0054's packet scan reads only files whose chosen video stream a copy could carry, and
-  // never an MP4 or MOV file whose sample tables the probe read.
+  // The bitrate scan measures packets only if a copy could carry the chosen video stream and
+  // the probe did not read MP4 or MOV sample tables (ADR 0054).
   private static Condition needsBitrateScan() {
     var outcome = MEDIA_FILE_CONTAINER_INFO;
     var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
@@ -442,7 +442,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
   @Override
   @Transactional(readOnly = true, noRollbackFor = MalformedStreamMeasurementException.class)
   public Optional<FlacMeasurement> findFlacMeasurement(UUID mediaFileId, BitrateScanKey key) {
-    if (key.measurementVersion() != FlacOutput.MEASUREMENT_VERSION) {
+    if (!key.measuresFlac()) {
       return Optional.empty();
     }
 
@@ -453,7 +453,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
   @Transactional
   public boolean publishFlacMeasurement(
       UUID mediaFileId, BitrateScanKey key, FlacMeasurement outcome) {
-    if (key.measurementVersion() != FlacOutput.MEASUREMENT_VERSION || !lockFile(mediaFileId)) {
+    if (!key.measuresFlac() || !lockFile(mediaFileId)) {
       return false;
     }
 
