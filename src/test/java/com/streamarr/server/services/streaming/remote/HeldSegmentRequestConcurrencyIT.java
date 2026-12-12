@@ -36,6 +36,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;

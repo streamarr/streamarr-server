@@ -28,7 +28,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinat
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
-import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;

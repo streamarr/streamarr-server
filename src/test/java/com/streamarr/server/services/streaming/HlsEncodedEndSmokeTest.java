@@ -35,7 +35,7 @@ import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
-import com.streamarr.server.services.streaming.remote.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;

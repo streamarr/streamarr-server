@@ -43,8 +43,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class VideoCopyBandwidthTest {
 
   // Only the video is measured, at 6,000,640 b/s with its framing, so the copy without audio costs
-  // more than the copied rendition's own unmeasured 384,000 b/s. The rendition has no share left,
-  // and its peak stays at its count with headroom.
+  // more than the copied rendition's own unmeasured 384,000 b/s. The rendition has no share left.
   @Test
   @DisplayName(
       "Should give a copied rendition no share of the copy's average when the copy without audio"

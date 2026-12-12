@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.variant;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static java.nio.charset.StandardCharsets.UTF_8;

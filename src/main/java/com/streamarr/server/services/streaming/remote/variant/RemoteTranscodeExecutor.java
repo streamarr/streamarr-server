@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -11,6 +11,8 @@ import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.remote.VariantDispatch;
+import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;

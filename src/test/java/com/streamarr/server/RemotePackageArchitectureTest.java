@@ -7,10 +7,12 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.streaming.remote.RemoteSessionFixture;
+import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.VariantDependency;
 import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import com.streamarr.server.services.streaming.remote.protocol.architecturefixture.ProtocolBackEdge;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -46,11 +48,25 @@ class RemotePackageArchitectureTest {
               resideInAPackage(REMOTE + "..").and(resideOutsideOfPackage(PROTOCOL)));
 
   @ArchTest
+  static final ArchRule remoteCannotDependOnVariant = noRemoteDependencyOn(REMOTE + ".variant..");
+
+  private static ArchRule noRemoteDependencyOn(String adapter) {
+    return noClasses()
+        .that()
+        .resideInAPackage(REMOTE + "..")
+        .and()
+        .resideOutsideOfPackage(adapter)
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage(adapter);
+  }
+
+  @ArchTest
   @DisplayName("Should keep remote packages acyclic when adapters depend on each other")
   static void shouldKeepRemotePackagesAcyclicWhenAdaptersDependOnEachOther(JavaClasses classes) {
     assertThat(Slices.assignedFrom(PACKAGES).transform(classes))
         .extracting(slice -> slice.getNamePart(1))
-        .contains(REMOTE, "protocol");
+        .contains(REMOTE, "protocol", "variant");
 
     acyclicRemotePackages.check(classes);
   }
@@ -86,6 +102,33 @@ class RemotePackageArchitectureTest {
                 assertThat(detail)
                     .contains(
                         ProtocolBackEdge.class.getName(), WorkerSessionServer.class.getName()));
+  }
+
+  @Test
+  @DisplayName("Should reject a dependency on the executor when the worker session references it")
+  void shouldRejectADependencyOnTheExecutorWhenTheWorkerSessionReferencesIt() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(VariantDependency.class, RemoteTranscodeExecutor.class);
+
+    assertThat(remoteCannotDependOnVariant.evaluate(classes).getFailureReport().getDetails())
+        .anySatisfy(
+            detail ->
+                assertThat(detail)
+                    .contains(
+                        VariantDependency.class.getName(),
+                        RemoteTranscodeExecutor.class.getName()));
+  }
+
+  @Test
+  @DisplayName("Should allow dispatch when the variant executor calls the worker session")
+  void shouldAllowDispatchWhenTheVariantExecutorCallsTheWorkerSession() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(RemoteTranscodeExecutor.class, WorkerSessionServer.class);
+
+    remoteCannotDependOnVariant.check(classes);
+    acyclicRemotePackages.check(classes);
   }
 
   @Test

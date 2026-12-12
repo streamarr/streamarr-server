@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.remote.variant.PlannedVariantJobFixture;
 import com.streamarr.transcode.v1.BurnedInSubtitle;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.ImageSubtitleFormat;
@@ -26,7 +27,6 @@ import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoEncodeFeature;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.VideoMode;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -200,8 +200,7 @@ class PlannedEncodeDispatchTest {
               assertThat(output.dynamicRange().compatibleBase()).isEqualTo(expected.base);
             });
 
-    var job =
-        new RemoteVariantJobMapper(SOURCE_NAMESPACE_ID, Path.of("/media/movies")).map(request);
+    var job = PlannedVariantJobFixture.jobFor(request);
     var video = job.getDecision().getVideo();
     assertThat(video.getMode()).isEqualTo(VideoMode.VIDEO_MODE_ENCODE);
     assertThat(video.getCodecFamily()).isEqualTo(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1);
