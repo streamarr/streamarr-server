@@ -195,6 +195,13 @@ class BitrateScanExecutionTest {
 
     assertThat(scan.execute(request)).isEqualTo(new BitrateScanResult.Failed(0));
     assertThat(scans.chunks(MEDIA_FILE_ID)).isEmpty();
+    assertThat(
+            meterRegistry
+                .get("streamarr.probes.bitrate_scan_chunk_failures")
+                .tag("reason", "flac_unavailable")
+                .counter()
+                .count())
+        .isOne();
   }
 
   private BitrateScanExecution execution(BitrateScanner scanner) {
