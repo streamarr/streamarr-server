@@ -21,6 +21,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.FlacMeasurement;
@@ -55,7 +56,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -588,6 +591,61 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
                 id, scan.key(), new FlacMeasurement.Measured(List.of())))
         .isFalse();
     assertThat(repository.findFlacMeasurement(id, scan.key())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should request padded FLAC when sample tables cover a DTS-HD MA track")
+  void shouldRequestPaddedFlacWhenSampleTablesCoverADtsHdMaTrack() {
+    var id = createMediaFile();
+    var track =
+        audio(1).toBuilder()
+            .codec(Optional.of("dts"))
+            .audioProfile(Optional.of("DTS-HD MA + DTS:X"))
+            .channels(OptionalInt.of(4))
+            .comment(Optional.of(false))
+            .audioProperties(
+                Optional.of(
+                    AudioStreamProperties.builder()
+                        .channelLayout(Optional.of("3.1"))
+                        .sampleFormat(Optional.of("s32"))
+                        .build()))
+            .sampleRate(OptionalInt.of(48_000))
+            .bitDepth(OptionalInt.of(24))
+            .build();
+    var source =
+        outcome()
+            .container(container(MP4))
+            .streams(List.of(video("h264").build(), track))
+            .streamMeasurements(Optional.of(measurement()))
+            .build();
+
+    assertThat(outcomes.publish(publication(id, 7, source))).isTrue();
+
+    var scan = repository.findBitrateScanInputs(id).orElseThrow();
+    assertThat(scan.key().measurementVersion()).isEqualTo(3);
+    assertThat(scan.flacOutputsByStreamIndex())
+        .containsExactlyEntriesOf(
+            Map.of(
+                1,
+                new FlacOutput(ChannelLayout.FIVE_POINT_ONE_SIDE, new WrittenSamples(48_000, 24))));
+    assertThat(outcomes.findStreamMeasurements(id)).contains(measurement());
+  }
+
+  @Test
+  @DisplayName("Should defer FLAC when a probe predates the audio facts")
+  void shouldDeferFlacWhenAProbePredatesTheAudioFacts() {
+    var id = createMediaFile();
+    var lossless =
+        audio(1).toBuilder().codec(Optional.of("alac")).sampleRate(OptionalInt.of(44_100)).build();
+    var source =
+        outcome()
+            .container(container(MP4))
+            .streams(List.of(video("h264").build(), lossless))
+            .build();
+
+    assertThat(outcomes.publish(publication(id, 6, source))).isTrue();
+
+    assertThat(repository.findBitrateScanInputs(id)).isEmpty();
   }
 
   private Optional<BitrateScanInputs> lockedInputs(UUID mediaFileId) {

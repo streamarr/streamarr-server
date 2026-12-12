@@ -21,6 +21,7 @@ import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.library.BitrateScanExecution;
+import com.streamarr.server.services.library.FlacMeasurementBackfill;
 import com.streamarr.server.services.library.KeyframePacketScanExecution;
 import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.services.library.ProbeExecution;
@@ -34,6 +35,7 @@ import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
@@ -101,6 +103,11 @@ public class ProbeSchedulingConfiguration {
       ProbeCapacityJdbcCustomization probeCapacityJdbcCustomization) {
     return new VirtualThreadCustomizer(
         probeTaskSerializer, dataSource, probeCapacityJdbcCustomization);
+  }
+
+  @Bean
+  public Task<UUID> flacMeasurementBackfillTask(FlacMeasurementBackfill backfill, Clock clock) {
+    return backfill.task(clock);
   }
 
   @Bean

@@ -11,7 +11,9 @@ import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.BitrateScanChunkRequest;
+import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
@@ -20,6 +22,7 @@ import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.domain.task.KeyframePacketScanTaskRequest;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
@@ -57,7 +60,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -190,6 +195,35 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
 
   // Probes a file whose keyframes need a packet scan, and runs that scan to its end against a
   // worker that answers it with the reply.
+  @Test
+  @DisplayName("Should queue only FLAC when a keyframe packet scan measures lossless audio")
+  void shouldQueueOnlyFlacWhenAKeyframePacketScanMeasuresLosslessAudio() throws Exception {
+    var original = probedWithoutKeyframes();
+    var track =
+        original.streams().get(AUDIO).toBuilder()
+            .codec(Optional.of("flac"))
+            .sampleRate(OptionalInt.of(48_000))
+            .bitDepth(OptionalInt.of(16))
+            .build();
+    var source =
+        ProbeOutcome.Success.builder()
+            .container(original.container())
+            .streams(List.of(original.streams().getFirst(), track))
+            .keyframes(original.keyframes())
+            .chosenVideoStream(original.chosenVideoStream())
+            .build();
+
+    scanKeyframePackets(source, KeyframePacketScanMeasurementIT::replyWithMeasurement);
+
+    var chunk = bitrateScanChunks.poll(30, TimeUnit.SECONDS);
+    assertThat(chunk).isNotNull();
+    assertThat(chunk.keyframes()).isEqualTo(scannedKeyframes());
+    assertThat(chunk.measuredStreamIndexes()).isEmpty();
+    assertThat(chunk.flacOutputsByStreamIndex())
+        .containsExactlyEntriesOf(
+            Map.of(AUDIO, new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(48_000, 16))));
+  }
+
   private ProbeTaskRequest scanKeyframePackets(ScanReply reply) throws Exception {
     return scanKeyframePackets(probedWithoutKeyframes(), reply);
   }

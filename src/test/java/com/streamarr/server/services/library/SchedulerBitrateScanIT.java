@@ -6,13 +6,17 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.serializer.Serializer;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.Task;
+import com.github.kagkarlsson.scheduler.task.schedule.Schedule;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.domain.media.ItemFailureReason;
@@ -60,11 +64,13 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
+import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.BitrateScanner;
 import com.streamarr.server.services.streaming.HlsPlaylistService;
 import com.streamarr.server.services.streaming.remote.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.support.PostgresUuidOrder;
 import com.streamarr.transcode.v1.BitrateScanChunkResult;
 import com.streamarr.transcode.v1.BitrateScanChunkStream;
 import com.streamarr.transcode.v1.BitrateScanChunkStreams;
@@ -78,12 +84,15 @@ import java.io.UncheckedIOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -100,7 +109,9 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.jooq.DSLContext;
+import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -129,6 +140,11 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
   private static final long VIDEO_BYTES_PER_INTERVAL = 1_000;
   private static final long AUDIO_BYTES_PER_INTERVAL = 100;
 
+  @Autowired private List<Task<?>> tasks;
+  @Autowired private DataSource dataSource;
+  private final List<Scheduler> backfills = new ArrayList<>();
+  private final BlockingQueue<Boolean> pageActors = new LinkedBlockingQueue<>();
+  private final BlockingQueue<ExecutionComplete> pageCompletions = new LinkedBlockingQueue<>();
   @Autowired private BitrateScanRepository bitrateScans;
   @Autowired private BitrateScanRequester bitrateScanRequester;
   @Autowired private MediaFileContainerInfoRepository outcomes;
@@ -1095,6 +1111,120 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), key))
         .hasValueSatisfying(
             outcome -> assertThat(outcome).isInstanceOf(FlacMeasurement.Measured.class));
+  }
+
+  @Test
+  @DisplayName("Should resume FLAC backfill at the next file when two servers contend then restart")
+  void shouldResumeFlacBackfillAtTheNextFileWhenTwoServersContendThenRestart() throws Exception {
+    var files =
+        createUnchangedFiles(17).stream()
+            .sorted(Comparator.comparing(ProbeTaskRequest::mediaFileId, PostgresUuidOrder.ORDER))
+            .toList();
+    files.forEach(file -> storeOutcome(file, uncopyable(losslessFile(2))));
+    var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    var task = backfillTask();
+
+    contendForPage(task, files.getFirst(), now);
+    var first = nextPage();
+    stopBackfills();
+
+    assertThat(first.getExecution().getId()).isEqualTo("3");
+    assertThat(first.getExecution().taskInstance.getData()).isEqualTo(new UUID(0, 0));
+    assertThat(queuedFlacFiles())
+        .containsExactlyInAnyOrderElementsOf(
+            files.subList(0, 16).stream().map(ProbeTaskRequest::mediaFileId).toList());
+
+    startBackfill(task, now.plusSeconds(10));
+    var resumed = nextPage();
+    stopBackfills();
+
+    assertThat(resumed.getExecution().taskInstance.getData())
+        .isEqualTo(files.get(15).mediaFileId());
+    assertThat(queuedFlacFiles())
+        .containsExactlyInAnyOrderElementsOf(
+            files.stream().map(ProbeTaskRequest::mediaFileId).toList());
+    startBackfill(task, now.plus(Duration.ofDays(1)));
+    assertThat(backfillTime(task)).isEqualTo(Schedule.NEVER);
+    assertThat(pageCompletions).isEmpty();
+  }
+
+  private Task<?> backfillTask() {
+    assertThat(tasks).extracting(Task::getName).contains("flac-measurement-backfill");
+    return tasks.stream()
+        .filter(task -> task.getName().equals("flac-measurement-backfill"))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  // Park the first page at a real insert while a second server tries to claim the same job.
+  private void contendForPage(Task<?> task, ProbeTaskRequest first, Instant now)
+      throws SQLException {
+    bitrateScanRequester.requestIfNeeded(first.mediaFileId(), first.filepathUri());
+    try (var lock = dataSource.getConnection();
+        var observer = dataSource.getConnection()) {
+      lock.setAutoCommit(false);
+      var connection = DSL.using(lock, SQLDialect.POSTGRES);
+      connection.execute(
+          "LOCK TABLE {0} IN SHARE MODE", DSL.table(KeyframeScanScheduledTasks.TABLE_NAME));
+      var blocker =
+          connection.select(DSL.field("pg_backend_pid()", Integer.class)).fetchSingle().value1();
+      startBackfill(task, now);
+      awaitBlockedBackendPidRunning(observer, blocker, "%keyframe_scan_scheduled_tasks%");
+      startBackfill(task, now);
+      lock.commit();
+    }
+  }
+
+  private void startBackfill(Task<?> task, Instant now) {
+    var listener =
+        new AbstractSchedulerListener() {
+          @Override
+          public void onExecutionComplete(ExecutionComplete complete) {
+            pageActors.add(SystemWork.isRunningAsSystemActor());
+            pageCompletions.add(complete);
+          }
+        };
+    backfills.add(
+        probeSchedulerStarter()
+            .startTask(task, listener, Clock.fixed(now, ZoneOffset.UTC))
+            .scheduler());
+  }
+
+  private ExecutionComplete nextPage() throws InterruptedException {
+    var page = pageCompletions.poll(30, TimeUnit.SECONDS);
+    assertThat(page).isNotNull();
+    assertThat(page.getResult()).isEqualTo(ExecutionComplete.Result.OK);
+    assertThat(pageActors.remove()).isTrue();
+    return page;
+  }
+
+  private Instant backfillTime(Task<?> task) {
+    return dsl.select(DSL.field("execution_time", Instant.class))
+        .from(DSL.table("scheduled_tasks"))
+        .where(DSL.field("task_name", String.class).eq(task.getName()))
+        .fetchSingle()
+        .value1();
+  }
+
+  private List<UUID> queuedFlacFiles() {
+    var data = DSL.field("task_data", byte[].class);
+    return dsl
+        .select(data)
+        .from(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
+        .where(
+            DSL.field("task_name", String.class)
+                .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
+        .fetch(row -> taskDataSerializer.deserialize(BitrateScanTaskRequest.class, row.get(data)))
+        .stream()
+        .filter(request -> request.measurementVersion() == 3)
+        .map(BitrateScanTaskRequest::mediaFileId)
+        .toList();
+  }
+
+  @AfterEach
+  void stopBackfills() {
+    backfills.forEach(Scheduler::stop);
+    backfills.clear();
   }
 
   private ProbeTaskRequest probedCopyableFile() throws IOException {
