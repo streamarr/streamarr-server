@@ -7,6 +7,7 @@ import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
+import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
@@ -71,7 +72,10 @@ record ProbeSchedulerStarter(
 
   StartedProbeScheduler start(
       ProbeExecution execution, AbstractSchedulerListener listener, Clock clock) {
-    var task = MediaProbeTask.create(execution, completion, clock);
+    return startTask(MediaProbeTask.create(execution, completion, clock), listener, clock);
+  }
+
+  StartedProbeScheduler startTask(Task<?> task, AbstractSchedulerListener listener, Clock clock) {
     var properties = UnstartedSchedulerConfiguration.schedulerProperties(environment);
     properties.setThreads(threads);
     properties.setPollingInterval(pollingInterval);

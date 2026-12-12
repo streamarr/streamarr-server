@@ -156,7 +156,7 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
           + " scan's transaction")
   void shouldStoreNoneOfTheScansResultWhenAListenerOfTheStoredScanFailsInTheScansTransaction()
       throws Exception {
-    var request = probeFileWithoutKeyframes();
+    var request = probeFileWithoutKeyframes(probedWithoutKeyframes());
     var execution =
         keyframePacketScanExecution.toBuilder()
             .scanner(
@@ -191,7 +191,12 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
   // Probes a file whose keyframes need a packet scan, and runs that scan to its end against a
   // worker that answers it with the reply.
   private ProbeTaskRequest scanKeyframePackets(ScanReply reply) throws Exception {
-    var request = probeFileWithoutKeyframes();
+    return scanKeyframePackets(probedWithoutKeyframes(), reply);
+  }
+
+  private ProbeTaskRequest scanKeyframePackets(ProbeOutcome.Success source, ScanReply reply)
+      throws Exception {
+    var request = probeFileWithoutKeyframes(source);
     try (var server =
         WorkerSessionServer.builder()
             .eventPublisher(new CapturingEventPublisher())
@@ -220,10 +225,11 @@ class KeyframePacketScanMeasurementIT extends AbstractProbeSchedulerIntegrationT
     return request;
   }
 
-  private ProbeTaskRequest probeFileWithoutKeyframes() throws IOException {
+  private ProbeTaskRequest probeFileWithoutKeyframes(ProbeOutcome.Success source)
+      throws IOException {
     var request = requestUnchangedFiles(1).getFirst();
     var producer = new FakeFfprobeService();
-    producer.answerWith(probedWithoutKeyframes());
+    producer.answerWith(source);
     probeExecution.toBuilder()
         .producer(producer)
         .build()
