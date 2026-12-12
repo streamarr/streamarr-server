@@ -20,6 +20,9 @@ public sealed interface SessionAudioDelivery {
    */
   record Multiplexed() implements SessionAudioDelivery {}
 
+  /** A playlist rendition and its position among all the audio tracks of the file. */
+  record NamedAudioRendition(int trackPosition, @NonNull AudioRendition rendition) {}
+
   /**
    * One audio rendition for each delivered track, in stream order, and the stream index of the
    * default track. A replacement audio track plays as the default track of a new stream session. It
@@ -80,6 +83,20 @@ public sealed interface SessionAudioDelivery {
       return groupNames(source).renditions();
     }
 
+    Optional<NamedAudioRendition> named(@NonNull MediaProbe source, @NonNull String name) {
+      var names = audioGroupNames(source);
+      var tracks = source.audioStreamsInStreamOrder();
+      for (var position = 0; position < tracks.size(); position++) {
+        var track = tracks.get(position);
+        var rendition = names.get(track.index());
+        if (rendition != null && rendition.name().equals(name)) {
+          return Optional.of(new NamedAudioRendition(position, renditionOf(track).orElseThrow()));
+        }
+      }
+
+      return Optional.empty();
+    }
+
     // A track with a rendition that is also listed for a replacement is two members of the group,
     // its rendition first.
     private GroupNames groupNames(MediaProbe source) {
@@ -108,7 +125,7 @@ public sealed interface SessionAudioDelivery {
       return replacementAudioTrackStreamIndexes.contains(stream.index());
     }
 
-    Optional<AudioRendition> renditionOf(@NonNull StreamInfo stream) {
+    private Optional<AudioRendition> renditionOf(StreamInfo stream) {
       return renditions.stream()
           .filter(rendition -> rendition.streamIndex() == stream.index())
           .findFirst();

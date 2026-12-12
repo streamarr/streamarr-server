@@ -145,7 +145,9 @@ public class HlsStreamingService implements StreamingService {
     if (directPlay instanceof DirectPlayChoice.Accepted(var container, var audioTrackPosition)) {
       return startDirectPlay(
           command,
-          directPlaySession(command, mediaFile, media)
+          sessionFor(command, mediaFile, media)
+              .delivery(StreamDelivery.DIRECT_PLAY)
+              .mediaProbe(probe)
               .sourceContainer(container)
               .directPlayAudioTrackPosition(audioTrackPosition)
               .build());
@@ -159,7 +161,7 @@ public class HlsStreamingService implements StreamingService {
     }
 
     var unranked =
-        decisionRequest(command, probe, verifiedWorkers)
+        withWorkerSupport(command.decisionFor(probe, verifiedWorkers))
             .directPlayRefusals(directPlay.refusals())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .build();
@@ -176,20 +178,23 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(unavailableVideoFormat(request));
     }
 
-    return admission(request, candidate.orElseThrow())
-        .fold(
-            admitted -> startHls(new HlsStart(command, mediaFile, media), request, admitted),
-            Outcome::rejected);
+    Outcome<Admission, CreateStreamSessionRejection> admitted =
+        admission(request, candidate.orElseThrow())
+            .fold(plan -> withCapacity(command, request, plan), Outcome::rejected);
+    return admitted.fold(
+        plan ->
+            startHls(
+                sessionFor(command, mediaFile, media)
+                    .startingSubtitleRendition(media.startingSubtitleRendition()),
+                request,
+                plan),
+        Outcome::rejected);
   }
 
-  private record HlsStart(
+  private Outcome<Admission, CreateStreamSessionRejection> withCapacity(
       @NonNull CreateStreamSessionCommand command,
-      @NonNull MediaFile file,
-      @NonNull SessionMedia media) {}
-
-  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
-      HlsStart start, TranscodeDecisionRequest request, Admission admission) {
-    var command = start.command();
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull Admission admission) {
     var sessionId = command.streamSessionId();
     var refusal =
         resumesPastMediaEnd(command, request, admission.decision())
@@ -207,30 +212,24 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(refuseForLackOfCapacity(refusal.get()));
     }
 
+    return Outcome.accepted(admission);
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
+      @NonNull StreamSession.StreamSessionBuilder builder,
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull Admission admission) {
     var decision = admission.decision();
     var variants = admission.variants();
-    var media = start.media();
-    var mediaFileId = command.mediaFileId();
-    var now = Instant.now();
-
     var session =
-        StreamSession.builder()
-            .sessionId(sessionId)
-            .mediaFileId(mediaFileId)
-            .authority(command.identity().playbackAuthority())
-            .sourcePath(FilepathCodec.decode(start.file().getFilepathUri()))
+        builder
             .mediaProbe(request.source())
             .fixedMediaEnd(fixedMediaEndFor(request, decision))
             .transcodeDecision(decision)
-            .options(command.options())
             .variants(variants)
-            .subtitles(media.subtitles())
-            .startingSubtitleRendition(media.startingSubtitleRendition())
-            .subtitleMode(media.subtitleMode())
-            .subtitleModeAfterOff(media.subtitleModeAfterOff())
-            .startPosition(command.startPosition().orElse(null))
-            .createdAt(now)
             .build();
+    var sessionId = session.getSessionId();
+    var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
       runtimeRegistry.save(session);
       return Outcome.accepted(session);
@@ -273,7 +272,9 @@ public class HlsStreamingService implements StreamingService {
     var workers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
     var request =
         withVideoEncoders(
-            decisionRequest(command, source, workers).selectedSubtitle(selectedSubtitle).build());
+            withWorkerSupport(command.decisionFor(source, workers))
+                .selectedSubtitle(selectedSubtitle)
+                .build());
     return transcodeDecisionService
         .preview(request)
         .or(() -> verifiedEncodeCandidate(request))
@@ -284,37 +285,14 @@ public class HlsStreamingService implements StreamingService {
                 MediaSegmentTimelines.endOfCopiedAudioSegment(source, decision, properties));
   }
 
-  private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder decisionRequest(
-      CreateStreamSessionCommand command,
-      MediaProbe probe,
-      List<WorkerVerifiedCodecFamilies> verifiedWorkers) {
-    return TranscodeDecisionRequest.builder()
-        .source(probe)
-        .capabilityDeclaration(command.capabilityDeclaration())
-        .videoFormatConstraint(command.videoFormatConstraint())
-        .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
-        .excludedEncodeFormats(command.excludedEncodeFormats())
-        .excludedHardwareEncodeCodecFamilies(command.excludedHardwareEncodeCodecFamilies())
+  private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder withWorkerSupport(
+      @NonNull TranscodeDecisionRequest.TranscodeDecisionRequestBuilder request) {
+    return request
         .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
         .hardwareEncodableVideoCodecFamilies(
             transcodeExecutor.hardwareEncodableVideoCodecFamilies())
-        .verifiedVideoCodecFamilies(WorkerVerifiedCodecFamilies.codecFamiliesOfAny(verifiedWorkers))
-        .viewerLimits(ViewerLimits.of(command.options()))
         .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
-        .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
-        .chosenRendition(
-            command
-                .chosenRendition()
-                .filter(
-                    rendition ->
-                        probe
-                            .sessionAudioStream()
-                            .filter(track -> track.index() == rendition.streamIndex())
-                            .isPresent()))
-        .softwareContinuation(command.softwareContinuation())
-        .fixedMediaEnd(command.fixedMediaEnd())
-        .foundMediaEnd(command.foundMediaEnd())
-        .streamsEndingEarly(command.streamsEndingEarly());
+        .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions());
   }
 
   // A new audio track can end before the found end, at the end chosen for that track (ADR 0107).
@@ -394,23 +372,19 @@ public class HlsStreamingService implements StreamingService {
     return command.startPosition().filter(start -> start.compareTo(mediaEnd) >= 0).isPresent();
   }
 
-  // A direct-play stream session starts no job attempt, so it has no transcode decision, producer
-  // or segments. It names its subtitle extraction attempt, whose files a subtitle layer reads.
-  private static StreamSession.StreamSessionBuilder directPlaySession(
+  private static StreamSession.StreamSessionBuilder sessionFor(
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return StreamSession.builder()
         .sessionId(command.streamSessionId())
         .mediaFileId(command.mediaFileId())
         .authority(command.identity().playbackAuthority())
         .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
-        .mediaProbe(media.probe())
         .subtitles(media.subtitles())
         .subtitleMode(media.subtitleMode())
         .subtitleModeAfterOff(media.subtitleModeAfterOff())
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
-        .createdAt(Instant.now())
-        .delivery(StreamDelivery.DIRECT_PLAY);
+        .createdAt(Instant.now());
   }
 
   // The decision that a stream session starts with, and the variants of its ladder.

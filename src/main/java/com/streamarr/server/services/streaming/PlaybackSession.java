@@ -1490,7 +1490,7 @@ class PlaybackSession {
 
     var track = new ChosenTrack.Audio(named.get().trackPosition(), position);
     return reserveAudioRenditionSwitch(
-        session, track, named.map(StreamSession.NamedAudioRendition::rendition));
+        session, track, named.map(SessionAudioDelivery.NamedAudioRendition::rendition));
   }
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveAudioTrackAtPosition(
