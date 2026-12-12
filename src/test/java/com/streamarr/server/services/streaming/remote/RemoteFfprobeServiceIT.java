@@ -561,50 +561,49 @@ class RemoteFfprobeServiceIT {
             .build();
     try (var server = server()) {
       server.start();
-      try (var worker = chunkWorker(server.port(), 3)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
-        try (var scan = BoundedTask.start(() -> service.scanBitrateScanChunk(request))) {
-          var dispatched = worker.nextResponse().getStartProbe().getRequest();
-          var chunk = dispatched.getBitrateScanChunk();
-          assertThat(chunk.getEndPresentationTime()).isEqualTo(363_000);
-          var flac = chunk.getFlacOutputsByStreamIndexOrThrow(1);
-          var stream =
-              chunkAudioStream()
-                  .setFlacOutput(flac)
-                  .setFirstPresentationTime(98_400)
-                  .setEndTime(194_400)
-                  .setMeasuredBytes(40_000)
-                  .setPacketCount(40);
-          worker.report(
-              ProbeAttemptReport.newBuilder()
-                  .addStreamMeasurementIntervals(
-                      intervals(1)
-                          .addAllKeyframeIntervalBytes(List.of(19_000, 21_000))
-                          .addAllKeyframeIntervalPacketCounts(List.of(19, 21)))
-                  .setResult(
-                      answer(dispatched)
-                          .setBitrateScanChunk(
-                              BitrateScanChunkResult.newBuilder()
-                                  .setMeasured(
-                                      BitrateScanChunkStreams.newBuilder().addStreams(stream))))
-                  .build());
+      var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+      try (var worker = chunkWorker(server.port(), 3);
+          var scan = BoundedTask.start(() -> service.scanBitrateScanChunk(request))) {
+        var dispatched = worker.nextResponse().getStartProbe().getRequest();
+        var chunk = dispatched.getBitrateScanChunk();
+        assertThat(chunk.getEndPresentationTime()).isEqualTo(363_000);
+        var flac = chunk.getFlacOutputsByStreamIndexOrThrow(1);
+        var stream =
+            chunkAudioStream()
+                .setFlacOutput(flac)
+                .setFirstPresentationTime(98_400)
+                .setEndTime(194_400)
+                .setMeasuredBytes(40_000)
+                .setPacketCount(40);
+        worker.report(
+            ProbeAttemptReport.newBuilder()
+                .addStreamMeasurementIntervals(
+                    intervals(1)
+                        .addAllKeyframeIntervalBytes(List.of(19_000, 21_000))
+                        .addAllKeyframeIntervalPacketCounts(List.of(19, 21)))
+                .setResult(
+                    answer(dispatched)
+                        .setBitrateScanChunk(
+                            BitrateScanChunkResult.newBuilder()
+                                .setMeasured(
+                                    BitrateScanChunkStreams.newBuilder().addStreams(stream))))
+                .build());
 
-          assertThat(scan.await(Duration.ofSeconds(5)))
-              .isEqualTo(
-                  new BitrateScanChunkOutcome.Measured(
-                      List.of(
-                          MeasuredChunkStream.builder()
-                              .streamIndex(1)
-                              .flacOutput(Optional.of(output))
-                              .measuredBytes(40_000)
-                              .packetCount(40)
-                              .timeBaseNumerator(1)
-                              .timeBaseDenominator(48_000)
-                              .packetTimes(Optional.of(new PacketTimes(98_400, 194_400)))
-                              .keyframeIntervalBytes(KeyframeIntervalCounts.of(19_000, 21_000))
-                              .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(19, 21))
-                              .build())));
-        }
+        assertThat(scan.await(Duration.ofSeconds(5)))
+            .isEqualTo(
+                new BitrateScanChunkOutcome.Measured(
+                    List.of(
+                        MeasuredChunkStream.builder()
+                            .streamIndex(1)
+                            .flacOutput(Optional.of(output))
+                            .measuredBytes(40_000)
+                            .packetCount(40)
+                            .timeBaseNumerator(1)
+                            .timeBaseDenominator(48_000)
+                            .packetTimes(Optional.of(new PacketTimes(98_400, 194_400)))
+                            .keyframeIntervalBytes(KeyframeIntervalCounts.of(19_000, 21_000))
+                            .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(19, 21))
+                            .build())));
       }
     }
   }
