@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.Builder;
@@ -220,6 +221,57 @@ class AudioRenditionDecisionTest {
     assertThat(delivered(planned))
         .containsExactly(Delivered.encoded(1, "flac", 6), Delivered.encoded(2, "flac", 2));
     assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(1, 16, 2, 16));
+  }
+
+  // ADR 0115 counts 65% of 48,000 × 24 × 2 b/s. With framing, FLAC adds 1,500,246 b/s on
+  // average and 2,378,462 b/s at the peak of 121 frames (FlacEncodeBandwidthTest).
+  @Test
+  @DisplayName(
+      "Should keep 24 bits when the default track is 24-bit WavPack and the client declares FLAC")
+  void shouldKeep24BitsWhenTheDefaultTrackIs24BitWavPackAndTheClientDeclaresFlac() {
+    var session =
+        rig.createSession(
+            sessionWith(wavPack("s32p").bitDepth(OptionalInt.of(24)).isDefault(true))
+                .videoBitrate(OptionalLong.of(5_000_000))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 2))));
+
+    var planned = renditionsOf(session);
+    assertThat(delivered(planned)).containsExactly(Delivered.encoded(1, "flac", 2));
+    assertThat(playlists.generateMultivariantPlaylist(session, "t"))
+        .contains("BANDWIDTH=8378462,AVERAGE-BANDWIDTH=6500246,");
+    assertThat(planned.defaultTrackDecision().bitrate()).isEqualTo(1_497_600L);
+    assertThat(writtenBitDepths(planned)).isEqualTo(Map.of(1, 24));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = AudioCodec.class,
+      names = {"FLAC", "ALAC"})
+  @DisplayName(
+      "Should choose the written depth of each WavPack track when the session encodes it to FLAC or ALAC")
+  void shouldChooseTheWrittenDepthOfEachWavPackTrackWhenTheSessionEncodesItToFlacOrAlac(
+      AudioCodec codec) {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english(codec.probedName(), STEREO).isDefault(true),
+                    wavPack("s16p").bitDepth(OptionalInt.of(16)),
+                    wavPack("s32p").bitDepth(OptionalInt.of(24)),
+                    wavPack("s32p").bitDepth(OptionalInt.of(32)),
+                    wavPack("fltp").bitDepth(OptionalInt.of(32)),
+                    wavPack("s16p").bitDepth(OptionalInt.empty()),
+                    track("spa", "aac", STEREO),
+                    track("ger", "dts", STEREO)
+                        .audioProfile(Optional.of("DTS"))
+                        .bitDepth(OptionalInt.of(24)))
+                .declaration(declaring(upTo(codec, 2))));
+
+    var planned = renditionsOf(session);
+    assertThat(planned.renditions())
+        .extracting(rendition -> rendition.decision().codec())
+        .containsOnly(codec.probedName());
+    assertThat(writtenBitDepths(planned))
+        .isEqualTo(Map.of(2, 16, 3, 24, 4, 24, 5, 24, 6, 24, 7, 16, 8, 16));
   }
 
   @Test
@@ -1336,6 +1388,12 @@ class AudioRenditionDecisionTest {
 
   private static StreamInfo.StreamInfoBuilder dtsCore() {
     return english("dts", SURROUND).audioProfile(Optional.of("DTS"));
+  }
+
+  private static StreamInfo.StreamInfoBuilder wavPack(String sampleFormat) {
+    return track("fre", "wavpack", STEREO)
+        .audioProperties(
+            Optional.of(marked(STEREO).sampleFormat(Optional.of(sampleFormat)).build()));
   }
 
   private static StreamInfo.StreamInfoBuilder trueHd(TrackLayout layout) {

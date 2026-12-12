@@ -141,6 +141,21 @@ class DefaultTrackRankingTest {
     assertDefaultTrack(session, 2, Delivery.copied("flac", 6));
   }
 
+  // The probe reports the same codec and depth for lossless and hybrid WavPack.
+  @Test
+  @DisplayName(
+      "Should copy AAC when the WavPack default track would be encoded to FLAC with the same channel count")
+  void shouldCopyAacWhenTheWavPackDefaultTrackWouldBeEncodedToFlacWithTheSameChannelCount() {
+    var session =
+        rig.createSession(
+            sessionWith(
+                    english("wavpack", STEREO).isDefault(true).bitDepth(OptionalInt.of(24)),
+                    english("aac", STEREO))
+                .declaration(declaring(upTo(AudioCodec.FLAC, 2))));
+
+    assertDefaultTrack(session, 2, Delivery.copied("aac", 2));
+  }
+
   // A FLAC encode of DTS core adds no lossy generation, but it is not a FLAC encode of a lossless
   // track, so it ranks as a lossy encode.
   @Test
