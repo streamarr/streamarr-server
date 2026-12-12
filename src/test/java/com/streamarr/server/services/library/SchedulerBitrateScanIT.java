@@ -18,15 +18,20 @@ import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.BitrateScanChunkOutcome;
 import com.streamarr.server.domain.streaming.BitrateScanChunkRequest;
+import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
+import com.streamarr.server.domain.streaming.FlacMeasurement;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
 import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
+import com.streamarr.server.domain.streaming.MeasuredChunkStream;
 import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
@@ -34,6 +39,8 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
+import com.streamarr.server.domain.streaming.WrittenSamples;
+import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbePublication;
@@ -75,9 +82,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -99,6 +109,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 
@@ -712,6 +723,378 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     awaitChunkCompletions(2);
 
     assertThat(order.getFirst()).isEqualTo("keyframe packet scan");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("flacOnlyFiles")
+  @DisplayName("Should request every audio encode when a lossless file needs only a FLAC scan")
+  void shouldRequestEveryAudioEncodeWhenALosslessFileNeedsOnlyAFlacScan(
+      String ignoredName, ProbeOutcome.Success source) throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(source).execute(request, ProbePriority.BACKGROUND);
+
+    assertThat(scheduledScanPriorities()).hasSize(1);
+    var key = pendingScan().request().key();
+    assertThat(key.measurementVersion()).isEqualTo(3);
+    var chunks = new CopyOnWriteArrayList<BitrateScanChunkRequest>();
+    startScanScheduler(
+        chunk -> {
+          chunks.add(chunk);
+          return flacMeasurement(chunk);
+        },
+        Clock.systemUTC());
+    awaitChunkCompletions(1);
+
+    var chunk = chunks.getFirst();
+    assertThat(chunk.measuredStreamIndexes()).isEmpty();
+    assertThat(chunk.flacOutputsByStreamIndex())
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                AUDIO,
+                new FlacOutput(ChannelLayout.SEVEN_POINT_ONE, new WrittenSamples(96_000, 24)),
+                3,
+                new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(44_100, 16))));
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), key))
+        .hasValueSatisfying(
+            outcome -> assertThat(outcome).isInstanceOf(FlacMeasurement.Measured.class));
+    assertThat(scheduledScanPriorities()).isEmpty();
+  }
+
+  private static Stream<Arguments> flacOnlyFiles() {
+    var source = losslessFile(2);
+    return Stream.of(
+        arguments("uncopyable video", uncopyable(source)),
+        arguments(
+            "MP4 sample tables",
+            new ProbeOutcome.Success(
+                ProbeContainer.builder().format(Optional.of("mov,mp4,m4a,3gp,3g2,mj2")).build(),
+                source.streams(),
+                source.keyframes())));
+  }
+
+  private static ProbeOutcome.Success uncopyable(ProbeOutcome.Success source) {
+    var tracks = new ArrayList<>(source.streams());
+    tracks.set(
+        VIDEO, video(OptionalLong.empty()).toBuilder().codec(Optional.of("mpeg2video")).build());
+    return new ProbeOutcome.Success(source.container(), tracks, source.keyframes());
+  }
+
+  private static ProbeOutcome.Success losslessFile(int intervals) {
+    var source = copyableOutcome(OptionalLong.empty(), intervals);
+    var surround =
+        audio().toBuilder()
+            .codec(Optional.of("truehd"))
+            .comment(Optional.of(false))
+            .channels(OptionalInt.of(8))
+            .sampleRate(OptionalInt.of(96_000))
+            .audioProperties(
+                Optional.of(
+                    AudioStreamProperties.builder().channelLayout(Optional.of("7.1")).build()))
+            .build();
+    var commentary =
+        audio().toBuilder()
+            .index(3)
+            .channels(OptionalInt.of(2))
+            .sampleRate(OptionalInt.of(44_100))
+            .comment(Optional.of(true))
+            .audioProperties(Optional.of(AudioStreamProperties.builder().build()))
+            .bitDepth(OptionalInt.of(24))
+            .build();
+    return new ProbeOutcome.Success(
+        source.container(),
+        List.of(source.streams().getFirst(), surround, commentary),
+        source.keyframes());
+  }
+
+  private static BitrateScanChunkOutcome.Measured flacMeasurement(BitrateScanChunkRequest chunk) {
+    return flacMeasurement(chunk, 0);
+  }
+
+  private static BitrateScanChunkOutcome.Measured flacMeasurement(
+      BitrateScanChunkRequest chunk, int offset) {
+    var streams =
+        chunk.flacOutputsByStreamIndex().entrySet().stream()
+            .map(entry -> framesOf(chunk, entry, offset))
+            .toList();
+    return new BitrateScanChunkOutcome.Measured(streams);
+  }
+
+  private static MeasuredChunkStream framesOf(
+      BitrateScanChunkRequest chunk, Map.Entry<Integer, FlacOutput> track, int offset) {
+    var index = track.getKey();
+    var output = track.getValue();
+    var rate = output.samples().sampleRateHz();
+    var count = chunk.keyframes().size();
+    var first =
+        chunk.keyframes().getFirst().presentationTime() / TICKS_PER_KEYFRAME * rate + offset;
+    return BitrateScanChunkFixture.flacStream(0)
+        .streamIndex(index)
+        .flacOutput(Optional.of(output))
+        .timeBaseDenominator(rate)
+        .measuredBytes(count * 120_000L)
+        .packetCount(count * 20L)
+        .packetTimes(
+            Optional.of(new MeasuredChunkStream.PacketTimes(first, first + (long) count * rate)))
+        .keyframeIntervalBytes(repeated(120_000, count))
+        .keyframeIntervalPacketCounts(repeated(20, count))
+        .build();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("packetOutcomes")
+  @DisplayName("Should give FLAC fresh attempts when a packet scan ends")
+  void shouldGiveFlacFreshAttemptsWhenAPacketScanEnds(String status, BitrateScanner packets)
+      throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(losslessFile(2)).execute(request, ProbePriority.BACKGROUND);
+    replacePendingScan(
+        pending -> pending.toBuilder().failedAttempts(2).failedAssemblies(2).build());
+    var versions = new CopyOnWriteArrayList<Integer>();
+
+    startScanScheduler(
+        chunk -> {
+          versions.add(chunk.measurementVersion());
+          return chunk.measurementVersion() == CURRENT_VERSION
+              ? packets.scanChunk(chunk)
+              : new BitrateScanChunkOutcome.FlacUnavailable(OptionalInt.of(AUDIO));
+        },
+        Clock.systemUTC());
+    awaitChunkCompletions(1);
+    assertThat(storedMeasurementStatus(request)).isEqualTo(status);
+    assertThat(scheduledScanPriorities()).hasSize(1);
+    awaitChunkCompletions(1);
+
+    var retry = pendingScan().request();
+    assertThat(retry.failedAttempts()).isOne();
+    assertThat(retry.failedAssemblies()).isZero();
+    for (var attempt = 2; attempt <= 3; attempt++) {
+      retryPendingScansNow();
+      awaitChunkCompletions(1);
+    }
+
+    bitrateScanRequester.requestIfNeeded(request.mediaFileId(), request.filepathUri());
+    assertThat(scheduledScanPriorities()).isEmpty();
+    assertThat(versions).containsExactly(2, 3, 3, 3);
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), retry.key()))
+        .contains(FlacMeasurement.Unavailable.FAILED_ATTEMPTS);
+    assertThat(storedMeasurementStatus(request)).isEqualTo(status);
+    assertThat(storedChunks(request)).isZero();
+  }
+
+  private static Stream<Arguments> packetOutcomes() {
+    return Stream.of(
+        arguments("MEASURED null", (BitrateScanner) SchedulerBitrateScanIT::measured),
+        arguments(
+            "UNAVAILABLE COPY_CHANGES_PACKETS",
+            (BitrateScanner) _ -> new BitrateScanChunkOutcome.CopyChangesPackets(VIDEO)),
+        arguments(
+            "UNAVAILABLE FAILED_ATTEMPTS",
+            (BitrateScanner)
+                _ -> new BitrateScanChunkOutcome.MediaError(ProbeError.INVALID_MEDIA)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep FLAC deferred without an attempt when only a packet worker is connected")
+  void shouldKeepFlacDeferredWithoutAnAttemptWhenOnlyAPacketWorkerIsConnected() throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(uncopyable(losslessFile(2))).execute(request, ProbePriority.BACKGROUND);
+    var clock =
+        new MutableClock(
+            new AtomicReference<>(Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)));
+    try (var server = scanServer()) {
+      server.start();
+      try (var worker = scanWorker(server.port())) {
+        var scanner = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, tempDir);
+        startScanScheduler(scanner::scanBitrateScanChunk, clock);
+        awaitFlacDeferrals(clock);
+        assertThat(worker.hasNoResponse()).isTrue();
+      }
+    }
+
+    assertThat(storedChunks(request)).isZero();
+    assertThat(
+            bitrateScans.findFlacMeasurement(request.mediaFileId(), pendingScan().request().key()))
+        .isEmpty();
+  }
+
+  private void awaitFlacDeferrals(MutableClock clock) throws InterruptedException {
+    var previous = Duration.ZERO;
+    for (long seconds : new long[] {5, 10, 20, 40, 80, 160, 300, 300}) {
+      clock.advance(previous);
+      previous = Duration.ofSeconds(seconds);
+      awaitChunkCompletions(1);
+      var pending = pendingScan();
+      assertThat(pending.failedAttempts()).isZero();
+      assertThat(pending.request().failedAssemblies()).isZero();
+      assertThat(pending.executionTime()).isEqualTo(clock.instant().plusSeconds(seconds));
+    }
+  }
+
+  @Test
+  @DisplayName("Should reopen FLAC when a later probe supplies the missing sample rate")
+  void shouldReopenFlacWhenALaterProbeSuppliesTheMissingSampleRate() throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    var valid = uncopyable(losslessFile(2));
+    var tracks = new ArrayList<>(valid.streams());
+    tracks.set(2, tracks.get(2).toBuilder().sampleRate(OptionalInt.empty()).build());
+    probe(new ProbeOutcome.Success(valid.container(), tracks, valid.keyframes()))
+        .execute(request, ProbePriority.BACKGROUND);
+    var key = pendingScan().request().key();
+    var chunks = new CopyOnWriteArrayList<BitrateScanChunkRequest>();
+
+    startScanScheduler(
+        chunk -> {
+          chunks.add(chunk);
+          return flacMeasurement(chunk);
+        },
+        Clock.systemUTC());
+    awaitChunkCompletions(1);
+    bitrateScanRequester.requestIfNeeded(request.mediaFileId(), request.filepathUri());
+
+    assertThat(scheduledScanPriorities()).isEmpty();
+    assertThat(chunks).isEmpty();
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), key))
+        .contains(FlacMeasurement.Unavailable.INVALID_SAMPLE_RATE);
+
+    storeOutcome(request, valid);
+    bitrateScanRequester.requestIfNeeded(request.mediaFileId(), request.filepathUri());
+    awaitChunkCompletions(1);
+    assertThat(chunks).hasSize(1);
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), key))
+        .hasValueSatisfying(
+            outcome -> assertThat(outcome).isInstanceOf(FlacMeasurement.Measured.class));
+  }
+
+  @ParameterizedTest(name = "frame start offset {0}")
+  @ValueSource(ints = {-1, 1})
+  @DisplayName("Should exhaust FLAC after three assemblies when chunks skip or repeat a sample")
+  void shouldExhaustFlacAfterThreeAssembliesWhenChunksSkipOrRepeatASample(int offset)
+      throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(losslessFile(3)).execute(request, ProbePriority.BACKGROUND);
+    var packet = pendingScan().request();
+    var key = packet.toBuilder().measurementVersion(3).build().key();
+    var sizes = new CopyOnWriteArrayList<Integer>();
+
+    startScanScheduler(discontinuousScanner(sizes, offset), Clock.systemUTC());
+    awaitChunkCompletions(3);
+    assertThat(scheduledScanPriorities()).hasSize(1);
+    var packets = outcomes.findStreamMeasurements(request.mediaFileId()).orElseThrow();
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      if (attempt > 1) {
+        retryPendingScansNow();
+      }
+
+      awaitChunkCompletions(2);
+      assertThat(storedChunks(request)).isZero();
+    }
+
+    assertThat(sizes).containsExactly(2, 1, 2, 1, 2, 1);
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), key))
+        .contains(FlacMeasurement.Unavailable.FAILED_ATTEMPTS);
+    assertThat(outcomes.findStreamMeasurements(request.mediaFileId())).contains(packets);
+    assertThat(scheduledScanPriorities()).isEmpty();
+  }
+
+  private static BitrateScanner discontinuousScanner(List<Integer> sizes, int offset) {
+    return new BitrateScanner() {
+      @Override
+      public int measuredKeyframeIntervalLimit() {
+        return 4;
+      }
+
+      @Override
+      public BitrateScanChunkOutcome scanChunk(BitrateScanChunkRequest chunk) {
+        if (chunk.measurementVersion() == CURRENT_VERSION) {
+          return measured(chunk);
+        }
+
+        sizes.add(chunk.keyframes().size());
+        return flacMeasurement(chunk, chunk.firstChunk() ? 0 : offset);
+      }
+    };
+  }
+
+  @Test
+  @DisplayName("Should discard the FLAC report when the source changes during encoding")
+  void shouldDiscardTheFlacReportWhenTheSourceChangesDuringEncoding() throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(uncopyable(losslessFile(2))).execute(request, ProbePriority.BACKGROUND);
+    var key = pendingScan().request().key();
+
+    startScanScheduler(
+        chunk -> {
+          changeSource(request);
+          return flacMeasurement(chunk);
+        },
+        Clock.systemUTC());
+    awaitChunkCompletions(1);
+
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), key)).isEmpty();
+    assertThat(storedChunks(request)).isZero();
+    assertThat(scheduledScanPriorities()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should replace the FLAC scan when the probe changes keyframes during encoding")
+  void shouldReplaceTheFlacScanWhenTheProbeChangesKeyframesDuringEncoding() throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(uncopyable(losslessFile(2))).execute(request, ProbePriority.BACKGROUND);
+    var oldKey = pendingScan().request().key();
+    var updated = new AtomicReference<BitrateScanKey>();
+    var sizes = new CopyOnWriteArrayList<Integer>();
+
+    startScanScheduler(
+        chunk -> {
+          sizes.add(chunk.keyframes().size());
+          if (sizes.size() == 1) {
+            storeOutcome(request, uncopyable(losslessFile(3)));
+            updated.set(
+                bitrateScans.findBitrateScanInputs(request.mediaFileId()).orElseThrow().key());
+          }
+
+          return flacMeasurement(chunk);
+        },
+        Clock.systemUTC());
+    awaitChunkCompletions(2);
+
+    assertThat(sizes).containsExactly(2, 3);
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), oldKey)).isEmpty();
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), updated.get()))
+        .hasValueSatisfying(
+            outcome -> assertThat(outcome).isInstanceOf(FlacMeasurement.Measured.class));
+    assertThat(scheduledScanPriorities()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should resume a packet task when its stored request predates FLAC")
+  void shouldResumeAPacketTaskWhenItsStoredRequestPredatesFlac() throws Exception {
+    var request = requestUnchangedFiles(1).getFirst();
+    probe(losslessFile(2)).execute(request, ProbePriority.BACKGROUND);
+    var packet = pendingScan().request();
+    Map<?, ?> fields =
+        taskDataSerializer.deserialize(Map.class, taskDataSerializer.serialize(packet));
+    fields.remove("flacDeferrals");
+    dsl.update(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME))
+        .set(DSL.field("task_data", byte[].class), taskDataSerializer.serialize(fields))
+        .where(
+            DSL.field("task_name", String.class)
+                .eq(KeyframeScanScheduledTasks.BITRATE_SCAN_TASK_NAME))
+        .execute();
+
+    assertThat(pendingScan().request()).isEqualTo(packet);
+    startScanScheduler(
+        chunk -> chunk.measurementVersion() == 2 ? measured(chunk) : flacMeasurement(chunk),
+        Clock.systemUTC());
+    awaitChunkCompletions(2);
+
+    assertThat(scheduledScanPriorities()).isEmpty();
+    assertThat(outcomes.findStreamMeasurements(request.mediaFileId())).isPresent();
+    var key = packet.toBuilder().measurementVersion(3).build().key();
+    assertThat(bitrateScans.findFlacMeasurement(request.mediaFileId(), key))
+        .hasValueSatisfying(
+            outcome -> assertThat(outcome).isInstanceOf(FlacMeasurement.Measured.class));
   }
 
   private ProbeTaskRequest probedCopyableFile() throws IOException {

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.library;
 
+import static com.streamarr.server.fixtures.BitrateScanChunkFixture.SURROUND;
 import static com.streamarr.server.fixtures.BitrateScanChunkFixture.chunk;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -171,6 +172,25 @@ class BitrateScanExecutionTest {
               assertThat(chunk.keyframes()).isEqualTo(positionsOf(5).keyframes().subList(0, 2));
               assertThat(chunk.end()).contains(positionsOf(5).keyframes().get(2));
             });
+  }
+
+  @Test
+  @DisplayName("Should count a failed FLAC attempt when one interval cannot fit the report")
+  void shouldCountAFailedFlacAttemptWhenOneIntervalCannotFitTheReport() {
+    var flac = request.toBuilder().measurementVersion(3).build();
+    scans.storeOutcomeNeedingScan(
+        MEDIA_FILE_ID,
+        inputsBuilder(flac.key())
+            .audioStreamIndexes(List.of(1, 3))
+            .flacOutput(1, SURROUND)
+            .flacOutput(3, SURROUND)
+            .build());
+
+    var result = execution(measuringWithin(1)).execute(flac);
+
+    assertThat(result).isEqualTo(new BitrateScanResult.Failed(0));
+    assertThat(chunks).isEmpty();
+    assertThat(scans.chunks(MEDIA_FILE_ID)).isEmpty();
   }
 
   @Test

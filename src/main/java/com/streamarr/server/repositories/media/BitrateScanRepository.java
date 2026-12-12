@@ -15,9 +15,8 @@ import java.util.UUID;
 public interface BitrateScanRepository {
 
   /**
-   * Reads a bitrate scan's inputs while the file needs one (ADR 0054): a success with known
-   * keyframe positions, not taken from an MP4 or MOV index, and no current measurement or
-   * unavailability.
+   * The next scan of a successful probe with keyframe positions. A missing packet scan takes
+   * precedence over FLAC. FLAC eligibility is independent of the container and video codec.
    */
   Optional<BitrateScanInputs> findBitrateScanInputs(UUID mediaFileId);
 

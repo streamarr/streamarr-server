@@ -481,6 +481,39 @@ class RemoteBitrateScanChunkMapperTest {
         .isInstanceOf(ProbeContractViolationException.class);
   }
 
+  @Test
+  @DisplayName("Should reject a 2,206 sample frame when the requested FLAC rate is 44.1 kHz")
+  void shouldRejectA2206SampleFrameWhenTheRequestedFlacRateIs44100Hz() {
+    var request =
+        flacRequest(new FlacOutput(SURROUND.channelLayout(), new WrittenSamples(44_100, 24)))
+            .build();
+    var report = oneFrameAt(44_100, 2_206);
+
+    assertThatThrownBy(() -> mapper.map(request, report))
+        .isInstanceOf(ProbeContractViolationException.class)
+        .hasMessageContaining("exceeds the output frame length");
+  }
+
+  @Test
+  @DisplayName("Should accept a 4,800 sample frame when the requested FLAC rate is 96 kHz")
+  void shouldAcceptA4800SampleFrameWhenTheRequestedFlacRateIs96000Hz() {
+    var request =
+        flacRequest(new FlacOutput(SURROUND.channelLayout(), new WrittenSamples(96_000, 24)))
+            .build();
+    var report = oneFrameAt(96_000, 4_800);
+
+    assertThat(mapper.map(request, report)).isInstanceOf(BitrateScanChunkOutcome.Measured.class);
+  }
+
+  private static ProbeAttemptReport oneFrameAt(int rate, int samples) {
+    var first = 1_000;
+    var frame =
+        oneFrame(first, first + samples)
+            .setFlacOutput(SURROUND_OUTPUT.toBuilder().setSampleRateHz(rate))
+            .setTimeBaseDenominator(rate);
+    return timedFrames(frame, intervals(AUDIO, 4_000, 0));
+  }
+
   private static Stream<Arguments> overlongFlacFrames() {
     return Stream.of(
         arguments("one sample too long at 48 kHz", oneFrame(0, 2_401)),

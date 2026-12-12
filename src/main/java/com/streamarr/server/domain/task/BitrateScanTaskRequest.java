@@ -8,6 +8,7 @@ import lombok.NonNull;
 /**
  * {@code failedAttempts} counts the result-less attempts of the chunk at {@code
  * failedKeyframeInterval}; {@code failedAssemblies}, the scans whose chunks could not be joined.
+ * FLAC deferrals delay another request without consuming either budget.
  */
 @Builder(toBuilder = true)
 public record BitrateScanTaskRequest(
@@ -18,7 +19,15 @@ public record BitrateScanTaskRequest(
     int measurementVersion,
     int failedAttempts,
     int failedKeyframeInterval,
-    int failedAssemblies) {
+    int failedAssemblies,
+    Integer flacDeferrals) {
+
+  public BitrateScanTaskRequest {
+    // Packet tasks written before FLAC scheduling have no deferral count.
+    if (flacDeferrals == null) {
+      flacDeferrals = 0;
+    }
+  }
 
   public BitrateScanKey key() {
     return new BitrateScanKey(snapshot, keyframePositionsDigest, measurementVersion);

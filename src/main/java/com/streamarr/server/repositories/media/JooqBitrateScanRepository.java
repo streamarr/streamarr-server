@@ -4,18 +4,23 @@ import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MEDIA_FILE_BITRATE_SCAN_CHUNK;
 import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunkStream.MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM;
 import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
+import static com.streamarr.server.jooq.generated.tables.MediaFileFlacMeasurement.MEDIA_FILE_FLAC_MEASUREMENT;
 import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamInfo.MEDIA_FILE_STREAM_INFO;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
 import static com.streamarr.server.repositories.media.StoredOutcomeConditions.snapshotMatches;
 
+import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.AudioStreamProperties;
+import com.streamarr.server.domain.streaming.AudioTrackFormat;
 import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.FlacMeasurement;
 import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MeasuredChunkStream;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.WrittenSamples;
@@ -31,6 +36,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import org.jooq.Condition;
@@ -89,6 +95,8 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     var outcome = MEDIA_FILE_CONTAINER_INFO;
     var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
     var chosen = MEDIA_FILE_STREAM_INFO;
+    var flac = MEDIA_FILE_FLAC_MEASUREMENT;
+    var needsPackets = needsBitrateScan().as("needs_packets");
     var row =
         dsl.select(
                 outcome.SOURCE_SIZE,
@@ -102,29 +110,114 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
                 positions.SOURCE,
                 positions.ENCODED_TIMES,
                 positions.POSITIONS_DIGEST,
-                chosen.BITRATE)
+                chosen.BITRATE,
+                needsPackets,
+                outcome.PROBE_VERSION,
+                flac.STATUS,
+                flac.UNAVAILABLE_REASON)
             .from(outcome)
             .join(positions)
             .on(positions.MEDIA_FILE_ID.eq(outcome.MEDIA_FILE_ID))
             .join(chosen)
             .on(chosen.MEDIA_FILE_ID.eq(outcome.MEDIA_FILE_ID))
             .and(chosen.STREAM_INDEX.eq(positions.STREAM_INDEX))
+            .leftJoin(flac)
+            .on(flac.MEDIA_FILE_ID.eq(outcome.MEDIA_FILE_ID))
+            .and(flac.SOURCE_SIZE.eq(outcome.SOURCE_SIZE))
+            .and(flac.SOURCE_MODIFIED_EPOCH_SECOND.eq(outcome.SOURCE_MODIFIED_EPOCH_SECOND))
+            .and(flac.SOURCE_MODIFIED_NANOS.eq(outcome.SOURCE_MODIFIED_NANOS))
+            .and(flac.KEYFRAME_POSITIONS_DIGEST.eq(positions.POSITIONS_DIGEST))
+            .and(flac.MEASUREMENT_VERSION.eq(FlacOutput.MEASUREMENT_VERSION))
             .where(outcome.MEDIA_FILE_ID.eq(mediaFileId))
-            .and(needsBitrateScan())
+            .and(outcome.PROBE_ERROR.isNull())
             .fetchOptional();
-    return row.map(found -> toInputs(found, audioStreamIndexes(mediaFileId)));
+    return row.flatMap(
+        found -> {
+          if (Boolean.TRUE.equals(found.get(needsPackets))) {
+            return Optional.of(
+                toInputs(found, StreamMeasurements.CURRENT_VERSION)
+                    .audioStreamIndexes(audioStreamIndexes(mediaFileId))
+                    .build());
+          }
+
+          return flacScan(mediaFileId, found);
+        });
   }
 
-  // ADR 0054's bitrate scan reads only files whose chosen video stream a copy could carry, and
+  private Optional<BitrateScanInputs> flacScan(UUID id, Record row) {
+    var flac = MEDIA_FILE_FLAC_MEASUREMENT;
+    var missingRate =
+        FlacMeasurement.Unavailable.INVALID_SAMPLE_RATE
+            .name()
+            .equals(row.get(flac.UNAVAILABLE_REASON));
+    if (row.get(MEDIA_FILE_CONTAINER_INFO.PROBE_VERSION) < ProbeVersion.FIRST_TO_REPORT_AUDIO_FACTS
+        || (row.get(flac.STATUS) != null && !missingRate)) {
+      return Optional.empty();
+    }
+
+    var tracks = audioTracks(id);
+    if (tracks.stream().noneMatch(AudioTrackFormat::isLossless)) {
+      return Optional.empty();
+    }
+
+    var scan =
+        toInputs(row, FlacOutput.MEASUREMENT_VERSION)
+            .audioStreamIndexes(tracks.stream().map(StreamInfo::index).toList());
+    for (var track : tracks) {
+      FlacOutput.forScan(track).ifPresent(output -> scan.flacOutput(track.index(), output));
+    }
+
+    var inputs = scan.build();
+    return missingRate && inputs.hasInvalidSampleRate() ? Optional.empty() : Optional.of(inputs);
+  }
+
+  private List<StreamInfo> audioTracks(UUID id) {
+    var audio = MEDIA_FILE_STREAM_INFO;
+    return dsl.select(
+            audio.STREAM_INDEX,
+            audio.CODEC,
+            audio.AUDIO_PROFILE,
+            audio.CHANNELS,
+            audio.CHANNEL_LAYOUT,
+            audio.SAMPLE_FORMAT,
+            audio.SAMPLE_RATE_HZ,
+            audio.BIT_DEPTH)
+        .from(audio)
+        .where(audio.MEDIA_FILE_ID.eq(id))
+        .and(audio.CODEC_TYPE.eq("audio"))
+        .orderBy(audio.STREAM_INDEX)
+        .fetch(
+            row ->
+                StreamInfo.builder()
+                    .index(row.get(audio.STREAM_INDEX))
+                    .codecType("audio")
+                    .codec(Optional.ofNullable(row.get(audio.CODEC)))
+                    .audioProfile(Optional.ofNullable(row.get(audio.AUDIO_PROFILE)))
+                    .channels(optionalInt(row.get(audio.CHANNELS)))
+                    .sampleRate(optionalInt(row.get(audio.SAMPLE_RATE_HZ)))
+                    .bitDepth(optionalInt(row.get(audio.BIT_DEPTH)))
+                    .audioProperties(
+                        Optional.of(
+                            AudioStreamProperties.builder()
+                                .channelLayout(Optional.ofNullable(row.get(audio.CHANNEL_LAYOUT)))
+                                .sampleFormat(Optional.ofNullable(row.get(audio.SAMPLE_FORMAT)))
+                                .build()))
+                    .build());
+  }
+
+  private static OptionalInt optionalInt(Integer value) {
+    return value == null ? OptionalInt.empty() : OptionalInt.of(value);
+  }
+
+  // ADR 0054's packet scan reads only files whose chosen video stream a copy could carry, and
   // never an MP4 or MOV file whose sample tables the probe read.
   private static Condition needsBitrateScan() {
     var outcome = MEDIA_FILE_CONTAINER_INFO;
     var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
     var measurement = MEDIA_FILE_STREAM_MEASUREMENT;
-    return outcome
-        .PROBE_ERROR
-        .isNull()
-        .and(MEDIA_FILE_STREAM_INFO.CODEC.in(COPYABLE_VIDEO_CODECS))
+    return MEDIA_FILE_STREAM_INFO
+        .CODEC
+        .in(COPYABLE_VIDEO_CODECS)
         .and(
             outcome
                 .FORMAT
@@ -152,7 +245,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
         .fetch(MEDIA_FILE_STREAM_INFO.STREAM_INDEX);
   }
 
-  private static BitrateScanInputs toInputs(Record row, List<Integer> audioStreamIndexes) {
+  private static BitrateScanInputs.BitrateScanInputsBuilder toInputs(Record row, int version) {
     var outcome = MEDIA_FILE_CONTAINER_INFO;
     var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
     var snapshot =
@@ -168,9 +261,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     return BitrateScanInputs.builder()
         .key(
             new BitrateScanKey(
-                snapshot,
-                HEX.formatHex(row.get(positions.POSITIONS_DIGEST)),
-                StreamMeasurements.CURRENT_VERSION))
+                snapshot, HEX.formatHex(row.get(positions.POSITIONS_DIGEST)), version))
         .positions(
             KeyframePositions.builder()
                 .streamIndex(row.get(positions.STREAM_INDEX))
@@ -180,9 +271,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
                 .keyframes(KeyframePositionsCodec.decode(row.get(positions.ENCODED_TIMES)))
                 .build())
         .containerDuration(duration)
-        .audioStreamIndexes(audioStreamIndexes)
-        .chosenVideoHasProbedBitrate(row.get(MEDIA_FILE_STREAM_INFO.BITRATE) != null)
-        .build();
+        .chosenVideoHasProbedBitrate(row.get(MEDIA_FILE_STREAM_INFO.BITRATE) != null);
   }
 
   @Override

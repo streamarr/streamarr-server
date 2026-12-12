@@ -213,7 +213,7 @@ public final class HlsAudioEncodes {
 
   // The samples that a lossless encode of the stream writes, or empty when the probe knows no
   // sample rate at which WrittenSamples exists.
-  private static Optional<WrittenSamples> writtenSamplesOf(@NonNull StreamInfo stream) {
+  static Optional<WrittenSamples> writtenSamplesOf(@NonNull StreamInfo stream) {
     return stream.sampleRate().stream()
         .filter(WrittenSamples::holdsAFlacFrame)
         .mapToObj(rate -> new WrittenSamples(rate, WrittenBitDepth.of(stream)))

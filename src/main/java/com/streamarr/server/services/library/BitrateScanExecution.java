@@ -60,6 +60,10 @@ public class BitrateScanExecution {
       return new BitrateScanResult.SourceChanged();
     }
 
+    if (inputs.hasInvalidSampleRate()) {
+      return new BitrateScanResult.Completed();
+    }
+
     scans.deleteChunksNotFollowing(request.mediaFileId(), request.key());
     var covered =
         BitrateScanChunks.coveredIntervals(scans.findChunks(request.mediaFileId(), request.key()));
@@ -67,7 +71,13 @@ public class BitrateScanExecution {
       return new BitrateScanResult.AllChunksStored();
     }
 
-    var chunk = BitrateScanChunks.next(fileOf(inputs), covered);
+    var file = fileOf(inputs);
+    var chunk = BitrateScanChunks.next(file, covered);
+    if (inputs.measuresFlac()
+        && file.measuredStreamCount() > file.measuredKeyframeIntervalLimit()) {
+      return failed(request, chunk, "report_limit");
+    }
+
     BitrateScanChunkOutcome outcome;
     try {
       outcome = scanner.scanChunk(chunkRequest(path, inputs, chunk));
@@ -113,13 +123,20 @@ public class BitrateScanExecution {
         .positions(inputs.positions())
         .size(inputs.key().snapshot().size())
         .containerDuration(inputs.containerDuration())
-        .measuredStreamCount(measuredStreamIndexes(inputs).size())
+        .measuredStreamCount(
+            inputs.measuresFlac()
+                ? inputs.flacOutputsByStreamIndex().size()
+                : measuredStreamIndexes(inputs).size())
         .measuredKeyframeIntervalLimit(scanner.measuredKeyframeIntervalLimit())
         .build();
   }
 
   // The chosen video stream and every audio stream.
   private static List<Integer> measuredStreamIndexes(BitrateScanInputs inputs) {
+    if (inputs.measuresFlac()) {
+      return List.of();
+    }
+
     return Stream.concat(
             Stream.of(inputs.positions().streamIndex()), inputs.audioStreamIndexes().stream())
         .toList();
@@ -156,6 +173,7 @@ public class BitrateScanExecution {
         .measurementVersion(inputs.key().measurementVersion())
         .chosenVideoStreamIndex(positions.streamIndex())
         .measuredStreamIndexes(measuredStreamIndexes(inputs))
+        .flacOutputsByStreamIndex(inputs.flacOutputsByStreamIndex())
         .timeBaseNumerator(positions.timeBaseNumerator())
         .timeBaseDenominator(positions.timeBaseDenominator())
         .keyframes(BitrateScanChunks.keyframesOf(positions, chunk))

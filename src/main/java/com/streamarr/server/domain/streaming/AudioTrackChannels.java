@@ -1,6 +1,7 @@
 package com.streamarr.server.domain.streaming;
 
 import java.util.Optional;
+import java.util.OptionalInt;
 import lombok.NonNull;
 
 /**
@@ -16,11 +17,20 @@ public record AudioTrackChannels(int count, @NonNull Optional<String> layout) {
    * than a stereo track would.
    */
   public static AudioTrackChannels of(@NonNull MediaProbe source) {
-    var count = source.audioChannels().orElse(STEREO);
+    return of(source.audioChannels(), source.audioChannelLayout());
+  }
+
+  public static AudioTrackChannels of(@NonNull StreamInfo stream) {
+    return of(
+        stream.channels(), stream.audioProperties().flatMap(AudioStreamProperties::channelLayout));
+  }
+
+  private static AudioTrackChannels of(OptionalInt channels, Optional<String> layout) {
+    var count = channels.orElse(STEREO);
     if (count <= 0) {
       count = STEREO;
     }
 
-    return new AudioTrackChannels(count, source.audioChannelLayout());
+    return new AudioTrackChannels(count, layout);
   }
 }
