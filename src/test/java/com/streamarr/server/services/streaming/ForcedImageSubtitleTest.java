@@ -463,15 +463,8 @@ class ForcedImageSubtitleTest {
       shouldBurnInTheForcedImageAtTheViewersPositionWhenTheSecondFrenchRenditionFollowsADependentTrack() {
     rig.transcodeExecutor().setDeliversAudioRenditions(true);
     var dependent = AudioStreamProperties.builder().dependent(true).build();
-    var english =
-        start(
-            sessionWith(
-                    english("aac", STEREO).isDefault(true),
-                    french().audioProperties(Optional.of(dependent)),
-                    french(),
-                    french(),
-                    forcedFrenchPgs())
-                .declaration(declaring()));
+    var first = french().audioProperties(Optional.of(dependent));
+    var english = start(englishBeside(first, french(), french(), forcedFrenchPgs()));
     var position = Duration.ofMillis(73_250);
 
     var french =
@@ -898,12 +891,7 @@ class ForcedImageSubtitleTest {
   @Test
   @DisplayName("Should keep the second French choice when the first French replacement fails")
   void shouldKeepTheSecondFrenchChoiceWhenTheFirstFrenchReplacementFails() {
-    rig.transcodeExecutor().setDeliversAudioRenditions(true);
-    var english =
-        start(
-            sessionWith(
-                    english("aac", STEREO).isDefault(true), french(), french(), forcedFrenchPgs())
-                .declaration(declaring()));
+    var english = startRenditionsWith(french(), forcedFrenchPgs());
     var french = accepted(playback.switchAudioTrack(changingAudioTo(english, FRENCH_AUDIO)));
     var second =
         accepted(playback.switchAudioTrack(choosingRendition(french, "French · AAC Stereo 2")));
@@ -1905,13 +1893,14 @@ class ForcedImageSubtitleTest {
   }
 
   private PlaybackSessionSnapshot current(PlaybackSessionSnapshot snapshot) {
-    return playback
-        .access(
-            PlaybackSessionRequest.builder()
-                .playbackSessionId(snapshot.playbackSessionId())
-                .identity(viewer)
-                .build())
-        .orElseThrow();
+    return playback.access(requestFor(snapshot)).orElseThrow();
+  }
+
+  private PlaybackSessionRequest requestFor(PlaybackSessionSnapshot snapshot) {
+    return PlaybackSessionRequest.builder()
+        .playbackSessionId(snapshot.playbackSessionId())
+        .identity(viewer)
+        .build();
   }
 
   private void acceptOnlyPgsBurnIn() {
