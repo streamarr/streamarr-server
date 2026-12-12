@@ -45,8 +45,15 @@
 ### Root Cause First
 - Before fixing a bug, reproduce it and explain the mechanism. A fix that adds a retry, sleep, widened timeout, defensive check, or call-site special case without a stated mechanism is a symptom patch, not a fix.
 - If the mechanism lives in a lower layer, fix it there rather than working around it in the caller — correct behavior becomes dependent on the workaround and the underlying bug remains hidden from the next caller.
-- Dismissing an intermittent failure as unrelated to the implementation requires evidence; assume an intermittent failure is a real race until proven otherwise — single-thread happy paths hide races, concurrency tests surface them.
 - State the root cause in the PR description so reviewers can check the diagnosis, not just the patch.
+
+### Concurrency and Eventual Consistency
+- Investigate intermittent failures and establish their root cause before dismissing them.
+- Eventual consistency is an intentional design trade-off. Temporary disagreement is acceptable when the system converges correctly without intervention or unintended side effects.
+- Before treating a race as a defect, identify the violated guarantee, realistic triggering conditions and observable consequences.
+- A synthetic reproducer establishes possibility. Assess likelihood and severity before introducing additional synchronization, counters, flags or protocol fields.
+- Recurring, realistic races suggest a design problem. Revisit state ownership and coordination before adding another defensive check.
+- Prefer the simplest design that satisfies the required guarantees. Before blocking a merge, explain why the risk justifies the added complexity.
 
 ### Tidy First (Kent Beck)
 - Separate all changes into two types:
