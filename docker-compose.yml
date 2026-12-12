@@ -1,5 +1,5 @@
-# Upgrading from anonymous PostgreSQL storage? Migrate before running up or down.
-# Otherwise the database starts empty and replacing the server deletes artwork and subtitles.
+# Before up or down, save artwork and subtitles in the server's /tmp even if the database persists.
+# If PostgreSQL used an anonymous volume, migrate it too or the new database starts empty.
 # See "Migrating an existing deployment" in docs/distributed-transcoding.adoc.
 services:
 

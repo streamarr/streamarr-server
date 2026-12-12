@@ -322,8 +322,9 @@ The worker treats the key as literal filename text and never percent-decodes it,
 
 [WARNING]
 ====
-If the old Compose file has no mount for PostgreSQL, <<_migrating_an_existing_deployment,migrate before running `up` or `down`>>.
-Otherwise PostgreSQL starts with an empty database, and replacing the server deletes its artwork and subtitle documents.
+<<_migrating_an_existing_deployment,Check both storage locations before running `up` or `down`>>.
+Replacing the server deletes any artwork, subtitle documents and fonts in its `/tmp`, even if PostgreSQL already uses a persistent mount.
+If PostgreSQL used an anonymous volume, the new container starts with an empty database unless you migrate it.
 ====
 
 Compose keeps the database in `postgres-data`, artwork in `artwork`, and extracted subtitle documents and fonts in `subtitles`.
@@ -380,10 +381,14 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 
 === Migrating an existing deployment
 
-Use the old Compose file, project name and environment. Stop the containers without removing them.
-These commands copy a stopped PostgreSQL 18 cluster and the old server's default folders, preserving ownership.
-Choose a private backup folder outside the checkout with room for all three archives.
-If the server never created one of the two folders, omit its copy and restore commands.
+If Compose runs only PostgreSQL, follow link:dev-setup.adoc#_migrating_postgresql_only[Migrating PostgreSQL only] instead.
+
+Use the old Compose file, project name and environment. Include any override files in every command.
+If you already persist PostgreSQL and want to keep its mount, copy only the server folders.
+Keep the same database override and skip both PostgreSQL copy commands below. Never restore over an existing database.
+
+Stop the containers and save the server files outside the checkout.
+If the server never created a folder, omit its copy and restore commands and remove any trailing `&&`.
 For a later move between named volumes and a host folder, copy from `/data/artwork/.` and `/data/subtitles/.` instead.
 
 [source,bash]
@@ -391,25 +396,38 @@ For a later move between named volumes and a host folder, copy from `/data/artwo
 streamarr_compose() { docker compose --env-file worker-image.env --env-file .env "$@"; }
 backup=$(mktemp -d "$HOME/streamarr-backup.XXXXXX") &&
 streamarr_compose stop &&
-streamarr_compose cp -a postgres:/var/lib/postgresql/. - > "$backup/postgres.tar" &&
 streamarr_compose cp -a streamarr-server:/tmp/streamarr-images/. - > "$backup/artwork.tar" &&
 streamarr_compose cp -a streamarr-server:/tmp/streamarr-subtitles/. - > "$backup/subtitles.tar"
 ----
 
-Check each archive with `tar -tf` before removing any container. The database archive must contain `18/docker/PG_VERSION`.
+Only if you are moving PostgreSQL 18 to new storage, also save its stopped cluster.
+
+[source,bash]
+----
+streamarr_compose cp -a postgres:/var/lib/postgresql/. - > "$backup/postgres.tar"
+----
+
+Check each archive with `tar -tf` before removing any container. A database archive must contain `18/docker/PG_VERSION`.
 Run `streamarr_compose down` without `-v` only after verifying the backups.
-Switch to the new Compose file in the same shell, keep the same credentials and media mount, and choose empty destinations as described above.
-Create the containers and restore the archives before starting any service.
+Switch to the new Compose file in the same shell, keep the credentials and media mount, and prepare empty destinations for the files you are moving.
+Check `streamarr_compose config` before creating containers. If keeping the database, confirm that `/var/lib/postgresql` still uses its original source.
 
 [source,bash]
 ----
 streamarr_compose create &&
-streamarr_compose cp -a - postgres:/var/lib/postgresql < "$backup/postgres.tar" &&
 streamarr_compose cp -a - streamarr-server:/data/artwork < "$backup/artwork.tar" &&
-streamarr_compose cp -a - streamarr-server:/data/subtitles < "$backup/subtitles.tar" &&
-streamarr_compose up -d
+streamarr_compose cp -a - streamarr-server:/data/subtitles < "$backup/subtitles.tar"
 ----
 
+Only if moving the database, restore it into the empty PostgreSQL mount before starting any service.
+
+[source,bash]
+----
+streamarr_compose cp -a - postgres:/var/lib/postgresql < "$backup/postgres.tar"
+----
+
+After every required copy succeeds, run `streamarr_compose up -d`.
+Check that the server can read and write both folders. Docker can assign restored files to the container user.
 Keep the backups and the old PostgreSQL volume until you have checked the library, artwork and subtitles.
 
 == Kubernetes
