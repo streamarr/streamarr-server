@@ -1896,8 +1896,8 @@ class WorkerSessionGrpcServiceTest {
   // ADR 0037: each chunk of a media segment upload restarts the stall clock, so a large merged
   // segment that uploads slowly keeps its producer.
   @Test
-  @DisplayName("Should publish the job attempt's progress for each chunk that its upload delivers")
-  void shouldPublishTheJobAttemptsProgressForEachChunkThatItsUploadDelivers() throws Exception {
+  @DisplayName("Should publish no further chunk progress when the worker disconnects")
+  void shouldPublishNoFurtherChunkProgressWhenTheWorkerDisconnects() throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
         LiveWorkerConnectionRegistry.builder()
@@ -1924,11 +1924,10 @@ class WorkerSessionGrpcServiceTest {
                     .build())
             .build());
 
-    for (var chunk = 0; chunk < 3; chunk++) {
-      upload.onNext(
-          UploadSegmentRequest.newBuilder()
-              .setData(ByteString.copyFrom(new byte[64 * 1024]))
-              .build());
+    var chunk =
+        UploadSegmentRequest.newBuilder().setData(ByteString.copyFrom(new byte[64 * 1024])).build();
+    for (var i = 0; i < 3; i++) {
+      upload.onNext(chunk);
     }
 
     var progressed =
@@ -1939,6 +1938,14 @@ class WorkerSessionGrpcServiceTest {
             .build();
     assertThat(events.getEventsOfType(JobAttemptProgressedEvent.class))
         .containsExactly(progressed, progressed, progressed);
+
+    registry.disconnect(workerId, workerSessionId);
+    events.clear();
+    upload.onNext(chunk);
+
+    assertThat(events.getEventsOfType(JobAttemptProgressedEvent.class))
+        .as("A late chunk from the disconnected worker must not restart the stall clock")
+        .isEmpty();
     upload.onError(Status.CANCELLED.asRuntimeException());
   }
 
