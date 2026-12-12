@@ -374,6 +374,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
             .getDynamicRangeBuilder();
     assertThat(range.getCompatibleBase()).isEqualTo(COMPATIBLE_BASE_PQ);
     range.setCompatibleBase(COMPATIBLE_BASE_SDR);
+    var contradictoryReport = contradictory.build();
 
     try (var peer =
         LoopbackProbeWorker.builder()
@@ -382,7 +383,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
             .availableSlots(1)
             .backgroundProbeCapacity(1)
             .build()) {
-      assertThatThrownBy(() -> replayProbeReport(file, peer, contradictory.build()))
+      assertThatThrownBy(() -> replayProbeReport(file, peer, contradictoryReport))
           .isInstanceOf(ProbeContractViolationException.class);
       assertThat(containerInfoRepository.findByMediaFileId(file.getId())).isEmpty();
 
