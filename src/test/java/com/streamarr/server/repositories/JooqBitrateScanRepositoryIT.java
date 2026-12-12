@@ -12,6 +12,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedB
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -449,6 +450,28 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
     storeKeyframePositionsAgain(id);
     assertThat(repository.findChunks(id, scan.key())).isEmpty();
     assertThat(repository.findFlacMeasurement(id, scan.key())).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave the first interval free for FLAC when a probe overtakes a packet write")
+  void shouldLeaveTheFirstIntervalFreeForFlacWhenAProbeOvertakesAPacketWrite() throws Exception {
+    var packet = createFileNeedingScan();
+    var id = packet.mediaFileId();
+
+    var stale =
+        writeBehindProbe(id, "%media_file%", () -> repository.storeChunk(chunkPublication(packet)));
+    var flac = flacScan(new StoredScan(id, currentKey(id)));
+    var current = flacPublication(flac);
+    var stored = repository.storeChunk(current);
+
+    assertSoftly(
+        check -> {
+          check.assertThat(stale).as("Stale packet chunk stored").isFalse();
+          check.assertThat(stored).as("Current FLAC chunk stored").isTrue();
+          check.assertThat(repository.findChunks(id, packet.key())).isEmpty();
+          check.assertThat(repository.findChunks(id, flac.key())).containsExactly(current.chunk());
+        });
   }
 
   @Test

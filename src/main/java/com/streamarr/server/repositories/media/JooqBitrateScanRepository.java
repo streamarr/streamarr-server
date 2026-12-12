@@ -195,8 +195,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     var chunk = MEDIA_FILE_BITRATE_SCAN_CHUNK;
     var key = publication.key();
     var stored = publication.chunk();
-    if (key.measurementVersion() == FlacOutput.MEASUREMENT_VERSION
-        && !lockFile(publication.mediaFileId())) {
+    if (!lockFile(publication.mediaFileId())) {
       return false;
     }
 
