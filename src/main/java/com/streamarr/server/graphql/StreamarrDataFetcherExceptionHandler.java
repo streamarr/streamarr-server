@@ -177,11 +177,9 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
       case RetryAfterAware _ -> new Classification(ErrorType.UNAVAILABLE, "TOO_MANY_ATTEMPTS");
       case SessionNotFoundException _ ->
           new Classification(ErrorType.NOT_FOUND, "SESSION_NOT_FOUND");
-      case OneOfNullValueException _ -> new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
       // Query-side argument validation keeps its safe, displayable messages (ADR 0026 leaves
       // query errors unchanged); only unrecognized exceptions are sanitized.
-      case InvalidIdException _ -> new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
-      case InvalidPaginationArgumentException _ ->
+      case OneOfNullValueException _, InvalidIdException _, InvalidPaginationArgumentException _ ->
           new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
       case InvalidPaginationCursorException _ ->
           new Classification(ErrorType.BAD_REQUEST, "INVALID_CURSOR");

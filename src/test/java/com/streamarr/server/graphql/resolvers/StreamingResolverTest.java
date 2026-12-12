@@ -1710,8 +1710,7 @@ class StreamingResolverTest {
     assertThat(stale.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
     var selection = stale.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class);
     assertThat(selection)
-        .isEqualTo(french.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class));
-    assertThat(selection)
+        .isEqualTo(french.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class))
         .isEqualTo(
             json(
                 """
