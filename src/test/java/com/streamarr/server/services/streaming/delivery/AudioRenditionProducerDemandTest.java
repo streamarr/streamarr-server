@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.config.StreamingConfig;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -59,7 +60,7 @@ class AudioRenditionProducerDemandTest {
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
   private final AudioRenditionWakeListener renditionWakes =
-      new AudioRenditionWakeListener(transcodeExecutor.heldSegmentRequests());
+      new StreamingConfig().audioRenditionWakeListener(transcodeExecutor.heldSegmentRequests());
   private ProducerLifecycleService lifecycle;
   private MediaSegmentPublicationListener publications;
   private SegmentDeliveryCoordinator coordinator;
