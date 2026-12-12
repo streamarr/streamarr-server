@@ -2,6 +2,8 @@ package com.streamarr.server.services.streaming;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -18,6 +20,16 @@ class ViewerChoicesTest {
   private static final SubtitleTrackChoice FRENCH = new SubtitleTrackChoice.AtPosition(1);
 
   private final ViewerChoices starting = ViewerChoices.startingOn(ENGLISH, Optional.of(START));
+
+  @Test
+  @DisplayName("Should keep a later copy when the rendition of that track fails")
+  void shouldKeepALaterCopyWhenTheRenditionOfThatTrackFails() {
+    var rendition = new AudioRendition(2, AudioDecision.stereoAac());
+    var failed = new ChosenTrack.Audio(1, SWITCH_POSITION, Optional.of(rendition));
+    var copy = starting.withAudioTrack(1, SWITCH_POSITION);
+
+    assertThat(copy.withoutTheTrackOf(failed, starting)).isEmpty();
+  }
 
   @Test
   @DisplayName("Should leave the audio track to the stream session when a playback session starts")

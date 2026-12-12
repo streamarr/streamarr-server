@@ -1046,6 +1046,11 @@ class PlaybackSessionTransitionsTest {
 
     private void assertOneCurrentFormatAttemptAndEveryFailure(Event event) {
       var snapshot = session.snapshot();
+      var first = created.get(firstStreamId);
+      var original = new PlaybackFormatAttempt.Ready(first);
+      if (snapshot.isEmpty() || !snapshot.get().currentFormatAttempt().equals(original)) {
+        assertThat(session.chosenAudioFor(first)).as(described(event)).isEmpty();
+      }
       if (closedWith.isPresent()) {
         assertThat(snapshot).as(described(event)).isEmpty();
         assertThat(namedToEnd).as(described(event)).isEqualTo(closedWith.get());

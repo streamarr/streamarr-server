@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ShortCopy;
@@ -37,6 +38,14 @@ class KnownMediaEndsTest {
       new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.empty());
   private static final KnownMediaEnds BOTH =
       new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(EARLIER_FOUND_END));
+
+  @Test
+  @DisplayName("Should require the playing session when keeping a rendition end")
+  void shouldRequireThePlayingSessionWhenKeepingARenditionEnd() {
+    assertThatNullPointerException()
+        .isThrownBy(() -> BOTH.forTheEncodedRendition(null))
+        .withMessageContaining("playing");
+  }
 
   @Test
   @DisplayName("Should know no end when a playback session starts")

@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -426,6 +427,15 @@ class OpenTrackSwitchTest {
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
         new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
         new OpenTrackSwitch.GaveWayToTheRecovery());
+  }
+
+  @Test
+  @DisplayName("Should require the delivery choice when recording an admitted rendition")
+  void shouldRequireTheDeliveryChoiceWhenRecordingAnAdmittedRendition() {
+    var change = besideTheReplacedCopy();
+    assertThatNullPointerException()
+        .isThrownBy(() -> change.withAdmittedRendition(null))
+        .withMessageContaining("encoded");
   }
 
   private OpenTrackSwitch besideTheReplacedCopy() {

@@ -2016,6 +2016,34 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().fixedMediaEnd()).isEmpty();
   }
 
+  @ParameterizedTest
+  @EnumSource(PlaybackDelivery.class)
+  @DisplayName("Should allow a finished resume when a switch leaves HLS audio alone")
+  void shouldAllowAFinishedResumeWhenASwitchLeavesHlsAudioAlone(PlaybackDelivery delivery) {
+    if (delivery == PlaybackDelivery.DIRECT_PLAY) {
+      nextShape = session -> AS_DIRECT_PLAY.apply(session).mediaProbe(ENGLISH_AND_FRENCH);
+    }
+
+    var playing =
+        delivery == PlaybackDelivery.ENCODE
+            ? startEncodingAfterAFailedCopy()
+            : acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    nextShape =
+        session ->
+            session.fixedMediaEnd(Optional.of(VIEWER_POSITION)).startPosition(VIEWER_POSITION);
+
+    var switched =
+        switch (delivery) {
+          case DIRECT_PLAY ->
+              accepted(playback.switchAudioTrack(audioSwitchTo(playing, FRENCH_AUDIO)));
+          case ENCODE, COPY -> accepted(switchTo(playing, OptionalInt.of(0)));
+        };
+
+    assertThat(streamSessionOf(switched).isFinishedResume()).isTrue();
+    assertThat(switched.formatAttemptCount()).isEqualTo(playing.formatAttemptCount());
+  }
+
   private void reportTheFormatFailureOf(UUID streamSessionId, PlaybackSessionSnapshot snapshot) {
     playback.reportFormatFailure(
         ReportPlaybackFormatFailureCommand.builder()

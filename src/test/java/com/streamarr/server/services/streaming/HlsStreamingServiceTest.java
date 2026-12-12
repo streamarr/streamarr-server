@@ -47,6 +47,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ChannelLayout;
@@ -323,6 +324,20 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
     assertThat(transcodeExecutor.getStopped()).isEmpty();
     assertThat(service.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should use the new stream's copy end when the earlier rendition is for another stream")
+  void shouldUseTheNewStreamsCopyEndWhenTheEarlierRenditionIsForAnotherStream() {
+    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
+    var command =
+        replacementAtTwelveSeconds()
+            .chosenRendition(Optional.of(new AudioRendition(2, AudioDecision.stereoAac())))
+            .build();
+
+    assertThat(service.copiedAudioEnd(command, source, Optional.empty()))
+        .contains(Duration.ofSeconds(13));
   }
 
   private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
