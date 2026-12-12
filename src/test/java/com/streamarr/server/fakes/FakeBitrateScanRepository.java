@@ -118,7 +118,7 @@ public class FakeBitrateScanRepository implements BitrateScanRepository {
   public boolean storeChunk(BitrateScanChunkPublication publication) {
     var id = publication.mediaFileId();
     var needed = inputs.get(id);
-    if (!publication.matchesMeasurementVersion()
+    if (!publication.hasExpectedStreamOutputs()
         || needed == null
         || !sameOutcome(publication.key(), needed.key())
         || chunks(id).stream()

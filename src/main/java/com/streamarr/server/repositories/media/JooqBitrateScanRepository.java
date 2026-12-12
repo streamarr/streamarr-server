@@ -188,7 +188,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
   @Override
   @Transactional
   public boolean storeChunk(BitrateScanChunkPublication publication) {
-    if (!publication.matchesMeasurementVersion()) {
+    if (!publication.hasExpectedStreamOutputs()) {
       return false;
     }
 

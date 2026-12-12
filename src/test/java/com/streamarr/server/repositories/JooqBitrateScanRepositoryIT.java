@@ -57,6 +57,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -406,14 +407,8 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
     FILE_OUTCOME
   }
 
-  @ParameterizedTest
-  @EnumSource(FlacWrite.class)
-  @DisplayName(
-      "Should discard a waiting FLAC publication when a probe changes the keyframes under the file lock")
-  void shouldDiscardAWaitingFlacPublicationWhenAProbeChangesTheKeyframesUnderTheFileLock(
-      FlacWrite write) throws Exception {
-    var scan = flacScan(createFileNeedingScan());
-    var id = scan.mediaFileId();
+  private boolean writeBehindProbe(UUID id, String queryPattern, Callable<Boolean> write)
+      throws Exception {
     try (var observer = dataSource.getConnection();
         var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       var published =
@@ -422,21 +417,34 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
                   _ -> {
                     storeOtherKeyframePositions(id);
                     var blocker = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
-                    var waiting =
-                        workers.submit(
-                            () ->
-                                switch (write) {
-                                  case STAGED_CHUNK -> repository.storeChunk(flacPublication(scan));
-                                  case FILE_OUTCOME ->
-                                      repository.publishFlacMeasurement(
-                                          id, scan.key(), measuredFlac());
-                                });
-                    awaitBlockedBackendPidRunning(observer, blocker, "%media_file%for update%");
+                    var waiting = workers.submit(write);
+                    awaitBlockedBackendPidRunning(observer, blocker, queryPattern);
                     return waiting;
                   });
 
-      assertThat(published.get(5, TimeUnit.SECONDS)).isFalse();
+      return published.get(5, TimeUnit.SECONDS);
     }
+  }
+
+  private boolean writeFlac(FlacWrite write, StoredScan scan) {
+    return switch (write) {
+      case STAGED_CHUNK -> repository.storeChunk(flacPublication(scan));
+      case FILE_OUTCOME ->
+          repository.publishFlacMeasurement(scan.mediaFileId(), scan.key(), measuredFlac());
+    };
+  }
+
+  @ParameterizedTest
+  @EnumSource(FlacWrite.class)
+  @DisplayName(
+      "Should discard a waiting FLAC publication when a probe changes the keyframes under the file lock")
+  void shouldDiscardAWaitingFlacPublicationWhenAProbeChangesTheKeyframesUnderTheFileLock(
+      FlacWrite write) throws Exception {
+    var scan = flacScan(createFileNeedingScan());
+    var id = scan.mediaFileId();
+    var stored = writeBehindProbe(id, "%media_file%for update%", () -> writeFlac(write, scan));
+
+    assertThat(stored).isFalse();
 
     storeKeyframePositionsAgain(id);
     assertThat(repository.findChunks(id, scan.key())).isEmpty();
@@ -630,19 +638,12 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
   }
 
   private static BitrateScanChunkPublication flacPublication(StoredScan scan) {
-    return BitrateScanChunkPublication.builder()
-        .mediaFileId(scan.mediaFileId())
-        .key(scan.key())
-        .chunk(BitrateScanChunkFixture.flacChunk(0, BitrateScanChunkFixture.flacStream(0).build()))
-        .build();
+    return BitrateScanRepositoryContract.publication(
+        scan, BitrateScanChunkFixture.flacChunk(0, BitrateScanChunkFixture.flacStream(0).build()));
   }
 
   private static BitrateScanChunkPublication chunkPublication(StoredScan scan) {
-    return BitrateScanChunkPublication.builder()
-        .mediaFileId(scan.mediaFileId())
-        .key(scan.key())
-        .chunk(BitrateScanChunkFixture.chunk(0, 2))
-        .build();
+    return BitrateScanRepositoryContract.publication(scan, BitrateScanChunkFixture.chunk(0, 2));
   }
 
   private static StreamMeasurementPublication measurementOf(StoredScan scan) {
