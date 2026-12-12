@@ -1,10 +1,14 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.subtitle;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
+import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
+import com.streamarr.server.services.streaming.SessionMedia;
+import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import java.util.ArrayList;
 import java.util.Optional;
 import lombok.NonNull;
@@ -17,13 +21,15 @@ import org.springframework.stereotype.Service;
  */
 @Service
 @RequiredArgsConstructor
-public class SessionMediaChooser {
+public class SessionMediaChooser implements SessionMedia.Chooser {
 
   @NonNull private final PlaybackLanguagePreferences languagePreferences;
   @NonNull private final SubtitleRenditionSource subtitleRenditions;
 
   // The client's choices come first, then the language preference for the file.
-  SessionMedia chooseFor(CreateStreamSessionCommand command, MediaFile file, MediaProbe probe) {
+  @Override
+  public SessionMedia chooseFor(
+      CreateStreamSessionCommand command, MediaFile file, MediaProbe probe) {
     var preference =
         languagePreferences.languagePreferenceFor(command.identity().profileId(), file);
     var sessionProbe = withSessionAudio(probe, command, preference);

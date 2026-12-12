@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.subtitle;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
@@ -50,6 +50,10 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.SubtitleExtractionFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.streaming.HlsStreamingService;
+import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
+import com.streamarr.server.services.streaming.SubtitleRenditionSource;
+import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;

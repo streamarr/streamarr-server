@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.subtitle;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
@@ -58,6 +58,7 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.streaming.HlsStreamingService;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;

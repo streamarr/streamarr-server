@@ -1,5 +1,6 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.subtitle;
 
+import com.streamarr.server.services.streaming.BoundedFileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;

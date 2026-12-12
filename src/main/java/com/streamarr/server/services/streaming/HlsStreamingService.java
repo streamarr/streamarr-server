@@ -65,7 +65,7 @@ public class HlsStreamingService implements StreamingService {
   private final SegmentDeliveryCoordinator deliveryCoordinator;
   private final MeterRegistry meterRegistry;
   @NonNull private final UnservedSegments unservedSegments;
-  @NonNull private final SessionMediaChooser sessionMedia;
+  @NonNull private final SessionMedia.Chooser sessionMedia;
 
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(

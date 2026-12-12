@@ -24,7 +24,6 @@ import com.streamarr.server.services.streaming.SeekPriority;
 import com.streamarr.server.services.streaming.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.SessionMediaChooser;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleExtractionAnnouncer;
@@ -36,6 +35,7 @@ import com.streamarr.server.services.streaming.local.FileStoreSegmentFolderSpace
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.local.SegmentFolderLeftovers;
+import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import org.springframework.context.ApplicationEventPublisher;

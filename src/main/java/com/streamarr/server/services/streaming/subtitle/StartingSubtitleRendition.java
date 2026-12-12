@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.subtitle;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
@@ -6,6 +6,8 @@ import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
+import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;

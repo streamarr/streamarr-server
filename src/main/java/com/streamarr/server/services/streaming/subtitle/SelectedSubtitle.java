@@ -1,9 +1,10 @@
-package com.streamarr.server.services.streaming;
+package com.streamarr.server.services.streaming.subtitle;
 
 import com.streamarr.server.domain.language.LanguagePreference;
 import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import java.util.Optional;
 
 /**
@@ -30,17 +31,7 @@ final class SelectedSubtitle {
     return switch (choice) {
       case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
       case SubtitleTrackChoice.LanguagePreferences _, SubtitleTrackChoice.Off _ ->
-          forcedImageTrack(probe, mode);
+          SubtitleTrackChoice.forcedImageTrack(probe, mode);
     };
-  }
-
-  // The client shows a forced text track in the audio's language (streamarr/streamarr-web#258).
-  static Optional<StreamInfo> forcedImageTrack(MediaProbe probe, SubtitlePreferenceMode mode) {
-    if (mode == SubtitlePreferenceMode.OFF
-        || probe.hasForcedTextSubtitleInTheSessionAudioLanguage()) {
-      return Optional.empty();
-    }
-
-    return probe.forcedImageSubtitleInTheSessionAudioLanguage();
   }
 }

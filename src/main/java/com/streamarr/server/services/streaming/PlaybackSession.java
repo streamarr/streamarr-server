@@ -1311,12 +1311,12 @@ class PlaybackSession {
     return switch (choice) {
       case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
       case SubtitleTrackChoice.Off _ ->
-          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
+          SubtitleTrackChoice.forcedImageTrack(probe, session.getSubtitleModeAfterOff());
       case SubtitleTrackChoice.LanguagePreferences _
           when session.getStartingSubtitleRendition().isPresent() ->
           Optional.<StreamInfo>empty();
       case SubtitleTrackChoice.LanguagePreferences _ ->
-          SelectedSubtitle.forcedImageTrack(probe, session.getSubtitleMode());
+          SubtitleTrackChoice.forcedImageTrack(probe, session.getSubtitleMode());
     };
   }
 
