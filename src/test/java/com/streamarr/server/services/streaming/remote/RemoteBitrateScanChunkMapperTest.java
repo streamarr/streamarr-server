@@ -377,9 +377,9 @@ class RemoteBitrateScanChunkMapperTest {
   @ValueSource(ints = {1, 2})
   @DisplayName("Should accept a FLAC interval when its payload reaches the largest frame limit")
   void shouldAcceptAFlacIntervalWhenItsPayloadReachesTheLargestFrameLimit(int frames) {
-    var reply = stereoFrames(frames, frames * 9_924);
+    var report = stereoFrames(frames, frames * 9_924);
 
-    assertThat(mapper.map(stereoRequest(), reply))
+    assertThat(mapper.map(stereoRequest(), report))
         .isInstanceOf(BitrateScanChunkOutcome.Measured.class);
   }
 
@@ -389,9 +389,9 @@ class RemoteBitrateScanChunkMapperTest {
       "Should reject a FLAC interval when its payload exceeds the largest frame limit by one byte")
   void shouldRejectAFlacIntervalWhenItsPayloadExceedsTheLargestFrameLimitByOneByte(int frames) {
     var request = stereoRequest();
-    var reply = stereoFrames(frames, frames * 9_924 + 1);
+    var report = stereoFrames(frames, frames * 9_924 + 1);
 
-    assertThatThrownBy(() -> mapper.map(request, reply))
+    assertThatThrownBy(() -> mapper.map(request, report))
         .isInstanceOf(ProbeContractViolationException.class);
   }
 
@@ -399,8 +399,8 @@ class RemoteBitrateScanChunkMapperTest {
   @MethodSource("smallestFlacIntervals")
   @DisplayName("Should accept a FLAC interval when its payload reaches the minimum frame size")
   void shouldAcceptAFlacIntervalWhenItsPayloadReachesTheMinimumFrameSize(
-      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport reply) {
-    assertThat(mapper.map(request, reply)).isInstanceOf(BitrateScanChunkOutcome.Measured.class);
+      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport report) {
+    assertThat(mapper.map(request, report)).isInstanceOf(BitrateScanChunkOutcome.Measured.class);
   }
 
   private static Stream<Arguments> smallestFlacIntervals() {
@@ -414,8 +414,8 @@ class RemoteBitrateScanChunkMapperTest {
   @MethodSource("undersizedFlacIntervals")
   @DisplayName("Should reject a FLAC interval when its payload cannot hold the reported frames")
   void shouldRejectAFlacIntervalWhenItsPayloadCannotHoldTheReportedFrames(
-      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport reply) {
-    assertThatThrownBy(() -> mapper.map(request, reply))
+      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport report) {
+    assertThatThrownBy(() -> mapper.map(request, report))
         .isInstanceOf(ProbeContractViolationException.class);
   }
 
@@ -465,9 +465,9 @@ class RemoteBitrateScanChunkMapperTest {
       BitrateScanChunkStream.Builder stream,
       StreamMeasurementIntervals counts) {
     var request = flacRequest().build();
-    var reply = report(measured(stream), List.of(counts));
+    var report = timedFrames(stream, counts);
 
-    assertThatThrownBy(() -> mapper.map(request, reply))
+    assertThatThrownBy(() -> mapper.map(request, report))
         .isInstanceOf(ProbeContractViolationException.class);
   }
 
@@ -491,19 +491,19 @@ class RemoteBitrateScanChunkMapperTest {
             intervals(AUDIO, 0, 4_000)),
         arguments(
             "two starts in one sample",
-            oneFrame(0, 1).setPacketCount(2),
+            flacStream().setEndTime(1),
             intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 2).build()),
         arguments(
             "21 starts in exactly one second",
-            oneFrame(0, 48_000).setPacketCount(21),
+            flacStream().setEndTime(48_000),
             intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 21).build()),
         arguments(
             "21 frames in one sample",
-            oneFrame(0, 1).setPacketCount(21),
+            flacStream().setEndTime(1),
             intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 21).build()),
         arguments(
             "22 frames in the first second of two",
-            flacStream().setEndTime(96_000).setPacketCount(23).setMeasuredBytes(4_070),
+            flacStream().setEndTime(96_000),
             intervals(AUDIO, 4_000, 70).toBuilder()
                 .setKeyframeIntervalPacketCounts(0, 22)
                 .build()));
@@ -513,8 +513,8 @@ class RemoteBitrateScanChunkMapperTest {
   @MethodSource("possibleFlacIntervals")
   @DisplayName("Should accept FLAC frame counts when the frame starts fit the overlapping time")
   void shouldAcceptFlacFrameCountsWhenTheFrameStartsFitTheOverlappingTime(
-      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport reply) {
-    assertThat(mapper.map(request, reply)).isInstanceOf(BitrateScanChunkOutcome.Measured.class);
+      String ignoredName, BitrateScanChunkRequest request, ProbeAttemptReport report) {
+    assertThat(mapper.map(request, report)).isInstanceOf(BitrateScanChunkOutcome.Measured.class);
   }
 
   private static Stream<Arguments> possibleFlacIntervals() {
@@ -557,13 +557,22 @@ class RemoteBitrateScanChunkMapperTest {
         arguments(
             "twenty starts in one second followed by a one-sample final frame",
             request,
-            report(
-                measured(
-                    flacStream().setEndTime(48_001).setPacketCount(21).setMeasuredBytes(4_070)),
-                List.of(
-                    intervals(AUDIO, 4_000, 70).toBuilder()
-                        .setKeyframeIntervalPacketCounts(0, 20)
-                        .build()))));
+            timedFrames(
+                flacStream().setEndTime(48_001),
+                intervals(AUDIO, 4_000, 70).toBuilder()
+                    .setKeyframeIntervalPacketCounts(0, 20)
+                    .build())));
+  }
+
+  private static ProbeAttemptReport timedFrames(
+      BitrateScanChunkStream.Builder stream, StreamMeasurementIntervals counts) {
+    var bytes =
+        counts.getKeyframeIntervalBytesList().stream().mapToLong(Integer::toUnsignedLong).sum();
+    var frames =
+        counts.getKeyframeIntervalPacketCountsList().stream()
+            .mapToLong(Integer::toUnsignedLong)
+            .sum();
+    return report(measured(stream.setMeasuredBytes(bytes).setPacketCount(frames)), List.of(counts));
   }
 
   private static BitrateScanChunkStream.Builder oneFrame(long first, long end) {
@@ -596,11 +605,11 @@ class RemoteBitrateScanChunkMapperTest {
       unavailable.setStreamIndex(0);
     }
 
-    var reply =
+    var report =
         report(
             BitrateScanChunkResult.newBuilder().setFlacUnavailable(unavailable).build(), List.of());
 
-    assertThat(mapper.map(request, ProbeAttemptReport.parseFrom(reply.toByteArray())))
+    assertThat(mapper.map(request, ProbeAttemptReport.parseFrom(report.toByteArray())))
         .isEqualTo(
             new BitrateScanChunkOutcome.FlacUnavailable(
                 known ? OptionalInt.of(0) : OptionalInt.empty()));
