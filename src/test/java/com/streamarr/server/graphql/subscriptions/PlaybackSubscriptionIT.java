@@ -337,6 +337,33 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should deliver the adopted stream when retiring the previous stream throws")
+  void shouldDeliverTheAdoptedStreamWhenRetiringThePreviousStreamThrows() {
+    var file = savedMovieFile();
+    var id = startPlayback(file);
+    var original = currentStream(id);
+    var socket = observe(id);
+    streams.failNextDestroy(original);
+
+    try {
+      var response = switchToExtractedSubtitles(file, id, original);
+
+      assertThat(response.path("errors"))
+          .singleElement()
+          .satisfies(
+              error ->
+                  assertThat(error.at("/path/0").asString())
+                      .isEqualTo("switchPlaybackSubtitleTrack"));
+      var adopted = currentState(id);
+      assertThat(adopted.at("/currentFormatAttempt/streamSession/id").asString())
+          .isNotEqualTo(original.toString());
+      assertThat(nextState(socket)).isEqualTo(adopted);
+    } finally {
+      streams.destroySession(original);
+    }
+  }
+
+  @Test
   @DisplayName("Should deliver the return to the earlier subtitle choice when a switch fails")
   void shouldDeliverTheReturnToTheEarlierSubtitleChoiceWhenASwitchFails() {
     var file = savedMovieFile();

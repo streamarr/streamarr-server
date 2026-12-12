@@ -77,6 +77,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.ShortCopyEndedNormallyEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
@@ -416,6 +417,22 @@ class PlaybackSessionServiceTest {
     assertThat(afterFallback).isEqualTo(3);
     assertThat(afterTimeline).isEqualTo(4);
     assertThat(changesOf(initial)).isEqualTo(5);
+  }
+
+  @Test
+  @DisplayName("Should publish no change when a retired copy's normal end arrives late")
+  void shouldPublishNoChangeWhenARetiredCopysNormalEndArrivesLate() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var retired = initial.currentFormatAttempt().streamSessionId();
+    var replacement = service.reportFormatFailure(report(initial, command).build()).orElseThrow();
+    assertThat(replacement.currentFormatAttempt().streamSessionId()).isNotEqualTo(retired);
+    events.clear();
+
+    service.onShortCopyEndedNormally(new ShortCopyEndedNormallyEvent(retired));
+
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+    assertThat(service.observe(request(initial, command))).contains(replacement);
   }
 
   @Test

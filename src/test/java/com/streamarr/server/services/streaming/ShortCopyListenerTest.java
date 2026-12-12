@@ -30,6 +30,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
+import com.streamarr.server.services.streaming.events.ShortCopyEndedNormallyEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Duration;
@@ -52,6 +53,21 @@ class ShortCopyListenerTest {
   private final ShortCopyListener listener = new ShortCopyListener(lifecycle, events);
   private final PlaybackSessionService playback =
       playbackServiceBuilder(rig.streamingService()).build();
+
+  @Test
+  @DisplayName("Should publish one normal end when a short copy's completion is repeated")
+  void shouldPublishOneNormalEndWhenAShortCopysCompletionIsRepeated() {
+    var copy = started(defaultSessionBuilder().build());
+    storeSegments(copy, 4);
+    var completion = completionBuilderOf(copy).build();
+
+    listener.onJobAttemptCompleted(completion);
+    listener.onJobAttemptCompleted(completion);
+
+    assertThat(events.getEventsOfType(ShortCopyEndedNormallyEvent.class))
+        .containsExactly(new ShortCopyEndedNormallyEvent(copy.getSessionId()));
+    assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+  }
 
   @Test
   @DisplayName(
