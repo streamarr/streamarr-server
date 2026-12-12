@@ -110,14 +110,13 @@ public final class ProbeCapacityJdbcCustomization extends PostgreSqlJdbcCustomiz
             .build();
     var claim = capacitySource.probeCapacity().probesToClaim(inProgress);
     // The low-priority backfill only queues work in the database. With no free probe units,
-    // allow just that task. Otherwise playback probes still claim their slots first.
+    // allow only the backfill. Otherwise playback probes still claim their slots first.
+    var noProbeUnits = claim.total() == 0;
     var eligible =
-        claim.total() == 0
-            ? BACKFILL
-            : BACKFILL.or(oldestBackgroundProbesOnly(claim.backgroundProbes()));
+        noProbeUnits ? BACKFILL : BACKFILL.or(oldestBackgroundProbesOnly(claim.backgroundProbes()));
     return super.createGenericSelectForUpdateQuery(
         PROBE_TABLE,
-        Math.min(limit, Math.max(1, claim.total())),
+        Math.min(limit, noProbeUnits ? 1 : claim.total()),
         requiredAndCondition + " AND " + RENDERER.renderInlined(eligible) + " ",
         orderByPriority);
   }

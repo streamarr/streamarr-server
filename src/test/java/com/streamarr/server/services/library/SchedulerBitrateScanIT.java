@@ -171,6 +171,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
 
   @AfterEach
   void stopScanScheduler() {
+    stopBackfills();
     if (scanScheduler != null) {
       scanScheduler.stop();
     }
@@ -1423,8 +1424,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
         .toList();
   }
 
-  @AfterEach
-  void stopBackfills() {
+  private void stopBackfills() {
     backfills.forEach(Scheduler::stop);
     backfills.clear();
   }

@@ -54,6 +54,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
   private static final Set<String> COPYABLE_VIDEO_CODECS = Set.of("h264", "hevc", "av1");
   // ffprobe's format name for MP4 and MOV files.
   private static final String MP4_FORMAT_NAME = "mov,mp4,m4a,3gp,3g2,mj2";
+  private static final String AUDIO_STREAM_TYPE = "audio";
   private static final HexFormat HEX = HexFormat.of();
 
   private final DSLContext dsl;
@@ -192,13 +193,13 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
             audio.BIT_DEPTH)
         .from(audio)
         .where(audio.MEDIA_FILE_ID.eq(id))
-        .and(audio.CODEC_TYPE.eq("audio"))
+        .and(audio.CODEC_TYPE.eq(AUDIO_STREAM_TYPE))
         .orderBy(audio.STREAM_INDEX)
         .fetch(
             row ->
                 StreamInfo.builder()
                     .index(row.get(audio.STREAM_INDEX))
-                    .codecType("audio")
+                    .codecType(AUDIO_STREAM_TYPE)
                     .codec(Optional.ofNullable(row.get(audio.CODEC)))
                     .audioProfile(Optional.ofNullable(row.get(audio.AUDIO_PROFILE)))
                     .channels(optionalInt(row.get(audio.CHANNELS)))
@@ -248,7 +249,7 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     return dsl.select(MEDIA_FILE_STREAM_INFO.STREAM_INDEX)
         .from(MEDIA_FILE_STREAM_INFO)
         .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-        .and(MEDIA_FILE_STREAM_INFO.CODEC_TYPE.eq("audio"))
+        .and(MEDIA_FILE_STREAM_INFO.CODEC_TYPE.eq(AUDIO_STREAM_TYPE))
         .orderBy(MEDIA_FILE_STREAM_INFO.STREAM_INDEX)
         .fetch(MEDIA_FILE_STREAM_INFO.STREAM_INDEX);
   }
