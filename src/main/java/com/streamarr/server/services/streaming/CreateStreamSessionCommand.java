@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamingOptions;
@@ -34,6 +35,7 @@ public record CreateStreamSessionCommand(
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull Optional<Duration> foundMediaEnd,
     @NonNull OptionalInt audioTrackPosition,
+    @NonNull Optional<AudioRendition> chosenRendition,
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull Set<Integer> streamsEndingEarly) {
@@ -55,6 +57,7 @@ public record CreateStreamSessionCommand(
     private Optional<Duration> fixedMediaEnd = Optional.empty();
     private Optional<Duration> foundMediaEnd = Optional.empty();
     private OptionalInt audioTrackPosition = OptionalInt.empty();
+    private Optional<AudioRendition> chosenRendition = Optional.empty();
     private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
     private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Set<Integer> streamsEndingEarly = Set.of();
@@ -74,6 +77,7 @@ public record CreateStreamSessionCommand(
           fixedMediaEnd,
           foundMediaEnd,
           audioTrackPosition,
+          chosenRendition,
           subtitleTrackChoice,
           softwareContinuation,
           streamsEndingEarly);

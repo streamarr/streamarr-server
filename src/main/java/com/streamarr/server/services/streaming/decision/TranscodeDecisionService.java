@@ -210,7 +210,11 @@ public class TranscodeDecisionService {
       TranscodeDecisionRequest request, boolean countsRefusals) {
     var source = request.source();
     var declaration = request.capabilityDeclaration();
-    var sessionAudio = decideAudio(source, declaration, request.streamsEndingEarly());
+    var sessionAudio =
+        request
+            .chosenRendition()
+            .map(rendition -> new SessionAudio(rendition.decision(), Optional.empty()))
+            .orElseGet(() -> decideAudio(source, declaration, request.streamsEndingEarly()));
     var videoCopy = videoCopy(request, sessionAudio.decision(), countsRefusals);
     var copy =
         switch (videoCopy) {
@@ -367,6 +371,7 @@ public class TranscodeDecisionService {
                             request.streamsEndingEarly())
                         .decision())
             .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
+            .playsChosenRendition(request.chosenRendition().isPresent())
             .build());
   }
 

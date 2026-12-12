@@ -1,19 +1,31 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.AudioRendition;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;
+import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * The audio track, the subtitle choice and the start position that the viewer chose, which every
  * later format attempt of a playback session plays. An empty audio track lets the stream session
- * choose one.
+ * choose one. A rendition listed alongside a replacement keeps its delivery until the viewer
+ * chooses another track or the replacement.
  */
+@Builder(toBuilder = true)
 record ViewerChoices(
     @NonNull OptionalInt audioTrackPosition,
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
-    @NonNull Optional<Duration> startPosition) {
+    @NonNull Optional<Duration> startPosition,
+    @NonNull Optional<AudioRendition> chosenRendition) {
+
+  ViewerChoices(
+      @NonNull OptionalInt audioTrackPosition,
+      @NonNull SubtitleTrackChoice subtitleTrackChoice,
+      @NonNull Optional<Duration> startPosition) {
+    this(audioTrackPosition, subtitleTrackChoice, startPosition, Optional.empty());
+  }
 
   /** The choices that a playback session starts on, before the viewer switches a track. */
   static ViewerChoices startingOn(
@@ -23,7 +35,7 @@ record ViewerChoices(
 
   /** The subtitle choice that a switch at the viewer's {@code position} made. */
   ViewerChoices withSubtitleTrack(@NonNull SubtitleTrackChoice choice, @NonNull Duration position) {
-    return new ViewerChoices(audioTrackPosition, choice, Optional.of(position));
+    return withSubtitleTrack(choice).startingAt(position);
   }
 
   /** The audio track that a switch at the viewer's {@code position} chose. */
@@ -36,7 +48,7 @@ record ViewerChoices(
    * A subtitle choice that the current stream session already plays, so no format attempt starts.
    */
   ViewerChoices withSubtitleTrack(@NonNull SubtitleTrackChoice choice) {
-    return new ViewerChoices(audioTrackPosition, choice, startPosition);
+    return toBuilder().subtitleTrackChoice(choice).build();
   }
 
   /** An audio track that the current stream session already plays, so no format attempt starts. */
@@ -45,11 +57,11 @@ record ViewerChoices(
   }
 
   ViewerChoices startingAt(@NonNull Duration position) {
-    return new ViewerChoices(audioTrackPosition, subtitleTrackChoice, Optional.of(position));
+    return toBuilder().startPosition(Optional.of(position)).build();
   }
 
   ViewerChoices withoutStartPosition() {
-    return new ViewerChoices(audioTrackPosition, subtitleTrackChoice, Optional.empty());
+    return toBuilder().startPosition(Optional.empty()).build();
   }
 
   /**
@@ -65,16 +77,18 @@ record ViewerChoices(
     return Optional.of(
         switch (track) {
           case ChosenTrack.Audio _ ->
-              new ViewerChoices(earlier.audioTrackPosition, subtitleTrackChoice, startPosition);
-          case ChosenTrack.Subtitle _ ->
-              new ViewerChoices(audioTrackPosition, earlier.subtitleTrackChoice, startPosition);
+              earlier.toBuilder()
+                  .subtitleTrackChoice(subtitleTrackChoice)
+                  .startPosition(startPosition)
+                  .build();
+          case ChosenTrack.Subtitle _ -> withSubtitleTrack(earlier.subtitleTrackChoice);
         });
   }
 
   boolean chooses(@NonNull ChosenTrack track) {
     return switch (track) {
       case ChosenTrack.Audio(var trackPosition, _) ->
-          audioTrackPosition.equals(OptionalInt.of(trackPosition));
+          chosenRendition.isEmpty() && audioTrackPosition.equals(OptionalInt.of(trackPosition));
       case ChosenTrack.Subtitle(var choice, _) -> subtitleTrackChoice.equals(choice);
     };
   }

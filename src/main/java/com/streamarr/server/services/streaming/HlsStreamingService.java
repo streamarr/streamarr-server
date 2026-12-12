@@ -298,6 +298,15 @@ public class HlsStreamingService implements StreamingService {
         .viewerLimits(ViewerLimits.of(command.options()))
         .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
         .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
+        .chosenRendition(
+            command
+                .chosenRendition()
+                .filter(
+                    rendition ->
+                        probe
+                            .sessionAudioStream()
+                            .filter(track -> track.index() == rendition.streamIndex())
+                            .isPresent()))
         .softwareContinuation(command.softwareContinuation())
         .fixedMediaEnd(command.fixedMediaEnd())
         .foundMediaEnd(command.foundMediaEnd())

@@ -67,7 +67,7 @@ final class AudioRenditionPlanner {
   private static boolean isCopyableOnlyInAReplacement(
       AudioRenditionPlan plan, StreamInfo track, AudioRendition rendition) {
     var defaultTrack = plan.source().audioStreams().getFirst();
-    if (track.index() == defaultTrack.index()
+    if ((!plan.playsChosenRendition() && track.index() == defaultTrack.index())
         || rendition.decision().mode() != AudioMode.TRANSCODE) {
       return false;
     }
@@ -223,5 +223,6 @@ final class AudioRenditionPlanner {
       @NonNull Duration segment,
       @NonNull Function<AudioDecision, Duration> lastSegmentStart,
       @NonNull Function<StreamInfo, AudioDecision> trackAudioDecision,
+      boolean playsChosenRendition,
       boolean audioRenditionsDeliverable) {}
 }

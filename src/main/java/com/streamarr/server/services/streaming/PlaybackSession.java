@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -1552,6 +1553,19 @@ class PlaybackSession {
   private void keepRenditionAudioTrack(StreamSession playing, int trackPosition) {
     viewerChoices = viewerChoices.withAudioTrack(trackPosition);
     knownMediaEnds = knownMediaEnds.forTheRenditionAudioTrack(playing, trackPosition);
+    if (!(playing.getTranscodeDecision().audioDelivery()
+        instanceof SessionAudioDelivery.Renditions group)) {
+      return;
+    }
+
+    // Both choices name the same file track. Only a switch to its replacement should play
+    // the standalone copy instead of the rendition the viewer chose.
+    var index = playing.getMediaProbe().audioStreamsInStreamOrder().get(trackPosition).index();
+    if (group.replacementAudioTrackStreamIndexes().contains(index)) {
+      var rendition =
+          group.renditions().stream().filter(audio -> audio.streamIndex() == index).findFirst();
+      viewerChoices = viewerChoices.toBuilder().chosenRendition(rendition).build();
+    }
   }
 
   // The replaced stream session stays the current format attempt until the replacement completes,

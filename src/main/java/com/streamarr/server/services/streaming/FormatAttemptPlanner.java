@@ -57,6 +57,7 @@ final class FormatAttemptPlanner {
         .fixedMediaEnd(state.knownMediaEnds().chosenEnd())
         .foundMediaEnd(state.knownMediaEnds().foundEnd())
         .audioTrackPosition(viewerChoices.audioTrackPosition())
+        .chosenRendition(viewerChoices.chosenRendition())
         .subtitleTrackChoice(viewerChoices.subtitleTrackChoice())
         .build();
   }
