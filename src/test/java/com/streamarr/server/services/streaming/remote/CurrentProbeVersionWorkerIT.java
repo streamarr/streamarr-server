@@ -66,6 +66,7 @@ import com.streamarr.server.services.library.ProbeExecutionResult;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.security.WithProfileContext;
 import com.streamarr.transcode.v1.ProbeAttemptReport;

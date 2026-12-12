@@ -1,4 +1,4 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.protocol;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
@@ -11,18 +11,18 @@ import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-final class RemoteMediaSourceMapper {
+public final class RemoteMediaSourceMapper {
 
   private final UUID sourceNamespaceId;
   private final Path configuredRoot;
   private final AtomicReference<Path> rootWithFileSystemNames = new AtomicReference<>();
 
-  RemoteMediaSourceMapper(UUID sourceNamespaceId, Path sourceRoot) {
+  public RemoteMediaSourceMapper(UUID sourceNamespaceId, Path sourceRoot) {
     this.sourceNamespaceId = sourceNamespaceId;
     this.configuredRoot = sourceRoot.toAbsolutePath().normalize();
   }
 
-  MediaSourceRef map(Path sourcePath) {
+  public MediaSourceRef map(Path sourcePath) {
     var root = sourceRoot();
     var normalized = sourcePath.toAbsolutePath().normalize();
     if (!normalized.startsWith(root) || normalized.equals(root)) {

@@ -31,6 +31,8 @@ import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEv
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtitleFormatMapper;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.AudioMode;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;

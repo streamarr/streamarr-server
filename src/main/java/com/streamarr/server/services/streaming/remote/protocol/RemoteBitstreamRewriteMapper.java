@@ -1,16 +1,16 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.protocol;
 
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import java.util.Optional;
 
 // Maps the bitstream rewrites of ADR 0036 between the domain and the worker contract. Domain and
 // protobuf contracts intentionally share simple names.
-final class RemoteBitstreamRewriteMapper {
+public final class RemoteBitstreamRewriteMapper {
 
   private RemoteBitstreamRewriteMapper() {}
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  static com.streamarr.transcode.v1.BitstreamRewrite toProto(BitstreamRewrite rewrite) {
+  public static com.streamarr.transcode.v1.BitstreamRewrite toProto(BitstreamRewrite rewrite) {
     return switch (rewrite) {
       case NAME_ASSUMED_SOURCE_MATRIX ->
           com.streamarr.transcode.v1.BitstreamRewrite.BITSTREAM_REWRITE_NAME_ASSUMED_SOURCE_MATRIX;
@@ -29,7 +29,7 @@ final class RemoteBitstreamRewriteMapper {
 
   /** The domain rewrite of a contract value, or empty for one that the domain does not name. */
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  static Optional<BitstreamRewrite> fromProto(int value) {
+  public static Optional<BitstreamRewrite> fromProto(int value) {
     return switch (com.streamarr.transcode.v1.BitstreamRewrite.forNumber(value)) {
       case BITSTREAM_REWRITE_STRIP_DOLBY_VISION -> Optional.of(BitstreamRewrite.STRIP_DOLBY_VISION);
       case BITSTREAM_REWRITE_STRIP_HDR10_PLUS -> Optional.of(BitstreamRewrite.STRIP_HDR10_PLUS);

@@ -98,7 +98,6 @@ import com.streamarr.transcode.worker.architecturefixture.WorkerImplementationFi
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
-import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -106,8 +105,6 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
-import com.tngtech.archunit.library.dependencies.SliceAssignment;
-import com.tngtech.archunit.library.dependencies.SliceIdentifier;
 import com.tngtech.archunit.library.dependencies.Slices;
 import io.grpc.ManagedChannel;
 import jakarta.persistence.Embeddable;
@@ -1140,27 +1137,5 @@ class ArchitectureTest {
         .dependOnClassesThat()
         .belongToAnyOf(PersonService.class, GenreService.class, CompanyService.class)
         .as("Only CreditService may save people, genres and studios");
-  }
-
-  private record ServiceDomainSliceAssignment(String rootPackage) implements SliceAssignment {
-
-    @Override
-    public SliceIdentifier getIdentifierOf(JavaClass javaClass) {
-      var packageName = javaClass.getPackageName();
-      if (packageName.equals(rootPackage)) {
-        return SliceIdentifier.of(rootPackage);
-      }
-
-      if (!packageName.startsWith(rootPackage + ".")) {
-        return SliceIdentifier.ignore();
-      }
-
-      return SliceIdentifier.of(packageName.substring(rootPackage.length() + 1).split("\\.", 2)[0]);
-    }
-
-    @Override
-    public String getDescription() {
-      return rootPackage + " and its immediate subpackages";
-    }
   }
 }

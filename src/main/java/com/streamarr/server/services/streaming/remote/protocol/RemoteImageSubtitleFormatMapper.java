@@ -1,16 +1,16 @@
-package com.streamarr.server.services.streaming.remote;
+package com.streamarr.server.services.streaming.remote.protocol;
 
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import java.util.Optional;
 
 // Maps the image subtitle formats of ADR 0097 between the domain and the worker contract. Domain
 // and protobuf contracts intentionally share simple names.
-final class RemoteImageSubtitleFormatMapper {
+public final class RemoteImageSubtitleFormatMapper {
 
   private RemoteImageSubtitleFormatMapper() {}
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  static com.streamarr.transcode.v1.ImageSubtitleFormat toProto(ImageSubtitleFormat format) {
+  public static com.streamarr.transcode.v1.ImageSubtitleFormat toProto(ImageSubtitleFormat format) {
     return switch (format) {
       case PGS -> com.streamarr.transcode.v1.ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS;
       case VOBSUB -> com.streamarr.transcode.v1.ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_VOBSUB;
@@ -20,7 +20,7 @@ final class RemoteImageSubtitleFormatMapper {
 
   /** The domain format of a contract value, or empty for one that the domain does not name. */
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  static Optional<ImageSubtitleFormat> fromProto(
+  public static Optional<ImageSubtitleFormat> fromProto(
       com.streamarr.transcode.v1.ImageSubtitleFormat format) {
     return switch (format) {
       case IMAGE_SUBTITLE_FORMAT_PGS -> Optional.of(ImageSubtitleFormat.PGS);

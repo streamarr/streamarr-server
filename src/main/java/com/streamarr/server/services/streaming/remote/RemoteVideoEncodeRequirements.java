@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteImageSubtitleFormatMapper;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoMode;
