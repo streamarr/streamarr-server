@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 // ADR 0097: the server dispatches burn-in only to a worker that advertises the capability.
 @Tag("UnitTest")
@@ -114,6 +115,25 @@ class BurnInWorkerEligibilityTest {
 
     assertThat(registry.dispatch(h264Encode())).isPresent();
     assertThat(responses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 99})
+  @DisplayName(
+      "Should require no burn-in feature when the job names an unspecified or unknown format")
+  void shouldRequireNoBurnInFeatureWhenTheJobNamesAnUnspecifiedOrUnknownFormat(int format) {
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    registry.register(UUID.randomUUID(), worker(), collecting(responses));
+    var subtitle = BurnedInSubtitle.newBuilder().setStreamIndex(2).setFormatValue(format).build();
+    var job = h264Encode().toBuilder();
+    job.getDecisionBuilder().setBurnedInSubtitle(subtitle);
+
+    assertThat(registry.dispatch(job.build())).isPresent();
+    assertThat(responses)
+        .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
+        .extracting(
+            response -> response.getStartVariant().getJob().getDecision().getBurnedInSubtitle())
+        .containsExactly(subtitle);
   }
 
   // A later job attempt of a pinned variant runs where the pinned backend runs, and still only

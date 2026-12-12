@@ -3,6 +3,7 @@ package com.streamarr.server.domain.streaming;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -57,6 +58,19 @@ class EncodeFormatTest {
     assertThat(EncodeFormat.hdr(VideoRange.PQ)).isEqualTo(new EncodeFormat(VideoRange.PQ, 10));
   }
 
+  @ParameterizedTest
+  @CsvSource({"PGS, BURN_IN_PGS", "VOBSUB, BURN_IN_VOBSUB", "DVB, BURN_IN_DVB"})
+  @DisplayName(
+      "Should require the selected image format alongside PQ conversion when burning in a subtitle")
+  void shouldRequireTheSelectedImageFormatAlongsidePqConversionWhenBurningInASubtitle(
+      ImageSubtitleFormat subtitle, VideoEncodeFeature burnInFeature) {
+    var format = EncodeFormat.hdr(VideoRange.PQ);
+
+    assertThat(format.encodeFeaturesFrom(CompatibleBase.NONE, Optional.of(subtitle)))
+        .containsExactlyInAnyOrder(
+            VideoEncodeFeature.PQ, VideoEncodeFeature.DOLBY_VISION_TO_PQ, burnInFeature);
+  }
+
   // A worker lists a feature on an encoder only after its own test encode wrote that output, and a
   // Dolby Vision source without a compatible base needs its RPUs reshaped into PQ first (#397).
   @ParameterizedTest(name = "{0} from a {1} source")
@@ -66,7 +80,7 @@ class EncodeFormatTest {
           + " from the source's compatible base")
   void shouldNeedTheEncodeFeaturesThatWriteItsOutputWhenAnEncoderWritesTheFormat(
       EncodeFormat format, CompatibleBase sourceBase, Set<VideoEncodeFeature> features) {
-    assertThat(format.encodeFeaturesFrom(sourceBase)).isEqualTo(features);
+    assertThat(format.encodeFeaturesFrom(sourceBase, Optional.empty())).isEqualTo(features);
   }
 
   static Stream<Arguments> encodeFeaturesByFormat() {

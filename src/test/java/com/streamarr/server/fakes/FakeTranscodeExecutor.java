@@ -1,5 +1,6 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -19,7 +20,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -685,11 +685,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
             .videoSource()
             .map(facts -> facts.dynamicRange().compatibleBase())
             .orElse(CompatibleBase.UNSPECIFIED);
-    var needed = new HashSet<>(decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase));
-    decision
-        .burnedInSubtitle()
-        .map(burnedIn -> burnedIn.format().burnInFeature())
-        .ifPresent(needed::add);
+    var burnIn = decision.burnedInSubtitle().map(BurnedInSubtitle::format);
+    var needed = decision.videoEncodeFormat().encodeFeaturesFrom(sourceBase, burnIn);
     return advertisedEncoder(target, decision)
         .map(encoder -> encoder.encodeFeatures().containsAll(needed))
         .orElse(needed.isEmpty() && !decision.softwareEncoder());

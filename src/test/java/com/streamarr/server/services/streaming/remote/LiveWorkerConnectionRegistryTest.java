@@ -4,8 +4,17 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.softwareEncoderAskedFor;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.svtAv1Encoder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_HLG;
+import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_PQ;
+import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_HLG;
+import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ;
+import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -24,6 +33,7 @@ import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.remote.Av1EncodeCase.Picture;
 import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.AudioDecision;
 import com.streamarr.transcode.v1.AudioFeature;
@@ -1024,9 +1034,9 @@ class LiveWorkerConnectionRegistryTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("encodesBeyond8BitSdr")
   @DisplayName(
-      "Should dispatch a 10-bit or HDR encode only to a worker whose encoder of the codec family"
-          + " lists every feature that the encode needs")
-  void shouldDispatchA10BitOrHdrEncodeOnlyToAWorkerWhoseEncoderListsEveryFeatureThatItNeeds(
+      "Should dispatch a 10-bit or HDR encode only to the worker listing every needed feature when"
+          + " another worker's encoder of the codec family lacks one")
+  void shouldDispatchA10BitOrHdrEncodeOnlyToTheWorkerListingEveryNeededFeatureWhenAnotherLacksOne(
       String encode, VideoDecision.Builder video, List<VideoEncodeFeature> needed) {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var listingWorkerId = UUID.randomUUID();
@@ -1051,55 +1061,99 @@ class LiveWorkerConnectionRegistryTest {
         collecting(listingResponses));
 
     assertThat(registry.dispatch(job)).isPresent();
-    assertThat(listingResponses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(listingResponses)
+        .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
+        .extracting(response -> response.getStartVariant().getJob())
+        .containsExactly(softwareEncoderAskedFor(job));
   }
 
   static Stream<Arguments> encodesBeyond8BitSdr() {
-    return Stream.of(
-        Arguments.of(
-            "a 10-bit SDR encode",
-            av1Encode(sdrRange()).setOutputBitDepth(10),
-            List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT)),
-        Arguments.of(
-            "an HDR10 encode",
-            av1Encode(rangeOf(CompatibleBase.COMPATIBLE_BASE_PQ)).setOutputBitDepth(10),
-            List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ)),
-        Arguments.of(
-            "an HLG encode",
-            av1Encode(rangeOf(CompatibleBase.COMPATIBLE_BASE_HLG)).setOutputBitDepth(10),
-            List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_HLG)),
-        Arguments.of(
-            "an HDR10 encode of Dolby Vision without a compatible base",
-            av1Encode(rangeOf(CompatibleBase.COMPATIBLE_BASE_PQ))
-                .setOutputBitDepth(10)
-                .setSourceDynamicRange(
-                    VideoDynamicRange.newBuilder()
-                        .setCompatibleBase(CompatibleBase.COMPATIBLE_BASE_NONE)
-                        .setHdr10Plus(Presence.PRESENCE_ABSENT)
-                        .setDolbyVisionPresent(DolbyVisionPresent.getDefaultInstance())),
-            List.of(
-                VideoEncodeFeature.VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ,
-                VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ)));
+    var standard =
+        Av1EncodeCase.encodes()
+            .filter(encode -> !encode.features().isEmpty())
+            .map(
+                encode ->
+                    Arguments.of(encode.source().toString(), videoFor(encode), encode.features()));
+    var unknown = sdrRange().toBuilder().setCompatibleBaseValue(99).build();
+    var other =
+        Stream.of(
+            Arguments.of(
+                "9-bit SDR",
+                av1Encode(sdrRange()).setOutputBitDepth(9),
+                List.of(VIDEO_ENCODE_FEATURE_TEN_BIT)),
+            Arguments.of(
+                "12-bit SDR",
+                av1Encode(sdrRange()).setOutputBitDepth(12),
+                List.of(VIDEO_ENCODE_FEATURE_TEN_BIT)),
+            Arguments.of(
+                "an unknown output range above 8 bits",
+                av1Encode(unknown).setOutputBitDepth(10),
+                List.of(VIDEO_ENCODE_FEATURE_TEN_BIT)),
+            Arguments.of(
+                "an unspecified output range above 8 bits",
+                av1Encode(VideoDynamicRange.getDefaultInstance()).setOutputBitDepth(10),
+                List.of(VIDEO_ENCODE_FEATURE_TEN_BIT)),
+            Arguments.of(
+                "no compatible base above 8 bits",
+                av1Encode(rangeOf(CompatibleBase.COMPATIBLE_BASE_NONE)).setOutputBitDepth(10),
+                List.of(VIDEO_ENCODE_FEATURE_TEN_BIT)),
+            Arguments.of(
+                "PQ from an unknown source range",
+                av1Encode(rangeOf(COMPATIBLE_BASE_PQ))
+                    .setOutputBitDepth(10)
+                    .setSourceDynamicRange(unknown),
+                List.of(VIDEO_ENCODE_FEATURE_PQ)),
+            Arguments.of(
+                "PQ without a depth",
+                av1Encode(rangeOf(COMPATIBLE_BASE_PQ)),
+                List.of(VIDEO_ENCODE_FEATURE_PQ)),
+            Arguments.of(
+                "HLG without a depth",
+                av1Encode(rangeOf(COMPATIBLE_BASE_HLG)),
+                List.of(VIDEO_ENCODE_FEATURE_HLG)));
+    return Stream.concat(standard, other);
+  }
+
+  private static VideoDecision.Builder videoFor(Av1EncodeCase encode) {
+    var video =
+        av1Encode(rangeOf(encode.output().wireBase)).setOutputBitDepth(encode.output().bitDepth);
+    if (encode.source() == Picture.DOLBY_VISION_PROFILE_5) {
+      video.setSourceDynamicRange(
+          rangeOf(CompatibleBase.COMPATIBLE_BASE_NONE).toBuilder()
+              .setDolbyVisionPresent(DolbyVisionPresent.getDefaultInstance()));
+    }
+
+    return video;
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("eightBitSdrEncodes")
   @DisplayName(
-      "Should dispatch an 8-bit SDR encode to a worker whose encoder lists no encode feature, also"
+      "Should dispatch an 8-bit SDR encode when the worker's encoder lists no encode feature, also"
           + " when an older server names no bit depth")
-  void shouldDispatchAn8BitSdrEncodeToAWorkerWhoseEncoderListsNoEncodeFeature(
+  void shouldDispatchAn8BitSdrEncodeWhenTheWorkersEncoderListsNoEncodeFeature(
       String encode, VideoDecision.Builder video) {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     registry.register(
-        WORKER_ID, registration(WORKER_ID, svtAv1Encoder(List.of())), new CancellableObserver());
+        WORKER_ID, registration(WORKER_ID, svtAv1Encoder(List.of())), collecting(responses));
+    var job = encodeJob(video);
 
-    assertThat(registry.dispatch(encodeJob(video))).isPresent();
+    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(responses)
+        .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
+        .extracting(response -> response.getStartVariant().getJob())
+        .containsExactly(softwareEncoderAskedFor(job));
   }
 
   static Stream<Arguments> eightBitSdrEncodes() {
     return Stream.of(
         Arguments.of("an 8-bit SDR encode", av1Encode(sdrRange()).setOutputBitDepth(8)),
-        Arguments.of("an SDR encode from an older server", av1Encode(sdrRange())));
+        Arguments.of("an SDR encode from an older server", av1Encode(sdrRange())),
+        Arguments.of(
+            "an unknown output range at 8 bits",
+            av1Encode(sdrRange().toBuilder().setCompatibleBaseValue(99).build())
+                .setOutputBitDepth(8)));
   }
 
   @Test
@@ -1283,13 +1337,6 @@ class LiveWorkerConnectionRegistryTest {
     var job = encodeJob("av1").toBuilder();
     job.getDecisionBuilder().setVideo(video);
     return job.build();
-  }
-
-  private static WorkerVerifiedVideoEncoder svtAv1Encoder(List<VideoEncodeFeature> features) {
-    return softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1").toBuilder()
-        .setKeyframeVerified(true)
-        .addAllEncodeFeatures(features)
-        .build();
   }
 
   private static VideoDynamicRange rangeOf(CompatibleBase base) {
@@ -2682,29 +2729,6 @@ class LiveWorkerConnectionRegistryTest {
         .build();
   }
 
-  private static WorkerRegistration registration() {
-    return registration(WORKER_ID, 1);
-  }
-
-  private static WorkerRegistration registration(UUID workerId, int availableSlots) {
-    return WorkerRegistration.newBuilder()
-        .setWorker(
-            WorkerIdentity.newBuilder()
-                .setWorkerId(toProto(workerId))
-                .setBootId(toProto(UUID.randomUUID())))
-        .setCapabilities(
-            WorkerCapabilities.newBuilder().addSourceNamespaceIds(toProto(SOURCE_NAMESPACE_ID)))
-        .setAvailableSlots(availableSlots)
-        .build();
-  }
-
-  private static WorkerRegistration registration(
-      UUID workerId, WorkerVerifiedVideoEncoder... encoders) {
-    var registration = registration(workerId, 1).toBuilder();
-    registration.getCapabilitiesBuilder().addAllVideoEncoders(List.of(encoders));
-    return registration.build();
-  }
-
   private static WorkerRegistration registrationListingProbeVersion(
       UUID workerId, int probeVersion) {
     var registration = registration(workerId, 1).toBuilder();
@@ -2915,26 +2939,6 @@ class LiveWorkerConnectionRegistryTest {
         .build();
   }
 
-  private static StreamObserver<EstablishWorkerSessionResponse> collecting(
-      List<EstablishWorkerSessionResponse> responses) {
-    return new StreamObserver<>() {
-      @Override
-      public void onNext(EstablishWorkerSessionResponse value) {
-        responses.add(value);
-      }
-
-      @Override
-      public void onError(Throwable throwable) {
-        throw new AssertionError("Replacement worker should remain connected", throwable);
-      }
-
-      @Override
-      public void onCompleted() {
-        throw new AssertionError("Replacement worker should remain connected");
-      }
-    };
-  }
-
   /** Holds the dispatcher inside its StartVariant send until the test releases it. */
   private static final class GatedDispatchObserver
       implements StreamObserver<EstablishWorkerSessionResponse> {
@@ -3068,13 +3072,5 @@ class LiveWorkerConnectionRegistryTest {
     public void onCompleted() {
       throw new AssertionError("Replaced worker should fail instead of completing");
     }
-  }
-
-  // A job on a worker's software encoder asks for it, so the worker runs it whichever encoder it
-  // prefers (ADR 0044).
-  private static VariantJob softwareEncoderAskedFor(VariantJob job) {
-    var asked = job.toBuilder();
-    asked.getDecisionBuilder().getVideoBuilder().setSoftwareEncoder(true);
-    return asked.build();
   }
 }

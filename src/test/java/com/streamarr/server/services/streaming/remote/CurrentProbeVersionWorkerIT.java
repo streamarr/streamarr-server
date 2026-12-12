@@ -1,7 +1,13 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_PQ;
+import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_SDR;
+import static com.streamarr.transcode.v1.ProbePriority.PROBE_PRIORITY_BACKGROUND;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
@@ -42,10 +48,13 @@ import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
+import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.LoopbackProbeWorker;
+import com.streamarr.server.fixtures.RemoteWorkerFixtures;
 import com.streamarr.server.fixtures.WorkerContainerFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -57,7 +66,10 @@ import com.streamarr.server.services.library.ProbeExecutionResult;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.streaming.SegmentNames;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.security.WithProfileContext;
+import com.streamarr.transcode.v1.ProbeAttemptReport;
+import com.streamarr.transcode.v1.ProbeRequest;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -75,6 +87,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -296,6 +309,119 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
                       new VideoDynamicRange(
                           CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent()));
             });
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep absent and unchecked HDR features apart when only the chosen stream's frames are read")
+  void shouldKeepAbsentAndUncheckedHdrFeaturesApartWhenOnlyTheChosenStreamsFramesAreRead()
+      throws Exception {
+    var source = twoVideoStreams();
+    var file = createMediaFile(source);
+
+    var result =
+        runProbeJob(new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot), file, source);
+
+    assertThat(result).isEqualTo(new ProbeExecutionResult.Completed());
+    assertThat(reader.find(file.getId()).orElseThrow().outcome())
+        .isInstanceOfSatisfying(
+            ProbeOutcome.Success.class,
+            success -> {
+              assertThat(success.streams())
+                  .extracting(StreamInfo::dynamicRange)
+                  .containsExactly(
+                      Optional.of(
+                          new VideoDynamicRange(
+                              CompatibleBase.HLG, Presence.ABSENT, new DolbyVision.Absent())),
+                      Optional.of(
+                          new VideoDynamicRange(
+                              CompatibleBase.PQ,
+                              Presence.UNSPECIFIED,
+                              new DolbyVision.Unspecified())));
+              assertThat(success.streams())
+                  .map(stream -> stream.videoProperties().orElseThrow())
+                  .extracting(
+                      VideoStreamProperties::transferCharacteristics,
+                      VideoStreamProperties::firstFramesRead)
+                  .containsExactly(
+                      tuple(Optional.of(TransferCharacteristics.ARIB_STD_B67), true),
+                      tuple(Optional.of(TransferCharacteristics.SMPTE2084), false));
+            });
+  }
+
+  @Test
+  @DisplayName("Should store no probe properties when the reported base contradicts the transfer")
+  void shouldStoreNoProbePropertiesWhenTheReportedBaseContradictsTheTransfer() throws Exception {
+    var source = twoVideoStreams();
+    var file = createMediaFile(source);
+    var request =
+        ProbeRequest.newBuilder()
+            .setProbeAttemptId(toProto(UUID.randomUUID()))
+            .setProbeVersion(ProbeVersion.CURRENT)
+            .setPriority(PROBE_PRIORITY_BACKGROUND)
+            .setSource(new RemoteMediaSourceMapper(SOURCE_NAMESPACE_ID, mediaRoot).map(source))
+            .build();
+    var report = dispatched(server.dispatchProbe(request)).get(30, TimeUnit.SECONDS);
+    var contradictory = report.toBuilder();
+    var range =
+        contradictory
+            .getResultBuilder()
+            .getMediaBuilder()
+            .getStreamsBuilder(1)
+            .getDynamicRangeBuilder();
+    assertThat(range.getCompatibleBase()).isEqualTo(COMPATIBLE_BASE_PQ);
+    range.setCompatibleBase(COMPATIBLE_BASE_SDR);
+
+    try (var peer =
+        LoopbackProbeWorker.builder()
+            .port(server.port())
+            .probeVersion(ProbeVersion.CURRENT)
+            .availableSlots(1)
+            .backgroundProbeCapacity(1)
+            .build()) {
+      assertThatThrownBy(() -> replayProbeReport(file, peer, contradictory.build()))
+          .isInstanceOf(ProbeContractViolationException.class);
+      assertThat(containerInfoRepository.findByMediaFileId(file.getId())).isEmpty();
+
+      assertThat(replayProbeReport(file, peer, report))
+          .isEqualTo(new ProbeExecutionResult.Completed());
+      assertThat(reader.find(file.getId()).orElseThrow().outcome())
+          .isInstanceOf(ProbeOutcome.Success.class);
+    }
+  }
+
+  private static Path twoVideoStreams() throws Exception {
+    return worker.generateMedia(
+        mediaDirectory().resolve("two-transfers.mkv"),
+        List.of(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x90:rate=24:duration=1",
+            "-map",
+            "0:v",
+            "-map",
+            "0:v",
+            "-c:v",
+            "libx264",
+            "-filter:v:0",
+            "setparams=color_trc=arib-std-b67",
+            "-filter:v:1",
+            "setparams=color_trc=smpte2084"));
+  }
+
+  private ProbeExecutionResult replayProbeReport(
+      MediaFile file, LoopbackProbeWorker peer, ProbeAttemptReport report) throws Exception {
+    var producer =
+        new RemoteFfprobeService(server, RemoteWorkerFixtures.SOURCE_NAMESPACE_ID, mediaRoot);
+    var source = FilepathCodec.decode(file.getFilepathUri());
+    try (var job = BoundedTask.start(() -> runProbeJob(producer, file, source))) {
+      var request = peer.nextResponse().getStartProbe().getRequest();
+      var replay = report.toBuilder();
+      replay.getResultBuilder().setProbeAttemptId(request.getProbeAttemptId());
+      peer.report(replay.build());
+      return job.await(Duration.ofSeconds(5));
+    }
   }
 
   @Test

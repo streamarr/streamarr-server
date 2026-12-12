@@ -1,5 +1,7 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 import lombok.NonNull;
 
@@ -40,32 +42,36 @@ public record EncodeFormat(@NonNull VideoRange range, int bitDepth) {
   }
 
   /**
-   * The encode features that an encoder must list to write this format from a source of the
-   * compatible base. A PQ encode of Dolby Vision without a compatible base also needs the RPUs
-   * reshaped into PQ.
+   * The features one encoder needs to write this format and burn in the selected image subtitle, if
+   * any. A PQ encode of Dolby Vision without a compatible base also needs the RPUs reshaped into
+   * PQ.
    */
-  public Set<VideoEncodeFeature> encodeFeaturesFrom(@NonNull CompatibleBase sourceBase) {
-    return switch (range) {
-      case SDR -> sdrEncodeFeatures();
-      case PQ -> pqEncodeFeaturesFrom(sourceBase);
-      case HLG -> Set.of(VideoEncodeFeature.HLG);
-    };
+  public Set<VideoEncodeFeature> encodeFeaturesFrom(
+      @NonNull CompatibleBase sourceBase, @NonNull Optional<ImageSubtitleFormat> burnIn) {
+    var features =
+        switch (range) {
+          case SDR -> sdrEncodeFeatures();
+          case PQ -> pqEncodeFeaturesFrom(sourceBase);
+          case HLG -> EnumSet.of(VideoEncodeFeature.HLG);
+        };
+    burnIn.map(ImageSubtitleFormat::burnInFeature).ifPresent(features::add);
+    return Set.copyOf(features);
   }
 
-  private Set<VideoEncodeFeature> sdrEncodeFeatures() {
+  private EnumSet<VideoEncodeFeature> sdrEncodeFeatures() {
     if (bitDepth == 10) {
-      return Set.of(VideoEncodeFeature.TEN_BIT);
+      return EnumSet.of(VideoEncodeFeature.TEN_BIT);
     }
 
-    return Set.of();
+    return EnumSet.noneOf(VideoEncodeFeature.class);
   }
 
-  private static Set<VideoEncodeFeature> pqEncodeFeaturesFrom(CompatibleBase sourceBase) {
+  private static EnumSet<VideoEncodeFeature> pqEncodeFeaturesFrom(CompatibleBase sourceBase) {
     if (sourceBase == CompatibleBase.NONE) {
-      return Set.of(VideoEncodeFeature.PQ, VideoEncodeFeature.DOLBY_VISION_TO_PQ);
+      return EnumSet.of(VideoEncodeFeature.PQ, VideoEncodeFeature.DOLBY_VISION_TO_PQ);
     }
 
-    return Set.of(VideoEncodeFeature.PQ);
+    return EnumSet.of(VideoEncodeFeature.PQ);
   }
 
   /** Whether the encode keeps an HDR range. */

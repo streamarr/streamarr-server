@@ -17,6 +17,8 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
+import com.google.protobuf.ByteString;
 import com.streamarr.architecturefixture.ZonedDateTimeAttributeFixtures.ZonedDateTimeEmbeddable;
 import com.streamarr.architecturefixture.ZonedDateTimeAttributeFixtures.ZonedDateTimeEntity;
 import com.streamarr.architecturefixture.ZonedDateTimeAttributeFixtures.ZonedDateTimeMappedSuperclass;
@@ -36,7 +38,12 @@ import com.streamarr.server.architecturefixture.WorkerBoundaryFixtures.WorkerDep
 import com.streamarr.server.config.security.PasswordEncoderConfig;
 import com.streamarr.server.controllers.architecturefixture.DirectControllerAccountPasswordMatchFixture;
 import com.streamarr.server.domain.architecturefixture.ExceptionsPackageDomainFixture;
+import com.streamarr.server.domain.architecturefixture.RuntimeFrameworkDomainFixtures.GrpcDependency;
+import com.streamarr.server.domain.architecturefixture.RuntimeFrameworkDomainFixtures.ProtobufDependency;
+import com.streamarr.server.domain.architecturefixture.RuntimeFrameworkDomainFixtures.SchedulingDependency;
+import com.streamarr.server.domain.architecturefixture.RuntimeFrameworkDomainFixtures.SpringDependency;
 import com.streamarr.server.domain.media.ImageSize;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.graphql.architecturefixture.PasswordEncodingResolverFixture;
 import com.streamarr.server.properties.architecturefixture.DomainDependentPropertiesFixture;
@@ -79,6 +86,13 @@ import com.streamarr.server.services.library.architecturefixture.SystemWorkThrea
 import com.streamarr.server.services.library.architecturefixture.SystemWorkThreadFixtures.OrdinaryTimer;
 import com.streamarr.server.services.library.architecturefixture.SystemWorkThreadFixtures.OrdinaryVirtualThreadStart;
 import com.streamarr.server.services.library.architecturefixture.SystemWorkThreadFixtures.SystemWorkThreads;
+import com.streamarr.server.services.streaming.ExecutionTargetId;
+import com.streamarr.server.services.streaming.RootStreamingCycleFixture;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent.MediaSegmentPublishedEventBuilder;
+import com.streamarr.server.services.streaming.events.StreamingEventFixture;
+import com.streamarr.server.services.streaming.events.StreamingEventFixture.RemoteDependency;
+import com.streamarr.server.services.streaming.remote.RemoteStreamingCycleFixture;
 import com.streamarr.server.services.streaming.remote.architecturefixture.AllowedWorkerProtocolFixture;
 import com.streamarr.transcode.engine.architecturefixture.EngineImplementationFixture;
 import com.streamarr.transcode.probe.architecturefixture.ProbeImplementationFixture;
@@ -96,6 +110,8 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 import com.tngtech.archunit.library.dependencies.SliceAssignment;
 import com.tngtech.archunit.library.dependencies.SliceIdentifier;
+import com.tngtech.archunit.library.dependencies.Slices;
+import io.grpc.ManagedChannel;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.MappedSuperclass;
@@ -121,6 +137,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.context.ApplicationContext;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -134,6 +151,17 @@ import reactor.core.publisher.Flux;
 class ArchitectureTest {
 
   private static final String SERVICES_PACKAGE = "com.streamarr.server.services";
+  private static final String STREAMING_PACKAGE = SERVICES_PACKAGE + ".streaming";
+  private static final ServiceDomainSliceAssignment STREAMING_SLICES =
+      new ServiceDomainSliceAssignment(STREAMING_PACKAGE);
+  private static final ArchRule streamingPackagesMustBeFreeOfCycles =
+      slices()
+          .assignedFrom(STREAMING_SLICES)
+          .should()
+          .beFreeOfCycles()
+          // Remove both exceptions once the publication event can name its target outside the root.
+          .ignoreDependency(MediaSegmentPublishedEvent.class, ExecutionTargetId.class)
+          .ignoreDependency(MediaSegmentPublishedEventBuilder.class, ExecutionTargetId.class);
 
   @Test
   @DisplayName("Should exclude worker implementations when importing production code")
@@ -165,6 +193,19 @@ class ArchitectureTest {
               "..graphql..",
               "com.streamarr.server.exceptions..")
           .as("Domain must not depend on services, repositories, graphql, or exceptions");
+
+  private static final ArchRule domainMustNotDependOnRuntimeFrameworks =
+      noClasses()
+          .that()
+          .resideInAPackage("..domain..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAnyPackage(
+              "io.grpc..",
+              "com.google.protobuf..",
+              "org.springframework..",
+              "com.github.kagkarlsson..")
+          .as("Domain must not depend on gRPC, Protobuf, Spring or db-scheduler");
 
   @ArchTest
   static final ArchRule tmdbTypesMustNotLeakOutsideMetadata =
@@ -656,6 +697,61 @@ class ArchitectureTest {
   }
 
   @Test
+  @DisplayName("Should reject a cycle when a streaming event reaches back into the root")
+  void shouldRejectACycleWhenAStreamingEventReachesBackIntoTheRoot() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(
+                RootStreamingCycleFixture.class,
+                StreamingEventFixture.class,
+                ExecutionTargetId.class);
+
+    assertThatThrownBy(() -> streamingPackagesMustBeFreeOfCycles.check(classes))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("Cycle detected");
+  }
+
+  @Test
+  @DisplayName("Should reject a cycle when streaming siblings reach back through a nested package")
+  void shouldRejectACycleWhenStreamingSiblingsReachBackThroughANestedPackage() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(
+                RemoteStreamingCycleFixture.class,
+                StreamingEventFixture.class,
+                RemoteDependency.class,
+                AllowedWorkerProtocolFixture.class);
+
+    assertThatThrownBy(() -> streamingPackagesMustBeFreeOfCycles.check(classes))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("Cycle detected");
+  }
+
+  @Test
+  @DisplayName("Should allow streaming dependencies when they point from remote to events to root")
+  void shouldAllowStreamingDependenciesWhenTheyPointFromRemoteToEventsToRoot() {
+    var classes =
+        new ClassFileImporter()
+            .importClasses(
+                RemoteStreamingCycleFixture.class,
+                StreamingEventFixture.class,
+                ExecutionTargetId.class);
+
+    streamingPackagesMustBeFreeOfCycles.check(classes);
+  }
+
+  @ArchTest
+  @DisplayName("Should keep streaming packages acyclic when dependencies cross package boundaries")
+  static void shouldKeepStreamingPackagesAcyclicWhenDependenciesCrossPackageBoundaries(
+      JavaClasses classes) {
+    assertThat(Slices.assignedFrom(STREAMING_SLICES).transform(classes))
+        .extracting(slice -> slice.getNamePart(1))
+        .contains(STREAMING_PACKAGE, "events", "local", "remote");
+
+    streamingPackagesMustBeFreeOfCycles.check(classes);
+  }
+
+  @Test
   @DisplayName("Should reject authorization-module classes that bypass the facade")
   void shouldRejectAuthorizationModuleClassesThatBypassTheFacade() {
     var directDeciderDependency =
@@ -682,6 +778,37 @@ class ArchitectureTest {
                     .contains(
                         ExceptionsPackageDomainFixture.class.getName(),
                         InvalidIdException.class.getName()));
+  }
+
+  @ArchTest
+  @DisplayName(
+      "Should keep the domain free of gRPC, Protobuf, Spring and scheduling when it calculates"
+          + " encode features")
+  static void shouldKeepTheDomainFreeOfRuntimeFrameworksWhenItCalculatesEncodeFeatures(
+      JavaClasses classes) {
+    assertThat(classes.contain(EncodeFormat.class)).isTrue();
+
+    domainMustNotDependOnRuntimeFrameworks.check(classes);
+  }
+
+  static Stream<Arguments> runtimeFrameworkDomainDependencies() {
+    return Stream.of(
+        Arguments.of(GrpcDependency.class, ManagedChannel.class),
+        Arguments.of(ProtobufDependency.class, ByteString.class),
+        Arguments.of(SpringDependency.class, ApplicationContext.class),
+        Arguments.of(SchedulingDependency.class, Scheduler.class));
+  }
+
+  @ParameterizedTest(name = "{1}")
+  @MethodSource("runtimeFrameworkDomainDependencies")
+  @DisplayName("Should reject a runtime framework dependency when a domain type uses one")
+  void shouldRejectARuntimeFrameworkDependencyWhenADomainTypeUsesOne(
+      Class<?> fixture, Class<?> framework) {
+    var domain = new ClassFileImporter().importClasses(fixture);
+
+    assertThat(
+            domainMustNotDependOnRuntimeFrameworks.evaluate(domain).getFailureReport().getDetails())
+        .anySatisfy(detail -> assertThat(detail).contains(fixture.getName(), framework.getName()));
   }
 
   @Test
@@ -996,7 +1123,7 @@ class ArchitectureTest {
 
   private static ArchRule serviceDomainsMustBeFreeOfCycles() {
     return slices()
-        .assignedFrom(new ServiceDomainSliceAssignment())
+        .assignedFrom(new ServiceDomainSliceAssignment(SERVICES_PACKAGE))
         .should()
         .beFreeOfCycles()
         .as(
@@ -1015,24 +1142,25 @@ class ArchitectureTest {
         .as("Only CreditService may save people, genres and studios");
   }
 
-  private static final class ServiceDomainSliceAssignment implements SliceAssignment {
+  private record ServiceDomainSliceAssignment(String rootPackage) implements SliceAssignment {
 
     @Override
     public SliceIdentifier getIdentifierOf(JavaClass javaClass) {
       var packageName = javaClass.getPackageName();
-      if (packageName.equals(SERVICES_PACKAGE)) {
-        return SliceIdentifier.of("root");
+      if (packageName.equals(rootPackage)) {
+        return SliceIdentifier.of(rootPackage);
       }
-      if (!packageName.startsWith(SERVICES_PACKAGE + ".")) {
+
+      if (!packageName.startsWith(rootPackage + ".")) {
         return SliceIdentifier.ignore();
       }
-      return SliceIdentifier.of(
-          packageName.substring(SERVICES_PACKAGE.length() + 1).split("\\.", 2)[0]);
+
+      return SliceIdentifier.of(packageName.substring(rootPackage.length() + 1).split("\\.", 2)[0]);
     }
 
     @Override
     public String getDescription() {
-      return "service domains including root services";
+      return rootPackage + " and its immediate subpackages";
     }
   }
 }

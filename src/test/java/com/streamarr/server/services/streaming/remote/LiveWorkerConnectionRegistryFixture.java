@@ -1,17 +1,29 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.HeldSegmentRequests;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptReportMetadata;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
+import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.VideoCodecFamily;
+import com.streamarr.transcode.v1.VideoEncodeFeature;
+import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
+import com.streamarr.transcode.v1.WorkerRegistration;
+import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.List;
 import java.util.UUID;
 
 final class LiveWorkerConnectionRegistryFixture {
@@ -28,6 +40,63 @@ final class LiveWorkerConnectionRegistryFixture {
 
   static LiveWorkerConnectionRegistry registryWith(WorkerSessionServerConfiguration configuration) {
     return registry(configuration, new HeldSegmentRequests(new SimpleMeterRegistry()));
+  }
+
+  static WorkerRegistration registration() {
+    return registration(WORKER_ID, 1);
+  }
+
+  static WorkerRegistration registration(UUID workerId, int availableSlots) {
+    return WorkerRegistration.newBuilder()
+        .setWorker(
+            WorkerIdentity.newBuilder()
+                .setWorkerId(toProto(workerId))
+                .setBootId(toProto(UUID.randomUUID())))
+        .setCapabilities(
+            WorkerCapabilities.newBuilder().addSourceNamespaceIds(toProto(SOURCE_NAMESPACE_ID)))
+        .setAvailableSlots(availableSlots)
+        .build();
+  }
+
+  static WorkerRegistration registration(UUID workerId, WorkerVerifiedVideoEncoder... encoders) {
+    var registration = registration(workerId, 1).toBuilder();
+    registration.getCapabilitiesBuilder().addAllVideoEncoders(List.of(encoders));
+    return registration.build();
+  }
+
+  static WorkerVerifiedVideoEncoder svtAv1Encoder(List<VideoEncodeFeature> features) {
+    return softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1").toBuilder()
+        .setKeyframeVerified(true)
+        .addAllEncodeFeatures(features)
+        .build();
+  }
+
+  static StreamObserver<EstablishWorkerSessionResponse> collecting(
+      List<EstablishWorkerSessionResponse> responses) {
+    return new StreamObserver<>() {
+      @Override
+      public void onNext(EstablishWorkerSessionResponse value) {
+        responses.add(value);
+      }
+
+      @Override
+      public void onError(Throwable throwable) {
+        throw new AssertionError("Replacement worker should remain connected", throwable);
+      }
+
+      @Override
+      public void onCompleted() {
+        throw new AssertionError("Replacement worker should remain connected");
+      }
+    };
+  }
+
+  // A job on a worker's software encoder asks for it, so the worker runs it whichever encoder it
+  // prefers (ADR 0044).
+  static VariantJob softwareEncoderAskedFor(VariantJob job) {
+    var asked = job.toBuilder();
+    asked.getDecisionBuilder().getVideoBuilder().setSoftwareEncoder(true);
+    return asked.build();
   }
 
   /** The first message of a report call, before it names a probe attempt and a length. */

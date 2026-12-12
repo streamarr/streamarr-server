@@ -16,8 +16,14 @@ import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVision;
+import com.streamarr.server.domain.streaming.DolbyVisionOutput;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.Fraction;
+import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.SubtitleMode;
@@ -25,6 +31,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.BlockingSegmentStore;
@@ -45,6 +52,7 @@ import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
+import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
@@ -69,7 +77,9 @@ import com.streamarr.transcode.v1.UploadSegmentResponse;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VariantSpec;
 import com.streamarr.transcode.v1.VideoCodecFamily;
+import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
+import com.streamarr.transcode.v1.VideoMode;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
@@ -99,6 +109,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.Builder;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -108,6 +119,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("IntegrationTest")
 @DisplayName("Worker Session Server Integration Tests")
@@ -682,6 +694,96 @@ class WorkerSessionServerIT {
         shutdown(channel);
       }
     }
+  }
+
+  @ParameterizedTest(name = "first worker lists {0}")
+  @MethodSource("incompleteDav1Support")
+  @DisplayName("Should send a dav1 copy only when the worker lists planned output and dav1")
+  void shouldSendADav1CopyOnlyWhenTheWorkerListsPlannedOutputAndDav1(
+      List<VideoCopyFeature> incomplete) throws Exception {
+    var limited =
+        capabilities(SOURCE_NAMESPACE_ID).toBuilder().addAllVideoCopyFeatures(incomplete).build();
+    try (var server = server()) {
+      server.start();
+      var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, Path.of("/media"));
+      var request = dav1Copy();
+      var firstChannel = workerChannel(server.port());
+      try {
+        var first = connect(firstChannel, workerIdentity(UUID.randomUUID()), limited);
+        assertThat(first.nextResponse().hasSessionAccepted()).isTrue();
+        assertThatThrownBy(() -> executor.start(request)).isInstanceOf(TranscodeException.class);
+
+        assertDav1CopyReachesEligibleWorker(server.port(), executor, request);
+
+        first.close();
+        first.awaitClosed();
+        assertThat(first.responses()).isEmpty();
+      } finally {
+        shutdown(firstChannel);
+      }
+    }
+  }
+
+  static Stream<List<VideoCopyFeature>> incompleteDav1Support() {
+    return Stream.of(
+        List.of(VideoCopyFeature.VIDEO_COPY_FEATURE_DVH1_SAMPLE_ENTRY),
+        List.of(
+            VideoCopyFeature.VIDEO_COPY_FEATURE_PLANNED_OUTPUT,
+            VideoCopyFeature.VIDEO_COPY_FEATURE_DVH1_SAMPLE_ENTRY),
+        List.of(VideoCopyFeature.VIDEO_COPY_FEATURE_DAV1_SAMPLE_ENTRY));
+  }
+
+  private void assertDav1CopyReachesEligibleWorker(
+      int port, RemoteTranscodeExecutor executor, TranscodeRequest request) throws Exception {
+    var supported =
+        capabilities(SOURCE_NAMESPACE_ID).toBuilder()
+            .addVideoCopyFeatures(VideoCopyFeature.VIDEO_COPY_FEATURE_PLANNED_OUTPUT)
+            .addVideoCopyFeatures(VideoCopyFeature.VIDEO_COPY_FEATURE_DAV1_SAMPLE_ENTRY)
+            .build();
+    var workerId = UUID.randomUUID();
+    var eligible = workerIdentity(workerId, UUID.randomUUID());
+    var channel = plaintextChannelBuilder(port, workerId).build();
+    try (var worker = connect(channel, eligible, supported)) {
+      assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
+      var handle = executor.start(request);
+      var command = worker.nextResponse().getStartVariant();
+      assertThat(command.getTarget()).isEqualTo(eligible);
+      assertThat(fromProto(command.getJob().getJobAttemptId())).isEqualTo(handle.attemptId());
+      var video = command.getJob().getDecision().getVideo();
+      assertThat(video.getMode()).isEqualTo(VideoMode.VIDEO_MODE_COPY);
+      assertThat(video.getCodecFamily()).isEqualTo(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1);
+      assertThat(video.getCodecString()).isEqualTo("dav1.10.07");
+      assertThat(video.getDolbyVisionOutput().getSampleEntry())
+          .isEqualTo(DolbyVisionSampleEntry.DOLBY_VISION_SAMPLE_ENTRY_DAV1);
+    } finally {
+      shutdown(channel);
+    }
+  }
+
+  private static TranscodeRequest dav1Copy() {
+    var source =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .codecFamily(Optional.of(ProbedCodecFamily.AV1))
+            .codecString(Optional.of("av01.0.08M.10"))
+            .bitDepth(OptionalInt.of(10))
+            .dynamicRange(
+                new VideoDynamicRange(
+                    CompatibleBase.NONE,
+                    Presence.ABSENT,
+                    new DolbyVision.Present(Optional.empty(), Presence.PRESENT)))
+            .build();
+    return TranscodeRequest.builder()
+        .sessionId(UUID.randomUUID())
+        .sourcePath(Path.of("/media/movie.mkv"))
+        .encoderPreset(EncoderPreset.FASTER)
+        .transcodeDecision(
+            StreamSessionFixture.remuxDecisionBuilder()
+                .videoCodecFamily("av1")
+                .videoSource(Optional.of(source))
+                .videoDolbyVisionOutput(
+                    Optional.of(new DolbyVisionOutput(DolbyVisionProfile.PROFILE_10_0, 7)))
+                .build())
+        .build();
   }
 
   @ParameterizedTest

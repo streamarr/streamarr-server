@@ -49,7 +49,6 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -1254,11 +1253,10 @@ public class TranscodeDecisionService {
 
   private static Set<VideoEncodeFeature> encodeFeatures(
       TranscodeDecisionRequest request, EncodeFormat format) {
-    var features = new HashSet<>(format.encodeFeaturesFrom(sourceBase(request.source())));
-    burnedInSubtitle(request.selectedSubtitle(), request.capabilityDeclaration())
-        .map(burnedIn -> burnedIn.format().burnInFeature())
-        .ifPresent(features::add);
-    return features;
+    var burnIn =
+        burnedInSubtitle(request.selectedSubtitle(), request.capabilityDeclaration())
+            .map(BurnedInSubtitle::format);
+    return format.encodeFeaturesFrom(sourceBase(request.source()), burnIn);
   }
 
   // 8-bit SDR without a burned-in subtitle needs no feature, so the encodable codec families alone
