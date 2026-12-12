@@ -152,6 +152,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -171,6 +172,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtEncodingException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import reactor.core.Disposable;
+import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
 
 @Tag("UnitTest")
@@ -187,6 +190,13 @@ import reactor.core.publisher.Flux;
     })
 @DisplayName("Streaming Resolver Tests")
 class StreamingResolverTest {
+
+  private final Disposable.Composite subscriptions = Disposables.composite();
+
+  @AfterEach
+  void cancelSubscriptions() {
+    subscriptions.dispose();
+  }
 
   private static final String CREATED_PLAYBACK = "data.createPlaybackSession.playbackSession";
   private static final String STARTING_SUBTITLE_RENDITION =
@@ -1203,7 +1213,7 @@ class StreamingResolverTest {
     var notice = noticeForAPlaybackSessionOfAnotherProfile();
     var foreign = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
     var absent = subscribeToTheFinishedExtractionOf(UUID.randomUUID());
-    var owners = Operation.receiving(finishedExtractions.register(notice.playbackSessionId()));
+    var owners = receiving(finishedExtractions.register(notice.playbackSessionId()));
 
     deliveriesHeld = true;
     IntStream.rangeClosed(0, OPERATION_BUFFER).forEach(_ -> broadcast(notice));
@@ -1223,7 +1233,7 @@ class StreamingResolverTest {
     AUTHORITY_GATE.deny();
     playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
 
-    var operation = Operation.receiving(changes);
+    var operation = receiving(changes);
 
     assertThat(operation.errors)
         .singleElement()
@@ -1237,9 +1247,8 @@ class StreamingResolverTest {
   void shouldOverflowOnlyTheOwnersOperationWhenDeliveryStalls() {
     var id = noticeForANewPlaybackSession().playbackSessionId();
     var other = noticeForAPlaybackSessionOfAnotherProfile().playbackSessionId();
-    var owner = Operation.receiving(resolver.playbackSessionChanged(id.toString(), UNEXECUTED));
-    var foreign =
-        Operation.receiving(resolver.playbackSessionChanged(other.toString(), UNEXECUTED));
+    var owner = receiving(resolver.playbackSessionChanged(id.toString(), UNEXECUTED));
+    var foreign = receiving(resolver.playbackSessionChanged(other.toString(), UNEXECUTED));
 
     deliveriesHeld = true;
     IntStream.rangeClosed(0, OPERATION_BUFFER)
@@ -1267,7 +1276,7 @@ class StreamingResolverTest {
         """
                 .formatted(id));
     assertThat(opened.getErrors()).isEmpty();
-    var operation = Operation.receiving(opened.<Publisher<ExecutionResult>>getData());
+    var operation = receiving(opened.<Publisher<ExecutionResult>>getData());
 
     beforeTokenEncoding =
         _ -> {
@@ -1295,7 +1304,7 @@ class StreamingResolverTest {
     var changes = resolver.playbackSessionChanged(id.toString(), UNEXECUTED);
     playbackSessions.reapExpired(Instant.MAX, Duration.ZERO);
 
-    var operation = Operation.receiving(changes);
+    var operation = receiving(changes);
 
     assertThat(operation.completed).isTrue();
     assertThat(operation.delivered).isEmpty();
@@ -1391,7 +1400,7 @@ class StreamingResolverTest {
 
   private Operation<DataFetcherResult<PlaybackSessionDto>> subscribeToTheFinishedExtractionOf(
       UUID playbackSessionId) {
-    return Operation.receiving(
+    return receiving(
         resolver.playbackSubtitleExtractionFinished(playbackSessionId.toString(), UNEXECUTED));
   }
 
@@ -1413,7 +1422,18 @@ class StreamingResolverTest {
             """
                 .formatted(playbackSessionId));
     assertThat(opened.getErrors()).isEmpty();
-    return Operation.receiving(opened.<Publisher<ExecutionResult>>getData());
+    return receiving(opened.<Publisher<ExecutionResult>>getData());
+  }
+
+  private <T> Operation<T> receiving(Publisher<T> deliveries) {
+    var operation = new Operation<T>();
+    subscriptions.add(
+        Flux.from(deliveries)
+            .subscribe(
+                operation.delivered::add,
+                operation.errors::add,
+                () -> operation.completed.set(true)));
+    return operation;
   }
 
   /** What one subscription operation received. The broadcasting thread starts each delivery. */
@@ -1421,14 +1441,6 @@ class StreamingResolverTest {
     private final List<T> delivered = new CopyOnWriteArrayList<>();
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private final AtomicBoolean completed = new AtomicBoolean();
-
-    private static <T> Operation<T> receiving(Publisher<T> deliveries) {
-      var operation = new Operation<T>();
-      Flux.from(deliveries)
-          .subscribe(
-              operation.delivered::add, operation.errors::add, () -> operation.completed.set(true));
-      return operation;
-    }
 
     // GraphQL resolves a delivery's selected fields on its own threads.
     private List<T> awaitDelivered(int count) {

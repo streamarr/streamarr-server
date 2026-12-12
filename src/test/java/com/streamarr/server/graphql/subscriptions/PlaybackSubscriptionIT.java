@@ -343,19 +343,8 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var id = startPlayback(file);
     var original = currentStream(id);
     var socket = observe(id);
-    finishExtraction(file);
-    streams.shapeSessions(session -> session.subtitles(storedExtractions.byMediaFile.get(file)));
-    var mutation =
-        """
-        mutation {
-          switchPlaybackSubtitleTrack(input: {
-            playbackSessionId: "%s", streamSessionId: "%s", subtitleTrackPosition: 3, positionSeconds: 0
-          }) { playbackSession { %s } userErrors { __typename } }
-        }
-        """
-            .formatted(id, original, STATE);
 
-    var response = http.execute(authTestSupport.profileBearer(viewer), mutation);
+    var response = switchToExtractedSubtitles(file, id, original);
     assertThat(response.at("/data/switchPlaybackSubtitleTrack/userErrors"))
         .as(response.toString())
         .isEmpty();
@@ -374,6 +363,21 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     assertThat(returned.at("/currentFormatAttempt/streamSession/id").asString())
         .isEqualTo(pending)
         .isNotEqualTo(replacement.toString());
+  }
+
+  private JsonNode switchToExtractedSubtitles(UUID file, String id, UUID original) {
+    finishExtraction(file);
+    streams.shapeSessions(session -> session.subtitles(storedExtractions.byMediaFile.get(file)));
+    var mutation =
+        """
+        mutation {
+          switchPlaybackSubtitleTrack(input: {
+            playbackSessionId: "%s", streamSessionId: "%s", subtitleTrackPosition: 3, positionSeconds: 0
+          }) { playbackSession { %s } userErrors { __typename } }
+        }
+        """
+            .formatted(id, original, STATE);
+    return http.execute(authTestSupport.profileBearer(viewer), mutation);
   }
 
   @Test
