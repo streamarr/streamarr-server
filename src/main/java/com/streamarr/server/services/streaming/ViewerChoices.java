@@ -53,6 +53,10 @@ record ViewerChoices(
 
   /** An audio track that the current stream session already plays, so no format attempt starts. */
   ViewerChoices withAudioTrack(int trackPosition) {
+    if (audioTrackPosition.equals(OptionalInt.of(trackPosition))) {
+      return this;
+    }
+
     return new ViewerChoices(OptionalInt.of(trackPosition), subtitleTrackChoice, startPosition);
   }
 
@@ -87,8 +91,9 @@ record ViewerChoices(
 
   boolean chooses(@NonNull ChosenTrack track) {
     return switch (track) {
-      case ChosenTrack.Audio(var trackPosition, _) ->
-          chosenRendition.isEmpty() && audioTrackPosition.equals(OptionalInt.of(trackPosition));
+      case ChosenTrack.Audio(var trackPosition, _, var encoded) ->
+          audioTrackPosition.equals(OptionalInt.of(trackPosition))
+              && chosenRendition.equals(encoded);
       case ChosenTrack.Subtitle(var choice, _) -> subtitleTrackChoice.equals(choice);
     };
   }

@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -287,6 +288,7 @@ class PlaybackSession {
 
     current = new PlaybackFormatAttempt.Ready(session);
     knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session);
+    keepAdmittedRendition(session);
     readyAttempts.add(session);
     decisions.add(PlaybackDecision.of(startedFormatAttempts, session, pendingAttemptCause));
     // A direct-play stream session sends the source as it is and holds no transcode decision.
@@ -304,6 +306,31 @@ class PlaybackSession {
               choice.playbackChoice(), Optional.of(PlaybackFormatChange.HDR_NOT_KEPT));
       encodeChoice = choice;
     }
+  }
+
+  // A replacement can pad its default with an encode different from the original rendition.
+  // Remember the delivery it actually started, including for rollback before its first segment.
+  private void keepAdmittedRendition(@NonNull StreamSession session) {
+    var chosen = viewerChoices.audioTrackPosition();
+    if (chosen.isEmpty()
+        || session.getDelivery() != StreamDelivery.HLS
+        || !(session.getTranscodeDecision().audioDelivery()
+            instanceof SessionAudioDelivery.Renditions group)
+        || !chosen.equals(session.getMediaProbe().sessionAudioTrackPosition())) {
+      return;
+    }
+
+    var audio = group.defaultTrackDecision();
+    if (audio.mode() != AudioMode.TRANSCODE) {
+      return;
+    }
+
+    var encoded = Optional.of(new AudioRendition(group.defaultTrackStreamIndex(), audio));
+    startingTrackSwitchOf(session.getSessionId())
+        .filter(change -> viewerChoices.chooses(change.track()))
+        .ifPresent(change -> trackSwitches.replace(change.withAdmittedRendition(encoded)));
+    viewerChoices = viewerChoices.toBuilder().chosenRendition(encoded).build();
+    knownMediaEnds = knownMediaEnds.forTheEncodedRendition(session);
   }
 
   // A failed switch names no format change (ADR 0106), so the format attempt after it takes back
@@ -1552,12 +1579,15 @@ class PlaybackSession {
         .isPresent();
   }
 
-  // A confirmed encode can keep padding the playlist even if the next worker multiplexes
-  // the audio. A position alone still lets the next session choose its delivery and end.
+  // A confirmed encode keeps padding the playlist even if the next worker multiplexes the audio.
+  // Confirming the same rendition by position keeps its admitted delivery too.
   private void keepRenditionAudioTrack(
       StreamSession playing, int trackPosition, Optional<AudioRendition> named) {
     viewerChoices = viewerChoices.withAudioTrack(trackPosition);
-    var encoded = named.filter(track -> track.decision().mode() == AudioMode.TRANSCODE);
+    var encoded =
+        named
+            .or(viewerChoices::chosenRendition)
+            .filter(track -> track.decision().mode() == AudioMode.TRANSCODE);
     if (encoded.isPresent()) {
       viewerChoices = viewerChoices.toBuilder().chosenRendition(encoded).build();
       knownMediaEnds = knownMediaEnds.forTheEncodedRendition(playing);
@@ -1610,8 +1640,8 @@ class PlaybackSession {
     retireTheReplacedStreamSession();
     streamOwners.remove(trackSwitch.replacedId(), this);
     encodeChoice = trackSwitch.planned().playsWhenEncoding();
-    adopt(session, encodeChoice);
     trackSwitches.replace(trackSwitch.completed());
+    adopt(session, encodeChoice);
     return new EndedReplacement.Completed(
         trackSwitch.replacedId(), continueAfterAHardwareFailureAsItStarted(session));
   }
@@ -1704,7 +1734,7 @@ class PlaybackSession {
 
   private void keepChosenTrack(ChosenTrack track) {
     switch (track) {
-      case ChosenTrack.Audio(var trackPosition, var position) -> {
+      case ChosenTrack.Audio(var trackPosition, var position, _) -> {
         viewerChoices = viewerChoices.withAudioTrack(trackPosition, position);
         knownMediaEnds = knownMediaEnds.forAnotherAudioTrack();
       }
