@@ -290,10 +290,9 @@ class HlsStreamingServiceTest {
     var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
     probeResults.setDefaultProbe(source);
     var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        replacementAtTwelveSeconds()
             .options(options)
             .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-            .startPosition(Optional.of(Duration.ofSeconds(12)))
             .build();
 
     var end = service.copiedAudioEnd(command, source, Optional.empty());
@@ -312,11 +311,7 @@ class HlsStreamingServiceTest {
             .keyframes(new KeyframeKnowledge.NotReported())
             .build();
     transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
-    var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-            .audioTrackPosition(OptionalInt.of(0))
-            .startPosition(Optional.of(Duration.ofSeconds(12)))
-            .build();
+    var command = replacementAtTwelveSeconds().audioTrackPosition(OptionalInt.of(0)).build();
 
     var end = service.copiedAudioEnd(command, source, Optional.empty());
 
@@ -331,16 +326,18 @@ class HlsStreamingServiceTest {
   @DisplayName("Should use the next keyframe when checking a replacement that copies video")
   void shouldUseTheNextKeyframeWhenCheckingAReplacementThatCopiesVideo() {
     var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
-    var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-            .audioTrackPosition(OptionalInt.of(0))
-            .startPosition(Optional.of(Duration.ofSeconds(12)))
-            .build();
+    var command = replacementAtTwelveSeconds().audioTrackPosition(OptionalInt.of(0)).build();
 
     var end = service.copiedAudioEnd(command, source, Optional.empty());
 
     assertThat(end).contains(Duration.ofSeconds(13));
     assertThat(service.getAllSessions()).isEmpty();
+  }
+
+  private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
+      replacementAtTwelveSeconds() {
+    return createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        .startPosition(Optional.of(Duration.ofSeconds(12)));
   }
 
   @Test

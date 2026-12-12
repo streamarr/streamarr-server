@@ -1643,11 +1643,7 @@ class StreamingResolverTest {
                 .mediaProbe(session.getMediaProbe())
                 .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
                 .build());
-    var switched =
-        switchAudioTrack(
-            playing.playbackSessionId(),
-            playing.streamSessionId(),
-            "audioRenditionName: \"French\", positionSeconds: 73.25");
+    var switched = switchToRendition(playing, "French");
     assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
     storeExtractionOf(
         subtitleTrack(0, "English").languageTag(Optional.of("en")).forced(true),
@@ -1683,11 +1679,7 @@ class StreamingResolverTest {
   void shouldAcceptThePlaylistNameWhenTheViewerSwitchesToAnAudioRendition() {
     var playing = startPlaybackOf(sessionWithTwoReplacementAudioTracks());
 
-    var switched =
-        switchAudioTrack(
-            playing.playbackSessionId(),
-            playing.streamSessionId(),
-            "audioRenditionName: \"English\", positionSeconds: 73.25");
+    var switched = switchToRendition(playing, "English");
 
     assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
     assertThat(
@@ -1720,11 +1712,7 @@ class StreamingResolverTest {
   void shouldPointAtTheRenditionNameWithoutEchoingItWhenTheStreamSessionLacksIt() {
     var playing = startPlaybackOf(sessionWithTwoReplacementAudioTracks());
 
-    var switched =
-        switchAudioTrack(
-            playing.playbackSessionId(),
-            playing.streamSessionId(),
-            "audioRenditionName: \"unlisted-title\", positionSeconds: 73.25");
+    var switched = switchToRendition(playing, "unlisted-title");
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
@@ -2350,6 +2338,13 @@ class StreamingResolverTest {
         .mediaProbe(probe)
         .directPlayAudioTrackPosition(OptionalInt.of(0))
         .build();
+  }
+
+  private DocumentContext switchToRendition(CreatedPlayback playing, String name) {
+    return switchAudioTrack(
+        playing.playbackSessionId(),
+        playing.streamSessionId(),
+        "audioRenditionName: \"%s\", positionSeconds: 73.25".formatted(name));
   }
 
   private DocumentContext switchAudioTrack(

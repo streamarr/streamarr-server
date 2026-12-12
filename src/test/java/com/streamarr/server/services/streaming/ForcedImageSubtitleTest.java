@@ -752,15 +752,20 @@ class ForcedImageSubtitleTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {100, 130})
+  @CsvSource({"100,false", "130,false", "130,true"})
   @DisplayName("Should switch to the French copy just before its end when its rendition plays")
-  void shouldSwitchToTheFrenchCopyJustBeforeItsEndWhenItsRenditionPlays(int videoSeconds) {
+  void shouldSwitchToTheFrenchCopyJustBeforeItsEndWhenItsRenditionPlays(
+      int videoSeconds, boolean withPgs) {
     var position = Duration.ofMillis(71_999);
     var french = playingTheFrenchRendition(videoSeconds, position);
+    var chosen = withPgs ? choosingPgsAt(french, position) : french;
 
-    var copy = accepted(switchToFrenchCopy(french, position));
+    var copy = accepted(switchToFrenchCopy(chosen, position));
 
-    assertThat(readySession(copy)).isNotSameAs(readySession(french));
+    assertThat(readySession(chosen).getReplacementAudioTracks())
+        .extracting(track -> track.position())
+        .contains(FRENCH_AUDIO);
+    assertThat(readySession(copy)).isNotSameAs(readySession(chosen));
     assertFrenchCopyAt(copy, position);
   }
 
@@ -779,21 +784,6 @@ class ForcedImageSubtitleTest {
     assertThat(rig.transcodeExecutor().getStopped()).isEmpty();
     var chosen = choosingPgsAt(french, position);
     assertPgsOverFrenchRendition(chosen, position);
-  }
-
-  @Test
-  @DisplayName("Should still offer the French copy when PGS starts on the French rendition")
-  void shouldStillOfferTheFrenchCopyWhenPgsStartsOnTheFrenchRendition() {
-    var position = Duration.ofMillis(71_999);
-    var french = playingTheFrenchRendition(130, position);
-    var chosen = choosingPgsAt(french, position);
-
-    var copy = accepted(switchToFrenchCopy(chosen, position));
-
-    assertThat(readySession(chosen).getReplacementAudioTracks())
-        .extracting(track -> track.position())
-        .contains(FRENCH_AUDIO);
-    assertFrenchCopyAt(copy, position);
   }
 
   private PlaybackSessionSnapshot choosingPgsAt(PlaybackSessionSnapshot french, Duration position) {
