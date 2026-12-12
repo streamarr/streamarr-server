@@ -3586,7 +3586,7 @@ class FailuresAroundATrackSwitchTest {
               case AudioTrackSwitchRejection.PlaybackSessionClosed _ ->
                   Answer.PLAYBACK_SESSION_CLOSED;
               case AudioTrackSwitchRejection.AudioTrackNotInFile _,
-                  AudioTrackSwitchRejection.AudioRenditionNotFound _,
+                  AudioTrackSwitchRejection.AudioRenditionNotFound(),
                   AudioTrackSwitchRejection.AudioTrackEnded _ ->
                   Answer.TRACK_NOT_SERVED;
               case AudioTrackSwitchRejection.StreamSessionFailed _ -> Answer.STREAM_SESSION_FAILED;

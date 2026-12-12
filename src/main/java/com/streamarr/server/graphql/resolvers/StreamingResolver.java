@@ -295,19 +295,19 @@ public class StreamingResolver {
           SwitchPlaybackAudioTrackPayload::new);
     }
 
-    var selection =
-        input.audioTrackPosition() != null
-            ? new SwitchPlaybackAudioTrackCommand.AtPosition(input.audioTrackPosition())
-            : new SwitchPlaybackAudioTrackCommand.Rendition(input.audioRenditionName());
-    var outcome =
-        playbackSessions.switchAudioTrack(
-            SwitchPlaybackAudioTrackCommand.builder()
-                .playbackSessionId(playbackId)
-                .streamSessionId(streamId)
-                .identity(authorizationService.currentIdentity())
-                .selection(selection)
-                .position(toPosition(input.positionSeconds()))
-                .build());
+    var command =
+        SwitchPlaybackAudioTrackCommand.builder()
+            .playbackSessionId(playbackId)
+            .streamSessionId(streamId)
+            .identity(authorizationService.currentIdentity())
+            .position(toPosition(input.positionSeconds()));
+    if (input.audioTrackPosition() != null) {
+      command.audioTrackPosition(input.audioTrackPosition());
+    } else {
+      command.audioRenditionName(input.audioRenditionName());
+    }
+
+    var outcome = playbackSessions.switchAudioTrack(command.build());
     return MutationPayloads.payload(
         outcome.map(this::toPlaybackDto),
         this::audioTrackSwitchError,
