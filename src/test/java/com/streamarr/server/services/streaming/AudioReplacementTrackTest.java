@@ -373,13 +373,72 @@ class AudioReplacementTrackTest {
 
   @Test
   @DisplayName(
+      "Should report the chosen audio track when recovery takes over before the switch starts playing")
+  void shouldReportTheChosenAudioTrackWhenRecoveryTakesOverBeforeTheSwitchStartsPlaying() {
+    var started = acceptedPlayback(playback.start(command));
+    storeTheFirstMediaSegmentOf(started);
+    whileTheNextStreamSessionStarts = () -> failTheCopyOf(started);
+
+    var answer = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    var recovered = current(started);
+    assertThat(recovered.decisions())
+        .extracting(PlaybackDecision::formatAttempt)
+        .containsExactly(1, 2);
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
+    assertThat(recovered.chosenAudioTrackPosition()).hasValue(FRENCH);
+    assertThat(answer.chosenAudioTrackPosition()).hasValue(FRENCH);
+    assertThat(started.chosenAudioTrackPosition()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should report no audio choice when the copy fails before the switch arrives")
+  void shouldReportNoAudioChoiceWhenTheCopyFailsBeforeTheSwitchArrives() {
+    var started = acceptedPlayback(playback.start(command));
+    storeTheFirstMediaSegmentOf(started);
+    failTheCopyOf(started);
+
+    var answer = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
+
+    assertThat(answer.decisions())
+        .extracting(PlaybackDecision::formatAttempt)
+        .containsExactly(1, 2);
+    assertThat(creations.getLast().audioTrackPosition()).isEmpty();
+    assertThat(answer.chosenAudioTrackPosition()).isEmpty();
+    assertThat(current(started).chosenAudioTrackPosition()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should report the earlier explicit audio choice when the failed switch returns to it")
+  void shouldReportTheEarlierExplicitAudioChoiceWhenTheFailedSwitchReturnsToIt() {
+    var started = acceptedPlayback(playback.start(command));
+    var earlier = accepted(playback.switchAudioTrack(switchTo(started, ENGLISH).build()));
+    var switched = accepted(playback.switchAudioTrack(switchTo(earlier, FRENCH).build()));
+    var returning = new AtomicReference<PlaybackSessionSnapshot>();
+    whileTheNextStreamSessionStarts = () -> returning.set(current(started));
+
+    failTheSpecificationOf(switched);
+
+    var recovered = current(started);
+    assertThat(returning.get().currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(returning.get().chosenAudioTrackPosition()).isEmpty();
+    assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(recovered.chosenAudioTrackPosition()).hasValue(ENGLISH);
+    assertThat(switched.chosenAudioTrackPosition()).hasValue(FRENCH);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep the stream session when the viewer chooses a track that has a rendition")
   void shouldKeepTheStreamSessionWhenTheViewerChoosesATrackThatHasARendition() {
     var started = acceptedPlayback(playback.start(command));
 
     var unchanged = accepted(playback.switchAudioTrack(switchTo(started, ENGLISH).build()));
 
-    assertThat(unchanged).isEqualTo(started);
+    assertThat(unchanged.currentFormatAttempt()).isEqualTo(started.currentFormatAttempt());
+    assertThat(unchanged.chosenAudioTrackPosition()).hasValue(ENGLISH);
     assertThat(creations).hasSize(1);
   }
 
@@ -803,6 +862,7 @@ class AudioReplacementTrackTest {
     assertThat(creations.getLast().fixedMediaEnd()).contains(VIDEO_END);
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(restarted.formatAttemptCount()).isEqualTo(before.formatAttemptCount());
+    assertThat(restarted.chosenAudioTrackPosition()).isEmpty();
     assertThat(restarted.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(restarted));
   }

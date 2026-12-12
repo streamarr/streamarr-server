@@ -4202,7 +4202,10 @@ class PlaybackSessionServiceTest {
 
     var unchanged = accepted(service.switchAudioTrack(audioSwitch(hls, command, 1)));
 
-    assertThat(unchanged).isEqualTo(hls);
+    assertThat(unchanged.currentFormatAttempt()).isEqualTo(hls.currentFormatAttempt());
+    assertThat(unchanged.decisions()).isEqualTo(hls.decisions());
+    assertThat(unchanged.formatAttemptCount()).isEqualTo(hls.formatAttemptCount());
+    assertThat(unchanged.chosenAudioTrackPosition()).hasValue(1);
     assertThat(streams.createdCommands).hasSize(1);
   }
 

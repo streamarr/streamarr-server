@@ -1832,6 +1832,10 @@ class PlaybackSession {
             .formatChange(choice.formatChange())
             .offeredChoices(offeredChoices)
             .imageSubtitleTracks(imageSubtitleTracks)
+            .chosenAudioTrackPosition(
+                current instanceof PlaybackFormatAttempt.Ready
+                    ? viewerChoices.audioTrackPosition()
+                    : OptionalInt.empty())
             .currentFormatAttempt(current)
             .decisions(List.copyOf(decisions))
             .trackSwitchFailure(trackSwitches.trackSwitchFailure(current))

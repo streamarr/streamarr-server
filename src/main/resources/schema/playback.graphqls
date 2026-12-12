@@ -42,6 +42,11 @@ type PlaybackSession {
     subtitle renditions, and switches to one with switchPlaybackSubtitleTrack. Empty when the file holds none.
     """
     imageSubtitleTracks: [ImageSubtitleTrack!]!
+    """
+    The server's audio selection for the ready stream session. Null while playback is pending or
+    failed, or when the file has no audio. A player switching locally confirms playback itself.
+    """
+    audioSelection: PlaybackAudioSelection
     currentFormatAttempt: PlaybackFormatAttempt!
     """
     How each format attempt that started delivers the media title, the initial format first. A format attempt
@@ -551,21 +556,33 @@ type ReportPlaybackFormatFailurePayload {
 
 union ReportPlaybackFormatFailureError = InvalidIdError | PlaybackSessionClosedError
 
-"Supply exactly one of audioTrackPosition and audioRenditionName."
-input SwitchPlaybackAudioTrackInput {
-    playbackSessionId: ID!
-    "The stream session that plays now."
-    streamSessionId: ID!
+type PlaybackAudioSelection {
+    "The zero-based position among the file's audio tracks in stream order."
+    position: Int!
+    "True when playback retains an explicit audio choice from the viewer."
+    chosenByViewer: Boolean!
+    "The exact NAME in the current HLS playlist. Null for direct play and multiplexed audio."
+    renditionName: String
+}
+
+input AudioTrackSelection @oneOf {
     """
     The position among the file's audio tracks in stream order, counting from 0. Use this for direct
     play and for a choice from HlsStreamSession.replacementAudioTracks.
     """
-    audioTrackPosition: Int
+    position: Int
     """
     The exact NAME of an audio rendition in this HLS stream session's multivariant playlist.
     Selects the rendition even when the same track also has a replacement choice.
     """
-    audioRenditionName: String
+    renditionName: String
+}
+
+input SwitchPlaybackAudioTrackInput {
+    playbackSessionId: ID!
+    "The stream session that plays now."
+    streamSessionId: ID!
+    selection: AudioTrackSelection!
     """
     Where the viewer watches now, in seconds from the start of the media. The new stream session starts there.
     A negative position is refused with StartPositionOutOfRangeError, also when no stream session would start.
@@ -578,13 +595,7 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | InvalidAudioTrackSelectionError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
-
-"The input supplies both audio choices or neither. The empty path identifies the whole input."
-type InvalidAudioTrackSelectionError implements InputMutationError & MutationError {
-    message: String!
-    inputPath: [String!]!
-}
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 "The current stream session has no selectable audio rendition with that name."
 type AudioRenditionNotFoundError implements InputMutationError & MutationError {

@@ -193,7 +193,7 @@ encode that track.
 type ReplacementAudioTrack {
     """
     Its position, counting from 0, among the file's audio tracks in stream order, as AudioTrack.position and
-    SwitchPlaybackAudioTrackInput.audioTrackPosition count.
+    AudioTrackSelection.position count.
     """
     position: Int!
     "The name for an audio menu. No audio rendition of the stream session has the same name."

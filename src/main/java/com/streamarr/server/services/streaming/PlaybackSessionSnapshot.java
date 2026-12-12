@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -23,6 +24,7 @@ public record PlaybackSessionSnapshot(
     @NonNull Optional<PlaybackFormatChange> formatChange,
     @NonNull List<VideoQuality> offeredChoices,
     @NonNull List<ImageSubtitleTrack> imageSubtitleTracks,
+    @NonNull OptionalInt chosenAudioTrackPosition,
     @NonNull PlaybackFormatAttempt currentFormatAttempt,
     @NonNull List<PlaybackDecision> decisions,
     @NonNull Optional<SwitchedTrack> trackSwitchFailure) {}

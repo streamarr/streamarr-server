@@ -70,6 +70,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -107,6 +109,57 @@ class AdversarialPlaybackTest {
     authorityGate.allow();
     directory =
         Files.createDirectories(sourceFileSystem.getPath("/media", UUID.randomUUID().toString()));
+  }
+
+  @Test
+  @DisplayName("Should reject a variable with two audio selectors before applying the switch")
+  void shouldRejectAVariableWithTwoAudioSelectorsBeforeApplyingTheSwitch() {
+    var result =
+        queries.execute(
+            """
+            mutation Switch($selection: AudioTrackSelection!) {
+              switchPlaybackAudioTrack(input: {
+                playbackSessionId: "%s", streamSessionId: "%s",
+                selection: $selection, positionSeconds: 73.25
+              }) { userErrors { __typename } }
+            }
+            """
+                .formatted(UUID.randomUUID(), UUID.randomUUID()),
+            Map.of("selection", Map.of("position", 0, "renditionName", "unlisted-title")));
+
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> assertThat(error.getMessage()).doesNotContain("unlisted-title"));
+    assertThat(result.isDataPresent()).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"position", "renditionName"})
+  @DisplayName("Should report invalid input when the only audio selector is null")
+  void shouldReportInvalidInputWhenTheOnlyAudioSelectorIsNull(String field) {
+    var result =
+        queries.execute(
+            """
+            mutation {
+              switchPlaybackAudioTrack(input: {
+                playbackSessionId: "%s", streamSessionId: "%s",
+                selection: {%s: null}, positionSeconds: 73.25
+              }) { userErrors { __typename } }
+            }
+            """
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), field));
+
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(
+            error ->
+                assertThat(error.getExtensions())
+                    .containsEntry("errorType", "BAD_REQUEST")
+                    .containsEntry("code", "INVALID_INPUT"));
+    assertThat(
+            JsonPath.parse(result.toSpecification())
+                .read("data.switchPlaybackAudioTrack", Object.class))
+        .isNull();
   }
 
   @Test

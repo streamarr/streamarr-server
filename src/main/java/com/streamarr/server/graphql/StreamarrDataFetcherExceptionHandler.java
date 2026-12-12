@@ -23,6 +23,7 @@ import graphql.GraphqlErrorBuilder;
 import graphql.execution.DataFetcherExceptionHandler;
 import graphql.execution.DataFetcherExceptionHandlerParameters;
 import graphql.execution.DataFetcherExceptionHandlerResult;
+import graphql.execution.OneOfNullValueException;
 import graphql.language.SourceLocation;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -176,6 +177,7 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
       case RetryAfterAware _ -> new Classification(ErrorType.UNAVAILABLE, "TOO_MANY_ATTEMPTS");
       case SessionNotFoundException _ ->
           new Classification(ErrorType.NOT_FOUND, "SESSION_NOT_FOUND");
+      case OneOfNullValueException _ -> new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
       // Query-side argument validation keeps its safe, displayable messages (ADR 0026 leaves
       // query errors unchanged); only unrecognized exceptions are sanitized.
       case InvalidIdException _ -> new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
