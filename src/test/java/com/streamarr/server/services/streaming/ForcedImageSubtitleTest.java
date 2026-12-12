@@ -55,7 +55,9 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import com.streamarr.server.services.streaming.subtitle.PreferredSubtitleTrack;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
@@ -499,6 +501,65 @@ class ForcedImageSubtitleTest {
     assertThat(current(english)).isEqualTo(english);
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
     assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1})
+  @DisplayName("Should keep the copy playing when a switch needs an encode with no frame rate")
+  void shouldKeepTheCopyPlayingWhenASwitchNeedsAnEncodeWithNoFrameRate(int freeSlots) {
+    var english =
+        start(
+            scannedTrueHd(130, 70)
+                .probe(
+                    defaultProbeBuilder()
+                        .duration(Duration.ofSeconds(130))
+                        .framerate(OptionalDouble.empty())));
+    assertCopiesWithoutABurnedInTrack(readySession(english));
+    rig.transcodeExecutor().setEncodeSlots(Map.of("h264", freeSlots));
+    var jobs = rig.transcodeExecutor().getStartedRequests().size();
+
+    var outcome =
+        playback.switchAudioTrack(
+            audioChange(english)
+                .audioRenditionName(FRENCH_TRUE_HD)
+                .position(Duration.ofMillis(73_250))
+                .build());
+
+    CreateStreamSessionRejection refusal =
+        freeSlots == 0
+            ? new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)
+            : new CreateStreamSessionRejection.FrameRateUnknown();
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.StreamSessionRefused(refusal));
+    assertThat(current(english)).isEqualTo(english);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
+  }
+
+  @Test
+  @DisplayName(
+      "Should play the last audio segment when the replacement can copy video without a frame rate")
+  void shouldPlayTheLastAudioSegmentWhenTheReplacementCanCopyVideoWithoutAFrameRate() {
+    preferOnlyTheModeOff();
+    var english =
+        start(
+            scannedTrueHd(130, 70)
+                .probe(
+                    defaultProbeBuilder()
+                        .duration(Duration.ofSeconds(130))
+                        .framerate(OptionalDouble.empty())));
+
+    var french =
+        accepted(
+            playback.switchAudioTrack(
+                audioChange(english)
+                    .audioTrackPosition(FRENCH_AUDIO)
+                    .position(Duration.ofMillis(71_999))
+                    .build()));
+
+    assertCopiesWithoutABurnedInTrack(readySession(french));
+    assertThat(readySession(french).getMediaEnd()).isEqualTo(Duration.ofSeconds(72));
+    assertThat(readySession(french).getNormalEnd()).isEmpty();
   }
 
   @Test

@@ -283,6 +283,27 @@ class HlsStreamingServiceTest {
     assertThat(service.getAllSessions()).containsExactly(session);
   }
 
+  @ParameterizedTest
+  @MethodSource("viewerMaximumsThatLeaveNoPicture")
+  @DisplayName("Should give no copied end when the replacement encode has no output picture")
+  void shouldGiveNoCopiedEndWhenTheReplacementEncodeHasNoOutputPicture(StreamingOptions options) {
+    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
+    probeResults.setDefaultProbe(source);
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .options(options)
+            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .startPosition(Optional.of(Duration.ofSeconds(12)))
+            .build();
+
+    var end = service.copiedAudioEnd(command, source, Optional.empty());
+
+    assertThat(end).isEmpty();
+    assertThat(rejectionOf(service.createSession(command)))
+        .isEqualTo(new CreateStreamSessionRejection.InvalidPictureSize());
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+  }
+
   @Test
   @DisplayName("Should count no refused copy when checking a replacement while the encoder is busy")
   void shouldCountNoRefusedCopyWhenCheckingAReplacementWhileTheEncoderIsBusy() {
