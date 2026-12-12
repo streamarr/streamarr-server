@@ -4,9 +4,8 @@ import java.util.Set;
 import lombok.NonNull;
 
 /**
- * The bit depth, 16 or 24, at which a FLAC encode writes an audio stream (ADR 0115), from probe
- * version 7's bit depth and sample format (ADR 0032). The worker applies the same rule when a job
- * names no depth.
+ * The bit depth, 16 or 24, at which a FLAC or ALAC encode writes an audio stream (ADR 0115), from
+ * probe version 7's bit depth and sample format (ADR 0032).
  */
 final class WrittenBitDepth {
 
@@ -18,7 +17,10 @@ final class WrittenBitDepth {
   private WrittenBitDepth() {}
 
   static int of(@NonNull StreamInfo stream) {
-    if (!AudioTrackFormat.isLossless(stream)) {
+    // The probe cannot distinguish lossless WavPack from hybrid WavPack. Use the same sample
+    // depth rule for both without ranking either as a known lossless track.
+    if (!AudioTrackFormat.isLossless(stream)
+        && stream.codec().filter("wavpack"::equals).isEmpty()) {
       return SIXTEEN_BITS;
     }
 

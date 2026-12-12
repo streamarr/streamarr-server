@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -126,6 +127,12 @@ class WrittenBitDepthTest {
         DepthCase.builder().scenario("DTS-HD MA").stream(dts("DTS-HD MA").build())
             .writtenDepth(24)
             .build());
+  }
+
+  @Test
+  @DisplayName("Should write 24 bits when the probe gives WavPack no depth or sample format")
+  void shouldWrite24BitsWhenTheProbeGivesWavPackNoDepthOrSampleFormat() {
+    assertThat(WrittenBitDepth.of(stream("wavpack").build())).isEqualTo(24);
   }
 
   // Decoded lossy audio writes 16 bits with TPDF dither, whatever depth the probe gives (#503).
