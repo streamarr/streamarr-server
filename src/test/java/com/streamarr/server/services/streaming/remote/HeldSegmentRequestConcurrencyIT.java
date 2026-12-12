@@ -23,7 +23,6 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
-import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.StoredSegments;
@@ -31,6 +30,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -576,24 +576,13 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public int availableSlots(TranscodeDecision decision) {
-      return delegate.availableSlots(decision);
+    public int availableSlots(VariantRequirements requirements) {
+      return delegate.availableSlots(requirements);
     }
 
     @Override
-    public int availableSlots(TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-      return delegate.availableSlots(decision, pinnedEncoder);
-    }
-
-    @Override
-    public Set<ExecutionTargetId> executionTargets(TranscodeDecision decision) {
-      return delegate.executionTargets(decision);
-    }
-
-    @Override
-    public Set<ExecutionTargetId> executionTargets(
-        TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-      return delegate.executionTargets(decision, pinnedEncoder);
+    public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
+      return delegate.executionTargets(requirements);
     }
 
     @Override

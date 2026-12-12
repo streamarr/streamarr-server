@@ -35,6 +35,7 @@ import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -330,7 +331,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
             .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
             .setDecision(decision)
             .build();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(worker.commands)
         .as("the worker received the job")
         .anySatisfy(

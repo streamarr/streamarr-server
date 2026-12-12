@@ -25,6 +25,7 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -120,7 +121,7 @@ class SegmentCapFailureRegistryTest {
                             .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264)))
             .setExecution(execution)
             .build();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     return job;
   }
 

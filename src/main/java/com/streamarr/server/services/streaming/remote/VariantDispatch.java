@@ -1,11 +1,15 @@
 package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
-import java.util.Optional;
 import lombok.NonNull;
 
-/**
- * A variant job that a worker connection accepted. {@code encoder} is the worker-verified encoder
- * that the worker advertises for the job's codec family; it is absent for a copy.
- */
-public record VariantDispatch(@NonNull Optional<WorkerVerifiedEncoder> encoder) {}
+/** How one worker can run a variant. Only a successful start commits the choice. */
+public sealed interface VariantDispatch {
+  record Copy() implements VariantDispatch {}
+
+  /** The original pin on continuation, otherwise the worker's selected offer. */
+  record Encode(@NonNull WorkerVerifiedEncoder encoder) implements VariantDispatch {}
+
+  /** Legacy jobs with an omitted or unknown mode take a slot without selecting an encoder. */
+  record UnknownMode() implements VariantDispatch {}
+}

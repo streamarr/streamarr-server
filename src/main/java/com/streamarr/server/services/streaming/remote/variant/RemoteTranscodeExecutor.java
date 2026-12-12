@@ -2,14 +2,13 @@ package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
-import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.VariantDispatch;
@@ -39,12 +38,8 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
     var job = jobMapper.map(request);
-    var dispatched =
-        request
-            .pinnedEncoder()
-            .map(pinned -> workerServer.dispatch(job, pinned))
-            .orElseGet(() -> workerServer.dispatch(job));
-    return dispatched
+    return workerServer
+        .dispatch(job, request.pinnedEncoder())
         .map(dispatch -> handleFor(request, dispatch))
         .orElseThrow(
             () -> new TranscodeException("No connected transcode worker can run this variant"));
@@ -53,12 +48,8 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
     var job = jobMapper.map(request);
-    var dispatched =
-        request
-            .pinnedEncoder()
-            .map(pinned -> workerServer.dispatchTo(target, job, pinned))
-            .orElseGet(() -> workerServer.dispatchTo(target, job));
-    return dispatched
+    return workerServer
+        .dispatchTo(target, job, request.pinnedEncoder())
         .map(dispatch -> handleFor(request, dispatch))
         .orElseThrow(
             () ->
@@ -70,7 +61,10 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
     var handle =
         TranscodeHandle.remoteDispatch(
             request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
-    return dispatch.encoder().map(handle::withEncoder).orElse(handle);
+    return switch (dispatch) {
+      case VariantDispatch.Encode(var encoder) -> handle.withEncoder(encoder);
+      case VariantDispatch.Copy _, VariantDispatch.UnknownMode _ -> handle;
+    };
   }
 
   @Override
@@ -138,29 +132,19 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public int availableSlots(TranscodeDecision decision) {
+  public int availableSlots(@NonNull VariantRequirements requirements) {
     return workerServer.availableSlots(
-        sourceNamespaceId, RemoteVariantJobMapper.decision(decision));
+        sourceNamespaceId,
+        RemoteVariantJobMapper.decision(requirements.decision()),
+        requirements.pinnedEncoder());
   }
 
   @Override
-  public int availableSlots(
-      @NonNull TranscodeDecision decision, @NonNull WorkerVerifiedEncoder pinnedEncoder) {
-    return workerServer.availableSlots(
-        sourceNamespaceId, RemoteVariantJobMapper.decision(decision), pinnedEncoder);
-  }
-
-  @Override
-  public Set<ExecutionTargetId> executionTargets(TranscodeDecision decision) {
+  public Set<ExecutionTargetId> executionTargets(@NonNull VariantRequirements requirements) {
     return workerServer.eligibleWorkers(
-        sourceNamespaceId, RemoteVariantJobMapper.decision(decision));
-  }
-
-  @Override
-  public Set<ExecutionTargetId> executionTargets(
-      @NonNull TranscodeDecision decision, @NonNull WorkerVerifiedEncoder pinnedEncoder) {
-    return workerServer.eligibleWorkers(
-        sourceNamespaceId, RemoteVariantJobMapper.decision(decision), pinnedEncoder);
+        sourceNamespaceId,
+        RemoteVariantJobMapper.decision(requirements.decision()),
+        requirements.pinnedEncoder());
   }
 
   @Override

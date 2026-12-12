@@ -27,6 +27,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -82,7 +83,7 @@ class WorkerProbeCapacityTest {
   @DisplayName("Should dispatch probes up to their capacities when every playback slot is in use")
   void shouldDispatchProbesUpToTheirCapacitiesWhenEveryPlaybackSlotIsInUse() {
     register(Worker.builder().backgroundProbeCapacity(2).playbackSlots(1).build());
-    assertThat(registry.dispatch(jobAttempt())).isPresent();
+    assertThat(registry.dispatch(jobAttempt(), Optional.empty())).isPresent();
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
 
     assertThat(dispatchProbes(2)).allSatisfy(this::assertDispatched);
@@ -100,7 +101,7 @@ class WorkerProbeCapacityTest {
     assertDispatched(registry.dispatchProbe(scan().build()));
 
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
-    assertThat(registry.dispatch(jobAttempt())).isPresent();
+    assertThat(registry.dispatch(jobAttempt(), Optional.empty())).isPresent();
   }
 
   @Test
@@ -260,7 +261,7 @@ class WorkerProbeCapacityTest {
     assertThat(registry.dispatchProbe(scan().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
     assertDispatched(registry.dispatchProbe(probe().build()));
-    assertThat(registry.dispatch(jobAttempt())).isPresent();
+    assertThat(registry.dispatch(jobAttempt(), Optional.empty())).isPresent();
   }
 
   @Test

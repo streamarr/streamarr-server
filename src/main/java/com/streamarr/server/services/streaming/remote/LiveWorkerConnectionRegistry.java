@@ -339,17 +339,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
   }
 
-  Optional<VariantDispatch> dispatch(VariantJob job) {
-    return dispatchToFirst(job, Optional.empty());
-  }
-
-  // Every later job attempt of a pinned variant runs only where its encoder backend runs.
-  Optional<VariantDispatch> dispatch(VariantJob job, WorkerVerifiedEncoder pinnedEncoder) {
-    return dispatchToFirst(job, Optional.of(pinnedEncoder));
-  }
-
-  private Optional<VariantDispatch> dispatchToFirst(
-      VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+  Optional<VariantDispatch> dispatch(
+      VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var candidates =
         preferredWorkersFirst(
                 connections.values().stream()
@@ -512,18 +503,10 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return connection.isPresent() && connection.get().endProbeWithoutReport(probeAttemptId);
   }
 
-  Optional<VariantDispatch> dispatchTo(ExecutionTargetId target, VariantJob job) {
-    return dispatchTo(target, job, Optional.empty());
-  }
-
-  // The named target must advertise the pin too, whoever chose it.
   Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job, WorkerVerifiedEncoder pinnedEncoder) {
-    return dispatchTo(target, job, Optional.of(pinnedEncoder));
-  }
-
-  private Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      ExecutionTargetId target,
+      VariantJob job,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     return connections.values().stream()
         .filter(connection -> connection.executionTargetId().equals(target))
         .filter(connection -> connection.runsPinnedEncoder(pinnedEncoder))
@@ -549,19 +532,29 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return dispatched;
   }
 
-  Set<ExecutionTargetId> eligibleWorkers(UUID sourceNamespaceId, TranscodeDecision decision) {
+  Set<ExecutionTargetId> eligibleWorkers(
+      UUID sourceNamespaceId,
+      TranscodeDecision decision,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var eligible = eligibleConnections(sourceNamespaceId, decision, pinnedEncoder);
     return executionTargets(
-        preferredWorkersFirst(
-            connectionsFor(sourceNamespaceId).filter(connection -> connection.canEncode(decision)),
-            decision));
+        pinnedEncoder.isPresent() ? eligible : preferredWorkersFirst(eligible, decision));
   }
 
-  // Every worker that advertises the pin runs the pinned encoder backend, so no worker comes first.
-  Set<ExecutionTargetId> eligibleWorkers(
-      UUID sourceNamespaceId, TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    return executionTargets(
-        connectionsFor(sourceNamespaceId)
-            .filter(connection -> connection.canEncodeOnPinnedEncoder(decision, pinnedEncoder)));
+  private Stream<WorkerConnection> eligibleConnections(
+      UUID sourceNamespaceId,
+      TranscodeDecision decision,
+      Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var candidates = connectionsFor(sourceNamespaceId);
+    // Legacy queries check the full pin even for a non-encode. Dispatch only prefilters those
+    // jobs by pin identity and sends them without an encoder.
+    if (pinnedEncoder.isPresent() && !encodesVideo(decision)) {
+      candidates =
+          candidates.filter(
+              connection -> connection.matchingEncoder(decision, pinnedEncoder).isPresent());
+    }
+
+    return candidates.filter(connection -> connection.match(decision, pinnedEncoder).isPresent());
   }
 
   private Stream<WorkerConnection> connectionsFor(UUID sourceNamespaceId) {
@@ -712,27 +705,16 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return connectionsFor(sourceNamespaceId).mapToInt(WorkerConnection::availableSlots).sum();
   }
 
-  // A copy needs no free slot, only a worker that can run it.
-  int availableSlots(UUID sourceNamespaceId, TranscodeDecision decision) {
-    var eligible =
-        connectionsFor(sourceNamespaceId).filter(connection -> connection.canEncode(decision));
-    if (!copiesVideo(decision)) {
-      return eligible.mapToInt(WorkerConnection::availableSlots).sum();
-    }
-
-    if (eligible.findAny().isEmpty()) {
-      return 0;
-    }
-
-    return TranscodeExecutor.UNBOUNDED_SLOTS;
-  }
-
   int availableSlots(
-      UUID sourceNamespaceId, TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    return connectionsFor(sourceNamespaceId)
-        .filter(connection -> connection.canEncodeOnPinnedEncoder(decision, pinnedEncoder))
-        .mapToInt(WorkerConnection::availableSlots)
-        .sum();
+      UUID sourceNamespaceId,
+      TranscodeDecision decision,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var eligible = eligibleConnections(sourceNamespaceId, decision, pinnedEncoder);
+    if (pinnedEncoder.isEmpty() && copiesVideo(decision)) {
+      return eligible.findAny().isPresent() ? TranscodeExecutor.UNBOUNDED_SLOTS : 0;
+    }
+
+    return eligible.mapToInt(WorkerConnection::availableSlots).sum();
   }
 
   Optional<TranscodeFailure> terminalFailure(UUID streamSessionId) {
@@ -1305,56 +1287,35 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     // choice and the start command.
     private synchronized Optional<VariantDispatch> tryDispatch(
         VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      var dispatch = dispatchFor(job.getDecision(), pinnedEncoder);
+      var dispatch = match(job.getDecision(), pinnedEncoder);
       if (dispatch.isEmpty()
           || terminalFailures.containsKey(fromProto(job.getStreamSessionId()))
           || !canAccessSource(job)
-          || !canDeliverAudio(job.getDecision())
-          || !canDeliverVideoAsPlanned(job.getDecision().getVideo())
           || (!copiesVideo(job) && availableSlots() == 0)) {
         return Optional.empty();
       }
 
-      var sent = withSoftwareEncoderFlag(job, dispatch.get().encoder());
+      var sent = withSoftwareEncoderFlag(job, dispatch.get());
       var command = StartVariantCommand.newBuilder().setTarget(worker).setJob(sent).build();
       if (!trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build())) {
         return Optional.empty();
       }
+
       var jobAttemptId = fromProto(sent.getJobAttemptId());
       activeVariants.put(jobAttemptId, sent);
-      dispatch
-          .get()
-          .encoder()
-          .ifPresent(
-              encoder ->
-                  encodeAttempts.put(
-                      jobAttemptId, new EncodeAttempt(encoder, new CompletableFuture<>())));
-      return dispatch;
-    }
-
-    // Empty when the job encodes video on an encoder that this worker does not run, or on one that
-    // does not list every feature that the planned output needs.
-    private Optional<VariantDispatch> dispatchFor(
-        TranscodeDecision decision, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      if (!encodesVideo(decision)) {
-        return Optional.of(new VariantDispatch(Optional.empty()));
+      if (dispatch.get() instanceof VariantDispatch.Encode(var encoder)) {
+        encodeAttempts.put(jobAttemptId, new EncodeAttempt(encoder, new CompletableFuture<>()));
       }
 
-      var encoder =
-          pinnedEncoder.isPresent()
-              ? pinnedEncoder.filter(
-                  pinned -> runsPinnedEncoderWritingThePlannedOutput(pinned, decision))
-              : encoderFor(decision).filter(chosen -> writesThePlannedOutput(chosen, decision));
-      return encoder.map(chosen -> new VariantDispatch(Optional.of(chosen)));
+      return dispatch;
     }
 
     // A job on a software encoder asks for it even where the worker counts it: the worker may offer
     // its hardware encoder again before it reads the job, and would then run that instead.
-    private static VariantJob withSoftwareEncoderFlag(
-        VariantJob job, Optional<WorkerVerifiedEncoder> encoder) {
-      var software =
-          encoder.filter(chosen -> chosen.backend().kind() == EncoderBackend.Kind.SOFTWARE);
-      if (software.isEmpty() || job.getDecision().getVideo().getSoftwareEncoder()) {
+    private static VariantJob withSoftwareEncoderFlag(VariantJob job, VariantDispatch dispatch) {
+      if (!(dispatch instanceof VariantDispatch.Encode(var encoder))
+          || encoder.backend().kind() != EncoderBackend.Kind.SOFTWARE
+          || job.getDecision().getVideo().getSoftwareEncoder()) {
         return job;
       }
 
@@ -1587,21 +1548,34 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return job.hasSource() && canAccessSourceNamespace(job.getSource().getSourceNamespaceId());
     }
 
-    private boolean canEncode(TranscodeDecision decision) {
-      return (!encodesVideo(decision) || encoderWritesThePlannedOutput(decision))
-          && canDeliverAudio(decision)
-          && canDeliverVideoAsPlanned(decision.getVideo());
+    private Optional<VariantDispatch> match(
+        TranscodeDecision decision, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      if (!canDeliverAudio(decision) || !canDeliverVideoAsPlanned(decision.getVideo())) {
+        return Optional.empty();
+      }
+
+      if (!encodesVideo(decision)) {
+        return Optional.of(
+            LiveWorkerConnectionRegistry.copiesVideo(decision)
+                ? new VariantDispatch.Copy()
+                : new VariantDispatch.UnknownMode());
+      }
+
+      // Test the current offer's features, but keep the original pin for the handle and for
+      // withdrawing a mismatched encoder after a start report.
+      return matchingEncoder(decision, pinnedEncoder)
+          .map(offer -> new VariantDispatch.Encode(pinnedEncoder.orElse(offer)));
     }
 
-    private boolean encoderWritesThePlannedOutput(TranscodeDecision decision) {
-      return encoderFor(decision)
-          .filter(encoder -> writesThePlannedOutput(encoder, decision))
-          .isPresent();
-    }
-
-    private static boolean writesThePlannedOutput(
-        WorkerVerifiedEncoder encoder, TranscodeDecision decision) {
-      return encoder.encodeFeatures().containsAll(RemoteVideoEncodeRequirements.features(decision));
+    private Optional<WorkerVerifiedEncoder> matchingEncoder(
+        TranscodeDecision decision, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      var offer =
+          pinnedEncoder.isPresent() ? advertisedEncoder(pinnedEncoder.get()) : encoderFor(decision);
+      return offer.filter(
+          encoder ->
+              encoder
+                  .encodeFeatures()
+                  .containsAll(RemoteVideoEncodeRequirements.features(decision)));
     }
 
     // A rewrite or copy feature that the server's domain does not name yet, such as the profile 7
@@ -1672,7 +1646,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
 
     private boolean runsPinnedEncoder(Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      return pinnedEncoder.map(this::runsEncoder).orElse(true);
+      return pinnedEncoder.isEmpty() || advertisedEncoder(pinnedEncoder.get()).isPresent();
     }
 
     // The keyframe-verified flag must match too, as EXT-X-INDEPENDENT-SEGMENTS for the pin needs
@@ -1685,24 +1659,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
           .filter(encoder -> encoder.backend().equals(pinnedEncoder.backend()))
           .filter(encoder -> encoder.keyframeVerified() == pinnedEncoder.keyframeVerified())
           .findFirst();
-    }
-
-    private boolean runsEncoder(WorkerVerifiedEncoder pinnedEncoder) {
-      return advertisedEncoder(pinnedEncoder).isPresent();
-    }
-
-    private boolean runsPinnedEncoderWritingThePlannedOutput(
-        WorkerVerifiedEncoder pinnedEncoder, TranscodeDecision decision) {
-      return advertisedEncoder(pinnedEncoder)
-          .filter(encoder -> writesThePlannedOutput(encoder, decision))
-          .isPresent();
-    }
-
-    private boolean canEncodeOnPinnedEncoder(
-        TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-      return runsPinnedEncoderWritingThePlannedOutput(pinnedEncoder, decision)
-          && canDeliverAudio(decision)
-          && canDeliverVideoAsPlanned(decision.getVideo());
     }
 
     private boolean canAccessSourceNamespace(Uuid sourceNamespaceId) {

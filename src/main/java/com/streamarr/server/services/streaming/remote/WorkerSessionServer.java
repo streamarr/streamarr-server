@@ -119,14 +119,8 @@ public final class WorkerSessionServer
     return runtime.server().getPort();
   }
 
-  public synchronized Optional<VariantDispatch> dispatch(VariantJob job) {
-    requireStarted();
-    return workerConnections.dispatch(job);
-  }
-
-  /** Dispatches only to a worker that advertises the pinned worker-verified encoder. */
   public synchronized Optional<VariantDispatch> dispatch(
-      VariantJob job, @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.dispatch(job, pinnedEncoder);
   }
@@ -180,30 +174,18 @@ public final class WorkerSessionServer
   }
 
   public synchronized Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job) {
-    requireStarted();
-    return workerConnections.dispatchTo(target, job);
-  }
-
-  /** Dispatches to the target only when it advertises the pinned worker-verified encoder. */
-  public synchronized Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target, VariantJob job, @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      ExecutionTargetId target,
+      VariantJob job,
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.dispatchTo(target, job, pinnedEncoder);
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   public synchronized Set<ExecutionTargetId> eligibleWorkers(
-      UUID sourceNamespaceId, com.streamarr.transcode.v1.TranscodeDecision decision) {
-    requireStarted();
-    return workerConnections.eligibleWorkers(sourceNamespaceId, decision);
-  }
-
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public synchronized Set<ExecutionTargetId> eligibleWorkers(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
-      @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder);
   }
@@ -304,16 +286,9 @@ public final class WorkerSessionServer
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   public synchronized int availableSlots(
-      UUID sourceNamespaceId, com.streamarr.transcode.v1.TranscodeDecision decision) {
-    requireStarted();
-    return workerConnections.availableSlots(sourceNamespaceId, decision);
-  }
-
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public synchronized int availableSlots(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
-      @NonNull WorkerVerifiedEncoder pinnedEncoder) {
+      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return workerConnections.availableSlots(sourceNamespaceId, decision, pinnedEncoder);
   }

@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
@@ -139,10 +140,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   private Set<ExecutionTargetId> candidateTargets(TranscodeRequest request) {
-    return request
-        .pinnedEncoder()
-        .map(pinned -> executionTargets(request.transcodeDecision(), pinned))
-        .orElseGet(() -> executionTargets(request.transcodeDecision()));
+    return executionTargets(
+        new VariantRequirements(request.transcodeDecision(), request.pinnedEncoder()));
   }
 
   @Override
@@ -501,27 +500,23 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     return Math.min(Math.min(availableSlots, freeJobSlots()), freeJobSlotsOn(executionTargets));
   }
 
-  // A copy needs no free slot, only a target that can run it.
   @Override
-  public int availableSlots(TranscodeDecision decision) {
-    if (!encodesVideo(decision)) {
-      return executionTargets(decision).isEmpty() ? 0 : UNBOUNDED_SLOTS;
+  public int availableSlots(VariantRequirements requirements) {
+    var decision = requirements.decision();
+    var pin = requirements.pinnedEncoder();
+    var targets = executionTargets(requirements);
+    if (pin.isEmpty() && !encodesVideo(decision)) {
+      return targets.isEmpty() ? 0 : UNBOUNDED_SLOTS;
     }
 
-    var targets = executionTargets(decision);
-    if (decision.softwareEncoder() && targets.isEmpty()) {
+    if (pin.isEmpty() && decision.softwareEncoder() && targets.isEmpty()) {
       return 0;
     }
 
     var slots = Math.min(availableSlots(), freeJobSlotsOn(targets));
-    return Math.min(slots, encodeSlots(decision.videoCodecFamily()));
-  }
-
-  @Override
-  public int availableSlots(TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    var slots =
-        Math.min(availableSlots(), freeJobSlotsOn(executionTargets(decision, pinnedEncoder)));
-    return Math.min(slots, encodeSlots(pinnedEncoder.backend().codecFamily()));
+    var family =
+        pin.map(encoder -> encoder.backend().codecFamily()).orElse(decision.videoCodecFamily());
+    return Math.min(slots, encodeSlots(family));
   }
 
   private int encodeSlots(String videoCodecFamily) {
@@ -603,18 +598,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Set<ExecutionTargetId> executionTargets(TranscodeDecision decision) {
+  public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
     return executionTargets.stream()
-        .filter(target -> canRun(target, decision))
-        .collect(Collectors.toCollection(LinkedHashSet::new));
-  }
-
-  @Override
-  public Set<ExecutionTargetId> executionTargets(
-      TranscodeDecision decision, WorkerVerifiedEncoder pinnedEncoder) {
-    return executionTargets.stream()
-        .filter(target -> advertises(target, pinnedEncoder))
-        .filter(target -> canRun(target, decision))
+        .filter(
+            target -> requirements.pinnedEncoder().map(pin -> advertises(target, pin)).orElse(true))
+        .filter(target -> canRun(target, requirements.decision()))
         .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 

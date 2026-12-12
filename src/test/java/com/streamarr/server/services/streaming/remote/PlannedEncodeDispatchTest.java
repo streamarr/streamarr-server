@@ -29,6 +29,7 @@ import com.streamarr.transcode.v1.VideoEncodeFeature;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.VideoMode;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
@@ -70,7 +71,7 @@ class PlannedEncodeDispatchTest {
     var worker = connect(registry, encode.features(), pgs.workerFormats);
     var job = plan(registry, encode, pgs);
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(job));
   }
 
@@ -100,10 +101,10 @@ class PlannedEncodeDispatchTest {
 
     assertThat(registry.changeVideoEncoders(worker.id(), worker.sessionId(), changed)).isTrue();
 
-    assertThat(registry.dispatch(original)).isEmpty();
+    assertThat(registry.dispatch(original, Optional.empty())).isEmpty();
     assertThat(worker.starts()).isEmpty();
     var alternative = plan(registry, encode.as8BitSdr(), pgs);
-    assertThat(registry.dispatch(alternative)).isPresent();
+    assertThat(registry.dispatch(alternative, Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(alternative));
   }
 
@@ -127,7 +128,7 @@ class PlannedEncodeDispatchTest {
                     registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
                     Pgs.BURN_IN.layer)))
         .isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
     assertThat(originalWorker.starts()).isEmpty();
     assertThat(other.starts()).isEmpty();
   }
@@ -158,10 +159,10 @@ class PlannedEncodeDispatchTest {
         connect(
             registry, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     var replacement = connect(registry, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(replacement.starts()).containsExactly(softwareEncoderAskedFor(job));
     assertThat(eligible.starts()).isEmpty();
     assertThat(pq.starts()).isEmpty();
@@ -178,10 +179,10 @@ class PlannedEncodeDispatchTest {
     var job = plan(registry, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
     var competing = plan(registry, Av1EncodeCase.SDR_8_BIT, Pgs.CLIENT_LAYER);
     var target = new ExecutionTargetId(busy.sessionId().toString());
-    assertThat(registry.dispatchTo(target, competing)).isPresent();
+    assertThat(registry.dispatchTo(target, competing, Optional.empty())).isPresent();
 
-    assertThat(registry.dispatchTo(target, job)).isEmpty();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatchTo(target, job, Optional.empty())).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(busy.starts()).containsExactly(softwareEncoderAskedFor(competing));
     assertThat(free.starts()).containsExactly(softwareEncoderAskedFor(job));
   }

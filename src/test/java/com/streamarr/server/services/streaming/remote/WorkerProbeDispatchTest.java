@@ -38,6 +38,7 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -102,7 +103,7 @@ class WorkerProbeDispatchTest {
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     var secondWorker = UUID.randomUUID();
     var secondRegistration = registration();
     secondRegistration.getWorkerBuilder().setWorkerId(toProto(secondWorker));
@@ -261,7 +262,7 @@ class WorkerProbeDispatchTest {
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(responses.values)
         .extracting(EstablishWorkerSessionResponse::getCommandCase)
         .containsExactly(
@@ -365,7 +366,7 @@ class WorkerProbeDispatchTest {
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     registry.register(WORKER_ID, registration.build(), new CapturingResponses());
-    assertThat(registry.dispatch(stream())).isPresent();
+    assertThat(registry.dispatch(stream(), Optional.empty())).isPresent();
 
     var attempt = registry.dispatchProbe(incompatibleProbe(incompatibility));
 
@@ -666,7 +667,7 @@ class WorkerProbeDispatchTest {
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     var metadata =
         SegmentUploadMetadata.newBuilder()
             .setWorker(registration.getWorker())
@@ -716,7 +717,7 @@ class WorkerProbeDispatchTest {
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     var metadata =
         SegmentUploadMetadata.newBuilder()
             .setWorker(registration.getWorker())

@@ -14,7 +14,7 @@ class VariantDispatchTest {
   @DisplayName("Should reject construction when the encoder is missing")
   void shouldRejectConstructionWhenTheEncoderIsMissing() {
     assertThatNullPointerException()
-        .isThrownBy(() -> new VariantDispatch(null))
+        .isThrownBy(() -> new VariantDispatch.Encode(null))
         .withMessageContaining("encoder");
   }
 }

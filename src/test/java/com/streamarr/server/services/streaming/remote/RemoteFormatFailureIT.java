@@ -31,6 +31,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -266,7 +267,10 @@ class RemoteFormatFailureIT {
         assertThatThrownBy(() -> rig.executor.start(restartRequest))
             .isInstanceOf(TranscodeException.class);
         var target =
-            rig.executor.executionTargets(rig.session.getTranscodeDecision()).iterator().next();
+            rig.executor
+                .executionTargets(VariantRequirements.initial(rig.session.getTranscodeDecision()))
+                .iterator()
+                .next();
         var targetedRequest = rig.requestBuilder().build();
         assertThatThrownBy(() -> rig.executor.start(targetedRequest, target))
             .isInstanceOf(TranscodeException.class);

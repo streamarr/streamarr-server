@@ -18,6 +18,7 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.ManagedChannel;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -71,7 +72,7 @@ class WorkerDispatchFlowControlIT {
                   () -> {
                     var sent = 0;
                     for (var i = 0; i < FLOOD_COMMANDS; i++) {
-                      if (server.dispatch(variantJob()).isPresent()) {
+                      if (server.dispatch(variantJob(), Optional.empty()).isPresent()) {
                         sent++;
                       }
                     }

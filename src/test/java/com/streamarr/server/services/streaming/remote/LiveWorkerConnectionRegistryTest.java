@@ -105,6 +105,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Live Worker Connection Registry Tests")
@@ -250,7 +251,7 @@ class LiveWorkerConnectionRegistryTest {
             .heldRequests(heldRequests)
             .build();
     var workerSessionId = registry.register(WORKER_ID, registration(), new CancellableObserver());
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
 
     registry.reportProgress(
         WORKER_ID,
@@ -351,7 +352,7 @@ class LiveWorkerConnectionRegistryTest {
       var workerSessionId =
           registry.register(WORKER_ID, workerRegistration, new CancellableObserver());
       var job = variantJob();
-      assertThat(registry.dispatch(job)).isPresent();
+      assertThat(registry.dispatch(job, Optional.empty())).isPresent();
       return HeldVariant.builder()
           .registry(registry)
           .workerSessionId(workerSessionId)
@@ -410,7 +411,7 @@ class LiveWorkerConnectionRegistryTest {
         .isInstanceOf(RuntimeException.class);
 
     assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
-    assertThat(registry.dispatch(variantJob())).isEmpty();
+    assertThat(registry.dispatch(variantJob(), Optional.empty())).isEmpty();
   }
 
   @Test
@@ -426,7 +427,7 @@ class LiveWorkerConnectionRegistryTest {
         .isInstanceOf(RuntimeException.class);
 
     assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
-    assertThat(registry.dispatch(variantJob())).isPresent();
+    assertThat(registry.dispatch(variantJob(), Optional.empty())).isPresent();
     assertThat(originalResponses)
         .extracting(EstablishWorkerSessionResponse::getCommandCase)
         .containsExactly(
@@ -453,7 +454,7 @@ class LiveWorkerConnectionRegistryTest {
       assertThat(replacementClosing.await(5, TimeUnit.SECONDS)).isTrue();
       assertThat(replacement).isNotDone();
 
-      assertThat(registry.dispatch(variantJob())).isPresent();
+      assertThat(registry.dispatch(variantJob(), Optional.empty())).isPresent();
       continueReplacement.countDown();
       replacement.get(5, TimeUnit.SECONDS);
     } finally {
@@ -477,7 +478,7 @@ class LiveWorkerConnectionRegistryTest {
     var streamSessionId = fromProto(job.getStreamSessionId());
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var dispatching = executor.submit(() -> registry.dispatch(job));
+      var dispatching = executor.submit(() -> registry.dispatch(job, Optional.empty()));
       // The dispatcher is inside tryDispatch, mid-send, before its active-attempt put.
       assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
 
@@ -499,7 +500,7 @@ class LiveWorkerConnectionRegistryTest {
     observer.cancel();
     var job = variantJob();
 
-    var dispatched = registry.dispatch(job);
+    var dispatched = registry.dispatch(job, Optional.empty());
 
     assertThat(dispatched).isEmpty();
     assertThat(
@@ -519,10 +520,14 @@ class LiveWorkerConnectionRegistryTest {
 
     assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision())).hasSize(1);
+    assertThat(
+            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty()))
+        .hasSize(1);
     assertThat(registry.hasConnectedWorker(unavailableNamespace)).isFalse();
     assertThat(registry.availableSlots(unavailableNamespace)).isZero();
-    assertThat(registry.eligibleWorkers(unavailableNamespace, streamCopyDecision())).isEmpty();
+    assertThat(
+            registry.eligibleWorkers(unavailableNamespace, streamCopyDecision(), Optional.empty()))
+        .isEmpty();
     assertThat(registry.videoCopySupportByWorker(SOURCE_NAMESPACE_ID)).hasSize(1);
     assertThat(registry.videoCopySupportByWorker(unavailableNamespace)).isEmpty();
   }
@@ -536,9 +541,11 @@ class LiveWorkerConnectionRegistryTest {
     registry.register(secondWorkerId, registration(secondWorkerId, 2), new CancellableObserver());
 
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(3);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision())).hasSize(2);
+    assertThat(
+            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty()))
+        .hasSize(2);
 
-    assertThat(registry.dispatch(variantJob())).isPresent();
+    assertThat(registry.dispatch(variantJob(), Optional.empty())).isPresent();
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(2);
   }
 
@@ -559,14 +566,14 @@ class LiveWorkerConnectionRegistryTest {
         collecting(h264OnlyResponses));
     var job = encodeJob(codecFamilyName);
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         familyWorkerId,
         registration(familyWorkerId, softwareEncoder(family, encoder)),
         collecting(familyResponses));
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(h264OnlyResponses)
         .extracting(EstablishWorkerSessionResponse::getCommandCase)
         .containsExactly(EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED);
@@ -593,7 +600,7 @@ class LiveWorkerConnectionRegistryTest {
                             .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1)))
             .build();
 
-    assertThat(registry.dispatch(copyJob)).isPresent();
+    assertThat(registry.dispatch(copyJob, Optional.empty())).isPresent();
   }
 
   @ParameterizedTest
@@ -624,14 +631,14 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registrationListingProbeVersion(WORKER_ID, 6), collecting(version6Responses));
     var job = audioEncodeJob(layout);
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         version7WorkerId,
         registrationListingProbeVersion(version7WorkerId, 7),
         collecting(version7Responses));
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(version6Responses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(version7Responses)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
@@ -650,10 +657,11 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registrationListingProbeVersion(WORKER_ID, 8), new CancellableObserver());
     var job = audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD);
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision()))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision())).hasSize(1);
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .hasSize(1);
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
   }
 
   @ParameterizedTest
@@ -677,7 +685,7 @@ class LiveWorkerConnectionRegistryTest {
     registry.register(
         WORKER_ID, registrationListingProbeVersion(WORKER_ID, 6), new CancellableObserver());
 
-    assertThat(registry.dispatch(audioEncodeJob(layout))).isPresent();
+    assertThat(registry.dispatch(audioEncodeJob(layout), Optional.empty())).isPresent();
   }
 
   @Test
@@ -692,22 +700,22 @@ class LiveWorkerConnectionRegistryTest {
     var quad = audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD).getDecision();
     var stereo = audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO).getDecision();
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, quad)).isZero();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, quad)).isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, quad, Optional.empty())).isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, quad, Optional.empty())).isEmpty();
 
     registry.register(
         version7WorkerId,
         registrationListingProbeVersion(version7WorkerId, 7),
         new CancellableObserver());
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, quad))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, quad, Optional.empty()))
         .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stereo))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stereo, Optional.empty()))
         .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, quad))
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, quad, Optional.empty()))
         .singleElement()
-        .isIn(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo));
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo)).hasSize(2);
+        .isIn(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo, Optional.empty()));
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo, Optional.empty())).hasSize(2);
   }
 
   // A worker that knows no audio renditions reads a job with renditions as a job without an audio
@@ -725,19 +733,22 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registrationListingProbeVersion(WORKER_ID, 7), collecting(otherResponses));
     var job = renditionsJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO);
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision())).isZero();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision())).isEmpty();
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         listingWorkerId,
         registrationListingAudioRenditions(listingWorkerId, 7),
         collecting(listingResponses));
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision()))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision())).hasSize(1);
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .hasSize(1);
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(otherResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(listingResponses)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
@@ -760,14 +771,14 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registrationListingAudioRenditions(WORKER_ID, 6), new CancellableObserver());
     var job = renditionsJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE);
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         version7WorkerId,
         registrationListingAudioRenditions(version7WorkerId, 7),
         collecting(version7Responses));
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(version7Responses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -825,7 +836,7 @@ class LiveWorkerConnectionRegistryTest {
         collecting(otherRewritesResponses));
     var job = copyJob(pqCopy().addBitstreamRewrites(rewrite));
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         listingWorkerId,
@@ -833,7 +844,7 @@ class LiveWorkerConnectionRegistryTest {
             listingWorkerId, plannedOutputSupport().addBitstreamRewrites(rewrite)),
         collecting(listingResponses));
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(otherRewritesResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(listingResponses)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
@@ -865,14 +876,14 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registrationSupporting(WORKER_ID, everyRewrite), new CancellableObserver());
     var job = copyJob(video);
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         listingWorkerId,
         registrationSupporting(listingWorkerId, plannedOutputSupport()),
         collecting(listingResponses));
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(listingResponses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -913,7 +924,7 @@ class LiveWorkerConnectionRegistryTest {
         new CancellableObserver());
     var job = copyJob(pqCopy().setDolbyVisionOutput(dolbyVisionOutput(sampleEntry)));
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         listingWorkerId,
@@ -921,7 +932,7 @@ class LiveWorkerConnectionRegistryTest {
             listingWorkerId, plannedOutputSupport().addVideoCopyFeatures(needed)),
         collecting(listingResponses));
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(listingResponses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -943,7 +954,8 @@ class LiveWorkerConnectionRegistryTest {
 
     assertThat(
             registry.dispatch(
-                copyJob(pqCopy().setDolbyVisionOutput(dolbyVisionOutput(sampleEntry)))))
+                copyJob(pqCopy().setDolbyVisionOutput(dolbyVisionOutput(sampleEntry))),
+                Optional.empty()))
         .isPresent();
   }
 
@@ -994,7 +1006,7 @@ class LiveWorkerConnectionRegistryTest {
     var encode = encodeJob("h264").toBuilder();
     encode.getDecisionBuilder().getVideoBuilder().setOutputDynamicRange(sdrRange());
 
-    assertThat(registry.dispatch(encode.build())).isPresent();
+    assertThat(registry.dispatch(encode.build(), Optional.empty())).isPresent();
   }
 
   @Test
@@ -1014,8 +1026,9 @@ class LiveWorkerConnectionRegistryTest {
                     .addBitstreamRewrites(BitstreamRewrite.BITSTREAM_REWRITE_STRIP_DOLBY_VISION))
             .getDecision();
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stripping)).isZero();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stripping)).isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stripping, Optional.empty())).isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stripping, Optional.empty()))
+        .isEmpty();
 
     var listingSessionId =
         registry.register(
@@ -1026,9 +1039,9 @@ class LiveWorkerConnectionRegistryTest {
                     .addBitstreamRewrites(BitstreamRewrite.BITSTREAM_REWRITE_STRIP_DOLBY_VISION)),
             new CancellableObserver());
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stripping))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stripping, Optional.empty()))
         .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stripping))
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stripping, Optional.empty()))
         .containsExactly(new ExecutionTargetId(listingSessionId.toString()));
   }
 
@@ -1057,14 +1070,14 @@ class LiveWorkerConnectionRegistryTest {
         new CancellableObserver());
     var job = encodeJob(video);
 
-    assertThat(registry.dispatch(job)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
 
     registry.register(
         listingWorkerId,
         registration(listingWorkerId, svtAv1Encoder(needed)),
         collecting(listingResponses));
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(listingResponses)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
         .extracting(response -> response.getStartVariant().getJob())
@@ -1143,7 +1156,7 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registration(WORKER_ID, svtAv1Encoder(List.of())), collecting(responses));
     var job = encodeJob(video);
 
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(responses)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
         .extracting(response -> response.getStartVariant().getJob())
@@ -1176,8 +1189,8 @@ class LiveWorkerConnectionRegistryTest {
         encodeJob(av1Encode(rangeOf(CompatibleBase.COMPATIBLE_BASE_PQ)).setOutputBitDepth(10))
             .getDecision();
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, hdr10)).isZero();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, hdr10)).isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, hdr10, Optional.empty())).isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, hdr10, Optional.empty())).isEmpty();
 
     var listingSessionId =
         registry.register(
@@ -1187,8 +1200,8 @@ class LiveWorkerConnectionRegistryTest {
                 svtAv1Encoder(List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ))),
             new CancellableObserver());
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, hdr10)).isOne();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, hdr10))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, hdr10, Optional.empty())).isOne();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, hdr10, Optional.empty()))
         .containsExactly(new ExecutionTargetId(listingSessionId.toString()));
   }
 
@@ -1207,7 +1220,7 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID,
         registration(WORKER_ID, svtAv1Encoder(List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ))),
         new CancellableObserver());
-    assertThat(registry.dispatch(encodeJob(av1Encode(sdrRange())))).isPresent();
+    assertThat(registry.dispatch(encodeJob(av1Encode(sdrRange())), Optional.empty())).isPresent();
     registry.register(
         idleWorkerId,
         registration(
@@ -1237,7 +1250,7 @@ class LiveWorkerConnectionRegistryTest {
         new CancellableObserver());
 
     var before = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
-    assertThat(registry.dispatch(encodeJob("av1"))).isPresent();
+    assertThat(registry.dispatch(encodeJob("av1"), Optional.empty())).isPresent();
     var busy = registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW);
 
     assertThat(before.hardwareCodecFamilies()).containsExactly("av1");
@@ -1264,7 +1277,7 @@ class LiveWorkerConnectionRegistryTest {
             registration(WORKER_ID, av1Nvenc()),
             svtAv1Encoder(List.of(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ))),
         new CancellableObserver());
-    assertThat(registry.dispatch(encodeJob(av1Encode(sdrRange())))).isPresent();
+    assertThat(registry.dispatch(encodeJob(av1Encode(sdrRange())), Optional.empty())).isPresent();
     registry.register(
         idleWorkerId,
         withSoftwareEncoder(
@@ -1322,10 +1335,12 @@ class LiveWorkerConnectionRegistryTest {
     var pinned = WorkerVerifiedEncoderFixture.libsvtav1();
     var job = encodeJob(videoFor(encode));
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isOne();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), pinned))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
+        .isOne();
+    assertThat(
+            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
         .containsExactly(new ExecutionTargetId(sessionId.toString()));
-    assertThat(registry.dispatch(job, pinned)).isPresent();
+    assertThat(registry.dispatch(job, Optional.of(pinned))).isPresent();
   }
 
   static Stream<Av1EncodeCase> encodes() {
@@ -1355,9 +1370,12 @@ class LiveWorkerConnectionRegistryTest {
             .orElseThrow();
     var job = encodeJob(videoFor(encode));
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isZero();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), pinned)).isEmpty();
-    assertThat(registry.dispatch(job, pinned)).isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
+        .isZero();
+    assertThat(
+            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
+        .isEmpty();
+    assertThat(registry.dispatch(job, Optional.of(pinned))).isEmpty();
   }
 
   private static VideoDecision.Builder av1Encode(VideoDynamicRange outputRange) {
@@ -1399,11 +1417,13 @@ class LiveWorkerConnectionRegistryTest {
     var quad = h264EncodeNaming(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD);
     var stereo = h264EncodeNaming(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO);
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, quad, pinned)).isOne();
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, quad, pinned))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, quad, Optional.of(pinned))).isOne();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, quad, Optional.of(pinned)))
         .containsExactly(new ExecutionTargetId(version7WorkerSessionId.toString()));
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stereo, pinned)).isEqualTo(2);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo, pinned)).hasSize(2);
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, stereo, Optional.of(pinned)))
+        .isEqualTo(2);
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo, Optional.of(pinned)))
+        .hasSize(2);
   }
 
   @Test
@@ -1464,11 +1484,15 @@ class LiveWorkerConnectionRegistryTest {
                     .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_HEVC))
             .build();
 
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, encodeJob("av1").getDecision()))
+    assertThat(
+            registry.availableSlots(
+                SOURCE_NAMESPACE_ID, encodeJob("av1").getDecision(), Optional.empty()))
         .isOne();
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, encodeJob("hevc").getDecision()))
+    assertThat(
+            registry.availableSlots(
+                SOURCE_NAMESPACE_ID, encodeJob("hevc").getDecision(), Optional.empty()))
         .isZero();
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, hevcCopy))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, hevcCopy, Optional.empty()))
         .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
   }
 
@@ -1481,12 +1505,14 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registration(WORKER_ID, libx264Encoder()), new CancellableObserver());
 
     // The encode dispatches beside a copy, and the second copy while the encode holds the slot.
-    assertThat(registry.dispatch(remuxJob())).isPresent();
-    assertThat(registry.dispatch(encodeJob("h264"))).isPresent();
-    assertThat(registry.dispatch(audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)))
+    assertThat(registry.dispatch(remuxJob(), Optional.empty())).isPresent();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.empty())).isPresent();
+    assertThat(
+            registry.dispatch(
+                audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO), Optional.empty()))
         .isPresent();
 
-    assertThat(registry.dispatch(encodeJob("h264"))).isEmpty();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.empty())).isEmpty();
   }
 
   @Test
@@ -1497,14 +1523,17 @@ class LiveWorkerConnectionRegistryTest {
     registry.register(
         WORKER_ID, registration(WORKER_ID, libx264Encoder()), new CancellableObserver());
 
-    assertThat(registry.dispatch(encodeJob("h264"))).isPresent();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.empty())).isPresent();
 
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision()))
+    assertThat(
+            registry.availableSlots(
+                SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.empty()))
         .isZero();
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, streamCopyDecision()))
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty()))
         .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
-    assertThat(registry.availableSlots(UUID.randomUUID(), streamCopyDecision())).isZero();
+    assertThat(registry.availableSlots(UUID.randomUUID(), streamCopyDecision(), Optional.empty()))
+        .isZero();
   }
 
   @Test
@@ -1523,13 +1552,18 @@ class LiveWorkerConnectionRegistryTest {
         registration(
             av1WorkerId, softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1")),
         new CancellableObserver());
-    var allWorkers = registry.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision());
+    var allWorkers =
+        registry.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty());
 
-    var av1Targets = registry.eligibleWorkers(SOURCE_NAMESPACE_ID, encodeJob("av1").getDecision());
+    var av1Targets =
+        registry.eligibleWorkers(
+            SOURCE_NAMESPACE_ID, encodeJob("av1").getDecision(), Optional.empty());
 
     assertThat(allWorkers).hasSize(2);
     assertThat(av1Targets).singleElement().isIn(allWorkers);
-    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision()))
+    assertThat(
+            registry.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.empty()))
         .singleElement()
         .isIn(allWorkers)
         .isNotEqualTo(av1Targets.iterator().next());
@@ -1551,7 +1585,7 @@ class LiveWorkerConnectionRegistryTest {
             av1WorkerId, softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1")),
         new CancellableObserver());
 
-    assertThat(registry.dispatch(encodeJob("av1"))).isPresent();
+    assertThat(registry.dispatch(encodeJob("av1"), Optional.empty())).isPresent();
 
     assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).codecFamilies())
         .containsOnly("h264");
@@ -1577,7 +1611,7 @@ class LiveWorkerConnectionRegistryTest {
         .containsExactly("av1");
     assertThat(registry.encoders(UUID.randomUUID(), FREE_NOW).hardwareCodecFamilies()).isEmpty();
 
-    assertThat(registry.dispatch(encodeJob("h264"))).isPresent();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.empty())).isPresent();
 
     assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies()).isEmpty();
   }
@@ -1598,7 +1632,7 @@ class LiveWorkerConnectionRegistryTest {
             softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264")),
         new CancellableObserver());
 
-    assertThat(registry.dispatch(encodeJob("h264"))).isPresent();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.empty())).isPresent();
 
     assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies()).isEmpty();
     assertThat(registry.encoders(SOURCE_NAMESPACE_ID, VERIFIED).hardwareCodecFamilies())
@@ -1615,11 +1649,17 @@ class LiveWorkerConnectionRegistryTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     registerSoftwareThenHardwareAv1Workers(registry);
 
-    var first = registry.dispatch(encodeJob("av1")).orElseThrow();
-    var second = registry.dispatch(encodeJob("av1")).orElseThrow();
+    var first = registry.dispatch(encodeJob("av1"), Optional.empty()).orElseThrow();
+    var second = registry.dispatch(encodeJob("av1"), Optional.empty()).orElseThrow();
 
-    assertThat(first.encoder()).map(encoder -> encoder.backend().encoder()).contains("av1_nvenc");
-    assertThat(second.encoder()).map(encoder -> encoder.backend().encoder()).contains("libsvtav1");
+    assertThat(first)
+        .isInstanceOfSatisfying(
+            VariantDispatch.Encode.class,
+            encode -> assertThat(encode.encoder().backend().encoder()).isEqualTo("av1_nvenc"));
+    assertThat(second)
+        .isInstanceOfSatisfying(
+            VariantDispatch.Encode.class,
+            encode -> assertThat(encode.encoder().backend().encoder()).isEqualTo("libsvtav1"));
   }
 
   @Test
@@ -1631,7 +1671,9 @@ class LiveWorkerConnectionRegistryTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var hardwareTarget = registerSoftwareThenHardwareAv1Workers(registry);
 
-    var targets = registry.eligibleWorkers(SOURCE_NAMESPACE_ID, encodeJob("av1").getDecision());
+    var targets =
+        registry.eligibleWorkers(
+            SOURCE_NAMESPACE_ID, encodeJob("av1").getDecision(), Optional.empty());
 
     assertThat(targets).hasSize(2).first().isEqualTo(hardwareTarget);
   }
@@ -1664,11 +1706,12 @@ class LiveWorkerConnectionRegistryTest {
             registry.dispatchTo(
                 new ExecutionTargetId(withdrawnSession.toString()),
                 running,
-                RemoteEncoderBackendMapper.workerVerifiedEncoder(nvenc).orElseThrow()))
+                Optional.of(RemoteEncoderBackendMapper.workerVerifiedEncoder(nvenc).orElseThrow())))
         .isPresent();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var dispatching = executor.submit(() -> registry.dispatch(encodeJob("h264")));
+      var dispatching =
+          executor.submit(() -> registry.dispatch(encodeJob("h264"), Optional.empty()));
       assertThat(gated.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
 
       registry.checkReportedEncoderBackend(
@@ -1677,21 +1720,21 @@ class LiveWorkerConnectionRegistryTest {
       gated.dispatchRelease.countDown();
 
       assertThat(dispatching.get(5, TimeUnit.SECONDS))
-          .flatMap(VariantDispatch::encoder)
-          .contains(WorkerVerifiedEncoderFixture.libx264());
+          .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
     } finally {
       gated.dispatchRelease.countDown();
     }
   }
 
   // The gated worker admitted the same encoder, so only the withdrawn feature refuses the next one.
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @DisplayName(
       "Should send no start to the worker ordered next when its encoder stops listing Dolby Vision"
           + " conversion while the dispatch waits on the first worker")
   void
-      shouldSendNoStartToTheWorkerOrderedNextWhenItsEncoderStopsListingDolbyVisionConversionWhileTheDispatchWaitsOnTheFirstWorker()
-          throws Exception {
+      shouldSendNoStartToTheWorkerOrderedNextWhenItsEncoderStopsListingDolbyVisionConversionWhileTheDispatchWaitsOnTheFirstWorker(
+          boolean pinned) throws Exception {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var dolbyVisionToPq = svtAv1Encoder(Av1EncodeCase.DOLBY_VISION_TO_PQ.features());
     var gated = new GatedDispatchObserver();
@@ -1707,10 +1750,17 @@ class LiveWorkerConnectionRegistryTest {
             .addVideoEncoders(svtAv1Encoder(List.of(VIDEO_ENCODE_FEATURE_PQ)))
             .build();
 
+    var job = encodeJob(videoFor(Av1EncodeCase.DOLBY_VISION_TO_PQ));
+    var pin =
+        pinned
+            ? RemoteEncoderBackendMapper.workerVerifiedEncoder(dolbyVisionToPq)
+            : Optional.<WorkerVerifiedEncoder>empty();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), pin))
+        .contains(new ExecutionTargetId(nextSession.toString()));
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), pin)).isPositive();
+
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var dispatching =
-          executor.submit(
-              () -> registry.dispatch(encodeJob(videoFor(Av1EncodeCase.DOLBY_VISION_TO_PQ))));
+      var dispatching = executor.submit(() -> registry.dispatch(job, pin));
       assertThat(gated.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
 
       assertThat(registry.changeVideoEncoders(nextWorkerId, nextSession, pqOnly)).isTrue();
@@ -1763,7 +1813,7 @@ class LiveWorkerConnectionRegistryTest {
         registration(WORKER_ID, hardwareEncoder(family, encoder)),
         new CancellableObserver());
 
-    assertThat(registry.dispatch(encodeJob(codecFamilyName))).isEmpty();
+    assertThat(registry.dispatch(encodeJob(codecFamilyName), Optional.empty())).isEmpty();
   }
 
   @Test
@@ -1775,7 +1825,7 @@ class LiveWorkerConnectionRegistryTest {
     var observer = new CancellableObserver();
     registry.register(WORKER_ID, registration(), observer);
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     observer.cancel();
     var streamSessionId = fromProto(job.getStreamSessionId());
 
@@ -1805,7 +1855,7 @@ class LiveWorkerConnectionRegistryTest {
     var workerSessionId =
         registry.register(WORKER_ID, registration, collecting(new CopyOnWriteArrayList<>()));
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
 
     var metadata = uploadMetadata(workerSessionId, worker, job);
 
@@ -1862,7 +1912,7 @@ class LiveWorkerConnectionRegistryTest {
     var workerRegistration = registration();
     var workerSessionId = registry.register(WORKER_ID, workerRegistration, collecting(responses));
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
 
     // The disconnect drains the attempt while the refused upload holds the connection monitor.
     var outcome =
@@ -2076,7 +2126,7 @@ class LiveWorkerConnectionRegistryTest {
 
   private static ExecutionTargetId runningTargetOf(LiveWorkerConnectionRegistry registry) {
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     return registry
         .runningExecutionTarget(
             fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel())
@@ -2100,7 +2150,7 @@ class LiveWorkerConnectionRegistryTest {
     var workerSessionId =
         registry.register(WORKER_ID, workerRegistration, collecting(new CopyOnWriteArrayList<>()));
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     var upload = uploadMetadata(workerSessionId, workerRegistration.getWorker(), job);
 
     registry.publishIfAuthorized(
@@ -2137,7 +2187,7 @@ class LiveWorkerConnectionRegistryTest {
     var workerSessionId =
         registry.register(WORKER_ID, workerRegistration, collecting(new CopyOnWriteArrayList<>()));
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     var metadata = uploadMetadata(workerSessionId, workerRegistration.getWorker(), job);
 
     registry.publishIfAuthorized(WORKER_ID, metadata, () -> SegmentPublication.PUBLISHED);
@@ -2162,7 +2212,7 @@ class LiveWorkerConnectionRegistryTest {
     var workerSessionId =
         registry.register(WORKER_ID, workerRegistration, collecting(new CopyOnWriteArrayList<>()));
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     registry.publishIfAuthorized(
         WORKER_ID,
         timedUploadMetadata(workerSessionId, workerRegistration.getWorker(), job),
@@ -2185,7 +2235,7 @@ class LiveWorkerConnectionRegistryTest {
     var workerSessionId =
         registry.register(WORKER_ID, workerRegistration, collecting(new CopyOnWriteArrayList<>()));
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
 
     registry.publishIfAuthorized(
         WORKER_ID,
@@ -2207,7 +2257,7 @@ class LiveWorkerConnectionRegistryTest {
     var workerSessionId =
         registry.register(WORKER_ID, workerRegistration, collecting(new CopyOnWriteArrayList<>()));
     var job = variantJob();
-    assertThat(registry.dispatch(job)).isPresent();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
 
     var outcome =
         registry.publishIfAuthorized(
@@ -2233,7 +2283,7 @@ class LiveWorkerConnectionRegistryTest {
         registration().toBuilder().setAvailableSlots(2).build(),
         collecting(new CopyOnWriteArrayList<>()));
 
-    assertThat(registry.dispatch(variantJob())).isPresent();
+    assertThat(registry.dispatch(variantJob(), Optional.empty())).isPresent();
 
     assertThat(workerGauge(meterRegistry, "streamarr.streaming.playback_slots")).isEqualTo(2);
     assertThat(workerGauge(meterRegistry, "streamarr.streaming.playback_slots_in_use")).isOne();
@@ -2249,10 +2299,12 @@ class LiveWorkerConnectionRegistryTest {
         registration(WORKER_ID, libx264Encoder()).toBuilder().setAvailableSlots(2).build(),
         collecting(new CopyOnWriteArrayList<>()));
 
-    assertThat(registry.dispatch(remuxJob())).isPresent();
-    assertThat(registry.dispatch(audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)))
+    assertThat(registry.dispatch(remuxJob(), Optional.empty())).isPresent();
+    assertThat(
+            registry.dispatch(
+                audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO), Optional.empty()))
         .isPresent();
-    assertThat(registry.dispatch(encodeJob("h264"))).isPresent();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.empty())).isPresent();
 
     assertThat(workerGauge(meterRegistry, "streamarr.streaming.playback_slots_in_use")).isOne();
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
@@ -2273,7 +2325,7 @@ class LiveWorkerConnectionRegistryTest {
     registry.disconnect(WORKER_ID, staleSessionId);
 
     assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
-    assertThat(registry.dispatch(variantJob())).isPresent();
+    assertThat(registry.dispatch(variantJob(), Optional.empty())).isPresent();
   }
 
   @Test
@@ -2284,7 +2336,7 @@ class LiveWorkerConnectionRegistryTest {
     var staleSessionId = registry.register(WORKER_ID, registration(), new CancellableObserver());
     registry.register(WORKER_ID, registration(), collecting(new CopyOnWriteArrayList<>()));
     var replacementJob = variantJob();
-    assertThat(registry.dispatch(replacementJob)).isPresent();
+    assertThat(registry.dispatch(replacementJob, Optional.empty())).isPresent();
 
     var released =
         registry.releaseJobAttempt(
@@ -2299,6 +2351,134 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {0, 99})
+  @DisplayName(
+      "Should occupy a slot without selecting an encoder when the overall mode is omitted or unknown")
+  void shouldOccupyASlotWithoutSelectingAnEncoderWhenTheOverallModeIsOmittedOrUnknown(int mode) {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var session =
+        registry.register(WORKER_ID, registration(WORKER_ID, 1), new CancellableObserver());
+    var decision = encodeJob("h264").getDecision().toBuilder().setModeValue(mode).build();
+    var job = variantJob().toBuilder().setDecision(decision).build();
+
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, decision, Optional.empty())).isOne();
+    assertThat(registry.dispatch(job, Optional.empty()))
+        .contains(new VariantDispatch.UnknownMode());
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, decision, Optional.empty())).isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, decision, Optional.empty()))
+        .containsExactly(new ExecutionTargetId(session.toString()));
+    assertThat(
+            registry.dispatch(
+                variantJob().toBuilder().setDecision(decision).build(), Optional.empty()))
+        .isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, VideoMode.VIDEO_MODE_COPY_VALUE, 99})
+  @DisplayName(
+      "Should select an encoder without checking bit depth when the video mode does not say encode")
+  void shouldSelectAnEncoderWithoutCheckingBitDepthWhenTheVideoModeDoesNotSayEncode(int mode) {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    registry.register(
+        WORKER_ID, registration(WORKER_ID, libx264Encoder()), new CancellableObserver());
+    var job = encodeJob("h264").toBuilder();
+    job.getDecisionBuilder().getVideoBuilder().setModeValue(mode).setOutputBitDepth(10);
+
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .hasSize(1);
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
+        .isOne();
+    assertThat(registry.dispatch(job.build(), Optional.empty()))
+        .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should count finite headroom but send a copy on a full worker when the copy has a pin")
+  void shouldCountFiniteHeadroomButSendACopyOnAFullWorkerWhenTheCopyHasAPin() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var session =
+        registry.register(
+            WORKER_ID, registration(WORKER_ID, libx264Encoder()), new CancellableObserver());
+    var target = new ExecutionTargetId(session.toString());
+    var pin = WorkerVerifiedEncoderFixture.libx264();
+    var copy = copyJob(copyVideo());
+
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, copy.getDecision(), Optional.of(pin)))
+        .isOne();
+    assertThat(registry.dispatch(copy, Optional.of(WorkerVerifiedEncoderFixture.libx265())))
+        .isEmpty();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.empty())).isPresent();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, copy.getDecision(), Optional.of(pin)))
+        .isZero();
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, copy.getDecision(), Optional.of(pin)))
+        .containsExactly(target);
+    assertThat(registry.dispatchTo(target, copy, Optional.of(pin)))
+        .contains(new VariantDispatch.Copy());
+  }
+
+  @Test
+  @DisplayName(
+      "Should check a pin's features only in queries when a copy declares an explicit video encode")
+  void shouldCheckAPinsFeaturesOnlyInQueriesWhenACopyDeclaresAnExplicitVideoEncode() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    registry.register(
+        WORKER_ID, registration(WORKER_ID, libx264Encoder()), new CancellableObserver());
+    var pin = WorkerVerifiedEncoderFixture.libx264();
+    var copy = copyJob(copyVideo().setMode(VideoMode.VIDEO_MODE_ENCODE).setOutputBitDepth(10));
+
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, copy.getDecision(), Optional.of(pin)))
+        .isEmpty();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, copy.getDecision(), Optional.of(pin)))
+        .isZero();
+    assertThat(registry.dispatch(copy, Optional.of(pin))).contains(new VariantDispatch.Copy());
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      ints = {
+        VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1_VALUE,
+        VideoCodecFamily.VIDEO_CODEC_FAMILY_H264_VALUE,
+        99
+      })
+  @DisplayName(
+      "Should honor the advertised hardware pin when the software flag or family contradicts it")
+  void shouldHonorTheAdvertisedHardwarePinWhenTheSoftwareFlagOrFamilyContradictsIt(int family) {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    registry.register(WORKER_ID, registration(WORKER_ID, av1Nvenc()), new CancellableObserver());
+    var pin = RemoteEncoderBackendMapper.workerVerifiedEncoder(av1Nvenc()).orElseThrow();
+    var job = encodeJob("av1").toBuilder();
+    job.getDecisionBuilder().getVideoBuilder().setSoftwareEncoder(true).setCodecFamilyValue(family);
+
+    assertThat(registry.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pin)))
+        .hasSize(1);
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pin)))
+        .isOne();
+    assertThat(registry.dispatch(job.build(), Optional.of(pin)))
+        .contains(new VariantDispatch.Encode(pin));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the richer offer after a backend mismatch when the original pin lacks its extra feature")
+  void shouldKeepTheRicherOfferAfterABackendMismatchWhenTheOriginalPinLacksItsExtraFeature() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var offer =
+        libx264Encoder().toBuilder().addEncodeFeatures(VIDEO_ENCODE_FEATURE_TEN_BIT).build();
+    var session =
+        registry.register(WORKER_ID, registration(WORKER_ID, offer), new CancellableObserver());
+    var pin = WorkerVerifiedEncoderFixture.libx264();
+    var job = encodeJob("h264");
+    assertThat(registry.dispatch(job, Optional.of(pin))).contains(new VariantDispatch.Encode(pin));
+
+    registry.checkReportedEncoderBackend(WORKER_ID, session, nvencStarted(job.getJobAttemptId()));
+
+    assertThat(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised())
+        .containsExactly(RemoteEncoderBackendMapper.workerVerifiedEncoder(offer).orElseThrow());
+  }
+
   @Test
   @DisplayName("Should report the accepting worker's encoder when dispatching an encode")
   void shouldReportTheAcceptingWorkersEncoderWhenDispatchingAnEncode() {
@@ -2306,11 +2486,10 @@ class LiveWorkerConnectionRegistryTest {
     registry.register(
         WORKER_ID, registration(WORKER_ID, libx264Encoder()), new CancellableObserver());
 
-    var dispatched = registry.dispatch(encodeJob("h264"));
+    var dispatched = registry.dispatch(encodeJob("h264"), Optional.empty());
 
     assertThat(dispatched)
-        .map(VariantDispatch::encoder)
-        .contains(Optional.of(WorkerVerifiedEncoderFixture.libx264()));
+        .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
   }
 
   @Test
@@ -2321,9 +2500,10 @@ class LiveWorkerConnectionRegistryTest {
         WORKER_ID, registration(WORKER_ID, libx264Encoder()), new CancellableObserver());
 
     var dispatched =
-        registry.dispatch(variantJob().toBuilder().setDecision(streamCopyDecision()).build());
+        registry.dispatch(
+            variantJob().toBuilder().setDecision(streamCopyDecision()).build(), Optional.empty());
 
-    assertThat(dispatched).map(VariantDispatch::encoder).contains(Optional.empty());
+    assertThat(dispatched).contains(new VariantDispatch.Copy());
   }
 
   @Test
@@ -2343,16 +2523,15 @@ class LiveWorkerConnectionRegistryTest {
     var pinned = WorkerVerifiedEncoderFixture.libx264();
     var job = encodeJob("h264");
 
-    assertThat(registry.dispatch(job, pinned)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.of(pinned))).isEmpty();
 
     registry.register(
         libx264WorkerId,
         registration(libx264WorkerId, libx264Encoder()),
         new CancellableObserver());
 
-    assertThat(registry.dispatch(job, pinned))
-        .map(VariantDispatch::encoder)
-        .contains(Optional.of(WorkerVerifiedEncoderFixture.libx264()));
+    assertThat(registry.dispatch(job, Optional.of(pinned)))
+        .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
     assertThat(nvencResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -2372,9 +2551,10 @@ class LiveWorkerConnectionRegistryTest {
     var job = encodeJob("h264");
 
     assertThat(
-            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), pinned))
+            registry.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.of(pinned)))
         .isEmpty();
-    assertThat(registry.dispatch(job, pinned)).isEmpty();
+    assertThat(registry.dispatch(job, Optional.of(pinned))).isEmpty();
 
     var verifiedWorkerSessionId =
         registry.register(
@@ -2383,11 +2563,11 @@ class LiveWorkerConnectionRegistryTest {
             new CancellableObserver());
 
     assertThat(
-            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), pinned))
+            registry.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.of(pinned)))
         .containsExactly(new ExecutionTargetId(verifiedWorkerSessionId.toString()));
-    assertThat(registry.dispatch(job, pinned))
-        .map(VariantDispatch::encoder)
-        .contains(Optional.of(WorkerVerifiedEncoderFixture.libx264()));
+    assertThat(registry.dispatch(job, Optional.of(pinned)))
+        .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
     assertThat(unverifiedResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -2402,9 +2582,10 @@ class LiveWorkerConnectionRegistryTest {
     var pinned = WorkerVerifiedEncoderFixture.libx264NotKeyframeVerified();
 
     assertThat(
-            registry.eligibleWorkers(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), pinned))
+            registry.eligibleWorkers(
+                SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.of(pinned)))
         .isEmpty();
-    assertThat(registry.dispatch(encodeJob("h264"), pinned)).isEmpty();
+    assertThat(registry.dispatch(encodeJob("h264"), Optional.of(pinned))).isEmpty();
   }
 
   @Test
@@ -2435,10 +2616,9 @@ class LiveWorkerConnectionRegistryTest {
                 .toString());
     var pinned = WorkerVerifiedEncoderFixture.libx264();
 
-    assertThat(registry.dispatchTo(nvencTarget, encodeJob("h264"), pinned)).isEmpty();
-    assertThat(registry.dispatchTo(libx264Target, encodeJob("h264"), pinned))
-        .map(VariantDispatch::encoder)
-        .contains(Optional.of(pinned));
+    assertThat(registry.dispatchTo(nvencTarget, encodeJob("h264"), Optional.of(pinned))).isEmpty();
+    assertThat(registry.dispatchTo(libx264Target, encodeJob("h264"), Optional.of(pinned)))
+        .contains(new VariantDispatch.Encode(pinned));
     assertThat(nvencResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -2465,14 +2645,14 @@ class LiveWorkerConnectionRegistryTest {
         registry.eligibleWorkers(
             SOURCE_NAMESPACE_ID,
             encodeJob("h264").getDecision(),
-            WorkerVerifiedEncoderFixture.libx264());
+            Optional.of(WorkerVerifiedEncoderFixture.libx264()));
 
     assertThat(targets).containsExactly(new ExecutionTargetId(libx264WorkerSessionId.toString()));
     assertThat(
             registry.eligibleWorkers(
                 UUID.randomUUID(),
                 encodeJob("h264").getDecision(),
-                WorkerVerifiedEncoderFixture.libx264()))
+                Optional.of(WorkerVerifiedEncoderFixture.libx264())))
         .isEmpty();
   }
 
@@ -2495,17 +2675,23 @@ class LiveWorkerConnectionRegistryTest {
         new CancellableObserver());
     var pinned = WorkerVerifiedEncoderFixture.libx264();
     var freeSlots =
-        registry.availableSlots(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), pinned);
+        registry.availableSlots(
+            SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.of(pinned));
 
-    registry.dispatch(encodeJob("h264"), pinned);
+    registry.dispatch(encodeJob("h264"), Optional.of(pinned));
 
     assertThat(freeSlots).isOne();
     assertThat(
-            registry.availableSlots(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), pinned))
+            registry.availableSlots(
+                SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.of(pinned)))
         .isZero();
-    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision()))
+    assertThat(
+            registry.availableSlots(
+                SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.empty()))
         .isOne();
-    assertThat(registry.availableSlots(UUID.randomUUID(), encodeJob("h264").getDecision(), pinned))
+    assertThat(
+            registry.availableSlots(
+                UUID.randomUUID(), encodeJob("h264").getDecision(), Optional.of(pinned)))
         .isZero();
   }
 
@@ -2526,11 +2712,14 @@ class LiveWorkerConnectionRegistryTest {
                 .eligibleWorkers(
                     SOURCE_NAMESPACE_ID,
                     encodeJob("h264").getDecision(),
-                    WorkerVerifiedEncoderFixture.libx264()))
+                    Optional.of(WorkerVerifiedEncoderFixture.libx264())))
         .isEmpty();
     assertThat(encode.registry().encoders(SOURCE_NAMESPACE_ID, FREE_NOW).codecFamilies())
         .doesNotContain("h264");
-    assertThat(encode.registry().eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision()))
+    assertThat(
+            encode
+                .registry()
+                .eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty()))
         .containsExactly(new ExecutionTargetId(encode.workerSessionId().toString()));
   }
 
@@ -2545,8 +2734,8 @@ class LiveWorkerConnectionRegistryTest {
         registry.register(WORKER_ID, registration.build(), new CancellableObserver());
     var first = encodeJob("h264");
     var second = encodeJob("h264");
-    assertThat(registry.dispatch(first)).isPresent();
-    assertThat(registry.dispatch(second)).isPresent();
+    assertThat(registry.dispatch(first, Optional.empty())).isPresent();
+    assertThat(registry.dispatch(second, Optional.empty())).isPresent();
 
     registry.checkReportedEncoderBackend(
         WORKER_ID, workerSessionId, nvencStarted(first.getJobAttemptId()));
@@ -2775,7 +2964,7 @@ class LiveWorkerConnectionRegistryTest {
       var workerSessionId =
           registry.register(WORKER_ID, workerRegistration, new CancellableObserver());
       var job = encodeJob("h264");
-      assertThat(registry.dispatch(job)).isPresent();
+      assertThat(registry.dispatch(job, Optional.empty())).isPresent();
       return RunningEncode.builder()
           .registry(registry)
           .workerSessionId(workerSessionId)

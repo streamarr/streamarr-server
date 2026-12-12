@@ -17,6 +17,7 @@ import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.VariantJob;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -171,12 +172,17 @@ class WorkerSessionServerTest {
     var job = VariantJob.getDefaultInstance();
     var pinnedEncoder = WorkerVerifiedEncoderFixture.libx264();
 
-    assertNotStarted(() -> server.eligibleWorkers(sourceNamespaceId, streamCopyDecision()));
     assertNotStarted(
-        () -> server.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), pinnedEncoder));
+        () -> server.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), Optional.empty()));
     assertNotStarted(
-        () -> server.availableSlots(sourceNamespaceId, streamCopyDecision(), pinnedEncoder));
-    assertNotStarted(() -> server.dispatch(job, pinnedEncoder));
+        () ->
+            server.eligibleWorkers(
+                sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
+    assertNotStarted(
+        () ->
+            server.availableSlots(
+                sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
+    assertNotStarted(() -> server.dispatch(job, Optional.of(pinnedEncoder)));
     assertNotStarted(() -> server.hasConnectedWorker(sourceNamespaceId));
     assertNotStarted(() -> server.encoders(sourceNamespaceId, FREE_NOW));
     assertNotStarted(() -> server.encoders(sourceNamespaceId, VERIFIED));

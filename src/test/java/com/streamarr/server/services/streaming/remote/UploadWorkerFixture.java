@@ -20,7 +20,8 @@ public record UploadWorkerFixture(
       UUID workerId, WorkerRegistration registration, VariantJob job) {
     var connections = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var sessionId = connections.register(workerId, registration, noOpResponseObserver());
-    return new UploadWorkerFixture(sessionId, connections, connections.dispatch(job));
+    return new UploadWorkerFixture(
+        sessionId, connections, connections.dispatch(job, Optional.empty()));
   }
 
   private static <T> StreamObserver<T> noOpResponseObserver() {

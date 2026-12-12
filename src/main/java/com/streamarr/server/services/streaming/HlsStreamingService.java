@@ -732,7 +732,7 @@ public class HlsStreamingService implements StreamingService {
       return Optional.of(CapacityRefusal.NO_CONNECTED_WORKER);
     }
 
-    if (transcodeExecutor.availableSlots(decision) <= 0) {
+    if (transcodeExecutor.availableSlots(VariantRequirements.initial(decision)) <= 0) {
       return Optional.of(CapacityRefusal.NO_FREE_WORKER_SLOT);
     }
 

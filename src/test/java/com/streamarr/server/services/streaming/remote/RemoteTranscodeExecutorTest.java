@@ -23,11 +23,13 @@ import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoCopyFeature;
+import com.streamarr.transcode.v1.VideoEncodeFeature;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -46,26 +48,24 @@ class RemoteTranscodeExecutorTest {
   private static final Path SOURCE_ROOT = Path.of("/media");
 
   @Test
-  @DisplayName(
-      "Should reject a pinned execution-target lookup when its decision or pinned encoder is"
-          + " missing")
-  void shouldRejectPinnedExecutionTargetLookupWhenItsDecisionOrPinnedEncoderIsMissing() {
+  @DisplayName("Should reject incomplete requirements when querying targets or slots")
+  void shouldRejectIncompleteRequirementsWhenQueryingTargetsOrSlots() {
     var executor = new RemoteTranscodeExecutor(server(), UUID.randomUUID(), SOURCE_ROOT);
     var decision = TranscodeDecision.builder().build();
     var pinnedEncoder = WorkerVerifiedEncoderFixture.libx264();
 
     assertThatNullPointerException()
-        .isThrownBy(() -> executor.executionTargets(decision, null))
+        .isThrownBy(() -> VariantRequirements.pinned(decision, null))
         .withMessageContaining("pinnedEncoder");
     assertThatNullPointerException()
-        .isThrownBy(() -> executor.executionTargets(null, pinnedEncoder))
+        .isThrownBy(() -> VariantRequirements.pinned(null, pinnedEncoder))
         .withMessageContaining("decision");
     assertThatNullPointerException()
-        .isThrownBy(() -> executor.availableSlots(decision, null))
-        .withMessageContaining("pinnedEncoder");
+        .isThrownBy(() -> executor.availableSlots(null))
+        .withMessageContaining("requirements");
     assertThatNullPointerException()
-        .isThrownBy(() -> executor.availableSlots(null, pinnedEncoder))
-        .withMessageContaining("decision");
+        .isThrownBy(() -> executor.executionTargets(null))
+        .withMessageContaining("requirements");
   }
 
   @Test
@@ -125,7 +125,7 @@ class RemoteTranscodeExecutorTest {
         assertThat(hardwareWorker.nextResponse().hasSessionAccepted()).isTrue();
         var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
 
-        var handle = executor.start(av1EncodeRequest());
+        var handle = executor.start(av1EncodeRequestBuilder().build());
 
         assertThat(handle.encoder())
             .map(encoder -> encoder.backend().encoder())
@@ -167,8 +167,8 @@ class RemoteTranscodeExecutorTest {
         assertThat(olderWorker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(plannedOutputWorker.nextResponse().hasSessionAccepted()).isTrue();
         var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
-        var pqCopy = copyDecision(CompatibleBase.PQ);
-        var sdrCopy = copyDecision(CompatibleBase.SDR);
+        var pqCopy = VariantRequirements.initial(copyDecision(CompatibleBase.PQ));
+        var sdrCopy = VariantRequirements.initial(copyDecision(CompatibleBase.SDR));
 
         assertThat(executor.availableSlots(pqCopy)).isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
         assertThat(executor.executionTargets(pqCopy)).hasSize(1);
@@ -271,6 +271,39 @@ class RemoteTranscodeExecutorTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the original pin on the handle when the replacement offers extra features")
+  void shouldKeepTheOriginalPinOnTheHandleWhenTheReplacementOffersExtraFeatures() throws Exception {
+    var offer =
+        softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_AV1, "libsvtav1").toBuilder()
+            .setKeyframeVerified(true)
+            .addEncodeFeatures(VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT)
+            .build();
+    try (var server = server()) {
+      server.start();
+      var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
+      try (var worker = LoopbackWorker.register(channel, WORKER_ID, offer)) {
+        assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
+        var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+        var pin = WorkerVerifiedEncoderFixture.libsvtav1();
+        var request = av1EncodeRequestBuilder().pinnedEncoder(Optional.of(pin)).build();
+        var requirements = VariantRequirements.pinned(request.transcodeDecision(), pin);
+        var target = executor.executionTargets(requirements).iterator().next();
+        var free = executor.availableSlots(requirements);
+
+        var handle = executor.start(request, target);
+
+        assertThat(handle.encoder()).contains(pin);
+        assertThat(executor.availableSlots(requirements)).isEqualTo(free - 1);
+        assertThat(worker.nextJobs(1).getFirst().getDecision().getVideo().getSoftwareEncoder())
+            .isTrue();
+      } finally {
+        channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+      }
+    }
+  }
+
   private static TranscodeDecision copyDecision(CompatibleBase base) {
     return StreamSessionFixture.remuxDecisionBuilder()
         .videoSource(
@@ -281,13 +314,12 @@ class RemoteTranscodeExecutorTest {
         .build();
   }
 
-  private static TranscodeRequest av1EncodeRequest() {
+  private static TranscodeRequest.TranscodeRequestBuilder av1EncodeRequestBuilder() {
     return TranscodeRequest.builder()
         .sessionId(UUID.randomUUID())
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("av1"))
-        .encoderPreset(EncoderPreset.FASTER)
-        .build();
+        .encoderPreset(EncoderPreset.FASTER);
   }
 
   private static WorkerSessionServer server() {

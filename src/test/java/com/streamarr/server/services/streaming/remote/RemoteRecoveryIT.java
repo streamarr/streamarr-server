@@ -155,7 +155,11 @@ class RemoteRecoveryIT {
         await()
             .atMost(5, TimeUnit.SECONDS)
             .until(
-                () -> !server.eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision()).isEmpty());
+                () ->
+                    !server
+                        .eligibleWorkers(
+                            SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty())
+                        .isEmpty());
 
         var delivery =
             rig.coordinator()
