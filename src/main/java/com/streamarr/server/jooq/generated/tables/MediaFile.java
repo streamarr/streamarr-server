@@ -13,6 +13,7 @@ import com.streamarr.server.jooq.generated.tables.BaseCollectable.BaseCollectabl
 import com.streamarr.server.jooq.generated.tables.Library.LibraryPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk.MediaFileBitrateScanChunkPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MediaFileContainerInfoPath;
+import com.streamarr.server.jooq.generated.tables.MediaFileFlacMeasurement.MediaFileFlacMeasurementPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileLearnedStreamEnd.MediaFileLearnedStreamEndPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileProbeTaskRequest.MediaFileProbeTaskRequestPath;
 import com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MediaFileStreamMeasurementPath;
@@ -277,6 +278,19 @@ public class MediaFile extends TableImpl<MediaFileRecord> {
             _mediaFileContainerInfo = new MediaFileContainerInfoPath(this, null, Keys.MEDIA_FILE_CONTAINER_INFO__MEDIA_FILE_CONTAINER_INFO_MEDIA_FILE_ID_FKEY.getInverseKey());
 
         return _mediaFileContainerInfo;
+    }
+
+    private transient MediaFileFlacMeasurementPath _mediaFileFlacMeasurement;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.media_file_flac_measurement</code> table
+     */
+    public MediaFileFlacMeasurementPath mediaFileFlacMeasurement() {
+        if (_mediaFileFlacMeasurement == null)
+            _mediaFileFlacMeasurement = new MediaFileFlacMeasurementPath(this, null, Keys.MEDIA_FILE_FLAC_MEASUREMENT__MEDIA_FILE_FLAC_MEASUREMENT_MEDIA_FILE_ID_FKEY.getInverseKey());
+
+        return _mediaFileFlacMeasurement;
     }
 
     private transient MediaFileLearnedStreamEndPath _mediaFileLearnedStreamEnd;

@@ -10,16 +10,21 @@ import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurem
 import static com.streamarr.server.repositories.media.StoredOutcomeConditions.snapshotMatches;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.FlacMeasurement;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MeasuredChunkStream;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.domain.task.BitrateScanChunkPublication;
 import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.StoredBitrateScanChunk;
 import com.streamarr.server.domain.task.StreamMeasurementPublication;
+import com.streamarr.server.exceptions.MalformedStreamMeasurementException;
 import com.streamarr.server.jooq.generated.tables.records.MediaFileBitrateScanChunkStreamRecord;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,10 +52,12 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
 
   private final DSLContext dsl;
   private final StreamMeasurementRows measurementRows;
+  private final FlacMeasurementRows flacRows;
 
   public JooqBitrateScanRepository(DSLContext dsl) {
     this.dsl = dsl;
     this.measurementRows = new StreamMeasurementRows(dsl);
+    this.flacRows = new FlacMeasurementRows(dsl);
   }
 
   @Override
@@ -181,9 +188,18 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
   @Override
   @Transactional
   public boolean storeChunk(BitrateScanChunkPublication publication) {
+    if (!publication.matchesMeasurementVersion()) {
+      return false;
+    }
+
     var chunk = MEDIA_FILE_BITRATE_SCAN_CHUNK;
     var key = publication.key();
     var stored = publication.chunk();
+    if (key.measurementVersion() == FlacOutput.MEASUREMENT_VERSION
+        && !lockFile(publication.mediaFileId())) {
+      return false;
+    }
+
     var inserted =
         dsl.insertInto(
                 chunk,
@@ -239,6 +255,14 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     row.setPacketCount(stream.packetCount());
     row.setTimeBaseNumerator(stream.timeBaseNumerator());
     row.setTimeBaseDenominator(stream.timeBaseDenominator());
+    stream
+        .flacOutput()
+        .ifPresent(
+            output -> {
+              row.setFlacChannelLayout(output.channelLayout().name());
+              row.setFlacBitDepth(output.samples().bitDepth());
+              row.setFlacSampleRateHz(output.samples().sampleRateHz());
+            });
     stream
         .packetTimes()
         .ifPresent(
@@ -296,6 +320,13 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
         .timeBaseNumerator(row.getTimeBaseNumerator())
         .timeBaseDenominator(row.getTimeBaseDenominator())
         .packetTimes(packetTimes)
+        .flacOutput(
+            Optional.ofNullable(row.getFlacChannelLayout())
+                .map(
+                    layout ->
+                        new FlacOutput(
+                            ChannelLayout.valueOf(layout),
+                            new WrittenSamples(row.getFlacSampleRateHz(), row.getFlacBitDepth()))))
         .keyframeIntervalBytes(
             KeyframeIntervalCountsCodec.decode(row.getEncodedKeyframeIntervalBytes()))
         .keyframeIntervalPacketCounts(
@@ -318,6 +349,47 @@ public class JooqBitrateScanRepository implements BitrateScanRepository {
     dsl.deleteFrom(MEDIA_FILE_BITRATE_SCAN_CHUNK)
         .where(MEDIA_FILE_BITRATE_SCAN_CHUNK.MEDIA_FILE_ID.eq(mediaFileId))
         .execute();
+  }
+
+  @Override
+  @Transactional(readOnly = true, noRollbackFor = MalformedStreamMeasurementException.class)
+  public Optional<FlacMeasurement> findFlacMeasurement(UUID mediaFileId, BitrateScanKey key) {
+    if (key.measurementVersion() != FlacOutput.MEASUREMENT_VERSION) {
+      return Optional.empty();
+    }
+
+    return flacRows.find(mediaFileId, key);
+  }
+
+  @Override
+  @Transactional
+  public boolean publishFlacMeasurement(
+      UUID mediaFileId, BitrateScanKey key, FlacMeasurement outcome) {
+    if (key.measurementVersion() != FlacOutput.MEASUREMENT_VERSION || !lockFile(mediaFileId)) {
+      return false;
+    }
+
+    // Re-read after taking the lock. A probe ahead of us may have replaced the stored outcome.
+    var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
+    var count =
+        dsl.select(positions.KEYFRAME_COUNT)
+            .from(positions)
+            .join(MEDIA_FILE_CONTAINER_INFO)
+            .on(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(positions.MEDIA_FILE_ID))
+            .where(positions.MEDIA_FILE_ID.eq(mediaFileId))
+            .and(storedOutcomeFollows(key))
+            .fetchOptional(positions.KEYFRAME_COUNT);
+    if (count.isEmpty()) {
+      return false;
+    }
+
+    if (outcome instanceof FlacMeasurement.Measured measured
+        && !measured.covers(audioStreamIndexes(mediaFileId), count.orElseThrow())) {
+      return false;
+    }
+
+    flacRows.replace(mediaFileId, key, outcome);
+    return true;
   }
 
   @Override

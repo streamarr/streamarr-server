@@ -31,8 +31,10 @@ import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunk;
 import com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunkStream;
 import com.streamarr.server.jooq.generated.tables.MediaFileChapter;
 import com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo;
+import com.streamarr.server.jooq.generated.tables.MediaFileFlacMeasurement;
 import com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions;
 import com.streamarr.server.jooq.generated.tables.MediaFileLearnedStreamEnd;
+import com.streamarr.server.jooq.generated.tables.MediaFileMeasuredFlacStream;
 import com.streamarr.server.jooq.generated.tables.MediaFileMeasuredStream;
 import com.streamarr.server.jooq.generated.tables.MediaFileProbeTaskRequest;
 import com.streamarr.server.jooq.generated.tables.MediaFileStreamInfo;
@@ -143,8 +145,10 @@ public class Public extends SchemaImpl {
             MediaFileBitrateScanChunkStream.MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM,
             MediaFileChapter.MEDIA_FILE_CHAPTER,
             MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO,
+            MediaFileFlacMeasurement.MEDIA_FILE_FLAC_MEASUREMENT,
             MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS,
             MediaFileLearnedStreamEnd.MEDIA_FILE_LEARNED_STREAM_END,
+            MediaFileMeasuredFlacStream.MEDIA_FILE_MEASURED_FLAC_STREAM,
             MediaFileMeasuredStream.MEDIA_FILE_MEASURED_STREAM,
             MediaFileProbeTaskRequest.MEDIA_FILE_PROBE_TASK_REQUEST,
             MediaFileStreamInfo.MEDIA_FILE_STREAM_INFO,

@@ -2,7 +2,13 @@ package com.streamarr.server.repositories;
 
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.measurement;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.positions;
+import static com.streamarr.server.jooq.generated.tables.MediaFileBitrateScanChunkStream.MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM;
+import static com.streamarr.server.jooq.generated.tables.MediaFileMeasuredFlacStream.MEDIA_FILE_MEASURED_FLAC_STREAM;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
+import static com.streamarr.server.repositories.BitrateScanRepositoryContract.flacFrames;
+import static com.streamarr.server.repositories.BitrateScanRepositoryContract.flacScan;
+import static com.streamarr.server.repositories.BitrateScanRepositoryContract.measuredFlac;
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -14,7 +20,10 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
+import com.streamarr.server.domain.streaming.FlacMeasurement;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
@@ -26,12 +35,14 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
+import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.domain.task.BitrateScanChunkPublication;
 import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.StreamMeasurementPublication;
+import com.streamarr.server.exceptions.MalformedStreamMeasurementException;
 import com.streamarr.server.fixtures.BitrateScanChunkFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
@@ -46,7 +57,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,9 +68,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,6 +95,8 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
   @Autowired private LibraryRepository libraries;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private DSLContext dsl;
+  @Autowired private DataSource dataSource;
+  @Autowired private JdbcTemplate jdbc;
 
   private final List<MediaFile> createdFiles = new ArrayList<>();
   private final List<Library> createdLibraries = new ArrayList<>();
@@ -346,6 +364,202 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
         .isEqualTo("media_file_stream_measurement_unavailable_reason_check");
   }
 
+  @Test
+  @DisplayName("Should preserve FLAC and packet rows when only the probe version changes")
+  void shouldPreserveFlacAndPacketRowsWhenOnlyTheProbeVersionChanges() {
+    var packet = createFileNeedingScan();
+    var flac = flacScan(packet);
+    var id = packet.mediaFileId();
+    assertThat(repository.publishMeasurement(measurementOf(packet))).isTrue();
+    assertThat(repository.publishFlacMeasurement(id, flac.key(), measuredFlac())).isTrue();
+
+    assertThat(outcomes.publish(publication(id, 2, outcome().build()))).isTrue();
+
+    assertThat(outcomes.findStreamMeasurements(id)).contains(measurement());
+    assertThat(repository.findFlacMeasurement(id, flac.key())).contains(measuredFlac());
+  }
+
+  @Test
+  @DisplayName("Should leave packet bytes intact when FLAC fails after a packet measurement")
+  void shouldLeavePacketBytesIntactWhenFlacFailsAfterAPacketMeasurement() {
+    var packet = createFileNeedingScan();
+    var id = packet.mediaFileId();
+    assertThat(repository.publishMeasurement(measurementOf(packet))).isTrue();
+    var flac = flacScan(packet);
+    assertThat(repository.publishFlacMeasurement(id, flac.key(), measuredFlac())).isTrue();
+
+    assertThat(
+            repository.publishFlacMeasurement(
+                id, flac.key(), FlacMeasurement.Unavailable.FAILED_ATTEMPTS))
+        .isTrue();
+
+    assertThat(outcomes.findStreamMeasurements(id)).contains(measurement());
+    assertThat(
+            dsl.fetchCount(
+                MEDIA_FILE_MEASURED_FLAC_STREAM,
+                MEDIA_FILE_MEASURED_FLAC_STREAM.MEDIA_FILE_ID.eq(id)))
+        .isZero();
+  }
+
+  private enum FlacWrite {
+    STAGED_CHUNK,
+    FILE_OUTCOME
+  }
+
+  @ParameterizedTest
+  @EnumSource(FlacWrite.class)
+  @DisplayName(
+      "Should discard a waiting FLAC publication when a probe changes the keyframes under the file lock")
+  void shouldDiscardAWaitingFlacPublicationWhenAProbeChangesTheKeyframesUnderTheFileLock(
+      FlacWrite write) throws Exception {
+    var scan = flacScan(createFileNeedingScan());
+    var id = scan.mediaFileId();
+    try (var observer = dataSource.getConnection();
+        var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var published =
+          new TransactionTemplate(transactionManager)
+              .execute(
+                  _ -> {
+                    storeOtherKeyframePositions(id);
+                    var blocker = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                    var waiting =
+                        workers.submit(
+                            () ->
+                                switch (write) {
+                                  case STAGED_CHUNK -> repository.storeChunk(flacPublication(scan));
+                                  case FILE_OUTCOME ->
+                                      repository.publishFlacMeasurement(
+                                          id, scan.key(), measuredFlac());
+                                });
+                    awaitBlockedBackendPidRunning(observer, blocker, "%media_file%for update%");
+                    return waiting;
+                  });
+
+      assertThat(published.get(5, TimeUnit.SECONDS)).isFalse();
+    }
+
+    storeKeyframePositionsAgain(id);
+    assertThat(repository.findChunks(id, scan.key())).isEmpty();
+    assertThat(repository.findFlacMeasurement(id, scan.key())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should reject a partial output when storing a FLAC chunk")
+  void shouldRejectAPartialOutputWhenStoringAFlacChunk() {
+    var scan = flacScan(createFileNeedingScan());
+    assertThat(repository.storeChunk(flacPublication(scan))).isTrue();
+    var stream = MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM;
+
+    assertThatThrownBy(
+            () ->
+                dsl.update(stream)
+                    .setNull(stream.FLAC_BIT_DEPTH)
+                    .where(stream.MEDIA_FILE_ID.eq(scan.mediaFileId()))
+                    .execute())
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .extracting(ConstraintViolations::constraintName)
+        .isEqualTo("complete_flac_chunk_output");
+  }
+
+  @Test
+  @DisplayName("Should discard chunks and outcomes when their media file is deleted")
+  void shouldDiscardChunksAndOutcomesWhenTheirMediaFileIsDeleted() {
+    var scan = flacScan(createFileNeedingScan());
+    var id = scan.mediaFileId();
+    assertThat(repository.publishFlacMeasurement(id, scan.key(), measuredFlac())).isTrue();
+    var publication = flacPublication(scan);
+    assertThat(repository.storeChunk(publication)).isTrue();
+
+    mediaFiles.deleteById(id);
+    createdFiles.removeIf(file -> file.getId().equals(id));
+
+    assertThat(repository.findFlacMeasurement(id, scan.key())).isEmpty();
+    assertThat(repository.findChunks(id, scan.key())).isEmpty();
+    assertThat(repository.publishFlacMeasurement(id, scan.key(), measuredFlac())).isFalse();
+    assertThat(repository.storeChunk(publication)).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should publish both outputs when FLAC covers every audio stream across nonconsecutive indexes")
+  void shouldPublishBothOutputsWhenFlacCoversEveryAudioStreamAcrossNonconsecutiveIndexes() {
+    var id = createMediaFile();
+    var streams = List.of(video("h264").build(), audio(1), audio(3));
+    assertThat(outcomes.publish(publication(id, 1, outcome().streams(streams).build()))).isTrue();
+    var scan = flacScan(new StoredScan(id, currentKey(id)));
+    var main = measuredFlac().tracks().getFirst();
+    var commentary =
+        new FlacMeasurement.Track(
+            new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(44_100, 16)),
+            flacFrames()
+                .streamIndex(3)
+                .timeBaseDenominator(44_100)
+                .measuredDuration(88_200)
+                .build());
+    var both = new FlacMeasurement.Measured(List.of(main, commentary));
+
+    assertThat(repository.publishFlacMeasurement(id, scan.key(), measuredFlac())).isFalse();
+    assertThat(
+            repository.publishFlacMeasurement(
+                id, scan.key(), new FlacMeasurement.Measured(List.of(main, main))))
+        .isFalse();
+    assertThat(repository.findFlacMeasurement(id, scan.key())).isEmpty();
+    assertThat(repository.publishFlacMeasurement(id, scan.key(), both)).isTrue();
+    assertThat(repository.findFlacMeasurement(id, scan.key())).contains(both);
+  }
+
+  @Test
+  @DisplayName("Should read no FLAC result when the measured outcome has lost its tracks")
+  void shouldReadNoFlacResultWhenTheMeasuredOutcomeHasLostItsTracks() {
+    var scan = flacScan(createFileNeedingScan());
+    var id = scan.mediaFileId();
+    assertThat(repository.publishFlacMeasurement(id, scan.key(), measuredFlac())).isTrue();
+    var audio = MEDIA_FILE_MEASURED_FLAC_STREAM;
+    assertThat(dsl.deleteFrom(audio).where(audio.MEDIA_FILE_ID.eq(id)).execute()).isOne();
+
+    assertThat(repository.findFlacMeasurement(id, scan.key())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep reading packets when a malformed FLAC interval fails to decode")
+  void shouldKeepReadingPacketsWhenAMalformedFlacIntervalFailsToDecode() {
+    var packet = createFileNeedingScan();
+    var scan = flacScan(packet);
+    var id = scan.mediaFileId();
+    assertThat(repository.publishMeasurement(measurementOf(packet))).isTrue();
+    assertThat(repository.publishFlacMeasurement(id, scan.key(), measuredFlac())).isTrue();
+    var audio = MEDIA_FILE_MEASURED_FLAC_STREAM;
+    assertThat(
+            dsl.update(audio)
+                .set(audio.ENCODED_INTERVAL_BYTES, new byte[9])
+                .where(audio.MEDIA_FILE_ID.eq(id))
+                .execute())
+        .isOne();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            _ -> {
+              assertThatExceptionOfType(MalformedStreamMeasurementException.class)
+                  .isThrownBy(() -> repository.findFlacMeasurement(id, scan.key()));
+              assertThat(outcomes.findStreamMeasurements(id)).contains(measurement());
+            });
+  }
+
+  @Test
+  @DisplayName("Should refuse an empty FLAC measurement when the file has no audio")
+  void shouldRefuseAnEmptyFlacMeasurementWhenTheFileHasNoAudio() {
+    var id = createMediaFile();
+    var videoOnly = outcome().streams(List.of(video("h264").build())).build();
+    assertThat(outcomes.publish(publication(id, 1, videoOnly))).isTrue();
+    var scan = flacScan(new StoredScan(id, currentKey(id)));
+
+    assertThat(
+            repository.publishFlacMeasurement(
+                id, scan.key(), new FlacMeasurement.Measured(List.of())))
+        .isFalse();
+    assertThat(repository.findFlacMeasurement(id, scan.key())).isEmpty();
+  }
+
   private Optional<BitrateScanInputs> lockedInputs(UUID mediaFileId) {
     return new TransactionTemplate(transactionManager)
         .execute(_ -> repository.lockBitrateScanInputs(mediaFileId));
@@ -414,6 +628,14 @@ class JooqBitrateScanRepositoryIT extends AbstractIntegrationTest
 
   private BitrateScanKey currentKey(UUID mediaFileId) {
     return repository.findBitrateScanInputs(mediaFileId).orElseThrow().key();
+  }
+
+  private static BitrateScanChunkPublication flacPublication(StoredScan scan) {
+    return BitrateScanChunkPublication.builder()
+        .mediaFileId(scan.mediaFileId())
+        .key(scan.key())
+        .chunk(BitrateScanChunkFixture.flacChunk(0, BitrateScanChunkFixture.flacStream(0).build()))
+        .build();
   }
 
   private static BitrateScanChunkPublication chunkPublication(StoredScan scan) {

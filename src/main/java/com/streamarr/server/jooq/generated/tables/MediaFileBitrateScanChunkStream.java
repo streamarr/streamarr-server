@@ -127,6 +127,24 @@ public class MediaFileBitrateScanChunkStream extends TableImpl<MediaFileBitrateS
      */
     public final TableField<MediaFileBitrateScanChunkStreamRecord, byte[]> ENCODED_KEYFRAME_INTERVAL_PACKET_COUNTS = createField(DSL.name("encoded_keyframe_interval_packet_counts"), SQLDataType.BLOB.nullable(false), this, "");
 
+    /**
+     * The column
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_channel_layout</code>.
+     */
+    public final TableField<MediaFileBitrateScanChunkStreamRecord, String> FLAC_CHANNEL_LAYOUT = createField(DSL.name("flac_channel_layout"), SQLDataType.CLOB, this, "");
+
+    /**
+     * The column
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_bit_depth</code>.
+     */
+    public final TableField<MediaFileBitrateScanChunkStreamRecord, Integer> FLAC_BIT_DEPTH = createField(DSL.name("flac_bit_depth"), SQLDataType.INTEGER, this, "");
+
+    /**
+     * The column
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_sample_rate_hz</code>.
+     */
+    public final TableField<MediaFileBitrateScanChunkStreamRecord, Integer> FLAC_SAMPLE_RATE_HZ = createField(DSL.name("flac_sample_rate_hz"), SQLDataType.INTEGER, this, "");
+
     private MediaFileBitrateScanChunkStream(Name alias, Table<MediaFileBitrateScanChunkStreamRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -224,6 +242,7 @@ public class MediaFileBitrateScanChunkStream extends TableImpl<MediaFileBitrateS
     public List<Check<MediaFileBitrateScanChunkStreamRecord>> getChecks() {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("chunk_stream_times_are_both_known_or_both_absent"), "(((first_presentation_time IS NULL) = (end_time IS NULL)))", true),
+            Internal.createCheck(this, DSL.name("complete_flac_chunk_output"), "(((num_nonnulls(flac_channel_layout, flac_bit_depth, flac_sample_rate_hz) = ANY (ARRAY[0, 3])) AND (flac_bit_depth = ANY (ARRAY[16, 24])) AND (flac_sample_rate_hz >= 20) AND ((flac_sample_rate_hz IS NULL) OR ((time_base_numerator = 1) AND (time_base_denominator = flac_sample_rate_hz))))) NOT VALID", true),
             Internal.createCheck(this, DSL.name("media_file_bitrate_scan_chunk_strea_time_base_denominator_check"), "((time_base_denominator > 0))", true),
             Internal.createCheck(this, DSL.name("media_file_bitrate_scan_chunk_stream_measured_bytes_check"), "((measured_bytes >= 0))", true),
             Internal.createCheck(this, DSL.name("media_file_bitrate_scan_chunk_stream_packet_count_check"), "((packet_count >= 0))", true),

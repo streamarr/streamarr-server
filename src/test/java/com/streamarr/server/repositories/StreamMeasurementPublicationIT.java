@@ -3,8 +3,12 @@ package com.streamarr.server.repositories;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.measured;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.measurement;
 import static com.streamarr.server.fixtures.StreamMeasurementFixture.positions;
+import static com.streamarr.server.jooq.generated.tables.MediaFileFlacMeasurement.MEDIA_FILE_FLAC_MEASUREMENT;
+import static com.streamarr.server.jooq.generated.tables.MediaFileKeyframePositions.MEDIA_FILE_KEYFRAME_POSITIONS;
+import static com.streamarr.server.jooq.generated.tables.MediaFileMeasuredFlacStream.MEDIA_FILE_MEASURED_FLAC_STREAM;
 import static com.streamarr.server.jooq.generated.tables.MediaFileMeasuredStream.MEDIA_FILE_MEASURED_STREAM;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
+import static com.streamarr.server.repositories.BitrateScanRepositoryContract.measuredFlac;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
@@ -14,12 +18,15 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
+import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.repositories.media.BitrateScanRepository;
 import com.streamarr.server.repositories.media.KeyframeIntervalCountsCodec;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -27,6 +34,7 @@ import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +68,7 @@ class StreamMeasurementPublicationIT extends AbstractIntegrationTest {
   @Autowired private PersistedProbeReader reader;
   @Autowired private ProbeTaskRequests probeTaskRequests;
   @Autowired private DSLContext dsl;
+  @Autowired private BitrateScanRepository scans;
 
   private final List<MediaFile> createdFiles = new ArrayList<>();
 
@@ -96,6 +105,17 @@ class StreamMeasurementPublicationIT extends AbstractIntegrationTest {
     var file = createMediaFile();
     repository.publish(publication(file, measured(positions(90_000))));
 
+    var positions = MEDIA_FILE_KEYFRAME_POSITIONS;
+    var digest =
+        dsl.select(positions.POSITIONS_DIGEST)
+            .from(positions)
+            .where(positions.MEDIA_FILE_ID.eq(file.getId()))
+            .fetchSingle(positions.POSITIONS_DIGEST);
+    var key =
+        new BitrateScanKey(
+            SNAPSHOT_A, HexFormat.of().formatHex(digest), FlacOutput.MEASUREMENT_VERSION);
+    assertThat(scans.publishFlacMeasurement(file.getId(), key, measuredFlac())).isTrue();
+
     probeTaskRequests.request(
         ProbeTaskRequest.builder()
             .mediaFileId(file.getId())
@@ -107,6 +127,17 @@ class StreamMeasurementPublicationIT extends AbstractIntegrationTest {
 
     assertThat(measurementRowCount(file)).isZero();
     assertThat(measuredStreamRowCount(file)).isZero();
+    assertThat(
+            dsl.fetchCount(
+                MEDIA_FILE_FLAC_MEASUREMENT,
+                MEDIA_FILE_FLAC_MEASUREMENT.MEDIA_FILE_ID.eq(file.getId())))
+        .isZero();
+    assertThat(
+            dsl.fetchCount(
+                MEDIA_FILE_MEASURED_FLAC_STREAM,
+                MEDIA_FILE_MEASURED_FLAC_STREAM.MEDIA_FILE_ID.eq(file.getId())))
+        .isZero();
+    assertThat(scans.publishFlacMeasurement(file.getId(), key, measuredFlac())).isFalse();
   }
 
   @ParameterizedTest(name = "{0}")

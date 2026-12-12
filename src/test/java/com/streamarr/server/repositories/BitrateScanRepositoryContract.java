@@ -1,8 +1,14 @@
 package com.streamarr.server.repositories;
 
+import static com.streamarr.server.fixtures.BitrateScanChunkFixture.SURROUND;
 import static com.streamarr.server.fixtures.BitrateScanChunkFixture.chunk;
+import static com.streamarr.server.fixtures.BitrateScanChunkFixture.flacChunk;
+import static com.streamarr.server.fixtures.BitrateScanChunkFixture.flacStream;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import com.streamarr.server.domain.streaming.FlacMeasurement;
+import com.streamarr.server.domain.streaming.FlacOutput;
 import com.streamarr.server.domain.streaming.KeyframeIntervalCounts;
 import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
@@ -15,8 +21,12 @@ import com.streamarr.server.domain.task.StreamMeasurementPublication;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The bitrate scan rules that every {@link BitrateScanRepository} keeps (ADR 0054), so the fake
@@ -34,6 +44,202 @@ public interface BitrateScanRepositoryContract {
 
   /** A media file and the key of its bitrate scan. */
   record StoredScan(UUID mediaFileId, BitrateScanKey key) {}
+
+  @Test
+  @DisplayName("Should keep each FLAC output separate from packets when a scan resumes")
+  default void shouldKeepEachFlacOutputSeparateFromPacketsWhenAScanResumes() {
+    var packet = createFileNeedingScan();
+    var flac = flacScan(packet);
+    var chunk = flacChunk(0, flacStream(0).build());
+
+    assertThat(repository().storeChunk(publication(flac, chunk))).isTrue();
+    assertThat(repository().findChunks(packet.mediaFileId(), packet.key())).isEmpty();
+    assertThat(repository().findChunks(flac.mediaFileId(), flac.key())).containsExactly(chunk);
+  }
+
+  @Test
+  @DisplayName("Should keep FLAC and packet measurements independent when each gets a result")
+  default void shouldKeepFlacAndPacketMeasurementsIndependentWhenEachGetsAResult() {
+    var packet = createFileNeedingScan();
+    var flac = flacScan(packet);
+    var id = packet.mediaFileId();
+    var measured = measuredFlac();
+
+    assertThat(repository().findFlacMeasurement(id, flac.key())).isEmpty();
+    assertThat(repository().publishFlacMeasurement(id, flac.key(), measured)).isTrue();
+    assertThat(repository().findBitrateScanInputs(id)).isPresent();
+    assertThat(repository().publishMeasurement(measurementOf(packet))).isTrue();
+    assertThat(repository().findFlacMeasurement(id, flac.key())).contains(measured);
+    assertThat(repository().findFlacMeasurement(id, packet.key())).isEmpty();
+    assertThat(
+            repository()
+                .publishFlacMeasurement(
+                    id, flac.key(), FlacMeasurement.Unavailable.FAILED_ATTEMPTS))
+        .isTrue();
+    assertThat(repository().findFlacMeasurement(id, flac.key()))
+        .contains(FlacMeasurement.Unavailable.FAILED_ATTEMPTS);
+    assertThat(repository().findBitrateScanInputs(id)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should replace the missing rate mark when the requested outputs can be measured")
+  default void shouldReplaceTheMissingRateMarkWhenTheRequestedOutputsCanBeMeasured() {
+    var scan = flacScan(createFileNeedingScan());
+    var id = scan.mediaFileId();
+    assertThat(
+            repository()
+                .publishFlacMeasurement(
+                    id, scan.key(), FlacMeasurement.Unavailable.INVALID_SAMPLE_RATE))
+        .isTrue();
+    assertThat(repository().findFlacMeasurement(id, scan.key()))
+        .contains(FlacMeasurement.Unavailable.INVALID_SAMPLE_RATE);
+
+    assertThat(repository().publishFlacMeasurement(id, scan.key(), measuredFlac())).isTrue();
+    assertThat(repository().findFlacMeasurement(id, scan.key())).contains(measuredFlac());
+  }
+
+  @Test
+  @DisplayName("Should discard a stale FLAC result when the keyframe positions change")
+  default void shouldDiscardAStaleFlacResultWhenTheKeyframePositionsChange() {
+    var scan = flacScan(createFileNeedingScan());
+    var id = scan.mediaFileId();
+    assertThat(repository().publishFlacMeasurement(id, scan.key(), measuredFlac())).isTrue();
+
+    var current = flacScan(new StoredScan(id, storeOtherKeyframePositions(id)));
+    assertThat(repository().findFlacMeasurement(id, scan.key())).isEmpty();
+    assertThat(repository().publishFlacMeasurement(id, current.key(), measuredFlac())).isTrue();
+    assertThat(
+            repository()
+                .publishFlacMeasurement(
+                    id, scan.key(), FlacMeasurement.Unavailable.FAILED_ATTEMPTS))
+        .isFalse();
+    assertThat(repository().findFlacMeasurement(id, current.key())).contains(measuredFlac());
+  }
+
+  @Test
+  @DisplayName(
+      "Should preserve the current result when FLAC publication names the wrong version or coverage")
+  default void shouldPreserveTheCurrentResultWhenFlacPublicationNamesTheWrongVersionOrCoverage() {
+    var packet = createFileNeedingScan();
+    var flac = flacScan(packet);
+    var id = packet.mediaFileId();
+    assertThat(repository().publishFlacMeasurement(id, flac.key(), measuredFlac())).isTrue();
+
+    assertThat(
+            repository()
+                .publishFlacMeasurement(
+                    id, packet.key(), FlacMeasurement.Unavailable.FAILED_ATTEMPTS))
+        .isFalse();
+    assertThat(
+            repository()
+                .publishFlacMeasurement(
+                    id, flac.key(), measuredFlac(flacFrames().streamIndex(3).build())))
+        .isFalse();
+    var shortStream =
+        flacFrames()
+            .keyframeIntervalBytes(KeyframeIntervalCounts.of(240_000))
+            .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(40))
+            .build();
+    assertThat(repository().publishFlacMeasurement(id, flac.key(), measuredFlac(shortStream)))
+        .isFalse();
+
+    assertThat(repository().findFlacMeasurement(id, flac.key())).contains(measuredFlac());
+  }
+
+  static FlacMeasurement.Measured measuredFlac() {
+    return measuredFlac(flacFrames().build());
+  }
+
+  private static FlacMeasurement.Measured measuredFlac(MeasuredStream frames) {
+    return new FlacMeasurement.Measured(List.of(new FlacMeasurement.Track(SURROUND, frames)));
+  }
+
+  static MeasuredStream.MeasuredStreamBuilder flacFrames() {
+    return MeasuredStream.builder()
+        .streamIndex(1)
+        .measuredBytes(240_000)
+        .packetCount(40)
+        .timeBaseNumerator(1)
+        .timeBaseDenominator(48_000)
+        .measuredDuration(96_000)
+        .keyframeIntervalBytes(KeyframeIntervalCounts.of(110_000, 130_000))
+        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(20, 20));
+  }
+
+  @Test
+  @DisplayName("Should reject a chunk when its outputs belong to another measurement version")
+  default void shouldRejectAChunkWhenItsOutputsBelongToAnotherMeasurementVersion() {
+    var packet = createFileNeedingScan();
+    var flac = flacScan(packet);
+
+    assertThat(repository().storeChunk(publication(flac, flacChunk(0)))).isFalse();
+    assertThat(repository().storeChunk(publication(flac, chunk(0, 1)))).isFalse();
+    assertThat(repository().storeChunk(publication(packet, flacChunk(1, flacStream(1).build()))))
+        .isFalse();
+    assertThat(repository().findChunks(packet.mediaFileId(), packet.key())).isEmpty();
+    assertThat(repository().findChunks(flac.mediaFileId(), flac.key())).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("unusableTracks")
+  @DisplayName(
+      "Should refuse FLAC publication when any measured track has unusable counts or timing")
+  default void shouldRefuseFlacPublicationWhenAnyMeasuredTrackHasUnusableCountsOrTiming(
+      String ignoredName, MeasuredStream stream) {
+    var scan = flacScan(createFileNeedingScan());
+
+    assertThat(
+            repository()
+                .publishFlacMeasurement(scan.mediaFileId(), scan.key(), measuredFlac(stream)))
+        .isFalse();
+    assertThat(repository().findFlacMeasurement(scan.mediaFileId(), scan.key())).isEmpty();
+  }
+
+  static Stream<Arguments> unusableTracks() {
+    return Stream.of(
+        arguments("wrong time unit", flacFrames().timeBaseNumerator(2).build()),
+        arguments("wrong rate", flacFrames().timeBaseDenominator(44_100).build()),
+        arguments("no duration", flacFrames().measuredDuration(0).build()),
+        arguments("no frames", flacFrames().packetCount(0).build()),
+        arguments("no payload", flacFrames().measuredBytes(0).build()),
+        arguments("wrong payload total", flacFrames().measuredBytes(240_001).build()),
+        arguments("wrong frame total", flacFrames().packetCount(41).build()),
+        arguments(
+            "one frame cannot hold the payload",
+            flacFrames().keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(1, 39)).build()),
+        arguments(
+            "frames without bytes",
+            flacFrames().keyframeIntervalBytes(KeyframeIntervalCounts.of(0, 240_000)).build()),
+        arguments(
+            "bytes without frames",
+            flacFrames().keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(0, 40)).build()));
+  }
+
+  @Test
+  @DisplayName("Should keep the FLAC measurement when a packet copy changes the packets")
+  default void shouldKeepTheFlacMeasurementWhenAPacketCopyChangesThePackets() {
+    var packet = createFileNeedingScan();
+    var scan = flacScan(packet);
+    var id = scan.mediaFileId();
+    assertThat(repository().publishFlacMeasurement(id, scan.key(), measuredFlac())).isTrue();
+
+    assertThat(
+            repository()
+                .markMeasurementUnavailable(
+                    id, packet.key(), StreamMeasurementUnavailableReason.COPY_CHANGES_PACKETS))
+        .isTrue();
+
+    assertThat(repository().findFlacMeasurement(id, scan.key())).contains(measuredFlac());
+    assertThat(repository().findBitrateScanInputs(id)).isEmpty();
+  }
+
+  static StoredScan flacScan(StoredScan scan) {
+    var key = scan.key();
+    return new StoredScan(
+        scan.mediaFileId(),
+        new BitrateScanKey(
+            key.snapshot(), key.keyframePositionsDigest(), FlacOutput.MEASUREMENT_VERSION));
+  }
 
   @Test
   @DisplayName("Should read the stored chunks in interval order when the key's chunks are stored")
@@ -199,7 +405,7 @@ public interface BitrateScanRepositoryContract {
     return new StoredScan(
         scan.mediaFileId(),
         new BitrateScanKey(
-            key.snapshot(), key.keyframePositionsDigest(), key.measurementVersion() + 1));
+            key.snapshot(), key.keyframePositionsDigest(), key.measurementVersion() - 1));
   }
 
   private static BitrateScanChunkPublication publication(

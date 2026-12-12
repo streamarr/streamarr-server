@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories.media;
 
+import com.streamarr.server.domain.streaming.FlacMeasurement;
 import com.streamarr.server.domain.streaming.StreamMeasurementUnavailableReason;
 import com.streamarr.server.domain.task.BitrateScanChunkPublication;
 import com.streamarr.server.domain.task.BitrateScanInputs;
@@ -41,6 +42,15 @@ public interface BitrateScanRepository {
 
   /** Deletes every stored chunk of the file. */
   void deleteChunks(UUID mediaFileId);
+
+  /**
+   * Reads the FLAC outcome for this key. Malformed interval data throws {@link
+   * com.streamarr.server.exceptions.MalformedStreamMeasurementException} without marking rollback.
+   */
+  Optional<FlacMeasurement> findFlacMeasurement(UUID mediaFileId, BitrateScanKey key);
+
+  /** Publishes under the file lock only for current inputs and complete audio coverage. */
+  boolean publishFlacMeasurement(UUID mediaFileId, BitrateScanKey key, FlacMeasurement outcome);
 
   /**
    * Stores the measurement in place of the file's earlier one, only while the stored outcome holds

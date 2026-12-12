@@ -196,6 +196,54 @@ public class MediaFileBitrateScanChunkStreamRecord extends UpdatableRecordImpl<M
         return (byte[]) get(10);
     }
 
+    /**
+     * Setter for
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_channel_layout</code>.
+     */
+    public void setFlacChannelLayout(String value) {
+        set(11, value);
+    }
+
+    /**
+     * Getter for
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_channel_layout</code>.
+     */
+    public String getFlacChannelLayout() {
+        return (String) get(11);
+    }
+
+    /**
+     * Setter for
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_bit_depth</code>.
+     */
+    public void setFlacBitDepth(Integer value) {
+        set(12, value);
+    }
+
+    /**
+     * Getter for
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_bit_depth</code>.
+     */
+    public Integer getFlacBitDepth() {
+        return (Integer) get(12);
+    }
+
+    /**
+     * Setter for
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_sample_rate_hz</code>.
+     */
+    public void setFlacSampleRateHz(Integer value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for
+     * <code>public.media_file_bitrate_scan_chunk_stream.flac_sample_rate_hz</code>.
+     */
+    public Integer getFlacSampleRateHz() {
+        return (Integer) get(13);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -219,7 +267,7 @@ public class MediaFileBitrateScanChunkStreamRecord extends UpdatableRecordImpl<M
     /**
      * Create a detached, initialised MediaFileBitrateScanChunkStreamRecord
      */
-    public MediaFileBitrateScanChunkStreamRecord(UUID mediaFileId, Integer firstKeyframeInterval, Integer streamIndex, Long measuredBytes, Long packetCount, Integer timeBaseNumerator, Integer timeBaseDenominator, Long firstPresentationTime, Long endTime, byte[] encodedKeyframeIntervalBytes, byte[] encodedKeyframeIntervalPacketCounts) {
+    public MediaFileBitrateScanChunkStreamRecord(UUID mediaFileId, Integer firstKeyframeInterval, Integer streamIndex, Long measuredBytes, Long packetCount, Integer timeBaseNumerator, Integer timeBaseDenominator, Long firstPresentationTime, Long endTime, byte[] encodedKeyframeIntervalBytes, byte[] encodedKeyframeIntervalPacketCounts, String flacChannelLayout, Integer flacBitDepth, Integer flacSampleRateHz) {
         super(MediaFileBitrateScanChunkStream.MEDIA_FILE_BITRATE_SCAN_CHUNK_STREAM);
 
         setMediaFileId(mediaFileId);
@@ -233,6 +281,9 @@ public class MediaFileBitrateScanChunkStreamRecord extends UpdatableRecordImpl<M
         setEndTime(endTime);
         setEncodedKeyframeIntervalBytes(encodedKeyframeIntervalBytes);
         setEncodedKeyframeIntervalPacketCounts(encodedKeyframeIntervalPacketCounts);
+        setFlacChannelLayout(flacChannelLayout);
+        setFlacBitDepth(flacBitDepth);
+        setFlacSampleRateHz(flacSampleRateHz);
         resetTouchedOnNotNull();
     }
 }

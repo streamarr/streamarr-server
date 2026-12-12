@@ -48,7 +48,7 @@ class FakeBitrateScanRepositoryTest implements BitrateScanRepositoryContract {
             .key(key)
             .positions(StreamMeasurementFixture.positions(90_000))
             .containerDuration(Optional.empty())
-            .audioStreamIndexes(List.of())
+            .audioStreamIndexes(List.of(1))
             .chosenVideoHasProbedBitrate(false)
             .build());
     return key;
