@@ -171,6 +171,51 @@ class ServerImageConfigurationTests(unittest.TestCase):
 
 
 class ComposeStorageTests(unittest.TestCase):
+    def test_only_the_server_can_write_the_host_artwork_and_subtitle_folders(self):
+        root = Path("/srv/streamarr")
+        result = compose_config_with_example_environment({"STREAMARR_DATA_PATH": str(root)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = json.loads(result.stdout)["services"]
+
+        for folder in (root / "artwork", root / "subtitles"):
+            writers = {
+                name for name, service in services.items()
+                for mount in service.get("volumes", [])
+                if mount["type"] == "bind" and not mount.get("read_only")
+                and folder.is_relative_to(mount["source"])
+            }
+            self.assertEqual(writers, {"streamarr-server"}, folder)
+
+    def test_server_can_write_fresh_named_volumes_at_startup(self):
+        with tempfile.TemporaryDirectory(prefix="streamarr-storage-") as directory:
+            root = Path(directory)
+            override = root / "probe.yml"
+            # Keep the storage dependencies and replace the JVM with a write as its image user.
+            override.write_text("""\
+services:
+  streamarr-server:
+    depends_on:
+      postgres: !reset null
+      prometheus: !reset null
+""")
+            environment = dict(
+                os.environ, STREAMARR_MEDIA_PATH=directory, STREAMARR_DATA_PATH="",
+                STREAMARR_SERVER_IMAGE="busybox:1.37.0@sha256:"
+                                       "a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+            )
+            compose = ["docker", "compose", "-p", root.name, "-f", "docker-compose.yml",
+                       "-f", str(override), "--env-file", "worker-image.env", "--env-file", ".env.example"]
+            try:
+                result = subprocess.run(
+                    [*compose, "run", "--rm", "-T", "--user", "1002:1001", "--entrypoint", "sh",
+                     "streamarr-server", "-ec", 'touch "$IMAGE_STORAGE_PATH/test" "$SUBTITLE_STORAGE_PATH/test"'],
+                    cwd=REPOSITORY, env=environment, capture_output=True, text=True, timeout=90, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+            finally:
+                subprocess.run([*compose, "down", "--volumes"], cwd=REPOSITORY, env=environment,
+                               capture_output=True, timeout=30, check=True)
+
     def test_compose_mounts_the_database_and_server_files_on_writable_storage(self):
         for root in ("", "/srv/streamarr"):
             with self.subTest(data_path=root):
