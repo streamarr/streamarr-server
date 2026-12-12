@@ -5,10 +5,8 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerConfigurationSupport;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerCustomizer;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
-import com.github.kagkarlsson.scheduler.event.ExecutionInterceptor;
 import com.github.kagkarlsson.scheduler.event.SchedulerListener;
 import com.github.kagkarlsson.scheduler.stats.StatsRegistry;
-import com.github.kagkarlsson.scheduler.task.Task;
 import com.streamarr.server.config.ProbeCapacityJdbcCustomization;
 import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
@@ -73,31 +71,24 @@ record ProbeSchedulerStarter(
 
   StartedProbeScheduler start(
       ProbeExecution execution, AbstractSchedulerListener listener, Clock clock) {
-    return startTasks(
-        List.of(MediaProbeTask.create(execution, completion, clock)), listener, clock);
-  }
-
-  StartedProbeScheduler startTasks(
-      List<Task<?>> tasks, AbstractSchedulerListener listener, Clock clock) {
+    var task = MediaProbeTask.create(execution, completion, clock);
     var properties = UnstartedSchedulerConfiguration.schedulerProperties(environment);
     properties.setThreads(threads);
     properties.setPollingInterval(pollingInterval);
     var listeners = new ArrayList<SchedulerListener>(applicationListeners);
     listeners.add(listener);
     var serializer = customizer.serializer().orElseThrow();
-    var picking = pickingCustomizer();
-    var claims = (ExecutionInterceptor) picking.jdbcCustomization().orElseThrow();
     var scheduler =
         DbSchedulerConfigurationSupport.buildScheduler(
             properties,
-            picking,
+            pickingCustomizer(),
             StatsRegistry.NOOP,
             clock::instant,
             dataSource,
-            tasks,
+            List.of(task),
             listeners,
-            List.of(claims));
-    var client = SchedulerClient.Builder.create(dataSource, tasks).serializer(serializer).build();
+            List.of());
+    var client = SchedulerClient.Builder.create(dataSource, task).serializer(serializer).build();
     scheduler.start();
     return new StartedProbeScheduler(scheduler, client);
   }

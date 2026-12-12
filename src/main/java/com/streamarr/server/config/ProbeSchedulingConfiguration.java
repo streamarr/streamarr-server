@@ -35,7 +35,6 @@ import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
@@ -103,8 +102,19 @@ public class ProbeSchedulingConfiguration {
   }
 
   @Bean
-  public Task<UUID> flacMeasurementBackfillTask(FlacMeasurementBackfill backfill, Clock clock) {
-    return backfill.task(clock);
+  public FlacMeasurementBackfillScheduler flacMeasurementBackfillScheduler(
+      DbSchedulerCustomizer customizer,
+      DataSource dataSource,
+      FlacMeasurementBackfill backfill,
+      Clock clock,
+      Environment environment) {
+    return FlacMeasurementBackfillScheduler.builder()
+        .schedulerProperties(schedulerProperties(environment))
+        .customizer(customizer)
+        .dataSource(dataSource)
+        .backfill(backfill)
+        .clock(clock)
+        .build();
   }
 
   @Bean

@@ -2,27 +2,17 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.github.kagkarlsson.scheduler.SchedulerState;
-import com.github.kagkarlsson.scheduler.event.ExecutionChain;
 import com.github.kagkarlsson.scheduler.jdbc.JdbcTaskRepository;
 import com.github.kagkarlsson.scheduler.jdbc.PostgreSqlJdbcCustomization;
-import com.github.kagkarlsson.scheduler.task.Execution;
-import com.github.kagkarlsson.scheduler.task.ExecutionContext;
-import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.SubtitleExtractionScheduledTasks;
 import com.streamarr.server.fakes.MutableNanoClock;
-import com.streamarr.server.services.library.FlacMeasurementBackfill;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CancellationException;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -97,51 +87,19 @@ class ProbeCapacityJdbcCustomizationTest {
             .backgroundProbes(3)
             .build(),
         ProbeClaimCase.builder()
+            .description("no unit is free")
+            .limit(4)
+            .capacity(free(0, 0).runningProbes(4).build())
+            .claimed(0)
+            .backgroundProbes(0)
+            .build(),
+        ProbeClaimCase.builder()
             .description("the scheduler asks for fewer probes than the free units")
             .limit(2)
             .capacity(free(2, 20).build())
             .claimed(2)
             .backgroundProbes(14)
             .build());
-  }
-
-  private static Stream<RuntimeException> unsuccessfulPages() {
-    return Stream.of(new CancellationException(), new IllegalStateException("Insert failed"));
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("unsuccessfulPages")
-  @DisplayName("Should still count a running probe when a backfill fails or is cancelled")
-  void shouldStillCountARunningProbeWhenABackfillFailsOrIsCancelled(RuntimeException failure) {
-    var claims = customization(free(0, 2).build());
-    var page = new TaskInstance<>(FlacMeasurementBackfill.NAME, "3", UUID.randomUUID());
-    var execution = new Execution(Instant.EPOCH, page);
-    var context =
-        new ExecutionContext(new SchedulerState.SettableSchedulerState(), execution, null, null);
-    var chain =
-        new ExecutionChain(
-            List.of(claims),
-            (_, _) -> {
-              throw failure;
-            });
-
-    assertThatThrownBy(() -> chain.proceed(page, context)).isSameAs(failure);
-
-    var query =
-        claims.createGenericSelectForUpdateQuery(
-            PROBE_TABLE, SCHEDULER_UPPER_LIMIT - 1, CONDITION, true);
-    assertThat(limit(CLAIM_LIMIT, query)).isOne();
-    assertThat(limit(BACKGROUND_LIMIT, query)).isOne();
-  }
-
-  @Test
-  @DisplayName("Should limit claims to the FLAC backfill when no probe units are free")
-  void shouldLimitClaimsToTheFlacBackfillWhenNoProbeUnitsAreFree() {
-    var capacity = free(0, 0).runningProbes(4).build();
-
-    var query = customization(capacity).createGenericSelectForUpdateQuery(PROBE_TABLE, 4, "", true);
-
-    assertThat(query).contains("task_name = 'flac-measurement-backfill'").endsWith("LIMIT 1");
   }
 
   @ParameterizedTest(name = "limit={0}, free scans={1}, running scans={2} -> {3}")

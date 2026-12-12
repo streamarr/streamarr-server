@@ -7,9 +7,9 @@ import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
-import com.github.kagkarlsson.scheduler.task.Task;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.config.FlacMeasurementBackfillScheduler;
 import com.streamarr.server.config.KeyframePacketScanScheduler;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.MediaFile;
@@ -72,6 +72,7 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
   private final List<MediaFile> createdFiles = new ArrayList<>();
   private UUID libraryId;
   private Scheduler scheduler;
+  private final List<FlacMeasurementBackfillScheduler> backfills = new ArrayList<>();
 
   @BeforeEach
   void clearScheduledTasks() {
@@ -97,6 +98,7 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
   @AfterEach
   void stopSchedulerAndRemoveFiles() {
     stopScheduler();
+    stopBackfills();
     deleteScheduledTasks();
     mediaFiles.deleteAll(createdFiles);
     if (libraryId != null) {
@@ -107,6 +109,7 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
   private void deleteScheduledTasks() {
     dsl.deleteFrom(DSL.table("scheduled_tasks")).execute();
     dsl.deleteFrom(DSL.table(KeyframeScanScheduledTasks.TABLE_NAME)).execute();
+    dsl.deleteFrom(DSL.table(FlacMeasurementBackfillScheduler.TABLE_NAME)).execute();
   }
 
   List<ProbeTaskRequest> requestUnchangedFiles(int count) throws IOException {
@@ -128,8 +131,26 @@ abstract class AbstractProbeSchedulerIntegrationTest extends AbstractIntegration
     return requests;
   }
 
-  void startScheduler(ProbeSchedulerStarter starter, List<Task<?>> tasks, Clock clock) {
-    scheduler = starter.startTasks(tasks, new AbstractSchedulerListener() {}, clock).scheduler();
+  void startScheduler(ProbeSchedulerStarter starter, ProbeExecution execution, Clock clock) {
+    scheduler = starter.start(execution, new AbstractSchedulerListener() {}, clock).scheduler();
+  }
+
+  FlacMeasurementBackfillScheduler.FlacMeasurementBackfillSchedulerBuilder backfillSchedulerBuilder(
+      ProbeSchedulerStarter starter) {
+    return FlacMeasurementBackfillScheduler.builder()
+        .schedulerProperties(UnstartedSchedulerConfiguration.schedulerProperties(environment))
+        .customizer(starter.pickingCustomizer())
+        .dataSource(dataSource);
+  }
+
+  void startBackfill(FlacMeasurementBackfillScheduler backfill) {
+    backfills.add(backfill);
+    backfill.start();
+  }
+
+  void stopBackfills() {
+    backfills.forEach(FlacMeasurementBackfillScheduler::stop);
+    backfills.clear();
   }
 
   SchedulerClient startScheduler(ProbeExecution execution, AbstractSchedulerListener listener) {
