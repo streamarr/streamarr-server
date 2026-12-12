@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import lombok.Builder;
+import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -48,7 +49,8 @@ public class BitrateScanCompletion {
   private final MeterRegistry meterRegistry;
 
   private record Completion(
-      ExecutionComplete execution, ExecutionOperations<BitrateScanTaskRequest> operations) {}
+      @NonNull ExecutionComplete execution,
+      @NonNull ExecutionOperations<BitrateScanTaskRequest> operations) {}
 
   public CompletionHandler<BitrateScanTaskRequest> handlerFor(
       BitrateScanTaskRequest request, BitrateScanResult result) {
