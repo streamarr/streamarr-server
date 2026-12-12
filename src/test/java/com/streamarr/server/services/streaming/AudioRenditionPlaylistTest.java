@@ -425,6 +425,26 @@ class AudioRenditionPlaylistTest {
         .containsExactlyElementsOf(file.names().stream().map(name -> '"' + name + '"').toList());
   }
 
+  @Test
+  @DisplayName(
+      "Should name audio renditions by language and flags when the probe omitted every title and"
+          + " handler name")
+  void shouldNameAudioRenditionsByLanguageAndFlagsWhenTheProbeOmittedEveryTitleAndHandlerName() {
+    var session =
+        renditionsSession(
+            sessionDeclaringAac(
+                    english("aac", STEREO),
+                    english("aac", STEREO).language(Optional.of("jpn")),
+                    english("aac", STEREO).comment(Optional.of(true)))
+                .streamTitlesOmitted(Optional.of(true)));
+
+    var playlist = playlists.generateMultivariantPlaylist(session, TOKEN);
+
+    assertThat(audioTags(playlist))
+        .extracting(tag -> attributesOf(tag).get("NAME"))
+        .containsExactly("\"English\"", "\"Japanese\"", "\"English Commentary\"");
+  }
+
   static Stream<Arguments> tracksAndTheirNames() {
     return Stream.of(
         namesCase(
@@ -452,6 +472,10 @@ class AudioRenditionPlaylistTest {
                     .language(Optional.of("fre"))
                     .handlerName(Optional.of("SoundHandler"))),
             List.of("English", "French")),
+        namesCase(
+            "FFmpeg's generic GoPro metadata handler name without a title",
+            List.of(english("aac", STEREO).handlerName(Optional.of("GoPro MET"))),
+            List.of("English")),
         namesCase(
             "untitled tracks in TrueHD 7.1 and AC-3 5.1",
             List.of(english("truehd", SEVEN_ONE), english("ac3", SURROUND)),

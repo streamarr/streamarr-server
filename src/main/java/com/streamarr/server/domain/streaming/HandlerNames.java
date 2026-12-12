@@ -37,7 +37,9 @@ final class HandlerNames {
       return true;
     }
 
-    return startsWithGenericPrefix(handlerName) || HANDLER_TYPES.contains(handlerName.strip());
+    return handlerName.equals("GoPro MET")
+        || startsWithGenericPrefix(handlerName)
+        || HANDLER_TYPES.contains(handlerName.strip());
   }
 
   private static boolean startsWithGenericPrefix(String handlerName) {
