@@ -71,8 +71,13 @@ public record WrittenSamples(int sampleRateHz, int bitDepth) {
    * A stereo frame can store its side channel, whose samples take one more bit.
    */
   public long largestFlacFrameBytes(int channels) {
+    return largestFlacFrameBytes(channels, flacFrameSamples());
+  }
+
+  /** The same bound for a frame with a known sample count, including a short final frame. */
+  public long largestFlacFrameBytes(int channels, int frameSamples) {
     var sideChannelBits = channels == STEREO ? 1 : 0;
-    var sampleBits = (long) flacFrameSamples() * (channels * bitDepth + sideChannelBits);
+    var sampleBits = (long) frameSamples * (channels * bitDepth + sideChannelBits);
     var subframeHeaderBytes =
         channels * ((bitDepth + FLAC_SUBFRAME_HEADER_BITS_BEYOND_DEPTH) / Byte.SIZE);
     return FLAC_FRAME_HEADER_BYTES

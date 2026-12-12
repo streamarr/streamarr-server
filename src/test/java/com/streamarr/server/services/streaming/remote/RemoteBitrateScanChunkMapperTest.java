@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -345,7 +346,7 @@ class RemoteBitrateScanChunkMapperTest {
     var report =
         report(
             measured(flacStream(), noFrames),
-            List.of(intervals(5, 0, 0), intervals(AUDIO, 30, 70)));
+            List.of(intervals(5, 0, 0), intervals(AUDIO, 42, 58)));
 
     assertThat(mapper.map(request, ProbeAttemptReport.parseFrom(report.toByteArray())))
         .isEqualTo(
@@ -359,7 +360,7 @@ class RemoteBitrateScanChunkMapperTest {
                         .timeBaseNumerator(1)
                         .timeBaseDenominator(48_000)
                         .packetTimes(Optional.of(new MeasuredChunkStream.PacketTimes(0, 50_400)))
-                        .keyframeIntervalBytes(KeyframeIntervalCounts.of(30, 70))
+                        .keyframeIntervalBytes(KeyframeIntervalCounts.of(42, 58))
                         .keyframeIntervalPacketCounts(KeyframeIntervalCounts.of(1, 1))
                         .build(),
                     MeasuredChunkStream.builder()
@@ -405,9 +406,9 @@ class RemoteBitrateScanChunkMapperTest {
 
   private static Stream<Arguments> smallestFlacIntervals() {
     return Stream.of(
-        arguments("one stereo frame", stereoRequest(), stereoFrames(1, 10)),
-        arguments("twenty stereo frames", stereoRequest(), stereoFrames(20, 200)),
-        arguments("one 7.1 frame", flacRequest().build(), surroundFrame(16)));
+        arguments("one stereo frame", stereoRequest(), stereoFrames(1, 14)),
+        arguments("twenty stereo frames", stereoRequest(), stereoFrames(20, 280)),
+        arguments("one 7.1 frame", flacRequest().build(), surroundFrame(40)));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -421,10 +422,11 @@ class RemoteBitrateScanChunkMapperTest {
 
   private static Stream<Arguments> undersizedFlacIntervals() {
     return Stream.of(
-        arguments("one stereo frame one byte short", stereoRequest(), stereoFrames(1, 9)),
-        arguments("twenty stereo frames one byte short", stereoRequest(), stereoFrames(20, 199)),
+        arguments("headers and footer alone", stereoRequest(), stereoFrames(1, 10)),
+        arguments("one stereo frame one byte short", stereoRequest(), stereoFrames(1, 13)),
+        arguments("twenty stereo frames one byte short", stereoRequest(), stereoFrames(20, 279)),
         arguments("twenty stereo frames in one byte", stereoRequest(), stereoFrames(20, 1)),
-        arguments("one 7.1 frame one byte short", flacRequest().build(), surroundFrame(15)));
+        arguments("one 7.1 frame one byte short", flacRequest().build(), surroundFrame(39)));
   }
 
   private static ProbeAttemptReport surroundFrame(int bytes) {
@@ -459,6 +461,47 @@ class RemoteBitrateScanChunkMapperTest {
                 .setChannelLayout(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)
                 .setBitDepth(16)
                 .setSampleRateHz(rate));
+  }
+
+  @ParameterizedTest(name = "{0} Hz, {1} samples, {2} bytes")
+  @CsvSource({
+    "48000, 1, 15",
+    "48000, 1, 29",
+    "48000, 2, 33",
+    "44100, 2205, 9120",
+    "96000, 4800, 19824"
+  })
+  @DisplayName("Should accept a single FLAC frame when its payload fits its reported duration")
+  void shouldAcceptASingleFlacFrameWhenItsPayloadFitsItsReportedDuration(
+      int rate, int samples, int bytes) {
+    var report = stereoFrameAtSample1000(rate, samples, bytes);
+
+    assertThat(mapper.map(stereoRequest(rate), report))
+        .isInstanceOf(BitrateScanChunkOutcome.Measured.class);
+  }
+
+  @ParameterizedTest(name = "{0} Hz, {1} samples, {2} bytes")
+  @CsvSource({
+    "48000, 0, 15",
+    "48000, 1, 30",
+    "48000, 2, 34",
+    "44100, 2206, 16",
+    "96000, 4800, 19825"
+  })
+  @DisplayName("Should reject a single FLAC frame when its duration or payload cannot fit")
+  void shouldRejectASingleFlacFrameWhenItsDurationOrPayloadCannotFit(
+      int rate, int samples, int bytes) {
+    var request = stereoRequest(rate);
+    var report = stereoFrameAtSample1000(rate, samples, bytes);
+
+    assertThatThrownBy(() -> mapper.map(request, report))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
+  private static ProbeAttemptReport stereoFrameAtSample1000(int rate, int samples, int bytes) {
+    var first = 1_000L;
+    var stream = stereoStream(rate).setFirstPresentationTime(first).setEndTime(first + samples);
+    return timedFrames(stream, intervals(AUDIO, bytes, 0));
   }
 
   @Test
@@ -527,6 +570,10 @@ class RemoteBitrateScanChunkMapperTest {
             oneFrame(47_500, 49_900),
             intervals(AUDIO, 0, 4_000)),
         arguments(
+            "the final frame could only start in the empty interval",
+            flacStream().setEndTime(50_400),
+            intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 2).build()),
+        arguments(
             "two starts in one sample",
             flacStream().setEndTime(1),
             intervals(AUDIO, 4_000, 0).toBuilder().setKeyframeIntervalPacketCounts(0, 2).build()),
@@ -563,7 +610,18 @@ class RemoteBitrateScanChunkMapperTest {
             "frame crosses the next keyframe",
             request,
             report(measured(oneFrame(47_500, 49_900)), first)),
-        arguments("short last frame", request, report(measured(oneFrame(48_000, 48_001)), second)),
+        arguments(
+            "one-sample 7.1 tail",
+            request,
+            timedFrames(oneFrame(48_000, 48_001), intervals(AUDIO, 0, 41))),
+        arguments(
+            "last full frame crosses the keyframe by all but one sample",
+            request,
+            timedFrames(
+                flacStream().setEndTime(50_399),
+                intervals(AUDIO, 4_000, 0).toBuilder()
+                    .setKeyframeIntervalPacketCounts(0, 2)
+                    .build())),
         arguments("late start", request, report(measured(oneFrame(60_000, 62_400)), second)),
         arguments(
             "source gap",
@@ -575,7 +633,7 @@ class RemoteBitrateScanChunkMapperTest {
                         new KeyframePosition(180_000, 180_000)))
                 .build(),
             report(
-                measured(flacStream().setEndTime(98_400)), List.of(intervals(AUDIO, 30, 0, 70)))),
+                measured(flacStream().setEndTime(98_400)), List.of(intervals(AUDIO, 42, 0, 58)))),
         arguments(
             "audio before the first video keyframe",
             flacRequest()
@@ -694,7 +752,7 @@ class RemoteBitrateScanChunkMapperTest {
 
   private static Stream<Arguments> invalidFlacReports() {
     var flac = flacRequest().build();
-    var parts = List.of(intervals(AUDIO, 30, 70));
+    var parts = List.of(intervals(AUDIO, 42, 58));
     var unavailable =
         BitrateScanChunkResult.newBuilder()
             .setFlacUnavailable(BitrateScanFlacUnavailable.getDefaultInstance())
@@ -725,7 +783,7 @@ class RemoteBitrateScanChunkMapperTest {
         arguments(
             "unrequested stream",
             flac,
-            report(measured(flacStream().setStreamIndex(5)), List.of(intervals(5, 30, 70)))),
+            report(measured(flacStream().setStreamIndex(5)), List.of(intervals(5, 42, 58)))),
         arguments(
             "another layout",
             flac,
@@ -792,7 +850,7 @@ class RemoteBitrateScanChunkMapperTest {
             "frames without bytes",
             flac,
             report(
-                measured(flacStream().setMeasuredBytes(70)),
+                measured(flacStream().setMeasuredBytes(58)),
                 List.of(parts.getFirst().toBuilder().setKeyframeIntervalBytes(0, 0).build()))));
   }
 

@@ -591,6 +591,35 @@ class RemoteFfprobeServiceIT {
                         .build())));
   }
 
+  @ParameterizedTest(name = "{0} bytes in {1} frames ending at sample {2}")
+  @CsvSource({"10, 1, 2400", "9924, 1, 1", "4000, 2, 98400"})
+  @DisplayName("Should reject the FLAC report when its frames cannot fit the payload or interval")
+  void shouldRejectTheFlacReportWhenItsFramesCannotFitThePayloadOrInterval(
+      int bytes, int frames, long end) {
+    var request =
+        chunkRequest()
+            .measurementVersion(3)
+            .measuredStreamIndexes(List.of())
+            .flacOutput(1, new FlacOutput(ChannelLayout.STEREO, new WrittenSamples(48_000, 16)))
+            .keyframes(List.of(new KeyframePosition(0, 0), new KeyframePosition(90_000, 90_000)))
+            .firstChunk(true)
+            .end(Optional.empty())
+            .build();
+    var stream =
+        chunkAudioStream()
+            .setFirstPresentationTime(0)
+            .setEndTime(end)
+            .setMeasuredBytes(bytes)
+            .setPacketCount(frames);
+    var counts =
+        intervals(1)
+            .addAllKeyframeIntervalBytes(List.of(bytes, 0))
+            .addAllKeyframeIntervalPacketCounts(List.of(frames, 0));
+
+    assertThatThrownBy(() -> scanFlac(request, stream, counts))
+        .isInstanceOf(ProbeContractViolationException.class);
+  }
+
   private record FlacScan(
       @NonNull BitrateScanChunk chunk, @NonNull BitrateScanChunkOutcome outcome) {}
 

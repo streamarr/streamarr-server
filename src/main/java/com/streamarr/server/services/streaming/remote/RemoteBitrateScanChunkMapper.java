@@ -209,9 +209,10 @@ final class RemoteBitrateScanChunkMapper {
     }
 
     if (output.isPresent()) {
-      validateFlacOutput(output.orElseThrow(), stream);
-      validateFrameCounts(bytes, packets, output.orElseThrow());
+      var flac = output.orElseThrow();
+      validateFlacOutput(flac, stream);
       validateFrameTimes(chunk, stream, packets);
+      validateFrameCounts(bytes, packets, frameBytes(flac, stream));
     }
 
     return MeasuredChunkStream.builder()
@@ -242,21 +243,30 @@ final class RemoteBitrateScanChunkMapper {
     }
   }
 
-  private static void validateFrameCounts(
-      KeyframeIntervalCounts bytes, KeyframeIntervalCounts frames, FlacOutput output) {
+  private record FrameBytes(long minimum, long maximum) {}
+
+  private static FrameBytes frameBytes(FlacOutput output, BitrateScanChunkStream stream) {
     var channels = output.channelLayout().getChannels();
-    var smallestFrame =
+    var samples = output.samples();
+    // The worker's encoder writes at least one sample per channel, even for a constant.
+    // A wasted bit costs a bit in the header and a stereo side channel can only add depth.
+    var minimum =
         MIN_FLAC_FRAME_HEADER_BYTES
-            + channels * FLAC_SUBFRAME_HEADER_BYTES
+            + channels * (FLAC_SUBFRAME_HEADER_BYTES + samples.bitDepth() / Byte.SIZE)
             + FLAC_FRAME_FOOTER_BYTES;
-    var largestFrame = output.samples().largestFlacFrameBytes(channels);
+    var frameSamples = samplesForPayloadBound(stream, samples.flacFrameSamples());
+    return new FrameBytes(minimum, samples.largestFlacFrameBytes(channels, frameSamples));
+  }
+
+  private static void validateFrameCounts(
+      KeyframeIntervalCounts bytes, KeyframeIntervalCounts frames, FrameBytes bounds) {
     for (var i = 0; i < frames.intervalCount(); i++) {
-      if (bytes.countOf(i) < frames.countOf(i) * smallestFrame) {
+      if (bytes.countOf(i) < frames.countOf(i) * bounds.minimum()) {
         throw violation("Worker FLAC interval has too few bytes for its frames");
       }
 
       // Dividing the payload avoids overflowing the product of the count and the frame bound.
-      if (Math.ceilDiv(bytes.countOf(i), largestFrame) > frames.countOf(i)) {
+      if (Math.ceilDiv(bytes.countOf(i), bounds.maximum()) > frames.countOf(i)) {
         throw violation("Worker FLAC interval has more bytes than its frames can hold");
       }
     }
@@ -273,17 +283,7 @@ final class RemoteBitrateScanChunkMapper {
       throw violation("Worker FLAC frames must start at or after zero and have positive duration");
     }
 
-    // The final frame can cross the boundary only if it starts before the next chunk.
     var samples = chunk.flacOutputsByStreamIndex().get(stream.getStreamIndex()).samples();
-    validateSingleFrameDuration(stream, samples.flacFrameSamples());
-    var earliestLastStart = stream.getEndTime() - samples.flacFrameSamples();
-    if (chunk.end().isPresent()
-        && ticks(earliestLastStart, chunk.timeBaseDenominator())
-                .compareTo(chunkTime(chunk, stream, chunk.end().orElseThrow().presentationTime()))
-            >= 0) {
-      throw violation("Worker FLAC frames extend past the last frame of the chunk");
-    }
-
     // Scale both timelines to samples times the video time-base denominator, without rounding.
     var first = ticks(stream.getFirstPresentationTime(), chunk.timeBaseDenominator());
     var end = ticks(stream.getEndTime(), chunk.timeBaseDenominator());
@@ -297,6 +297,7 @@ final class RemoteBitrateScanChunkMapper {
             .end()
             .map(keyframe -> chunkTime(chunk, stream, keyframe.presentationTime()))
             .orElse(end);
+    var lastPopulatedEnd = limit;
     for (var i = 0; i < frames.intervalCount(); i++) {
       var next =
           i + 1 < frames.intervalCount()
@@ -304,6 +305,10 @@ final class RemoteBitrateScanChunkMapper {
               : limit;
       if (frames.countOf(i) == 0 && first.compareTo(start) >= 0 && first.compareTo(next) < 0) {
         throw violation("Worker FLAC interval containing the first frame start has no frames");
+      }
+
+      if (frames.countOf(i) > 0) {
+        lastPopulatedEnd = next;
       }
 
       var overlap = end.min(next).subtract(first.max(start));
@@ -314,14 +319,25 @@ final class RemoteBitrateScanChunkMapper {
 
       start = next;
     }
+
+    // A crossing frame must start strictly before its interval ends, even in the last chunk.
+    if (end.subtract(length).compareTo(lastPopulatedEnd) >= 0) {
+      throw violation("Worker FLAC final frame cannot start in its reported interval");
+    }
   }
 
   // With multiple frames the reported span can include gaps in the source.
-  private static void validateSingleFrameDuration(BitrateScanChunkStream stream, int frameSamples) {
-    if (stream.getPacketCount() == 1
-        && stream.getEndTime() - stream.getFirstPresentationTime() > frameSamples) {
+  private static int samplesForPayloadBound(BitrateScanChunkStream stream, int frameSamples) {
+    if (stream.getPacketCount() != 1) {
+      return frameSamples;
+    }
+
+    var duration = stream.getEndTime() - stream.getFirstPresentationTime();
+    if (duration > frameSamples) {
       throw violation("Worker FLAC frame exceeds the output frame length");
     }
+
+    return Math.toIntExact(duration);
   }
 
   private static BigInteger maxFrameStarts(BigInteger overlap, BigInteger frameLength) {
