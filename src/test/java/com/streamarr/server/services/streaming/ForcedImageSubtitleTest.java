@@ -805,13 +805,7 @@ class ForcedImageSubtitleTest {
     var position = Duration.ofMillis(millis);
     var french = playingTheFrenchRendition(videoSeconds, position);
 
-    var chosen =
-        accepted(
-            switcher.switchSubtitleTrack(
-                switching(french)
-                    .subtitleTrackPosition(OptionalInt.of(1))
-                    .position(position)
-                    .build()));
+    var chosen = choosingPgsAt(french, position);
 
     var playing = readySession(chosen);
     assertFrenchRenditionAt(playing, position);
@@ -824,8 +818,8 @@ class ForcedImageSubtitleTest {
 
   @ParameterizedTest
   @ValueSource(ints = {100, 130})
-  @DisplayName("Should switch to the French copy just before its end after choosing its rendition")
-  void shouldSwitchToTheFrenchCopyJustBeforeItsEndAfterChoosingItsRendition(int videoSeconds) {
+  @DisplayName("Should switch to the French copy just before its end when its rendition plays")
+  void shouldSwitchToTheFrenchCopyJustBeforeItsEndWhenItsRenditionPlays(int videoSeconds) {
     var position = Duration.ofMillis(71999);
     var french = playingTheFrenchRendition(videoSeconds, position);
 
@@ -847,8 +841,8 @@ class ForcedImageSubtitleTest {
 
   @ParameterizedTest
   @CsvSource({"100,72000", "100,90000", "130,72000", "130,90000"})
-  @DisplayName("Should keep French through a PGS switch after refusing the ended French copy")
-  void shouldKeepFrenchThroughAPgsSwitchAfterRefusingTheEndedFrenchCopy(
+  @DisplayName("Should keep French through a PGS switch when the ended French copy is refused")
+  void shouldKeepFrenchThroughAPgsSwitchWhenTheEndedFrenchCopyIsRefused(
       int videoSeconds, int millis) {
     var position = Duration.ofMillis(millis);
     var french = playingTheFrenchRendition(videoSeconds, position);
@@ -860,13 +854,7 @@ class ForcedImageSubtitleTest {
     assertThat(rejectionOf(refused)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
     assertThat(current(french)).isEqualTo(french);
     assertThat(rig.transcodeExecutor().getStopped()).isEmpty();
-    var chosen =
-        accepted(
-            switcher.switchSubtitleTrack(
-                switching(french)
-                    .subtitleTrackPosition(OptionalInt.of(1))
-                    .position(position)
-                    .build()));
+    var chosen = choosingPgsAt(french, position);
     assertFrenchRenditionAt(readySession(chosen), position);
     assertThat(readySession(chosen).getBurnedInSubtitle())
         .contains(new BurnedInSubtitle(5, ImageSubtitleFormat.PGS));
@@ -879,13 +867,7 @@ class ForcedImageSubtitleTest {
   void shouldStillOfferTheFrenchCopyWhenPgsStartsOnTheFrenchRendition() {
     var position = Duration.ofMillis(71999);
     var french = playingTheFrenchRendition(130, position);
-    var chosen =
-        accepted(
-            switcher.switchSubtitleTrack(
-                switching(french)
-                    .subtitleTrackPosition(OptionalInt.of(1))
-                    .position(position)
-                    .build()));
+    var chosen = choosingPgsAt(french, position);
 
     var copy =
         accepted(
@@ -900,6 +882,12 @@ class ForcedImageSubtitleTest {
     assertThat(readySession(copy).getMediaEnd()).isEqualTo(Duration.ofSeconds(72));
     assertThat(readySession(copy).getStartPosition()).contains(position);
     assertThat(copy.formatAttemptCount()).isEqualTo(1);
+  }
+
+  private PlaybackSessionSnapshot choosingPgsAt(PlaybackSessionSnapshot french, Duration position) {
+    return accepted(
+        switcher.switchSubtitleTrack(
+            switching(french).subtitleTrackPosition(OptionalInt.of(1)).position(position).build()));
   }
 
   private static void assertFrenchRenditionAt(StreamSession playing, Duration position) {

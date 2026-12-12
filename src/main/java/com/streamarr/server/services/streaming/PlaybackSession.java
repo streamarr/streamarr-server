@@ -1560,12 +1560,9 @@ class PlaybackSession {
 
     // Both choices name the same file track. Only a switch to its replacement should play
     // the standalone copy instead of the rendition the viewer chose.
-    var index = playing.getMediaProbe().audioStreamsInStreamOrder().get(trackPosition).index();
-    if (group.replacementAudioTrackStreamIndexes().contains(index)) {
-      var rendition =
-          group.renditions().stream().filter(audio -> audio.streamIndex() == index).findFirst();
-      viewerChoices = viewerChoices.toBuilder().chosenRendition(rendition).build();
-    }
+    var track = playing.getMediaProbe().audioStreamsInStreamOrder().get(trackPosition);
+    viewerChoices =
+        viewerChoices.toBuilder().chosenRendition(group.renditionBesideACopy(track)).build();
   }
 
   // The replaced stream session stays the current format attempt until the replacement completes,

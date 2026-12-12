@@ -158,16 +158,12 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(refuseForLackOfCapacity(CapacityRefusal.NO_CONNECTED_WORKER));
     }
 
-    var authority = command.identity().playbackAuthority();
-    var mediaFileId = command.mediaFileId();
-    var options = command.options();
     var unranked =
         decisionRequest(command, probe, verifiedWorkers)
             .directPlayRefusals(directPlay.refusals())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
             .build();
     var request = withRankedDefaultTrack(command, withVideoEncoders(unranked));
-    var rankedProbe = request.source();
     var candidate =
         transcodeDecisionService
             .decide(request)
@@ -180,14 +176,20 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(unavailableVideoFormat(request));
     }
 
-    Admission admission;
-    switch (admission(request, candidate.orElseThrow())) {
-      case Outcome.Accepted(var admitted) -> admission = admitted;
-      case Outcome.Rejected(var reasons) -> {
-        return Outcome.rejected(reasons);
-      }
-    }
+    return admission(request, candidate.orElseThrow())
+        .fold(
+            admitted -> startHls(new HlsStart(command, mediaFile, media), request, admitted),
+            Outcome::rejected);
+  }
 
+  private record HlsStart(
+      @NonNull CreateStreamSessionCommand command,
+      @NonNull MediaFile file,
+      @NonNull SessionMedia media) {}
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
+      HlsStart start, TranscodeDecisionRequest request, Admission admission) {
+    var command = start.command();
     var sessionId = command.streamSessionId();
     var refusal =
         resumesPastMediaEnd(command, request, admission.decision())
@@ -207,18 +209,20 @@ public class HlsStreamingService implements StreamingService {
 
     var decision = admission.decision();
     var variants = admission.variants();
+    var media = start.media();
+    var mediaFileId = command.mediaFileId();
     var now = Instant.now();
 
     var session =
         StreamSession.builder()
             .sessionId(sessionId)
             .mediaFileId(mediaFileId)
-            .authority(authority)
-            .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
-            .mediaProbe(rankedProbe)
+            .authority(command.identity().playbackAuthority())
+            .sourcePath(FilepathCodec.decode(start.file().getFilepathUri()))
+            .mediaProbe(request.source())
             .fixedMediaEnd(fixedMediaEndFor(request, decision))
             .transcodeDecision(decision)
-            .options(options)
+            .options(command.options())
             .variants(variants)
             .subtitles(media.subtitles())
             .startingSubtitleRendition(media.startingSubtitleRendition())
