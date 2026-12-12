@@ -303,34 +303,25 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
-  @Test
-  @DisplayName("Should count no refused copy when checking a replacement while the encoder is busy")
-  void shouldCountNoRefusedCopyWhenCheckingAReplacementWhileTheEncoderIsBusy() {
-    var source =
-        probeWithAudioEnd(Optional.of(Duration.ofSeconds(10)))
-            .keyframes(new KeyframeKnowledge.NotReported())
-            .build();
-    transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+  @ParameterizedTest
+  @CsvSource({"false, 12", "true, 13"})
+  @DisplayName("Should preview the copied audio end without a job when the video grid changes")
+  void shouldPreviewTheCopiedAudioEndWithoutAJobWhenTheVideoGridChanges(
+      boolean withKeyframes, int endSeconds) {
+    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10)));
+    if (!withKeyframes) {
+      source.keyframes(new KeyframeKnowledge.NotReported());
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+    }
+
     var command = replacementAtTwelveSeconds().audioTrackPosition(OptionalInt.of(0)).build();
 
-    var end = service.copiedAudioEnd(command, source, Optional.empty());
+    var end = service.copiedAudioEnd(command, source.build(), Optional.empty());
 
-    assertThat(end).contains(Duration.ofSeconds(12));
+    assertThat(end).contains(Duration.ofSeconds(endSeconds));
     assertThat(meters.find("streamarr.streaming.stream_copy_refusals").counters()).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
     assertThat(transcodeExecutor.getStopped()).isEmpty();
-    assertThat(service.getAllSessions()).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should use the next keyframe when checking a replacement that copies video")
-  void shouldUseTheNextKeyframeWhenCheckingAReplacementThatCopiesVideo() {
-    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
-    var command = replacementAtTwelveSeconds().audioTrackPosition(OptionalInt.of(0)).build();
-
-    var end = service.copiedAudioEnd(command, source, Optional.empty());
-
-    assertThat(end).contains(Duration.ofSeconds(13));
     assertThat(service.getAllSessions()).isEmpty();
   }
 

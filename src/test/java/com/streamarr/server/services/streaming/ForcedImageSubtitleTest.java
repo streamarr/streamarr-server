@@ -489,17 +489,20 @@ class ForcedImageSubtitleTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"100, 100, 110250", "130, 70, 73250"})
-  @DisplayName(
-      "Should keep English playing when the named rendition would replace it with a finished burn-in")
-  void shouldKeepEnglishPlayingWhenTheNamedRenditionWouldReplaceItWithAFinishedBurnIn(
+  @CsvSource({"100, 100, 110250", "130, 70, 73250", "130, 70, 72000"})
+  @DisplayName("Should keep English playing when either selector needs an ended replacement")
+  void shouldKeepEnglishPlayingWhenEitherSelectorNeedsAnEndedReplacement(
       int videoSeconds, int frenchSeconds, int positionMillis) {
     var english = start(scannedTrueHd(videoSeconds, frenchSeconds));
     var jobs = rig.transcodeExecutor().getStartedRequests().size();
+    var position = Duration.ofMillis(positionMillis);
+    assertThat(readySession(english).getReplacementAudioTracks()).hasSize(1);
 
-    var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(positionMillis));
+    var rendition = switchToFrenchTrueHdRendition(english, position);
+    var copy = switchToFrenchCopy(english, position);
 
-    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(rejectionOf(rendition)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(rejectionOf(copy)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
     assertThat(current(english)).isEqualTo(english);
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
     assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
@@ -538,19 +541,6 @@ class ForcedImageSubtitleTest {
 
     assertCopiesWithoutABurnedInTrack(readySession(french));
     assertFrenchCopyAt(french, Duration.ofMillis(71_999));
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse a replacement by position when the last copied audio segment has just ended")
-  void shouldRefuseAReplacementByPositionWhenTheLastCopiedAudioSegmentHasJustEnded() {
-    var english = start(scannedTrueHd(130, 70));
-    assertThat(readySession(english).getReplacementAudioTracks()).hasSize(1);
-
-    var outcome = switchToFrenchCopy(english, Duration.ofSeconds(72));
-
-    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
-    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(english));
   }
 
   @Test
@@ -1015,11 +1005,13 @@ class ForcedImageSubtitleTest {
     assertPaddedFrenchPlays(recovered, renditions, Duration.ofSeconds(130));
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
+  @ParameterizedTest(name = "Profile default {0}, confirmation {1}, renditions {2}")
+  @CsvSource({"false,NONE,true", "false,NONE,false", "true,NONE,false", "true,POSITION,false"})
   @DisplayName("Should keep the admitted French padding when the viewer chooses German PGS")
-  void shouldKeepTheAdmittedFrenchPaddingWhenTheViewerChoosesGermanPgs(boolean renditions) {
-    var french = playingPaddedFrench();
+  void shouldKeepTheAdmittedFrenchPaddingWhenTheViewerChoosesGermanPgs(
+      boolean profileDefault, Confirmation confirmation, boolean renditions) {
+    var french = profileDefault ? playingTheProfilesFrench() : playingPaddedFrench();
+    confirmFrench(french, confirmation);
     rig.transcodeExecutor().setDeliversAudioRenditions(renditions);
 
     var chosen = choosingPgsAt(french, VIEWER_POSITION);
@@ -1120,24 +1112,6 @@ class ForcedImageSubtitleTest {
     assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
     assertThat(readySession(recovered).getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
     assertPaddedFrenchPlays(recovered, false, Duration.ofSeconds(130));
-  }
-
-  @ParameterizedTest
-  @EnumSource(
-      value = Confirmation.class,
-      names = {"NONE", "POSITION"})
-  @DisplayName("Should keep the Profile's padded French when another subtitle replaces its PGS")
-  void shouldKeepTheProfilesPaddedFrenchWhenAnotherSubtitleReplacesItsPgs(
-      Confirmation confirmation) {
-    var french = playingTheProfilesFrench();
-    confirmFrench(french, confirmation);
-
-    rig.transcodeExecutor().setDeliversAudioRenditions(false);
-
-    var chosen = choosingPgsAt(french, VIEWER_POSITION);
-
-    assertThat(readySession(chosen).getBurnedInSubtitle()).contains(PGS_AT_INDEX_5);
-    assertPaddedFrenchPlays(chosen, false, Duration.ofSeconds(130));
   }
 
   private PlaybackSessionSnapshot playingTheProfilesFrench() {
@@ -1777,17 +1751,21 @@ class ForcedImageSubtitleTest {
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
   }
 
-  @Test
-  @DisplayName(
-      "Should prefer French forced text when extraction finishes after switching to the French rendition")
-  void shouldPreferFrenchForcedTextWhenExtractionFinishesAfterSwitchingToTheFrenchRendition() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Should respect subtitle mode when French forced text arrives after a switch")
+  void shouldRespectSubtitleModeWhenFrenchForcedTextArrivesAfterASwitch(boolean off) {
+    if (off) {
+      preferOnlyTheModeOff();
+    }
+
     var english = startRenditionsWith(forced("subrip", "eng"), forced("subrip", "fra"));
     var original = readySession(english);
     var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
 
     var preferred = preferredAmongLateForcedTracks(readySession(french));
 
-    assertThat(preferred).hasValue(1);
+    assertThat(preferred).isEqualTo(off ? OptionalInt.empty() : OptionalInt.of(1));
     assertThat(readySession(french)).isSameAs(original);
     assertThat(original.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
     assertThat(original.audioRenditionNamed("French").orElseThrow().trackPosition())
@@ -1826,17 +1804,6 @@ class ForcedImageSubtitleTest {
     assertThat(rejectionOf(unauthorized))
         .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
     assertThat(preferredAmongLateForcedTracks(readySession(current(french)))).hasValue(1);
-  }
-
-  @Test
-  @DisplayName("Should prefer no late forced text when the viewer changes rendition under mode OFF")
-  void shouldPreferNoLateForcedTextWhenTheViewerChangesRenditionUnderModeOff() {
-    preferOnlyTheModeOff();
-    var english = startRenditionsWith(forced("subrip", "eng"), forced("subrip", "fra"));
-
-    var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
-
-    assertThat(preferredAmongLateForcedTracks(readySession(french))).isEmpty();
   }
 
   private PlaybackSessionSnapshot startRenditionsWith(StreamInfo.StreamInfoBuilder... subtitles) {

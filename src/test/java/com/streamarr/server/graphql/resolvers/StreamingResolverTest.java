@@ -982,6 +982,11 @@ class StreamingResolverTest {
   }
 
   private static StreamSession withTwoReplacementAudioTracks(StreamSession session) {
+    return withAudioTracks(session, List.of(1), List.of(2, 3));
+  }
+
+  private static StreamSession withAudioTracks(
+      StreamSession session, List<Integer> renditions, List<Integer> replacements) {
     var decision = session.getTranscodeDecision();
     var probe =
         session.getMediaProbe().toBuilder()
@@ -992,15 +997,18 @@ class StreamingResolverTest {
                     audioStreamBuilder("aac").index(2).language(Optional.of("fre")).build(),
                     audioStreamBuilder("aac").index(3).build()))
             .build();
-    var renditions =
+    var audio =
         SessionAudioDelivery.Renditions.builder()
             .defaultTrackStreamIndex(1)
-            .renditions(List.of(new AudioRendition(1, decision.audioDecision())))
-            .replacementAudioTrackStreamIndexes(List.of(2, 3))
+            .renditions(
+                renditions.stream()
+                    .map(index -> new AudioRendition(index, decision.audioDecision()))
+                    .toList())
+            .replacementAudioTrackStreamIndexes(replacements)
             .build();
     return sessionBuilderLike(session)
         .mediaProbe(probe)
-        .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build())
+        .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
         .build();
   }
 
@@ -1626,23 +1634,9 @@ class StreamingResolverTest {
   @DisplayName(
       "Should mark the forced text in the chosen rendition language preferred when extraction finishes")
   void shouldMarkTheForcedTextInTheChosenRenditionLanguagePreferredWhenExtractionFinishes() {
-    var session = sessionWithTwoReplacementAudioTracks();
-    var decision = session.getTranscodeDecision();
-    var audio =
-        SessionAudioDelivery.Renditions.builder()
-            .defaultTrackStreamIndex(1)
-            .renditions(
-                List.of(
-                    new AudioRendition(1, decision.audioDecision()),
-                    new AudioRendition(2, decision.audioDecision())))
-            .replacementAudioTrackStreamIndexes(List.of(3))
-            .build();
     var playing =
         startPlaybackOf(
-            sessionBuilderLike(session)
-                .mediaProbe(session.getMediaProbe())
-                .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
-                .build());
+            withAudioTracks(buildSession(UUID.randomUUID()), List.of(1, 2), List.of(3)));
     var switched = switchToRendition(playing, "French");
     assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
     storeExtractionOf(
