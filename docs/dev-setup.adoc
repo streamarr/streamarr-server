@@ -20,6 +20,8 @@ cp .env.example .env
 
 == Running PostgreSQL
 
+WARNING: If your old Compose file has no PostgreSQL mount, link:distributed-transcoding.adoc#_migrating_an_existing_deployment[migrate before running `up`]. Otherwise PostgreSQL starts with an empty database.
+
 [source,bash]
 ----
 docker compose --env-file worker-image.env --env-file .env up -d postgres
@@ -111,6 +113,9 @@ Renovate refreshes snapshot digests and proposes the stable version when it is r
 Release Please rewrites that default, marked `x-release-please-version`, in every snapshot and release PR, so `main` runs its current snapshot and a release tag runs its own release.
 **Verify deployment image configuration** fails when the default differs from the Maven version.
 The snapshot tag moves with each `main` build, but Compose only pulls an image it does not have.
+
+WARNING: Before replacing containers that used anonymous PostgreSQL storage, link:distributed-transcoding.adoc#_migrating_an_existing_deployment[move the database, artwork and subtitles].
+
 Run `docker compose --env-file worker-image.env --env-file .env pull streamarr-server` to fetch the newest snapshot.
 To keep one build, set `STREAMARR_SERVER_IMAGE` in `.env` to a `sha-<commit>` tag or a digest, for example `streamarr/streamarr-server:X.Y.Z-SNAPSHOT@sha256:<digest>`.
 `docker buildx imagetools inspect streamarr/streamarr-server:X.Y.Z-SNAPSHOT` prints the current digest.

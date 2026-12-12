@@ -71,8 +71,35 @@ class WorkerSessionDeploymentTest {
         .isEqualTo(server.path("environment").path("STREAMING_WORKER_SESSION_PORT"));
     assertThat(server.path("environment").has("STREAMING_WORKER_SESSION_LOOPBACK_ENABLED"))
         .isFalse();
-    assertThat(worker.path("volumes")).isEqualTo(server.path("volumes"));
+    var media = "${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro";
+    assertThat(worker.path("volumes").values())
+        .extracting(JsonNode::asString)
+        .containsExactly(media);
+    assertThat(server.path("volumes").values()).extracting(JsonNode::asString).contains(media);
     assertThat(worker.has("ports")).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should keep artwork and subtitles on a claim when Kubernetes replaces the server")
+  void shouldKeepArtworkAndSubtitlesOnAClaimWhenKubernetesReplacesTheServer() throws IOException {
+    var server = kubernetesDeployments().get("streamarr-server");
+    var pod = server.at("/spec/template/spec");
+
+    assertThat(environment(server))
+        .containsEntry("IMAGE_STORAGE_PATH", "/data/artwork")
+        .containsEntry("SUBTITLE_STORAGE_PATH", "/data/subtitles");
+    assertThat(pod.at("/containers/0/volumeMounts").values())
+        .anyMatch(
+            mount ->
+                "data".equals(mount.path("name").asString())
+                    && "/data".equals(mount.path("mountPath").asString())
+                    && !mount.path("readOnly").asBoolean(false));
+    assertThat(pod.path("volumes").values())
+        .anyMatch(
+            volume ->
+                "data".equals(volume.path("name").asString())
+                    && "streamarr-data"
+                        .equals(volume.at("/persistentVolumeClaim/claimName").asString()));
   }
 
   @Test

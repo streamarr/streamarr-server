@@ -320,6 +320,30 @@ The worker treats the key as literal filename text and never percent-decodes it,
 
 == Docker Compose
 
+[WARNING]
+====
+If the old Compose file has no mount for PostgreSQL, <<_migrating_an_existing_deployment,migrate before running `up` or `down`>>.
+Otherwise PostgreSQL starts with an empty database, and replacing the server deletes its artwork and subtitle documents.
+====
+
+Compose keeps the database in `postgres-data`, artwork in `artwork`, and extracted subtitle documents and fonts in `subtitles`.
+By default these are named volumes. The `prepare-storage` service makes the two server volumes writable on startup.
+`docker compose down` keeps these volumes. `docker compose down -v` deletes them.
+The server keeps subtitle documents for the whole library. PGS tracks contain pictures and can take a lot of space.
+If Docker's disk fills, PostgreSQL can stop accepting writes.
+
+To choose another disk, set `STREAMARR_DATA_PATH=/srv/streamarr` in `.env` with an absolute path on that disk.
+Compose uses the same three names as subfolders there. PostgreSQL manages `postgres-data`.
+Prepare the other two for the server's user on the host before the first start.
+
+[source,bash]
+----
+sudo install -d -m 750 -o 1002 -g 1001 /srv/streamarr/artwork /srv/streamarr/subtitles
+----
+
+Changing or clearing `STREAMARR_DATA_PATH` selects different storage. Move the data first.
+Segments stay in the server container's `/tmp`. Prometheus keeps its own named volume.
+
 The default worker uses `network_mode: service:streamarr-server` to reach the server over loopback.
 Load the checked-in image from `worker-image.env` and set `STREAMARR_MEDIA_PATH` to the host media directory.
 The pin file contains one unquoted `STREAMARR_WORKER_IMAGE=<image>@sha256:<digest>` assignment.
@@ -354,6 +378,40 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 * A counter ends in `_total`, for example `streamarr_streaming_encoder_backend_mismatches_total`.
 * A timer or distribution summary becomes a histogram, for example `streamarr_playback_probe_queue_latency_milliseconds_bucket`, `_count` and `_sum`, with its largest recent value in `streamarr_playback_probe_queue_latency_max_milliseconds`.
 
+=== Migrating an existing deployment
+
+Use the old Compose file, project name and environment. Stop the containers without removing them.
+These commands copy a stopped PostgreSQL 18 cluster and the old server's default folders, preserving ownership.
+Choose a private backup folder outside the checkout with room for all three archives.
+If the server never created one of the two folders, omit its copy and restore commands.
+For a later move between named volumes and a host folder, copy from `/data/artwork/.` and `/data/subtitles/.` instead.
+
+[source,bash]
+----
+streamarr_compose() { docker compose --env-file worker-image.env --env-file .env "$@"; }
+backup=$(mktemp -d "$HOME/streamarr-backup.XXXXXX") &&
+streamarr_compose stop &&
+streamarr_compose cp -a postgres:/var/lib/postgresql/. - > "$backup/postgres.tar" &&
+streamarr_compose cp -a streamarr-server:/tmp/streamarr-images/. - > "$backup/artwork.tar" &&
+streamarr_compose cp -a streamarr-server:/tmp/streamarr-subtitles/. - > "$backup/subtitles.tar"
+----
+
+Check each archive with `tar -tf` before removing any container. The database archive must contain `18/docker/PG_VERSION`.
+Run `streamarr_compose down` without `-v` only after verifying the backups.
+Switch to the new Compose file in the same shell, keep the same credentials and media mount, and choose empty destinations as described above.
+Create the containers and restore the archives before starting any service.
+
+[source,bash]
+----
+streamarr_compose create &&
+streamarr_compose cp -a - postgres:/var/lib/postgresql < "$backup/postgres.tar" &&
+streamarr_compose cp -a - streamarr-server:/data/artwork < "$backup/artwork.tar" &&
+streamarr_compose cp -a - streamarr-server:/data/subtitles < "$backup/subtitles.tar" &&
+streamarr_compose up -d
+----
+
+Keep the backups and the old PostgreSQL volume until you have checked the library, artwork and subtitles.
+
 == Kubernetes
 
 link:../deploy/kubernetes/distributed-transcoding.yaml[The example manifest] creates the `streamarr` namespace with sidecar injection enabled, separate server and worker ServiceAccounts, one server replica, and two worker replicas.
@@ -361,6 +419,7 @@ It requires:
 
 * an installed Istio sidecar control plane with the `cluster.local` trust domain
 * a `streamarr-media` PersistentVolumeClaim in the `streamarr` namespace
+* a `streamarr-data` PersistentVolumeClaim in that namespace for artwork, subtitle documents and fonts, writable by the server's group (`1000`)
 * a `streamarr-runtime` Secret in that namespace with `datasource-url`, `datasource-username`, and `datasource-password`
 
 Replace the server image placeholder with a verified immutable version.
