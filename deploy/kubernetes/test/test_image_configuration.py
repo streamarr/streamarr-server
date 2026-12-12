@@ -1,4 +1,4 @@
-"""Exercise image-selection failures before deployment commands can run."""
+"""Check the images and storage selected by the deployment configuration."""
 
 import json
 import os
@@ -168,6 +168,31 @@ class ServerImageConfigurationTests(unittest.TestCase):
                       "Release Please would bump pom.xml but leave the Compose server image behind")
         self.assertIn("x-release-please-version", default,
                       "Release Please rewrites only lines marked x-release-please-version")
+
+
+class ComposeStorageTests(unittest.TestCase):
+    def test_compose_mounts_the_database_and_server_files_on_writable_storage(self):
+        for root in ("", "/srv/streamarr"):
+            with self.subTest(data_path=root):
+                result = compose_config_with_example_environment({"STREAMARR_DATA_PATH": root})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                config = json.loads(result.stdout)
+                services = config["services"]
+                server = services["streamarr-server"]
+                environment = server["environment"]
+                for service, target, folder in (
+                    (services["postgres"], "/var/lib/postgresql", "postgres-data"),
+                    (server, environment["IMAGE_STORAGE_PATH"], "artwork"),
+                    (server, environment["SUBTITLE_STORAGE_PATH"], "subtitles"),
+                ):
+                    mounts = {mount["target"]: mount for mount in service.get("volumes", [])}
+                    self.assertIn(target, mounts, folder)
+                    mount = mounts[target]
+                    self.assertFalse(mount.get("read_only"), folder)
+                    self.assertEqual(mount["type"], "bind" if root else "volume")
+                    self.assertEqual(mount["source"], str(Path(root) / folder))
+                    if not root:
+                        self.assertIn(mount["source"], config["volumes"])
 
 
 def compose_config_with_example_environment(variables):
