@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
+import com.streamarr.server.services.streaming.PlaybackSessionService;
 import java.util.List;
 import java.util.OptionalInt;
 import lombok.NonNull;
@@ -20,6 +21,7 @@ public class PreferredSubtitleTrack {
 
   private final MediaFileRepository mediaFiles;
   private final PlaybackLanguagePreferences languagePreferences;
+  private final PlaybackSessionService playbackSessions;
 
   /** The position of the preferred track among {@code tracks}, or empty when none applies. */
   public OptionalInt positionAmong(
@@ -35,7 +37,8 @@ public class PreferredSubtitleTrack {
 
     var preference =
         languagePreferences.languagePreferenceFor(session.getAuthority().profileId(), file.get());
-    return new StartingSubtitleRendition(tracks, session.getMediaProbe())
+    return new StartingSubtitleRendition(
+            tracks, playbackSessions.probeForSubtitlePreference(session))
         .preferredFor(session.getOptions(), preference)
         .map(SubtitleRendition::position)
         .map(OptionalInt::of)

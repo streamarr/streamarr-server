@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -35,8 +36,9 @@ class OpenTrackSwitchTest {
   private static final UUID RETURN_ID = UUID.randomUUID();
   private static final UUID CONTINUATION_ID = UUID.randomUUID();
   private static final UUID RECOVERY_ID = UUID.randomUUID();
-  private static final CreateStreamSessionRejection NO_CAPACITY =
-      new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1);
+  private static final ReplacementFailure.Refusal NO_CAPACITY =
+      new ReplacementFailure.StreamSessionRefused(
+          new CreateStreamSessionRejection.TranscodeCapacityUnavailable(1));
   private static final StreamSessionFailure REPLACED_COPY_FAILED =
       new StreamSessionFailure.CopyFailed(
           UUID.randomUUID(), new PlaybackSessionFailure.OutputMismatch());
@@ -425,6 +427,15 @@ class OpenTrackSwitchTest {
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
         new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
         new OpenTrackSwitch.GaveWayToTheRecovery());
+  }
+
+  @Test
+  @DisplayName("Should require the delivery choice when recording an admitted rendition")
+  void shouldRequireTheDeliveryChoiceWhenRecordingAnAdmittedRendition() {
+    var change = besideTheReplacedCopy();
+    assertThatNullPointerException()
+        .isThrownBy(() -> change.withAdmittedRendition(null))
+        .withMessageContaining("encoded");
   }
 
   private OpenTrackSwitch besideTheReplacedCopy() {

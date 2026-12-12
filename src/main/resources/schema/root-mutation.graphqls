@@ -14,11 +14,11 @@ type Mutation {
     A client whose player cannot select an audio track inside a directly played file calls it during direct play
     (ADR 0045): the new format attempt is the one that follows a failed direct play, and the direct-play stream
     session ends once it has started. During HLS, a client calls it whenever the viewer changes the audio track.
-    A track that HlsStreamSession.replacementAudioTracks lists starts a new stream session, and the mutation
-    refuses one whose media end is at or before positionSeconds with AudioTrackEndedError. The player plays any
-    other track as a rendition itself, so the stream session plays on unless the forced image track that the
-    server draws into the picture changes with the audio's language (ADR 0097); a new stream session for the
-    chosen track then starts. An HLS stream session that encodes ends before the new one starts. An encode that
+    Choosing a track from HlsStreamSession.replacementAudioTracks by position starts a new stream session.
+    The mutation refuses one whose media end is at or before positionSeconds with AudioTrackEndedError.
+    Choosing a rendition by its playlist NAME keeps the stream session, even for a track also listed for
+    replacement, unless the forced image track the server draws changes with the audio (ADR 0097). That change
+    starts a new stream session. An HLS stream session that encodes ends before the new one starts. An encode that
     Original reaches plays in Auto with AUDIO_TRACK_SWITCHED. When the new stream session does not start, the
     payload holds the error, and the current stream session goes on; one on the earlier track starts in place
     of an encode that ended. When that one fails to start too, after the new one failed or was refused, the

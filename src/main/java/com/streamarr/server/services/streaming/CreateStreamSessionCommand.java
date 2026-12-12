@@ -1,12 +1,17 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
+import com.streamarr.server.services.streaming.decision.ViewerLimits;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -34,6 +39,7 @@ public record CreateStreamSessionCommand(
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull Optional<Duration> foundMediaEnd,
     @NonNull OptionalInt audioTrackPosition,
+    @NonNull Optional<AudioRendition> chosenRendition,
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull Set<Integer> streamsEndingEarly) {
@@ -42,6 +48,30 @@ public record CreateStreamSessionCommand(
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
     excludedHardwareEncodeCodecFamilies = Set.copyOf(excludedHardwareEncodeCodecFamilies);
     streamsEndingEarly = Set.copyOf(streamsEndingEarly);
+  }
+
+  TranscodeDecisionRequest.TranscodeDecisionRequestBuilder decisionFor(
+      @NonNull MediaProbe probe, @NonNull List<WorkerVerifiedCodecFamilies> workers) {
+    return TranscodeDecisionRequest.builder()
+        .source(probe)
+        .capabilityDeclaration(capabilityDeclaration)
+        .videoFormatConstraint(videoFormatConstraint)
+        .excludedEncodeCodecFamilies(excludedEncodeCodecFamilies)
+        .excludedEncodeFormats(excludedEncodeFormats)
+        .excludedHardwareEncodeCodecFamilies(excludedHardwareEncodeCodecFamilies)
+        .verifiedVideoCodecFamilies(WorkerVerifiedCodecFamilies.codecFamiliesOfAny(workers))
+        .viewerLimits(ViewerLimits.of(options))
+        .chosenRendition(
+            chosenRendition.filter(
+                rendition ->
+                    probe
+                        .sessionAudioStream()
+                        .filter(track -> track.index() == rendition.streamIndex())
+                        .isPresent()))
+        .softwareContinuation(softwareContinuation)
+        .fixedMediaEnd(fixedMediaEnd)
+        .foundMediaEnd(foundMediaEnd)
+        .streamsEndingEarly(streamsEndingEarly);
   }
 
   // Lombok builder defaults — its generated setters assign them
@@ -55,6 +85,7 @@ public record CreateStreamSessionCommand(
     private Optional<Duration> fixedMediaEnd = Optional.empty();
     private Optional<Duration> foundMediaEnd = Optional.empty();
     private OptionalInt audioTrackPosition = OptionalInt.empty();
+    private Optional<AudioRendition> chosenRendition = Optional.empty();
     private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
     private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Set<Integer> streamsEndingEarly = Set.of();
@@ -74,6 +105,7 @@ public record CreateStreamSessionCommand(
           fixedMediaEnd,
           foundMediaEnd,
           audioTrackPosition,
+          chosenRendition,
           subtitleTrackChoice,
           softwareContinuation,
           streamsEndingEarly);

@@ -14,13 +14,15 @@ body:graphql {
   mutation SwitchPlaybackAudioTrack(
     $playbackSessionId: ID!
     $streamSessionId: ID!
-    $audioTrackPosition: Int!
+    $selection: AudioTrackSelection!
+    $positionSeconds: Float!
   ) {
     switchPlaybackAudioTrack(
       input: {
         playbackSessionId: $playbackSessionId
         streamSessionId: $streamSessionId
-        audioTrackPosition: $audioTrackPosition
+        selection: $selection
+        positionSeconds: $positionSeconds
       }
     ) {
       playbackSession {
@@ -28,6 +30,11 @@ body:graphql {
         formatAttemptCount
         playbackChoice
         formatChange
+        audioSelection {
+          position
+          chosenByViewer
+          renditionName
+        }
         currentFormatAttempt {
           __typename
           ... on PendingPlaybackFormatAttempt {
@@ -56,7 +63,8 @@ body:graphql:vars {
   {
     "playbackSessionId": "{{PLAYBACK_SESSION_ID}}",
     "streamSessionId": "{{STREAM_SESSION_ID}}",
-    "audioTrackPosition": 1
+    "selection": { "position": 1 },
+    "positionSeconds": 12
   }
 }
 

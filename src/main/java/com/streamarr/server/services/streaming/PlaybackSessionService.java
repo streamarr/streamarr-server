@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -26,6 +27,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -160,6 +162,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .first(first)
               .clock(clock)
               .recoveryPolicy(recoveryPolicy)
+              .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
       sessions.put(playback.id(), playback);
@@ -195,6 +198,18 @@ public class PlaybackSessionService implements AutoCloseable {
             });
   }
 
+  // A rendition switch leaves the playlist's default track in the probe. A later subtitle
+  // extraction follows the viewer's choice while this same stream session plays.
+  public MediaProbe probeForSubtitlePreference(StreamSession session) {
+    var source = session.getMediaProbe();
+    var chosen =
+        streamOwners
+            .ownerOf(session.getSessionId())
+            .map(owner -> owner.chosenAudioFor(session))
+            .orElseGet(OptionalInt::empty);
+    return chosen.isPresent() ? source.withSessionAudioTrackAt(chosen.getAsInt()) : source;
+  }
+
   /**
    * Stores the viewer's audio track and replaces a stream session that cannot play it at the
    * viewer's position, spending no format attempt (ADR 0043): direct play (ADR 0045), HLS without
@@ -214,8 +229,8 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var playback = accessible.get();
-    var track = new ChosenTrack.Audio(command.audioTrackPosition(), command.position());
-    return switch (playback.switchAudioTrack(command.streamSessionId(), track)) {
+    return switch (playback.switchAudioTrack(
+        command.streamSessionId(), command.selection(), command.position())) {
       case Outcome.Accepted(var trackSwitch) ->
           audioTrackSwitchOutcome(startTrackSwitch(playback, trackSwitch));
       case Outcome.Rejected(var rejections) -> Outcome.rejected(rejections);
@@ -234,6 +249,8 @@ public class PlaybackSessionService implements AutoCloseable {
                   case ReplacementFailure.StreamSessionFailed(),
                       ReplacementFailure.TrackNotServed() ->
                       new AudioTrackSwitchRejection.StreamSessionFailed();
+                  case ReplacementFailure.AudioTrackEnded() ->
+                      new AudioTrackSwitchRejection.AudioTrackEnded();
                   case ReplacementFailure.StreamSessionRefused(var rejection) ->
                       new AudioTrackSwitchRejection.StreamSessionRefused(rejection);
                   case ReplacementFailure.PlaybackSessionFailed(var failure) ->
@@ -268,7 +285,8 @@ public class PlaybackSessionService implements AutoCloseable {
                 switch (failures.getFirst()) {
                   case ReplacementFailure.PlaybackSessionClosed() ->
                       new SubtitleTrackSwitchRejection.PlaybackSessionClosed();
-                  case ReplacementFailure.StreamSessionFailed() ->
+                  case ReplacementFailure.StreamSessionFailed(),
+                      ReplacementFailure.AudioTrackEnded() ->
                       new SubtitleTrackSwitchRejection.StreamSessionFailed();
                   case ReplacementFailure.TrackNotServed() ->
                       new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted();
@@ -834,6 +852,7 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, StreamSession session, PlayingChoice choiceWhenEncoding) {
     var settled = playback.streamSessionStarted(session, choiceWhenEncoding);
     if (!settled.adopted()) {
+      settled.continuation().ifPresent(this::startFormatAttempt);
       streamingService.destroySession(session.getSessionId());
       return;
     }

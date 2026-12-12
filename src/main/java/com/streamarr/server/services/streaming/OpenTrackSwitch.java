@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.AudioRendition;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
@@ -52,8 +53,7 @@ record OpenTrackSwitch(
 
   /** The streaming service refused its stream session. A switch that returned before keeps that. */
   record Refused(
-      @NonNull CreateStreamSessionRejection rejection,
-      @NonNull Optional<UUID> returnStreamSessionId)
+      @NonNull ReplacementFailure.Refusal rejection, @NonNull Optional<UUID> returnStreamSessionId)
       implements Stage {}
 
   /** It ended beside the replaced stream session without completing, and that one plays on. */
@@ -66,6 +66,14 @@ record OpenTrackSwitch(
 
   OpenTrackSwitch in(Stage next) {
     return toBuilder().stage(next).build();
+  }
+
+  OpenTrackSwitch withAdmittedRendition(@NonNull Optional<AudioRendition> encoded) {
+    return switch (track) {
+      case ChosenTrack.Audio(var trackPosition, var position, _) ->
+          toBuilder().track(new ChosenTrack.Audio(trackPosition, position, encoded)).build();
+      case ChosenTrack.Subtitle(_, _) -> this;
+    };
   }
 
   OpenTrackSwitch answeredByItsCall() {
@@ -182,7 +190,7 @@ record OpenTrackSwitch(
     return in(new Returned(returnStreamSessionId));
   }
 
-  OpenTrackSwitch refused(CreateStreamSessionRejection rejection) {
+  OpenTrackSwitch refused(ReplacementFailure.Refusal rejection) {
     return in(new Refused(rejection, returnStreamSessionId()));
   }
 

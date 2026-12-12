@@ -198,10 +198,24 @@ public class TranscodeDecisionService {
    * the codec whose entry fits the fastest frame rate, preference breaking ties (ADR 0009, 0049).
    */
   public Optional<TranscodeDecision> decide(@NonNull TranscodeDecisionRequest request) {
+    return decide(request, true);
+  }
+
+  // A preview reserves no stream session, so it counts no refusal of a video copy.
+  public Optional<TranscodeDecision> preview(TranscodeDecisionRequest request) {
+    return decide(request, false);
+  }
+
+  private Optional<TranscodeDecision> decide(
+      TranscodeDecisionRequest request, boolean countsRefusals) {
     var source = request.source();
     var declaration = request.capabilityDeclaration();
-    var sessionAudio = decideAudio(source, declaration, request.streamsEndingEarly());
-    var videoCopy = videoCopy(request, sessionAudio.decision());
+    var sessionAudio =
+        request
+            .chosenRendition()
+            .map(rendition -> new SessionAudio(rendition.decision(), Optional.empty()))
+            .orElseGet(() -> decideAudio(source, declaration, request.streamsEndingEarly()));
+    var videoCopy = videoCopy(request, sessionAudio.decision(), countsRefusals);
     var copy =
         switch (videoCopy) {
           case VideoCopyChoice.Copied copied -> Optional.of(copied);
@@ -357,6 +371,7 @@ public class TranscodeDecisionService {
                             request.streamsEndingEarly())
                         .decision())
             .audioRenditionsDeliverable(request.audioRenditionsDeliverable())
+            .playsChosenRendition(request.chosenRendition().isPresent())
             .build());
   }
 
@@ -495,9 +510,10 @@ public class TranscodeDecisionService {
   // A copy needs a source within the viewer's limits beside the first audio step that fits the
   // maximum bitrate (ADR 0050), unless no encode can play it: then it takes that step or keeps the
   // session's audio. A format attempt that must encode names no reason; the session names it.
-  private VideoCopyChoice videoCopy(TranscodeDecisionRequest request, AudioDecision sessionAudio) {
+  private VideoCopyChoice videoCopy(
+      TranscodeDecisionRequest request, AudioDecision sessionAudio, boolean countsRefusals) {
     var encodeOnly = request.videoFormatConstraint() == VideoFormatConstraint.ENCODE_ONLY;
-    var choice = copyChoice(request, sessionAudio, !encodeOnly);
+    var choice = copyChoice(request, sessionAudio, countsRefusals && !encodeOnly);
     if (!encodeOnly) {
       return choice;
     }
@@ -652,7 +668,8 @@ public class TranscodeDecisionService {
 
     // A copy ends with the video, while its media playlist runs to the session's media end; an
     // encode holds the last frame up to that end (ADR 0037, early ends).
-    if (source.videoEndsEarly(properties.targetSegmentDuration())) {
+    if (source.videoEndsEarly(properties.targetSegmentDuration())
+        || holdsPictureForRendition(request)) {
       return new PlanChoice.Refused(List.of(DecisionReason.VIDEO_ENDS_EARLY));
     }
 
@@ -666,6 +683,17 @@ public class TranscodeDecisionService {
     }
 
     return new PlanChoice.Refused(List.of(refusal.get().reason()));
+  }
+
+  // An earlier default can have audio beyond the last picture. The confirmed rendition keeps
+  // that playlist end, so the new video must hold its last frame through the remaining silence.
+  private static boolean holdsPictureForRendition(TranscodeDecisionRequest request) {
+    return request.chosenRendition().isPresent()
+        && request
+            .fixedMediaEnd()
+            .map(request::noLaterThanTheFoundEnd)
+            .filter(end -> end.compareTo(request.source().mediaEnd()) > 0)
+            .isPresent();
   }
 
   // The copy plan that a video capability entry accepts with why it leaves part of the source out,

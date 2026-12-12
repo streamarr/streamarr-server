@@ -57,6 +57,7 @@ final class FormatAttemptPlanner {
         .fixedMediaEnd(state.knownMediaEnds().chosenEnd())
         .foundMediaEnd(state.knownMediaEnds().foundEnd())
         .audioTrackPosition(viewerChoices.audioTrackPosition())
+        .chosenRendition(viewerChoices.chosenRendition())
         .subtitleTrackChoice(viewerChoices.subtitleTrackChoice())
         .build();
   }
@@ -69,7 +70,7 @@ final class FormatAttemptPlanner {
       PlannedStreamSession planned, PlaybackSessionState state, ChosenTrack track) {
     var switched =
         switch (track) {
-          case ChosenTrack.Audio(var trackPosition, var position) ->
+          case ChosenTrack.Audio(var trackPosition, var position, _) ->
               state.toBuilder()
                   .viewerChoices(state.viewerChoices().withAudioTrack(trackPosition, position))
                   .knownMediaEnds(state.knownMediaEnds().forAnotherAudioTrack());

@@ -3,8 +3,10 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeMode;
@@ -101,7 +103,7 @@ public class HlsStreamingService implements StreamingService {
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
   private TranscodeDecisionRequest withRankedDefaultTrack(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
-    if (command.audioTrackPosition().isPresent()) {
+    if (command.audioTrackPosition().isPresent() || request.chosenRendition().isPresent()) {
       return request;
     }
 
@@ -143,7 +145,9 @@ public class HlsStreamingService implements StreamingService {
     if (directPlay instanceof DirectPlayChoice.Accepted(var container, var audioTrackPosition)) {
       return startDirectPlay(
           command,
-          directPlaySession(command, mediaFile, media)
+          sessionFor(command, mediaFile, media)
+              .delivery(StreamDelivery.DIRECT_PLAY)
+              .mediaProbe(probe)
               .sourceContainer(container)
               .directPlayAudioTrackPosition(audioTrackPosition)
               .build());
@@ -156,34 +160,12 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(refuseForLackOfCapacity(CapacityRefusal.NO_CONNECTED_WORKER));
     }
 
-    var authority = command.identity().playbackAuthority();
-    var mediaFileId = command.mediaFileId();
-    var options = command.options();
     var unranked =
-        TranscodeDecisionRequest.builder()
-            .source(probe)
-            .capabilityDeclaration(command.capabilityDeclaration())
-            .videoFormatConstraint(command.videoFormatConstraint())
-            .excludedEncodeCodecFamilies(command.excludedEncodeCodecFamilies())
-            .excludedEncodeFormats(command.excludedEncodeFormats())
-            .excludedHardwareEncodeCodecFamilies(command.excludedHardwareEncodeCodecFamilies())
-            .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
-            .hardwareEncodableVideoCodecFamilies(
-                transcodeExecutor.hardwareEncodableVideoCodecFamilies())
-            .verifiedVideoCodecFamilies(
-                WorkerVerifiedCodecFamilies.codecFamiliesOfAny(verifiedWorkers))
-            .viewerLimits(ViewerLimits.of(options))
-            .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
-            .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
+        withWorkerSupport(command.decisionFor(probe, verifiedWorkers))
             .directPlayRefusals(directPlay.refusals())
-            .softwareContinuation(command.softwareContinuation())
             .selectedSubtitle(directPlayRequest.selectedSubtitle())
-            .fixedMediaEnd(command.fixedMediaEnd())
-            .foundMediaEnd(command.foundMediaEnd())
-            .streamsEndingEarly(command.streamsEndingEarly())
             .build();
     var request = withRankedDefaultTrack(command, withVideoEncoders(unranked));
-    var rankedProbe = request.source();
     var candidate =
         transcodeDecisionService
             .decide(request)
@@ -196,13 +178,23 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(unavailableVideoFormat(request));
     }
 
-    var decisionWithSessionAudio = candidate.orElseThrow();
-    var encodeRejection = encodeRejection(request, decisionWithSessionAudio);
-    if (encodeRejection.isPresent()) {
-      return Outcome.rejected(encodeRejection.get());
-    }
+    Outcome<Admission, CreateStreamSessionRejection> admitted =
+        admission(request, candidate.orElseThrow())
+            .fold(plan -> withCapacity(command, request, plan), Outcome::rejected);
+    return admitted.fold(
+        plan ->
+            startHls(
+                sessionFor(command, mediaFile, media)
+                    .startingSubtitleRendition(media.startingSubtitleRendition()),
+                request,
+                plan),
+        Outcome::rejected);
+  }
 
-    var admission = admission(request, decisionWithSessionAudio);
+  private Outcome<Admission, CreateStreamSessionRejection> withCapacity(
+      @NonNull CreateStreamSessionCommand command,
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull Admission admission) {
     var sessionId = command.streamSessionId();
     var refusal =
         resumesPastMediaEnd(command, request, admission.decision())
@@ -220,28 +212,24 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(refuseForLackOfCapacity(refusal.get()));
     }
 
+    return Outcome.accepted(admission);
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
+      @NonNull StreamSession.StreamSessionBuilder builder,
+      @NonNull TranscodeDecisionRequest request,
+      @NonNull Admission admission) {
     var decision = admission.decision();
     var variants = admission.variants();
-    var now = Instant.now();
-
     var session =
-        StreamSession.builder()
-            .sessionId(sessionId)
-            .mediaFileId(mediaFileId)
-            .authority(authority)
-            .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
-            .mediaProbe(rankedProbe)
+        builder
+            .mediaProbe(request.source())
             .fixedMediaEnd(fixedMediaEndFor(request, decision))
             .transcodeDecision(decision)
-            .options(options)
             .variants(variants)
-            .subtitles(media.subtitles())
-            .startingSubtitleRendition(media.startingSubtitleRendition())
-            .subtitleMode(media.subtitleMode())
-            .subtitleModeAfterOff(media.subtitleModeAfterOff())
-            .startPosition(command.startPosition().orElse(null))
-            .createdAt(now)
             .build();
+    var sessionId = session.getSessionId();
+    var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
       runtimeRegistry.save(session);
       return Outcome.accepted(session);
@@ -272,6 +260,39 @@ public class HlsStreamingService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  // A playing encode can hold the only slot. Read worker-verified encoders without freeing a slot
+  // or stopping a variant. The ladder can change a copy to an encode that pads the audio.
+  @Override
+  public Optional<Duration> copiedAudioEnd(
+      CreateStreamSessionCommand command,
+      MediaProbe source,
+      Optional<StreamInfo> selectedSubtitle) {
+    var workers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
+    var request =
+        withVideoEncoders(
+            withWorkerSupport(command.decisionFor(source, workers))
+                .selectedSubtitle(selectedSubtitle)
+                .build());
+    return transcodeDecisionService
+        .preview(request)
+        .or(() -> verifiedEncodeCandidate(request))
+        .flatMap(candidate -> playableAdmission(request, candidate))
+        .map(Admission::decision)
+        .flatMap(
+            decision ->
+                MediaSegmentTimelines.endOfCopiedAudioSegment(source, decision, properties));
+  }
+
+  private TranscodeDecisionRequest.TranscodeDecisionRequestBuilder withWorkerSupport(
+      @NonNull TranscodeDecisionRequest.TranscodeDecisionRequestBuilder request) {
+    return request
+        .encodableVideoCodecFamilies(transcodeExecutor.encodableVideoCodecFamilies())
+        .hardwareEncodableVideoCodecFamilies(
+            transcodeExecutor.hardwareEncodableVideoCodecFamilies())
+        .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
+        .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions());
   }
 
   // A new audio track can end before the found end, at the end chosen for that track (ADR 0107).
@@ -308,10 +329,11 @@ public class HlsStreamingService implements StreamingService {
     }
 
     return verifiedEncodeCandidate(request)
-        .filter(decision -> encodeRejection(request, decision).isEmpty())
         .filter(
             decision ->
-                resumesPastMediaEnd(command, request, admission(request, decision).decision()));
+                playableAdmission(request, decision)
+                    .filter(admitted -> resumesPastMediaEnd(command, request, admitted.decision()))
+                    .isPresent());
   }
 
   // The first-listed variant's first job attempt starts at the segment that holds the start
@@ -350,23 +372,19 @@ public class HlsStreamingService implements StreamingService {
     return command.startPosition().filter(start -> start.compareTo(mediaEnd) >= 0).isPresent();
   }
 
-  // A direct-play stream session starts no job attempt, so it has no transcode decision, producer
-  // or segments. It names its subtitle extraction attempt, whose files a subtitle layer reads.
-  private static StreamSession.StreamSessionBuilder directPlaySession(
+  private static StreamSession.StreamSessionBuilder sessionFor(
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return StreamSession.builder()
         .sessionId(command.streamSessionId())
         .mediaFileId(command.mediaFileId())
         .authority(command.identity().playbackAuthority())
         .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
-        .mediaProbe(media.probe())
         .subtitles(media.subtitles())
         .subtitleMode(media.subtitleMode())
         .subtitleModeAfterOff(media.subtitleModeAfterOff())
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
-        .createdAt(Instant.now())
-        .delivery(StreamDelivery.DIRECT_PLAY);
+        .createdAt(Instant.now());
   }
 
   // The decision that a stream session starts with, and the variants of its ladder.
@@ -374,18 +392,31 @@ public class HlsStreamingService implements StreamingService {
 
   // The worker's job and the playlists read the audio step that an encode's ladder takes (ADR
   // 0050); a copy's decision already holds the step beside the copy.
-  private Admission admission(
-      TranscodeDecisionRequest request, TranscodeDecision decisionWithSessionAudio) {
-    return decisionWithSessionAudio
-        .encodeCodecProfile()
-        .map(codecProfile -> encodedLadder(request, decisionWithSessionAudio, codecProfile))
-        .map(
-            ladder ->
-                new Admission(
-                    transcodeDecisionService.withAudioStep(
-                        request, decisionWithSessionAudio, ladder.audio()),
-                    ladder.variants()))
-        .orElseGet(() -> new Admission(decisionWithSessionAudio, List.of()));
+  private Outcome<Admission, CreateStreamSessionRejection> admission(
+      TranscodeDecisionRequest request, TranscodeDecision decision) {
+    var profile = decision.encodeCodecProfile();
+    if (profile.isEmpty()) {
+      return Outcome.accepted(new Admission(decision, List.of()));
+    }
+
+    if (decision.outputFrameRate().isEmpty()) {
+      return Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown());
+    }
+
+    var ladder = encodedLadder(request, decision, profile.get());
+    if (ladder.variants().isEmpty()) {
+      return Outcome.rejected(new CreateStreamSessionRejection.InvalidPictureSize());
+    }
+
+    return Outcome.accepted(
+        new Admission(
+            transcodeDecisionService.withAudioStep(request, decision, ladder.audio()),
+            ladder.variants()));
+  }
+
+  private Optional<Admission> playableAdmission(
+      TranscodeDecisionRequest request, TranscodeDecision decision) {
+    return admission(request, decision).fold(Optional::of, _ -> Optional.empty());
   }
 
   // A stopped left variant's worker may encode a codec family in hardware that no free worker
@@ -394,30 +425,7 @@ public class HlsStreamingService implements StreamingService {
     var freeNow = withEncodersFreeNow(request);
     return transcodeDecisionService
         .decide(freeNow)
-        .filter(decision -> encodeRejection(freeNow, decision).isEmpty())
-        .map(decision -> admission(freeNow, decision));
-  }
-
-  // Why no worker can run the decision's encode, whatever slots are free.
-  private Optional<CreateStreamSessionRejection> encodeRejection(
-      TranscodeDecisionRequest request, TranscodeDecision decision) {
-    var codecProfile = decision.encodeCodecProfile();
-    if (codecProfile.isEmpty()) {
-      return Optional.empty();
-    }
-
-    // Workers encode at the frame-rate rule's output frame rate and refuse an encode without one.
-    if (decision.outputFrameRate().isEmpty()) {
-      return Optional.of(new CreateStreamSessionRejection.FrameRateUnknown());
-    }
-
-    // An encode whose ladder has no variant has no picture that the worker encodes.
-    var variants = encodedLadder(request, decision, codecProfile.get()).variants();
-    if (variants.isEmpty()) {
-      return Optional.of(new CreateStreamSessionRejection.InvalidPictureSize());
-    }
-
-    return Optional.empty();
+        .flatMap(decision -> playableAdmission(freeNow, decision));
   }
 
   // An encode whose workers have no free slot is decided once one frees. A left variant never keeps
@@ -524,7 +532,7 @@ public class HlsStreamingService implements StreamingService {
 
     return verifiedEncodeCandidate(
             request.toBuilder().excludedEncodeCodecFamilies(excludedFamilies).build())
-        .filter(decision -> encodeRejection(request, decision).isEmpty());
+        .filter(decision -> playableAdmission(request, decision).isPresent());
   }
 
   private CreateStreamSessionRejection unavailableVideoFormat(TranscodeDecisionRequest request) {
@@ -570,7 +578,7 @@ public class HlsStreamingService implements StreamingService {
   private Optional<TranscodeDecision> encodeCandidateMissingAnEncoder(
       TranscodeDecisionRequest request) {
     return encodeCandidate(request, Set.copyOf(EncodeCodecProfile.codecFamilyNames()))
-        .filter(decision -> encodeRejection(request, decision).isEmpty());
+        .filter(decision -> playableAdmission(request, decision).isPresent());
   }
 
   private void countMissingEncoderSession(TranscodeDecision decision) {

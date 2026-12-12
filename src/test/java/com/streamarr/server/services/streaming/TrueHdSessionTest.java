@@ -10,6 +10,7 @@ import static com.streamarr.server.services.streaming.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.AudioSessionRig.sessionWith;
 import static com.streamarr.server.services.streaming.AudioSessionRig.upTo;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -303,6 +304,44 @@ class TrueHdSessionTest {
         .doesNotContain("TrueHD 7.1 2");
   }
 
+  @Test
+  @DisplayName(
+      "Should start no job when the viewer chooses the encoded rendition of a copyable TrueHD track")
+  void shouldStartNoJobWhenTheViewerChoosesTheEncodedRenditionOfACopyableTrueHdTrack() {
+    var started = start(file(englishAc3()).declaration(declaringTrueHd()));
+    var ac3 = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
+    var playing = readySession(ac3);
+    var jobs = rig.transcodeExecutor().getStartedRequests().size();
+    var name = "English · TrueHD 7.1";
+    assertThat(playlists.generateMultivariantPlaylist(playing, "t"))
+        .contains(",NAME=\"" + name + "\",");
+    assertThat(playing.getReplacementAudioTracks())
+        .extracting(ReplacementAudioTrack::position)
+        .containsExactly(TRUEHD_POSITION);
+
+    var switched =
+        accepted(playback.switchAudioTrack(switchingFrom(ac3).audioRenditionName(name).build()));
+
+    assertThat(streamIdOf(switched)).isEqualTo(streamIdOf(ac3));
+    assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs);
+  }
+
+  @Test
+  @DisplayName("Should refuse the replacement name when the same track also has a rendition")
+  void shouldRefuseTheReplacementNameWhenTheSameTrackAlsoHasARendition() {
+    var started = start(file(englishAc3()).declaration(declaringTrueHd()));
+    var ac3 = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
+    var replacement = readySession(ac3).getReplacementAudioTracks().getFirst();
+
+    var outcome =
+        playback.switchAudioTrack(
+            switchingFrom(ac3).audioRenditionName(replacement.name()).build());
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.AudioRenditionNotFound());
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(ac3));
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("copyableTracksThatAnAc3SessionEncodes")
   @DisplayName(
@@ -496,13 +535,16 @@ class TrueHdSessionTest {
 
   private SwitchPlaybackAudioTrackCommand switchingTo(
       PlaybackSessionSnapshot snapshot, int trackPosition) {
+    return switchingFrom(snapshot).audioTrackPosition(trackPosition).build();
+  }
+
+  private SwitchPlaybackAudioTrackCommand.SwitchPlaybackAudioTrackCommandBuilder switchingFrom(
+      PlaybackSessionSnapshot snapshot) {
     return SwitchPlaybackAudioTrackCommand.builder()
         .playbackSessionId(snapshot.playbackSessionId())
         .streamSessionId(streamIdOf(snapshot))
         .identity(viewer)
-        .audioTrackPosition(trackPosition)
-        .position(VIEWER_POSITION)
-        .build();
+        .position(VIEWER_POSITION);
   }
 
   private static UUID streamIdOf(PlaybackSessionSnapshot snapshot) {

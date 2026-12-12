@@ -1,7 +1,10 @@
 package com.streamarr.server.services.streaming;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -18,6 +21,27 @@ class ViewerChoicesTest {
   private static final SubtitleTrackChoice FRENCH = new SubtitleTrackChoice.AtPosition(1);
 
   private final ViewerChoices starting = ViewerChoices.startingOn(ENGLISH, Optional.of(START));
+
+  @Test
+  @DisplayName("Should require all choices when creating playback without a confirmed rendition")
+  void shouldRequireAllChoicesWhenCreatingPlaybackWithoutAConfirmedRendition() {
+    var audio = OptionalInt.empty();
+    var start = Optional.of(START);
+
+    assertThatNullPointerException().isThrownBy(() -> new ViewerChoices(null, ENGLISH, start));
+    assertThatNullPointerException().isThrownBy(() -> new ViewerChoices(audio, null, start));
+    assertThatNullPointerException().isThrownBy(() -> new ViewerChoices(audio, ENGLISH, null));
+  }
+
+  @Test
+  @DisplayName("Should keep a later copy when the rendition of that track fails")
+  void shouldKeepALaterCopyWhenTheRenditionOfThatTrackFails() {
+    var rendition = new AudioRendition(2, AudioDecision.stereoAac());
+    var failed = new ChosenTrack.Audio(1, SWITCH_POSITION, Optional.of(rendition));
+    var copy = starting.withAudioTrack(1, SWITCH_POSITION);
+
+    assertThat(copy.withoutTheTrackOf(failed, starting)).isEmpty();
+  }
 
   @Test
   @DisplayName("Should leave the audio track to the stream session when a playback session starts")

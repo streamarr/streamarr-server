@@ -20,6 +20,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
@@ -79,6 +80,7 @@ class PlaybackSessionTransitionsTest {
                   audioStreamBuilder("ac3")
                       .index(FRENCH_STREAM)
                       .language(Optional.of("fre"))
+                      .endTime(Optional.of(VIEWER_POSITION))
                       .build(),
                   subtitleStream("subrip", 3),
                   subtitleStream("hdmv_pgs_subtitle", 4)))
@@ -465,7 +467,9 @@ class PlaybackSessionTransitionsTest {
   private TrackSwitchId switchTo(int audioTrackPosition) {
     var outcome =
         playback.switchAudioTrack(
-            firstId, new ChosenTrack.Audio(audioTrackPosition, VIEWER_POSITION));
+            firstId,
+            new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
+            VIEWER_POSITION);
     if (outcome instanceof Outcome.Accepted(TrackSwitch.StartsBeside(var id))) {
       return id;
     }
@@ -514,6 +518,7 @@ class PlaybackSessionTransitionsTest {
         .first(first)
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
+        .streamingService(new FakeStreamingService())
         .streamOwners(owners)
         .build();
   }
@@ -779,7 +784,11 @@ class PlaybackSessionTransitionsTest {
       var playing = last.currentFormatAttempt().streamSessionId();
       var outcome =
           session.switchAudioTrack(
-              playing, new ChosenTrack.Audio(audioTrackPosition, VIEWER_POSITION));
+              playing,
+              new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
+              VIEWER_POSITION);
+      assertThat(outcome)
+          .isNotEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.AudioTrackEnded()));
       if (!(outcome instanceof Outcome.Accepted(var trackSwitch))) {
         return new TrackSwitch.Unchanged();
       }
@@ -1038,6 +1047,12 @@ class PlaybackSessionTransitionsTest {
 
     private void assertOneCurrentFormatAttemptAndEveryFailure(Event event) {
       var snapshot = session.snapshot();
+      var first = created.get(firstStreamId);
+      var original = new PlaybackFormatAttempt.Ready(first);
+      if (snapshot.isEmpty() || !snapshot.get().currentFormatAttempt().equals(original)) {
+        assertThat(session.chosenAudioFor(first)).as(described(event)).isEmpty();
+      }
+
       if (closedWith.isPresent()) {
         assertThat(snapshot).as(described(event)).isEmpty();
         assertThat(namedToEnd).as(described(event)).isEqualTo(closedWith.get());

@@ -211,7 +211,7 @@ class StreamingResolverTest {
       "data.reportPlaybackFormatFailure.playbackSession";
   private static final String SWITCHED_PLAYBACK = "data.switchPlaybackAudioTrack.playbackSession";
   private static final String AUDIO_SWITCH_ERROR = "data.switchPlaybackAudioTrack.userErrors[0]";
-  private static final String TO_THE_SECOND_TRACK = "audioTrackPosition: 1, positionSeconds: 12";
+  private static final String TO_THE_SECOND_TRACK = "selection: {position: 1}, positionSeconds: 12";
   private static final String SUBTITLE_SWITCH = "data.switchPlaybackSubtitleTrack";
   private static final String AUDIO_SWITCH = "data.switchPlaybackAudioTrack";
   private static final String SUBTITLE_SWITCH_ERROR = SUBTITLE_SWITCH + ".userErrors[0]";
@@ -609,6 +609,7 @@ class StreamingResolverTest {
                 input: {mediaFileId: "%s", options: {quality: ORIGINAL}, capabilities: %s}
               ) {
                 playbackSession {
+                  audioSelection { position chosenByViewer renditionName }
                   currentFormatAttempt {
                     ... on ReadyPlaybackFormatAttempt {
                       streamSession {
@@ -628,6 +629,18 @@ class StreamingResolverTest {
         .isEqualTo("DirectPlayStreamSession");
     assertThat(context.read(streamSession + ".audioTrackPosition", Integer.class))
         .isEqualTo(expected);
+    var selection = context.read(CREATED_PLAYBACK + ".audioSelection", Object.class);
+    if (expected == null) {
+      assertThat(selection).isNull();
+      return;
+    }
+
+    assertThat(selection)
+        .isEqualTo(
+            json(
+                """
+        {"position":1,"chosenByViewer":false,"renditionName":null}
+        """));
   }
 
   // ADR 0045: a player that cannot list a file's audio tracks offers the ones the server lists, and
@@ -982,6 +995,11 @@ class StreamingResolverTest {
   }
 
   private static StreamSession withTwoReplacementAudioTracks(StreamSession session) {
+    return withAudioTracks(session, List.of(1), List.of(2, 3));
+  }
+
+  private static StreamSession withAudioTracks(
+      StreamSession session, List<Integer> renditions, List<Integer> replacements) {
     var decision = session.getTranscodeDecision();
     var probe =
         session.getMediaProbe().toBuilder()
@@ -992,15 +1010,18 @@ class StreamingResolverTest {
                     audioStreamBuilder("aac").index(2).language(Optional.of("fre")).build(),
                     audioStreamBuilder("aac").index(3).build()))
             .build();
-    var renditions =
+    var audio =
         SessionAudioDelivery.Renditions.builder()
             .defaultTrackStreamIndex(1)
-            .renditions(List.of(new AudioRendition(1, decision.audioDecision())))
-            .replacementAudioTrackStreamIndexes(List.of(2, 3))
+            .renditions(
+                renditions.stream()
+                    .map(index -> new AudioRendition(index, decision.audioDecision()))
+                    .toList())
+            .replacementAudioTrackStreamIndexes(replacements)
             .build();
     return sessionBuilderLike(session)
         .mediaProbe(probe)
-        .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build())
+        .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
         .build();
   }
 
@@ -1467,6 +1488,13 @@ class StreamingResolverTest {
         .isEqualTo("AUTO");
     assertThat(switched.read(SWITCHED_PLAYBACK + ".formatChange", String.class))
         .isEqualTo("AUDIO_TRACK_SWITCHED");
+    var status = playbackStatus(playbackId);
+    assertThat(status.read(READ_PLAYBACK + ".audioSelection", Object.class))
+        .isEqualTo(
+            json(
+                """
+            {"position":1,"chosenByViewer":true,"renditionName":null}
+            """));
   }
 
   // The switch's stream session starts at the viewer's position, so a re-probe that shortens the
@@ -1572,7 +1600,7 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.read(CREATED_PLAYBACK + ".id", String.class),
             created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
-            "audioTrackPosition: 1, positionSeconds: 95.5");
+            "selection: {position: 1}, positionSeconds: 95.5");
 
     assertThat(switched.<List<Object>>read("data.switchPlaybackAudioTrack.userErrors")).isEmpty();
     assertThat(STUB_SERVICE.getLastReceivedStartPosition()).contains(Duration.ofMillis(95_500));
@@ -1591,7 +1619,7 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.read(CREATED_PLAYBACK + ".id", String.class),
             created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
-            "audioTrackPosition: 1, positionSeconds: 86400");
+            "selection: {position: 1}, positionSeconds: 86400");
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
@@ -1613,13 +1641,171 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.read(CREATED_PLAYBACK + ".id", String.class),
             created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
-            "audioTrackPosition: 1, positionSeconds: 130.5");
+            "selection: {position: 1}, positionSeconds: 130.5");
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
         .isEqualTo("AudioTrackEndedError");
     assertThat(switched.<List<String>>read(AUDIO_SWITCH_ERROR + ".inputPath"))
         .containsExactly("positionSeconds");
+  }
+
+  @Test
+  @DisplayName(
+      "Should mark the forced text in the chosen rendition language preferred when extraction finishes")
+  void shouldMarkTheForcedTextInTheChosenRenditionLanguagePreferredWhenExtractionFinishes() {
+    var playing =
+        startPlaybackOf(
+            withAudioTracks(buildSession(UUID.randomUUID()), List.of(1, 2), List.of(3)));
+    var switched = switchToRendition(playing, "French");
+    assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
+    assertThat(switched.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class))
+        .isEqualTo(
+            json(
+                """
+            {"position":1,"chosenByViewer":true,"renditionName":"French"}
+            """));
+    storeExtractionOf(
+        subtitleTrack(0, "English").languageTag(Optional.of("en")).forced(true),
+        subtitleTrack(1, "French").languageTag(Optional.of("fr")).forced(true));
+
+    var playback =
+        dgsQueryExecutor.executeAndGetDocumentContext(
+            """
+        query {
+          playbackSession(id: "%s") {
+            currentFormatAttempt {
+              ... on ReadyPlaybackFormatAttempt {
+                streamSession { id replacementSubtitleTracks { language preferred } }
+              }
+            }
+          }
+        }
+        """
+                .formatted(playing.playbackSessionId()));
+
+    var stream = "data.playbackSession.currentFormatAttempt.streamSession";
+    assertThat(playback.read(stream + ".id", String.class)).isEqualTo(playing.streamSessionId());
+    assertThat(playback.<Object>read(stream + ".replacementSubtitleTracks"))
+        .isEqualTo(
+            json(
+                """
+        [{"language":"en","preferred":false},{"language":"fr","preferred":true}]
+        """));
+  }
+
+  @Test
+  @DisplayName("Should report the current rendition when an older stream requests another track")
+  void shouldReportTheCurrentRenditionWhenAnOlderStreamRequestsAnotherTrack() {
+    var playing =
+        startPlaybackOf(
+            withAudioTracks(buildSession(UUID.randomUUID()), List.of(1, 2), List.of(3)));
+    var french = switchToRendition(playing, "French");
+    var stale =
+        switchAudioTrack(
+            playing.playbackSessionId(),
+            UUID.randomUUID().toString(),
+            "selection: {position: 0}, positionSeconds: 73.25");
+
+    assertThat(stale.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
+    var selection = stale.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class);
+    assertThat(selection)
+        .isEqualTo(french.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class))
+        .isEqualTo(
+            json(
+                """
+        {"position":1,"chosenByViewer":true,"renditionName":"French"}
+        """));
+  }
+
+  @Test
+  @DisplayName("Should accept the playlist name when the viewer switches to an audio rendition")
+  void shouldAcceptThePlaylistNameWhenTheViewerSwitchesToAnAudioRendition() {
+    var playing = startPlaybackOf(sessionWithTwoReplacementAudioTracks());
+    var before = playbackStatus(playing.playbackSessionId());
+    assertThat(before.read(READ_PLAYBACK + ".audioSelection", Object.class))
+        .isEqualTo(
+            json(
+                """
+            {"position":0,"chosenByViewer":false,"renditionName":"English"}
+            """));
+
+    var switched =
+        dgsQueryExecutor.executeAndGetDocumentContext(
+            """
+        mutation Switch($input: SwitchPlaybackAudioTrackInput!) {
+          switchPlaybackAudioTrack(input: $input) {
+            playbackSession {
+              audioSelection { position chosenByViewer renditionName }
+              currentFormatAttempt {
+                ... on ReadyPlaybackFormatAttempt { streamSession { id } }
+              }
+            }
+            userErrors { __typename }
+          }
+        }
+        """,
+            Map.of(
+                "input",
+                Map.of(
+                    "playbackSessionId", playing.playbackSessionId(),
+                    "streamSessionId", playing.streamSessionId(),
+                    "positionSeconds", 73.25,
+                    "selection", Map.of("renditionName", "English"))));
+
+    assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
+    assertThat(switched.read(SWITCHED_PLAYBACK + ".audioSelection", Object.class))
+        .isEqualTo(
+            json(
+                """
+            {"position":0,"chosenByViewer":true,"renditionName":"English"}
+            """));
+    assertThat(
+            switched.read(
+                SWITCHED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class))
+        .isEqualTo(playing.streamSessionId());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{position: 1, renditionName: \"English\"}",
+        "{position: null, renditionName: \"English\"}"
+      })
+  @DisplayName("Should reject the operation when the audio selection has both fields or neither")
+  void shouldRejectTheOperationWhenTheAudioSelectionHasBothFieldsOrNeither(String selection) {
+    var result =
+        dgsQueryExecutor.execute(
+            """
+            mutation {
+              switchPlaybackAudioTrack(input: {
+                playbackSessionId: "%s", streamSessionId: "%s",
+                selection: %s, positionSeconds: 73.25
+              }) { userErrors { __typename } }
+            }
+            """
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), selection));
+
+    assertThat(result.getErrors()).isNotEmpty();
+    assertThat(result.isDataPresent()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should point at the rendition name without echoing it when the stream session lacks it")
+  void shouldPointAtTheRenditionNameWithoutEchoingItWhenTheStreamSessionLacksIt() {
+    var playing = startPlaybackOf(sessionWithTwoReplacementAudioTracks());
+
+    var switched = switchToRendition(playing, "unlisted-title");
+
+    assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("AudioRenditionNotFoundError");
+    assertThat(switched.<List<String>>read(AUDIO_SWITCH_ERROR + ".inputPath"))
+        .containsExactly("selection", "renditionName");
+    assertThat(switched.read(AUDIO_SWITCH_ERROR + ".message", String.class))
+        .doesNotContain("unlisted-title");
   }
 
   @Test
@@ -1632,14 +1818,14 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.read(CREATED_PLAYBACK + ".id", String.class),
             created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
-            "audioTrackPosition: 2, positionSeconds: 12");
+            "selection: {position: 2}, positionSeconds: 12");
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(
             switched.read("data.switchPlaybackAudioTrack.userErrors[0].__typename", String.class))
         .isEqualTo("AudioTrackNotInFileError");
     List<String> inputPath = switched.read("data.switchPlaybackAudioTrack.userErrors[0].inputPath");
-    assertThat(inputPath).containsExactly("audioTrackPosition");
+    assertThat(inputPath).containsExactly("selection", "position");
   }
 
   @ParameterizedTest
@@ -1703,7 +1889,7 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.playbackSessionId(),
             created.streamSessionId(),
-            "audioTrackPosition: 1, positionSeconds: 90.5");
+            "selection: {position: 1}, positionSeconds: 90.5");
 
     assertThat(switched.<List<Object>>read(AUDIO_SWITCH + ".userErrors")).isEmpty();
     assertThat(
@@ -1723,7 +1909,7 @@ class StreamingResolverTest {
         switchAudioTrack(
             created.playbackSessionId(),
             created.streamSessionId(),
-            "audioTrackPosition: 1, positionSeconds: -0.5");
+            "selection: {position: 1}, positionSeconds: -0.5");
 
     assertThat(switched.read(SWITCHED_PLAYBACK, Object.class)).isNull();
     assertThat(switched.read(AUDIO_SWITCH + ".userErrors[0].__typename", String.class))
@@ -2239,6 +2425,13 @@ class StreamingResolverTest {
         .build();
   }
 
+  private DocumentContext switchToRendition(CreatedPlayback playing, String name) {
+    return switchAudioTrack(
+        playing.playbackSessionId(),
+        playing.streamSessionId(),
+        "selection: {renditionName: \"%s\"}, positionSeconds: 73.25".formatted(name));
+  }
+
   private DocumentContext switchAudioTrack(
       String playbackId, String streamId, String trackAndPosition) {
     return dgsQueryExecutor.executeAndGetDocumentContext(
@@ -2249,6 +2442,7 @@ class StreamingResolverTest {
           ) {
             playbackSession {
               id playbackChoice formatChange
+              audioSelection { position chosenByViewer renditionName }
               currentFormatAttempt {
                 __typename
                 ... on ReadyPlaybackFormatAttempt { streamSession { id } }
@@ -2603,6 +2797,7 @@ class StreamingResolverTest {
         .isEqualTo("PQ");
     assertThat(reported.read(REPORTED_PLAYBACK + ".currentFormatAttempt.__typename", String.class))
         .isEqualTo("PendingPlaybackFormatAttempt");
+    assertThat(reported.read(REPORTED_PLAYBACK + ".audioSelection", Object.class)).isNull();
     assertThat(reported.read(REPORTED_PLAYBACK + ".playbackChoice", String.class))
         .isEqualTo("HIGH_720P");
     assertThat(reported.read(REPORTED_PLAYBACK + ".formatChange", String.class))
@@ -2739,6 +2934,7 @@ class StreamingResolverTest {
             reported.read(
                 REPORTED_PLAYBACK + ".currentFormatAttempt.error['__typename']", String.class))
         .isEqualTo("PlaybackFormatAttemptsExhaustedError");
+    assertThat(reported.read(REPORTED_PLAYBACK + ".audioSelection", Object.class)).isNull();
     assertThat(
             reported.read(REPORTED_PLAYBACK + ".currentFormatAttempt.error.message", String.class))
         .isEqualTo(
@@ -2956,6 +3152,7 @@ class StreamingResolverTest {
           reportPlaybackFormatFailure(input: {playbackSessionId: "%s", streamSessionId: "%s", reason: %s}) {
             playbackSession {
               id formatAttemptCount maximumFormatAttempts requestedChoice playbackChoice formatChange
+              audioSelection { position chosenByViewer renditionName }
               currentFormatAttempt {
                 __typename
                 ... on PendingPlaybackFormatAttempt { streamSessionId }
@@ -3008,6 +3205,7 @@ class StreamingResolverTest {
         query {
           playbackSession(id: "%s") {
             id formatAttemptCount maximumFormatAttempts playbackChoice formatChange
+            audioSelection { position chosenByViewer renditionName }
             currentFormatAttempt {
               __typename
               ... on ReadyPlaybackFormatAttempt {
@@ -3763,8 +3961,8 @@ class StreamingResolverTest {
     }
 
     @Bean
-    PreferredSubtitleTrack preferredSubtitleTrack() {
-      return new PreferredSubtitleTrack(MEDIA_FILES, noLanguagePreferences());
+    PreferredSubtitleTrack preferredSubtitleTrack(PlaybackSessionService playbackSessions) {
+      return new PreferredSubtitleTrack(MEDIA_FILES, noLanguagePreferences(), playbackSessions);
     }
 
     @Bean

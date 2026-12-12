@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.subtitle;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,6 +17,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakeStreamingService;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -148,7 +150,8 @@ class PreferredSubtitleTrackTest {
   private PreferredSubtitleTrack preferredUnder(
       LanguagePreference.LanguagePreferenceBuilder preference) {
     var built = preference.build();
-    return new PreferredSubtitleTrack(mediaFiles, (_, _) -> built);
+    return new PreferredSubtitleTrack(
+        mediaFiles, (_, _) -> built, playbackServiceBuilder(new FakeStreamingService()).build());
   }
 
   private static StreamInfo audio(int index, String language) {

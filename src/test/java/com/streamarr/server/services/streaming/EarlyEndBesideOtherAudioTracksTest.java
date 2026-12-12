@@ -366,7 +366,8 @@ class EarlyEndBesideOtherAudioTracksTest {
 
     var afterTheRequest = accepted(playback.switchAudioTrack(switchTo(copy, start, 1)));
 
-    assertThat(afterTheRequest).isEqualTo(copy);
+    assertThat(afterTheRequest.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
+    assertThat(afterTheRequest.chosenAudioTrackPosition()).hasValue(1);
     assertThat(sessionOf(afterTheRequest).getMediaProbe().sessionAudioTrackPosition()).hasValue(0);
     assertThat(workers.getStartedRequests())
         .singleElement()

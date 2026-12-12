@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.decision;
 
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
@@ -45,6 +46,7 @@ public record TranscodeDecisionRequest(
     @NonNull Optional<Duration> foundMediaEnd,
     @NonNull Set<Integer> streamsEndingEarly,
     boolean audioRenditionsDeliverable,
+    @NonNull Optional<AudioRendition> chosenRendition,
     @NonNull Optional<StreamInfo> selectedSubtitle)
     implements MediaSegmentTimelines.PlannedMedia {
 
@@ -143,6 +145,7 @@ public record TranscodeDecisionRequest(
     private List<DecisionReason> directPlayRefusals = List.of();
     private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Optional<StreamInfo> selectedSubtitle = Optional.empty();
+    private Optional<AudioRendition> chosenRendition = Optional.empty();
     private Optional<Duration> fixedMediaEnd = Optional.empty();
     private Optional<Duration> foundMediaEnd = Optional.empty();
     private Set<Integer> streamsEndingEarly = Set.of();
@@ -168,6 +171,7 @@ public record TranscodeDecisionRequest(
           foundMediaEnd,
           streamsEndingEarly,
           audioRenditionsDeliverable,
+          chosenRendition,
           selectedSubtitle);
     }
   }

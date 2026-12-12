@@ -4202,7 +4202,10 @@ class PlaybackSessionServiceTest {
 
     var unchanged = accepted(service.switchAudioTrack(audioSwitch(hls, command, 1)));
 
-    assertThat(unchanged).isEqualTo(hls);
+    assertThat(unchanged.currentFormatAttempt()).isEqualTo(hls.currentFormatAttempt());
+    assertThat(unchanged.decisions()).isEqualTo(hls.decisions());
+    assertThat(unchanged.formatAttemptCount()).isEqualTo(hls.formatAttemptCount());
+    assertThat(unchanged.chosenAudioTrackPosition()).hasValue(1);
     assertThat(streams.createdCommands).hasSize(1);
   }
 
@@ -4275,20 +4278,24 @@ class PlaybackSessionServiceTest {
       "Should let the stream session for the chosen audio track choose its own end when an audio"
           + " change replaces a finished resume")
   void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAFinishedResume() {
-    var resumedAt = ENGLISH_END.plusMinutes(5);
+    var resumedAt = ENGLISH_END.plusSeconds(30);
     var command = startCommand().startPosition(Optional.of(resumedAt)).build();
     streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
     streams.fixedMediaEnd = Optional.of(ENGLISH_END);
     var english = accepted(service.start(command));
     assertThat(readySession(english).isFinishedResume()).isTrue();
+    streams.fixedMediaEnd = Optional.of(FRENCH_END);
 
-    accepted(
-        service.switchAudioTrack(
-            audioSwitchBuilder(english, command)
-                .audioTrackPosition(1)
-                .position(resumedAt)
-                .build()));
+    var french =
+        accepted(
+            service.switchAudioTrack(
+                audioSwitchBuilder(english, command)
+                    .audioTrackPosition(1)
+                    .position(resumedAt)
+                    .build()));
 
+    assertThat(readySession(french).isFinishedResume()).isFalse();
+    assertThat(readySession(french).getMediaEnd()).isEqualTo(FRENCH_END);
     var replacement = streams.createdCommands.getLast();
     assertThat(replacement.audioTrackPosition()).hasValue(1);
     assertThat(replacement.fixedMediaEnd()).isEmpty();

@@ -6,8 +6,11 @@ sealed interface ReplacementFailure {
 
   record StreamSessionFailed() implements ReplacementFailure {}
 
-  record StreamSessionRefused(CreateStreamSessionRejection rejection)
-      implements ReplacementFailure {}
+  sealed interface Refusal extends ReplacementFailure {}
+
+  record StreamSessionRefused(CreateStreamSessionRejection rejection) implements Refusal {}
+
+  record AudioTrackEnded() implements Refusal {}
 
   record TrackNotServed() implements ReplacementFailure {}
 

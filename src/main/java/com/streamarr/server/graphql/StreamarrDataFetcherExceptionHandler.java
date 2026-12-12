@@ -23,6 +23,7 @@ import graphql.GraphqlErrorBuilder;
 import graphql.execution.DataFetcherExceptionHandler;
 import graphql.execution.DataFetcherExceptionHandlerParameters;
 import graphql.execution.DataFetcherExceptionHandlerResult;
+import graphql.execution.OneOfNullValueException;
 import graphql.language.SourceLocation;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -178,8 +179,7 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
           new Classification(ErrorType.NOT_FOUND, "SESSION_NOT_FOUND");
       // Query-side argument validation keeps its safe, displayable messages (ADR 0026 leaves
       // query errors unchanged); only unrecognized exceptions are sanitized.
-      case InvalidIdException _ -> new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
-      case InvalidPaginationArgumentException _ ->
+      case OneOfNullValueException _, InvalidIdException _, InvalidPaginationArgumentException _ ->
           new Classification(ErrorType.BAD_REQUEST, "INVALID_INPUT");
       case InvalidPaginationCursorException _ ->
           new Classification(ErrorType.BAD_REQUEST, "INVALID_CURSOR");

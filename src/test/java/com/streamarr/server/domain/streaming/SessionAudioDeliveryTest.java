@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.List;
@@ -34,8 +35,8 @@ class SessionAudioDeliveryTest {
   }
 
   @Test
-  @DisplayName("Should refuse to name the audio group when the source is missing")
-  void shouldRefuseToNameTheAudioGroupWhenTheSourceIsMissing() {
+  @DisplayName("Should refuse rendition lookup when the source or name is missing")
+  void shouldRefuseRenditionLookupWhenTheSourceOrNameIsMissing() {
     var renditions =
         SessionAudioDelivery.Renditions.builder()
             .defaultTrackStreamIndex(1)
@@ -46,6 +47,13 @@ class SessionAudioDeliveryTest {
     assertThatNullPointerException()
         .isThrownBy(() -> renditions.audioGroupNames(null))
         .withMessageContaining("source");
+    var source = defaultProbeBuilder().build();
+    assertThatNullPointerException()
+        .isThrownBy(() -> renditions.named(null, "French"))
+        .withMessageContaining("source");
+    assertThatNullPointerException()
+        .isThrownBy(() -> renditions.named(source, null))
+        .withMessageContaining("name");
   }
 
   @Test

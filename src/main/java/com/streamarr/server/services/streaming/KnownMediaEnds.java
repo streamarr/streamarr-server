@@ -35,15 +35,21 @@ record KnownMediaEnds(@NonNull Optional<Duration> chosenEnd, @NonNull Optional<D
     return new KnownMediaEnds(chosenEnd, found.or(() -> foundEnd));
   }
 
+  boolean sourceEndedAtOrBefore(@NonNull Duration position) {
+    return foundEnd.filter(end -> position.compareTo(end) >= 0).isPresent();
+  }
+
   /** An audio switch's new track has no chosen end yet: its stream session chooses one. */
   KnownMediaEnds forAnotherAudioTrack() {
     return new KnownMediaEnds(Optional.empty(), foundEnd);
   }
 
-  /**
-   * A rendition audio track keeps the end of the stream session only when the stream session plays
-   * it, because a stream session for another track chooses that track's end (ADR 0064).
-   */
+  /** An encoded rendition plays to the end of its group, including any silence (ADR 0043). */
+  KnownMediaEnds forTheEncodedRendition(@NonNull StreamSession playing) {
+    return new KnownMediaEnds(Optional.of(playing.getMediaEnd()), foundEnd);
+  }
+
+  /** A new default without a chosen encode chooses its own end (ADR 0064). */
   KnownMediaEnds forTheRenditionAudioTrack(@NonNull StreamSession playing, int trackPosition) {
     var sessionTrack = playing.getMediaProbe().sessionAudioTrackPosition();
     if (!sessionTrack.equals(OptionalInt.of(trackPosition))) {

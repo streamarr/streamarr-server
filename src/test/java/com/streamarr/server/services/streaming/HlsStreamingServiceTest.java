@@ -47,6 +47,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ChannelLayout;
@@ -281,6 +282,68 @@ class HlsStreamingServiceTest {
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
     assertThat(service.getAllSessions()).containsExactly(session);
+  }
+
+  @ParameterizedTest
+  @MethodSource("viewerMaximumsThatLeaveNoPicture")
+  @DisplayName("Should give no copied end when the replacement encode has no output picture")
+  void shouldGiveNoCopiedEndWhenTheReplacementEncodeHasNoOutputPicture(StreamingOptions options) {
+    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
+    probeResults.setDefaultProbe(source);
+    var command =
+        replacementAtTwelveSeconds()
+            .options(options)
+            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .build();
+
+    var end = service.copiedAudioEnd(command, source, Optional.empty());
+
+    assertThat(end).isEmpty();
+    assertThat(rejectionOf(service.createSession(command)))
+        .isEqualTo(new CreateStreamSessionRejection.InvalidPictureSize());
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"false, 12", "true, 13"})
+  @DisplayName("Should preview the copied audio end without a job when the video grid changes")
+  void shouldPreviewTheCopiedAudioEndWithoutAJobWhenTheVideoGridChanges(
+      boolean withKeyframes, int endSeconds) {
+    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10)));
+    if (!withKeyframes) {
+      source.keyframes(new KeyframeKnowledge.NotReported());
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+    }
+
+    var command = replacementAtTwelveSeconds().audioTrackPosition(OptionalInt.of(0)).build();
+
+    var end = service.copiedAudioEnd(command, source.build(), Optional.empty());
+
+    assertThat(end).contains(Duration.ofSeconds(endSeconds));
+    assertThat(meters.find("streamarr.streaming.stream_copy_refusals").counters()).isEmpty();
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    assertThat(transcodeExecutor.getStopped()).isEmpty();
+    assertThat(service.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should use the new stream's copy end when the earlier rendition is for another stream")
+  void shouldUseTheNewStreamsCopyEndWhenTheEarlierRenditionIsForAnotherStream() {
+    var source = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
+    var command =
+        replacementAtTwelveSeconds()
+            .chosenRendition(Optional.of(new AudioRendition(2, AudioDecision.stereoAac())))
+            .build();
+
+    assertThat(service.copiedAudioEnd(command, source, Optional.empty()))
+        .contains(Duration.ofSeconds(13));
+  }
+
+  private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
+      replacementAtTwelveSeconds() {
+    return createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        .startPosition(Optional.of(Duration.ofSeconds(12)));
   }
 
   @Test

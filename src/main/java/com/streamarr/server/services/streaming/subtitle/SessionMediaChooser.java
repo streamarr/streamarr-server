@@ -54,13 +54,25 @@ public class SessionMediaChooser implements SessionMedia.Chooser {
         .build();
   }
 
-  // A track the viewer switched to, else the session's own language, then the Profile's
-  // preferences for the file (ADR 0043).
+  // A new choice wins. An earlier rendition can be the Profile's default, with no explicit
+  // position. Restore its stream even if the language preference has changed (ADR 0106).
   private static MediaProbe withSessionAudio(
       MediaProbe probe, CreateStreamSessionCommand command, LanguagePreference preference) {
     var position = command.audioTrackPosition();
     if (position.isPresent()) {
       return probe.withSessionAudioTrackAt(position.getAsInt());
+    }
+
+    var admitted =
+        command
+            .chosenRendition()
+            .flatMap(
+                rendition ->
+                    probe.audioStreams().stream()
+                        .filter(stream -> stream.index() == rendition.streamIndex())
+                        .findFirst());
+    if (admitted.isPresent()) {
+      return probe.withSessionAudioStream(admitted.get());
     }
 
     var languages = new ArrayList<Language>();

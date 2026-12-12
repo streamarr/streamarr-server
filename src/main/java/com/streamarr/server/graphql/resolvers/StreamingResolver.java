@@ -288,15 +288,18 @@ public class StreamingResolver {
 
   private SwitchPlaybackAudioTrackPayload switchAudioTrack(
       SwitchPlaybackAudioTrackInput input, UUID playbackId, UUID streamId) {
-    var outcome =
-        playbackSessions.switchAudioTrack(
-            SwitchPlaybackAudioTrackCommand.builder()
-                .playbackSessionId(playbackId)
-                .streamSessionId(streamId)
-                .identity(authorizationService.currentIdentity())
-                .audioTrackPosition(input.audioTrackPosition())
-                .position(toPosition(input.positionSeconds()))
-                .build());
+    var selection = input.selection();
+    var command =
+        SwitchPlaybackAudioTrackCommand.builder()
+            .playbackSessionId(playbackId)
+            .streamSessionId(streamId)
+            .identity(authorizationService.currentIdentity())
+            .selection(
+                selection.position() != null
+                    ? new SwitchPlaybackAudioTrackCommand.AtPosition(selection.position())
+                    : new SwitchPlaybackAudioTrackCommand.Rendition(selection.renditionName()))
+            .position(toPosition(input.positionSeconds()));
+    var outcome = playbackSessions.switchAudioTrack(command.build());
     return MutationPayloads.payload(
         outcome.map(this::toPlaybackDto),
         this::audioTrackSwitchError,
@@ -306,10 +309,14 @@ public class StreamingResolver {
   private MutationError audioTrackSwitchError(AudioTrackSwitchRejection rejection) {
     return switch (rejection) {
       case AudioTrackSwitchRejection.PlaybackSessionClosed() -> closedError();
+      case AudioTrackSwitchRejection.AudioRenditionNotFound() ->
+          new PlaybackSessionError.AudioRenditionNotFoundError(
+              "This audio rendition is unavailable. Choose another audio track.",
+              InputPath.of("selection", "renditionName"));
       case AudioTrackSwitchRejection.AudioTrackNotInFile() ->
           new PlaybackSessionError.AudioTrackNotInFileError(
               "This video has no audio track there. Choose another audio track.",
-              InputPath.of("audioTrackPosition"));
+              InputPath.of("selection", "position"));
       case AudioTrackSwitchRejection.AudioTrackEnded() ->
           new PlaybackSessionError.AudioTrackEndedError(
               "This audio track ends before this point. Choose another audio track.",
@@ -502,6 +509,7 @@ public class StreamingResolver {
             snapshot.imageSubtitleTracks().stream()
                 .map(StreamingResolver::toImageSubtitleTrackDto)
                 .toList())
+        .chosenAudioTrackPosition(snapshot.chosenAudioTrackPosition())
         .currentFormatAttempt(attempt)
         .decisions(snapshot.decisions().stream().map(PlaybackDecisionDto::from).toList())
         .trackSwitchFailure(
