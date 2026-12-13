@@ -74,16 +74,8 @@ public class ProducerLifecycleService {
   // it (ADR 0019).
   private final ConcurrentHashMap<VariantKey, SegmentRequest> newestPositioningRequests =
       new ConcurrentHashMap<>();
-  // The newest media-segment request of each stream session, for any variant: where the player is.
-  private final ConcurrentHashMap<UUID, SegmentRequest> newestMediaSegmentRequests =
+  private final ConcurrentHashMap<UUID, VariantSwitchState> variantSwitchStates =
       new ConcurrentHashMap<>();
-  // The arrival of the media-segment request that last changed the variant of each stream
-  // session's newest media-segment request. An older request of that variant belongs to an earlier
-  // switch, which a switch back has abandoned.
-  private final ConcurrentHashMap<UUID, Long> newestVariantArrivals = new ConcurrentHashMap<>();
-  // The variant that each stream session's player plays: the variant of the last media segment
-  // delivered while that variant was the variant of the newest media-segment request (ADR 0019).
-  private final ConcurrentHashMap<UUID, String> playingVariants = new ConcurrentHashMap<>();
   // The stream sessions whose left variant runs beside the newest media-segment request's variant.
   // A start or a replacement in any stream session that finds no free slot may stop one of them.
   private final Set<UUID> sessionsKeepingLeftVariant = ConcurrentHashMap.newKeySet();
@@ -345,9 +337,7 @@ public class ProducerLifecycleService {
         () -> {
           recoveryStates.keySet().removeIf(key -> key.sessionId().equals(sessionId));
           newestPositioningRequests.keySet().removeIf(key -> key.sessionId().equals(sessionId));
-          newestMediaSegmentRequests.remove(sessionId);
-          newestVariantArrivals.remove(sessionId);
-          playingVariants.remove(sessionId);
+          variantSwitchStates.remove(sessionId);
           sessionsKeepingLeftVariant.remove(sessionId);
           copyReclaims.keySet().removeIf(key -> key.sessionId().equals(sessionId));
         });
@@ -587,7 +577,7 @@ public class ProducerLifecycleService {
       return true;
     }
 
-    return !newestMediaSegmentRequests.containsKey(request.sessionId())
+    return !variantSwitchStates.containsKey(request.sessionId())
         && request.variantLabel().equals(firstListedVariant(session));
   }
 
@@ -1098,7 +1088,7 @@ public class ProducerLifecycleService {
   // ends, that session's next media-segment request stops it.
   private boolean freesSlotFor(StreamSession session, String leftVariant, SlotShortage shortage) {
     var sessionId = session.getSessionId();
-    var switchedVariant = newestMediaSegmentRequests.get(sessionId).variantLabel();
+    var switchedVariant = variantSwitchStates.get(sessionId).requestedLabel();
     return transcodeExecutor.isRunning(sessionId, switchedVariant)
         && transcodeExecutor.runningExecutionTarget(sessionId, leftVariant).isPresent()
         && freesTakenSlots(session, leftVariant, shortage);
@@ -1140,8 +1130,8 @@ public class ProducerLifecycleService {
   // Only the stream session's newest media-segment request makes room for an on-demand start, and
   // only that request tries the start once more. An initialization request never makes room.
   private boolean isNewestMediaSegmentRequest(SegmentRequest request) {
-    var newest = newestMediaSegmentRequests.get(request.sessionId());
-    return newest != null && newest.arrival() == request.arrival();
+    var state = variantSwitchStates.get(request.sessionId());
+    return state != null && state.latestRequest().arrival() == request.arrival();
   }
 
   // Any media-segment request of the requested variant makes room for its replacement, so the
@@ -1152,21 +1142,22 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    var newest = newestMediaSegmentRequests.get(request.sessionId());
+    var state = variantSwitchStates.get(request.sessionId());
     return SegmentNames.indexOf(request.segmentName()).isPresent()
-        && newest != null
-        && newest.variantLabel().equals(request.variantLabel());
+        && state != null
+        && state.requestedLabel().equals(request.variantLabel());
   }
 
   // The played variant while the newest media-segment request asks for another variant.
   private Optional<String> leftVariant(StreamSession session) {
-    var newest = newestMediaSegmentRequests.get(session.getSessionId());
-    if (newest == null) {
+    var state = variantSwitchStates.get(session.getSessionId());
+    if (state == null) {
       return Optional.empty();
     }
 
-    return Optional.ofNullable(playingVariants.get(session.getSessionId()))
-        .filter(played -> !played.equals(newest.variantLabel()))
+    return state
+        .playingLabel()
+        .filter(played -> !played.equals(state.requestedLabel()))
         .filter(played -> session.getVariantHandle(played).isPresent());
   }
 
@@ -1183,9 +1174,11 @@ public class ProducerLifecycleService {
         .ifPresent(
             index ->
                 seekPriority.mediaSegmentRequested(request.sessionId(), index, request.arrival()));
-    var previous = newestMediaSegmentRequests.put(request.sessionId(), request);
-    if (previous == null || !previous.variantLabel().equals(request.variantLabel())) {
-      newestVariantArrivals.put(request.sessionId(), request.arrival());
+    var previous = variantSwitchStates.get(request.sessionId());
+    var next =
+        previous == null ? VariantSwitchState.firstRequest(request) : previous.requested(request);
+    variantSwitchStates.put(request.sessionId(), next);
+    if (next.startsVisit()) {
       eventPublisher.publishEvent(new RequestedVariantChangedEvent(request.sessionId()));
     }
   }
@@ -1196,11 +1189,12 @@ public class ProducerLifecycleService {
    * segment.
    */
   private int currentSegment(StreamSession session) {
-    var newest = newestMediaSegmentRequests.get(session.getSessionId());
-    if (newest == null) {
+    var state = variantSwitchStates.get(session.getSessionId());
+    if (state == null) {
       return session.getCurrentSegment();
     }
 
+    var newest = state.latestRequest();
     var index = SegmentNames.indexOf(newest.segmentName()).orElseThrow();
     var next = index + 1;
     if (!segmentStore.segmentExists(session.getSessionId(), newest.segmentName())
@@ -1232,9 +1226,8 @@ public class ProducerLifecycleService {
    * newest media-segment request, or any variant before the player requests a media segment.
    */
   public boolean isRequestedVariant(UUID sessionId, String variantLabel) {
-    return Optional.ofNullable(newestMediaSegmentRequests.get(sessionId))
-        .map(newest -> newest.variantLabel().equals(variantLabel))
-        .orElse(true);
+    var state = variantSwitchStates.get(sessionId);
+    return state == null || state.requestedLabel().equals(variantLabel);
   }
 
   /**
@@ -1252,23 +1245,30 @@ public class ProducerLifecycleService {
 
   // Read without the session mutex so most deliveries skip it: with the delivered variant playing
   // and no left variant, the locked step could stop only variants an initialization request
-  // started, and a stale read only sends the delivery on to the locked step.
+  // started. A request or reclaim can change the answer before the locked recheck.
   private boolean hasNoSwitchPending(SegmentRequest delivered) {
-    return delivered.variantLabel().equals(playingVariants.get(delivered.sessionId()))
+    return delivered.variantLabel().equals(playingVariant(delivered.sessionId()).orElse(null))
         && !sessionsKeepingLeftVariant.contains(delivered.sessionId());
+  }
+
+  private Optional<String> playingVariant(UUID sessionId) {
+    var state = variantSwitchStates.get(sessionId);
+    return state == null ? Optional.empty() : state.playingLabel();
   }
 
   private void doCompleteVariantSwitch(SegmentRequest delivered) {
     var session = runtimeRegistry.findById(delivered.sessionId()).orElse(null);
-    var newest = newestMediaSegmentRequests.get(delivered.sessionId());
-    if (session == null
-        || newest == null
-        || !newest.variantLabel().equals(delivered.variantLabel())
-        || delivered.arrival() < newestVariantArrivals.getOrDefault(delivered.sessionId(), 0L)) {
+    var state = variantSwitchStates.get(delivered.sessionId());
+    if (session == null || state == null) {
       return;
     }
 
-    playingVariants.put(delivered.sessionId(), delivered.variantLabel());
+    var switched = state.delivered(delivered);
+    if (switched.isEmpty()) {
+      return;
+    }
+
+    variantSwitchStates.put(delivered.sessionId(), switched.get());
     sessionsKeepingLeftVariant.remove(delivered.sessionId());
     List<String> stopped;
     try {
@@ -1331,7 +1331,7 @@ public class ProducerLifecycleService {
   private Optional<String> variantToKeepForSwitchBack(
       StreamSession session, SegmentRequest request) {
     var requestedIndex = SegmentNames.indexOf(request.segmentName()).orElseThrow();
-    return Optional.ofNullable(playingVariants.get(request.sessionId()))
+    return playingVariant(request.sessionId())
         .filter(playing -> !playing.equals(request.variantLabel()))
         .filter(playing -> canProduceWithoutRelocation(session, playing, requestedIndex));
   }
@@ -2026,12 +2026,12 @@ public class ProducerLifecycleService {
   }
 
   private String requestedVariant(StreamSession session) {
-    var newest = newestMediaSegmentRequests.get(session.getSessionId());
-    if (newest == null) {
+    var state = variantSwitchStates.get(session.getSessionId());
+    if (state == null) {
       return firstListedVariant(session);
     }
 
-    return newest.variantLabel();
+    return state.requestedLabel();
   }
 
   /** A session that no longer exists advertises nothing to refuse, so this answers false. */
