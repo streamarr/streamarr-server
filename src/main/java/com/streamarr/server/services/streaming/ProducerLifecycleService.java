@@ -830,15 +830,6 @@ public class ProducerLifecycleService {
     return prepared.request();
   }
 
-  private enum OnDemandStart {
-    STARTED,
-    NOT_STARTED,
-    NO_FREE_SLOT
-  }
-
-  // The shortage is present when the start of the newest media-segment request's variant found no
-  // free slot.
-  @Builder
   private record PreparedRequest(SegmentRequest request, Optional<SlotShortage> shortage) {}
 
   private PreparedRequest doPrepareRequestedVariant(
@@ -855,38 +846,23 @@ public class ProducerLifecycleService {
       doStopVariantsTheSwitchLeaves(request);
     }
 
-    var start = tryStartVariantOnDemand(request);
-    if (start == OnDemandStart.STARTED) {
-      rememberNewestPositioningRequest(request);
+    var initialShortage = tryStartVariantOnDemand(request);
+    if (initialShortage.isEmpty() || !isNewestMediaSegmentRequest(request)) {
+      return new PreparedRequest(request, Optional.empty());
     }
 
-    return PreparedRequest.builder()
-        .request(request)
-        .shortage(shortageOfFailedStart(request, start))
-        .build();
+    // Dispatch and local reclaim may have changed which worker can free a slot.
+    var currentShortage =
+        runtimeRegistry
+            .findById(sessionId)
+            .map(session -> slotShortage(session, variantLabel))
+            .filter(SlotShortage::any);
+    return new PreparedRequest(request, currentShortage);
   }
 
-  private Optional<SlotShortage> shortageOfFailedStart(
-      SegmentRequest request, OnDemandStart start) {
-    if (start != OnDemandStart.NO_FREE_SLOT || !isNewestMediaSegmentRequest(request)) {
-      return Optional.empty();
-    }
-
-    return runtimeRegistry
-        .findById(request.sessionId())
-        .map(session -> slotShortage(session, request.variantLabel()))
-        .filter(SlotShortage::any);
-  }
-
-  // A newer media-segment request decides which variants run, so the retry starts nothing after
-  // one.
   private void retryOnDemandStart(SegmentRequest request) {
-    if (!isNewestMediaSegmentRequest(request)) {
-      return;
-    }
-
-    if (tryStartVariantOnDemand(request) == OnDemandStart.STARTED) {
-      rememberNewestPositioningRequest(request);
+    if (isNewestMediaSegmentRequest(request)) {
+      tryStartVariantOnDemand(request);
     }
   }
 
@@ -1302,12 +1278,13 @@ public class ProducerLifecycleService {
     seekPriority.variantChanged(session, variantLabel);
   }
 
-  private OnDemandStart tryStartVariantOnDemand(SegmentRequest request) {
+  // Return the initial shortage only if the start remains refused after any local retry.
+  private Optional<SlotShortage> tryStartVariantOnDemand(SegmentRequest request) {
     var sessionId = request.sessionId();
     var variantLabel = request.variantLabel();
     var session = runtimeRegistry.findById(sessionId).orElse(null);
     if (session == null || !needsOnDemandStart(session, variantLabel, request.segmentName())) {
-      return OnDemandStart.NOT_STARTED;
+      return Optional.empty();
     }
 
     var startSequenceNumber =
@@ -1331,7 +1308,7 @@ public class ProducerLifecycleService {
           sessionId,
           startSequenceNumber,
           refusal.orElseThrow());
-      return refusedStart(shortage.any());
+      return Optional.of(shortage).filter(SlotShortage::any);
     }
 
     log.info(
@@ -1339,15 +1316,8 @@ public class ProducerLifecycleService {
         variantLabel,
         sessionId,
         startSequenceNumber);
-    return OnDemandStart.STARTED;
-  }
-
-  private static OnDemandStart refusedStart(boolean slotShortage) {
-    if (slotShortage) {
-      return OnDemandStart.NO_FREE_SLOT;
-    }
-
-    return OnDemandStart.NOT_STARTED;
+    rememberNewestPositioningRequest(request);
+    return Optional.empty();
   }
 
   // Stops the stream session's other video variants, the left variant among them, whose stop frees

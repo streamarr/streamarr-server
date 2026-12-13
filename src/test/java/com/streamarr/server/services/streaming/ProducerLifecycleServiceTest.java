@@ -842,6 +842,152 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.isRunning(session.getSessionId(), "480p")).isTrue();
   }
 
+  @ParameterizedTest
+  @CsvSource({"2, 0", "1, 1"})
+  @DisplayName(
+      "Should protect a switch from an older seek when it starts immediately or after local reclaim")
+  void shouldProtectASwitchFromAnOlderSeekWhenItStartsImmediatelyOrAfterLocalReclaim(
+      int slots, int refusals) {
+    var session = startedLadderSession();
+    var id = session.getSessionId();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s"));
+    transcodeExecutor.limitJobSlots(slots);
+
+    lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+
+    assertThat(transcodeExecutor.jobSlotRefusals()).isEqualTo(refusals);
+    assertSwitchPositionProtected(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should reclaim from the newly eligible worker and protect the retried switch when workers change during dispatch")
+  void
+      shouldReclaimFromTheNewlyEligibleWorkerAndProtectTheRetriedSwitchWhenWorkersChangeDuringDispatch() {
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public TranscodeHandle start(TranscodeRequest request) {
+            try {
+              return super.start(request);
+            } catch (TranscodeException e) {
+              setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
+              throw e;
+            }
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var donor = switchingLadderSession(lifecycle);
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.save(session);
+    transcodeExecutor.setExecutionTargets(List.of(DEPARTED_WORKER));
+    transcodeExecutor.limitJobSlots(2);
+
+    lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment1.m4s");
+
+    assertThat(donor.getVariantHandles()).containsOnlyKeys("1080p");
+    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
+    assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "1080p"))
+        .contains(ExecutionTargetId.LOCAL);
+    assertSwitchPositionProtected(session);
+  }
+
+  private void assertSwitchPositionProtected(StreamSession session) {
+    var older =
+        earliestArrivingSegmentRequestBuilder()
+            .sessionId(session.getSessionId())
+            .variantLabel("1080p")
+            .segmentName("1080p/segment0.m4s")
+            .build();
+    assertThat(lifecycle.recover(older))
+        .isEqualTo(ProducerLifecycleService.RecoveryResult.SUPERSEDED);
+    var handle = session.getVariantHandle("1080p").orElseThrow();
+    assertThat(handle.startSequenceNumber()).isOne();
+    assertThat(handle.attemptId())
+        .isEqualTo(transcodeExecutor.getStartedRequests().getLast().attemptId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the other session's left variant when capacity disappears during dispatch")
+  void shouldKeepTheOtherSessionsLeftVariantWhenCapacityDisappearsDuringDispatch() {
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public TranscodeHandle start(TranscodeRequest request) {
+            if (request.startSequenceNumber() == 100) {
+              limitJobSlots(2);
+            }
+
+            return super.start(request);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var donor = switchingLadderSession(lifecycle);
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.save(session);
+
+    lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment100.m4s");
+
+    assertThat(donor.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+    assertThat(session.getVariantHandles()).isEmpty();
+    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave a newer request in control when it arrives during another session's reclaim")
+  void shouldLeaveANewerRequestInControlWhenItArrivesDuringAnotherSessionsReclaim()
+      throws Exception {
+    var mutexes = new ParkingMutexFactory(1);
+    lifecycle = lifecycleWith(mutexes, 3);
+    var donor = switchingLadderSession(lifecycle);
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.save(session);
+    var id = session.getSessionId();
+    segmentStore.addSegment(id, "480p/segment2.m4s", new byte[] {2});
+    transcodeExecutor.limitJobSlots(2);
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var older =
+          executor.submit(
+              () ->
+                  mutexes.parkAfterTakingAnotherMutex(
+                      () -> lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s")));
+      try {
+        mutexes.awaitParked();
+        executor
+            .submit(() -> lifecycle.prepareRequestedVariant(id, "480p", "480p/segment2.m4s"))
+            .get(2, TimeUnit.SECONDS);
+      } finally {
+        mutexes.release();
+      }
+
+      older.get(2, TimeUnit.SECONDS);
+    }
+
+    assertThat(donor.getVariantHandles()).containsOnlyKeys("1080p");
+    assertThat(session.getVariantHandles()).isEmpty();
+    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
+  }
+
+  @Test
+  @DisplayName("Should stop retrying when another session's reclaimed slot is still unavailable")
+  void shouldStopRetryingWhenAnotherSessionsReclaimedSlotIsStillUnavailable() {
+    lifecycle = lifecycleWith(new MutexFactory<>(), 10);
+    var donors = List.of(switchingLadderSession(lifecycle), switchingLadderSession(lifecycle));
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.save(session);
+    transcodeExecutor.limitJobSlots(0);
+
+    lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment1.m4s");
+
+    assertThat(session.getVariantHandles()).isEmpty();
+    assertThat(transcodeExecutor.jobSlotRefusals()).isEqualTo(2);
+    assertThat(donors).filteredOn(donor -> donor.getVariantHandle("480p").isPresent()).hasSize(1);
+  }
+
   @Test
   @DisplayName("Should use current workers for reclaim and retry when a replacement target leaves")
   void shouldUseCurrentWorkersForReclaimAndRetryWhenAReplacementTargetLeaves() {
