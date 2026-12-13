@@ -2341,6 +2341,25 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
+  @DisplayName("Should keep the first preset when a worker refuses the first dispatch")
+  void shouldKeepTheFirstPresetWhenAWorkerRefusesTheFirstDispatch() {
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.save(session);
+    transcodeExecutor.limitJobSlots(0);
+
+    assertThatThrownBy(() -> lifecycle.startFirstListedVariant(session))
+        .isInstanceOf(TranscodeException.class);
+    serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
+    transcodeExecutor.limitJobSlots(1);
+    lifecycle.startFirstListedVariant(session);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .singleElement()
+        .extracting(TranscodeRequest::encoderPreset)
+        .isEqualTo(EncoderPreset.FASTER);
+  }
+
+  @Test
   @DisplayName("Should keep the first preset when a replacement attempt starts after a change")
   void shouldKeepFirstPresetWhenReplacementAttemptStartsAfterChange() {
     var session = startedTranscodeSession("h264");
@@ -2360,6 +2379,9 @@ class ProducerLifecycleServiceTest {
         .hasSize(2)
         .extracting(TranscodeRequest::encoderPreset)
         .containsOnly(EncoderPreset.FASTER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::attemptId)
+        .doesNotHaveDuplicates();
   }
 
   @Test

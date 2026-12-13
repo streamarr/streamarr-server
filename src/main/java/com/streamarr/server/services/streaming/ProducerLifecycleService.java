@@ -6,7 +6,6 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.ShortCopy;
-import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -31,7 +30,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -83,6 +81,8 @@ public class ProducerLifecycleService {
   // for it. Other requests leave that job attempt alone until the stop settles, so none of them
   // exhausts the variant or stops a second left copy.
   private final ConcurrentHashMap<VariantKey, UUID> copyReclaims = new ConcurrentHashMap<>();
+  private final VariantJobRequests jobRequests =
+      new VariantJobRequests(this::timelineOf, this::presetFor);
   private final TranscodeLimit transcodeLimit = new TranscodeLimit();
 
   public enum RecoveryResult {
@@ -1781,30 +1781,8 @@ public class ProducerLifecycleService {
 
   private TranscodeRequest jobAttemptRequest(
       StreamSession session, String variantLabel, int requestedStart) {
-    var request =
-        baseRequest(session, variantLabel, startWithSourceMedia(session, requestedStart))
-            .encoderPreset(pinEncoderPreset(session, variantLabel));
-
-    var variant =
-        session.getVariants().stream()
-            .filter(candidate -> candidate.label().equals(variantLabel))
-            .findFirst();
-    if (variant.isPresent()) {
-      var frameRate = variant.get().frameRate();
-      request.width(variant.get().width());
-      request.height(variant.get().height());
-      request.bitrate(variant.get().videoBitrate());
-      request.outputFrameRate(Optional.of(frameRate));
-      return request.build();
-    }
-
-    // Only a copy runs without a ladder, and it keeps the displayed source picture.
-    var probe = session.getMediaProbe();
-    var source = probe.displayedSize();
-    request.width(source.width());
-    request.height(source.height());
-    request.bitrate(probe.bitrate());
-    return request.build();
+    var start = startWithSourceMedia(session, requestedStart);
+    return jobRequests.create(session, variantLabel, start);
   }
 
   /**
@@ -2086,54 +2064,8 @@ public class ProducerLifecycleService {
     handle.encoder().ifPresent(encoder -> session.pinEncoder(variantLabel, encoder));
   }
 
-  private TranscodeRequest.TranscodeRequestBuilder baseRequest(
-      StreamSession session, String variantLabel, int startSequenceNumber) {
-    var timeline = timelineOf(session);
-    var readTime = timeline.lastKeyframeReadTime(startSequenceNumber);
-    return TranscodeRequest.builder()
-        .sessionId(session.getSessionId())
-        .variantLabel(variantLabel)
-        .pinnedEncoder(session.getPinnedEncoder(variantLabel))
-        .sourcePath(session.getSourcePath())
-        .keyframeSeekPosition(timeline.keyframeSeekPosition(startSequenceNumber))
-        .readFromLastKeyframePresentingAtOrBefore(readTime)
-        .videoEnd(readTime.flatMap(_ -> session.getMediaProbe().scannedVideoEnd()))
-        .audioStreamEnds(audioStreamEnds(session))
-        .exactSegmentStarts(MediaSegmentTimelines.exactSegmentStartsOf(session, timeline))
-        .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
-        .transcodeDecision(session.getTranscodeDecision())
-        .startSequenceNumber(startSequenceNumber)
-        .mediaSegmentCount(timeline.mediaSegmentCount())
-        .advertisedEnd(advertisedEnd(timeline));
-  }
-
-  // The packet-scan end of every audio stream the job delivers — the session's audio and each
-  // audio rendition's stream — against which a worker checks whether the stream still has a sample
-  // after the attempt's read start (ADR 0094).
-  private static List<SourceStreamEnd> audioStreamEnds(StreamSession session) {
-    var probe = session.getMediaProbe();
-    var decision = session.getTranscodeDecision();
-    var delivered = new TreeSet<Integer>();
-    decision.audioStreamIndex().ifPresent(delivered::add);
-    delivered.addAll(decision.audioRenditionStreamIndexes());
-    return delivered.stream().map(probe::scannedStreamEnd).flatMap(Optional::stream).toList();
-  }
-
-  // Every encoded stream may hold its last frame or pad with silence up to the last advertised
-  // segment's end, so a source that ends early still fills every advertised segment (ADR 0037).
-  private static Optional<Duration> advertisedEnd(MediaSegmentTimeline timeline) {
-    if (timeline.mediaSegmentCount() == 0) {
-      return Optional.empty();
-    }
-
-    return Optional.of(timeline.mediaSegmentEnd(timeline.mediaSegmentCount() - 1));
-  }
-
-  private EncoderPreset pinEncoderPreset(StreamSession session, String variantLabel) {
-    return session.pinEncoderPreset(
-        variantLabel,
-        () ->
-            serverSettings.resolveEncoderPreset(session.getTranscodeDecision().videoCodecFamily()));
+  private EncoderPreset presetFor(TranscodeDecision decision) {
+    return serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
   }
 
   private void withSessionLock(UUID sessionId, Runnable action) {
