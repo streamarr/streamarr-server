@@ -1848,6 +1848,41 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
+  @DisplayName("Should retry a refused worker when a replacement stores new output during dispatch")
+  void shouldRetryARefusedWorkerWhenAReplacementStoresNewOutputDuringDispatch() {
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+            var handle = super.start(request, target);
+            if (target.equals(LIBX264_WORKER)) {
+              segmentStore.addSegment(request.sessionId(), "segment1.m4s", new byte[] {1});
+            }
+
+            return handle;
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var id = startedSession().getSessionId();
+    var variant = StreamSession.defaultVariant();
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
+    transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
+    transcodeExecutor.markDead(id);
+    lifecycle.recover(lifecycle.prepareRequestedVariant(id, variant, "segment1.m4s"));
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(LIBX264_WORKER);
+
+    transcodeExecutor.acceptTarget(ExecutionTargetId.LOCAL);
+    transcodeExecutor.markDead(id);
+    lifecycle.recover(lifecycle.prepareRequestedVariant(id, variant, "segment2.m4s"));
+
+    assertThat(transcodeExecutor.getStartedTargets())
+        .containsExactly(LIBX264_WORKER, ExecutionTargetId.LOCAL);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::startSequenceNumber)
+        .containsExactly(0, 1, 2);
+  }
+
+  @Test
   @DisplayName("Should propagate a save failure after a worker accepts a replacement")
   void shouldPropagateASaveFailureAfterAWorkerAcceptsAReplacement() {
     var saveFailure = new TranscodeException("Cannot save the accepted replacement");

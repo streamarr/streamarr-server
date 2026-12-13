@@ -84,17 +84,14 @@ final class VariantDeliveryState {
         .findFirst();
   }
 
-  void trackReplacement(ExecutionTargetId target, TranscodeHandle handle, Instant now) {
+  /**
+   * A replacement can restart at the last segment with source media, before the first unstored
+   * segment. Files stored before dispatch must not count as progress by the replacement.
+   */
+  void trackReplacement(
+      ExecutionTargetId target, TranscodeHandle handle, int firstUnstoredSegment, Instant now) {
     attemptedSinceProgress.add(target);
     trackAttempt(handle, now);
-  }
-
-  /**
-   * Starts the tracked job attempt's frontier at the first segment from its start that no job
-   * attempt stored before it started, so those segments never count as its progress. A replacement
-   * can start in front of them, at the last segment with source media (ADR 0037, early ends).
-   */
-  void skipSegmentsStoredBefore(int firstUnstoredSegment) {
     frontier = Math.max(frontier, firstUnstoredSegment);
     frontierAtRunStart = frontier;
   }

@@ -1523,8 +1523,7 @@ public class ProducerLifecycleService {
 
     if (refusal.isEmpty()) {
       var replacement = session.getVariantHandle(variantLabel).orElseThrow();
-      state.trackReplacement(target, replacement, clock.instant());
-      state.skipSegmentsStoredBefore(firstUnstored);
+      state.trackReplacement(target, replacement, firstUnstored, clock.instant());
       log.info(
           "Replaced producer for session {} variant {} on target {} at segment {} (attempt {})",
           sessionId,
