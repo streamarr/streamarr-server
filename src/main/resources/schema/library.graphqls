@@ -8,7 +8,7 @@ type Library {
           last: Int
           before: String
           sort: MediaSort
-          filter: MediaFilter): MediaConnection!
+          filter: MediaFilter): MediaConnection
     alphabetIndex: [AlphabetIndex!]!
     """
     Committed top-level movies or series, independent of filters and pagination. Seasons, episodes
