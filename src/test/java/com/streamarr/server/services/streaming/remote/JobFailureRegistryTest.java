@@ -20,7 +20,6 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
-import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistry.ReportedJobAttemptEnd;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.MediaSourceRef;

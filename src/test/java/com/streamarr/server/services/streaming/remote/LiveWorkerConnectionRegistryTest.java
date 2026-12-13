@@ -41,7 +41,6 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.Av1EncodeCase.Picture;
-import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistry.ReportedJobAttemptEnd;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.AudioDecision;
@@ -84,6 +83,7 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -610,6 +610,40 @@ class LiveWorkerConnectionRegistryTest {
         .containsExactly(
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
             EstablishWorkerSessionResponse.CommandCase.START_VARIANT);
+  }
+
+  @Test
+  @DisplayName("Should keep both attempts of one variant when a replacement registration fails")
+  void shouldKeepBothAttemptsOfOneVariantWhenAReplacementRegistrationFails() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var worker = registration(UUID.randomUUID(), 2);
+    var responses = new ArrayList<EstablishWorkerSessionResponse>();
+    var session = registry.register(WORKER_ID, worker, collecting(responses));
+    var first = variantJob();
+    var second = first.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+    var stream = fromProto(first.getStreamSessionId());
+    var firstId = fromProto(first.getJobAttemptId());
+    assertThat(registry.dispatch(first, Optional.empty())).isPresent();
+    assertThat(registry.dispatch(second, Optional.empty())).isPresent();
+
+    assertThatThrownBy(
+            () -> registry.register(WORKER_ID, registration(), new RejectingAcceptanceObserver()))
+        .isInstanceOf(StatusRuntimeException.class);
+
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
+    assertThat(registry.stopVariant(stream, "720p", firstId)).isTrue();
+    assertThat(responses.getLast().getStopVariant().getJobAttemptId())
+        .isEqualTo(first.getJobAttemptId());
+    assertThat(registry.endReportedJobAttempt(WORKER_ID, session, firstId))
+        .isInstanceOf(ReportedJobAttemptEnd.StoppedByServer.class);
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    var upload = uploadMetadata(session, worker.getWorker(), second);
+    assertThat(registry.authorizesUpload(WORKER_ID, upload)).isTrue();
+    assertThat(registry.authorizesUpload(fromProto(worker.getWorker().getWorkerId()), upload))
+        .isFalse();
+    registry.stopStreamSession(stream);
+    assertThat(registry.authorizesUpload(WORKER_ID, upload)).isFalse();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(2);
   }
 
   @Test
