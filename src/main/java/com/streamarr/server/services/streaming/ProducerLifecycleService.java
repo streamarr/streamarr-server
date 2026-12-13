@@ -77,7 +77,13 @@ public class ProducerLifecycleService {
   }
 
   private ProducerSession producers(UUID id) {
-    return sessions.computeIfAbsent(id, _ -> new ProducerSession(dispatch, clock, switches));
+    return sessions.computeIfAbsent(
+        id,
+        _ -> {
+          // A new registration can precede delivery cleanup of the old one.
+          switches.forget(id);
+          return new ProducerSession(dispatch, clock, switches);
+        });
   }
 
   /**
@@ -183,8 +189,18 @@ public class ProducerLifecycleService {
   }
 
   public void forgetRecovery(UUID sessionId) {
-    withSessionLock(sessionId, () -> forget(sessionId));
-    seekPriority.forgetSession(sessionId);
+    if (withSessionLock(sessionId, () -> forgetIfReleased(sessionId))) {
+      seekPriority.forgetSession(sessionId);
+    }
+  }
+
+  private boolean forgetIfReleased(UUID id) {
+    if (runtimeRegistry.findById(id).isPresent()) {
+      return false;
+    }
+
+    forget(id);
+    return true;
   }
 
   private void forget(UUID id) {
@@ -533,13 +549,25 @@ public class ProducerLifecycleService {
    * can never be resurrected by a racing save.
    */
   public boolean removeSession(UUID sessionId) {
-    return withSessionLock(sessionId, () -> runtimeRegistry.removeById(sessionId).isPresent());
+    return withSessionLock(
+        sessionId, () -> retire(sessionId, runtimeRegistry.removeById(sessionId).isPresent()));
   }
 
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
   public boolean removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
     return withSessionLock(
-        sessionId, () -> runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff));
+        sessionId,
+        () -> retire(sessionId, runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff)));
+  }
+
+  // Keep the last published selection visible to readers until delivery cleanup.
+  private boolean retire(UUID id, boolean removed) {
+    if (removed) {
+      sessions.remove(id);
+      switches.dropCandidate(id);
+    }
+
+    return removed;
   }
 
   /**

@@ -1490,6 +1490,33 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
+  @DisplayName("Should preserve the next visit when cleanup of the removed session arrives late")
+  void shouldPreserveTheNextVisitWhenCleanupOfTheRemovedSessionArrivesLate() {
+    var id = startedLadderSession().getSessionId();
+    var old = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+    assertThat(lifecycle.removeSession(id)).isTrue();
+    lifecycle.stopForDestroy(id);
+    assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
+
+    var next = defaultLadderSessionBuilder().sessionId(id).build();
+    runtimeRegistry.save(next);
+    lifecycle.startFirstListedVariant(next);
+    var earlier = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment2.m4s");
+    var seek = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment40.m4s");
+    lifecycle.recover(seek);
+    lifecycle.prepareRequestedVariant(id, "480p", "480p/init.mp4");
+    clock.advance(Duration.ofSeconds(3));
+
+    lifecycle.forgetRecovery(id);
+    lifecycle.completeVariantSwitch(old);
+
+    assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
+    assertThat(lifecycle.timeUntilStall(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
+    assertThat(lifecycle.recover(earlier)).isEqualTo(RecoveryResult.SUPERSEDED);
+    assertThat(next.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+  }
+
+  @Test
   @DisplayName(
       "Should discard prior visits and progress but keep numbering when a stream ID is reused")
   void shouldDiscardPriorVisitsAndProgressButKeepNumberingWhenAStreamIdIsReused() {
