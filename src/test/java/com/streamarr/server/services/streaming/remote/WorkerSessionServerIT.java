@@ -49,7 +49,7 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerProbeReporter;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.RecoveryResult;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -1046,7 +1046,7 @@ class WorkerSessionServerIT {
                       .segmentName("segment0.m4s")
                       .build());
 
-          assertThat(recovery).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+          assertThat(recovery).isEqualTo(RecoveryResult.WAITING);
           var replacement = libx264Worker.nextResponse().getStartVariant().getJob();
           assertThat(replacement.getJobAttemptId()).isNotEqualTo(initial.getJobAttemptId());
           assertThat(fromProto(replacement.getJobAttemptId()))

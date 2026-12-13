@@ -246,7 +246,7 @@ public class HlsStreamingService implements StreamingService {
     } catch (TranscodeLimitReachedException _) {
       // Another start took the last place under the transcode limit after this admission, so no
       // job attempt of this stream session was dispatched.
-      runtimeRegistry.removeById(sessionId);
+      producerLifecycle.discardFailedStartup(sessionId);
       unservedSegments.countAfterSessionStartFailed(sessionId);
       return Outcome.rejected(
           refuseForLackOfCapacity(CapacityRefusal.NO_FREE_CONFIGURED_TRANSCODE_SLOT));
@@ -600,7 +600,7 @@ public class HlsStreamingService implements StreamingService {
     suppressCleanupFailure(startupFailure, () -> segmentStore.deleteSession(sessionId));
     suppressCleanupFailure(
         startupFailure, () -> unservedSegments.countAfterSessionStartFailed(sessionId));
-    suppressCleanupFailure(startupFailure, () -> runtimeRegistry.removeById(sessionId));
+    suppressCleanupFailure(startupFailure, () -> producerLifecycle.discardFailedStartup(sessionId));
   }
 
   private static void suppressCleanupFailure(RuntimeException startupFailure, Runnable cleanup) {

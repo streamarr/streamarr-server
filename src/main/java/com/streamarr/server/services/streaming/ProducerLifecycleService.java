@@ -1,19 +1,12 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
-import com.streamarr.server.domain.streaming.EncoderPreset;
-import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
-import com.streamarr.server.domain.streaming.TranscodeHandle;
-import com.streamarr.server.domain.streaming.TranscodeRequest;
-import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
-import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.exceptions.TranscodeLimitReachedException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -25,21 +18,14 @@ import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.IntPredicate;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
@@ -47,66 +33,51 @@ import org.springframework.context.ApplicationEventPublisher;
  * startup included, since the session is published before its producers start. A thread holds at
  * most one session's mutex: it releases its own before taking a free one to stop a left variant.
  */
-@Slf4j
-@Builder
 public class ProducerLifecycleService {
 
-  /** Beyond this lead, restarting the encoder beats waiting for it to catch up. */
-  private static final Duration FORWARD_RELOCATION_GAP = Duration.ofSeconds(24);
-
-  private static final int FIRST_SEGMENT_ONLY = 1;
-  private static final int FIRST_SEGMENT_AND_PREROLL = 2;
-
-  private final TranscodeExecutor transcodeExecutor;
-  private final SegmentStore segmentStore;
-  private final StreamingProperties properties;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final MutexFactory<UUID> sessionMutex;
-  private final ServerSettingsService serverSettings;
-  @NonNull private final ApplicationEventPublisher eventPublisher;
-  @NonNull private final SeekPriority seekPriority;
-  @Builder.Default private final Clock clock = Clock.systemUTC();
-  private final ConcurrentHashMap<VariantKey, VariantDeliveryState> recoveryStates =
-      new ConcurrentHashMap<>();
+  private final ApplicationEventPublisher eventPublisher;
+  private final SeekPriority seekPriority;
+  private final Clock clock;
+  private final VariantDispatch dispatch;
+  private final VariantMedia.Source media;
   private final AtomicLong requestArrivals = new AtomicLong();
-  // The newest request that positioned each variant: started it on demand, relocated it or resumed
-  // it (ADR 0019).
-  private final ConcurrentHashMap<VariantKey, SegmentRequest> newestPositioningRequests =
-      new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<UUID, VariantSwitchState> variantSwitchStates =
-      new ConcurrentHashMap<>();
-  // The stream sessions whose left variant runs beside the newest media-segment request's variant.
-  // A start or a replacement in any stream session that finds no free slot may stop one of them.
-  private final Set<UUID> sessionsKeepingLeftVariant = ConcurrentHashMap.newKeySet();
-  // The job attempt of each variant whose refused copy waits while one request stops a left copy
-  // for it. Other requests leave that job attempt alone until the stop settles, so none of them
-  // exhausts the variant or stops a second left copy.
-  private final ConcurrentHashMap<VariantKey, UUID> copyReclaims = new ConcurrentHashMap<>();
-  private final VariantJobRequests jobRequests =
-      new VariantJobRequests(this::timelineOf, this::presetFor);
-  private final TranscodeLimit transcodeLimit = new TranscodeLimit();
+  private final ConcurrentHashMap<UUID, ProducerSession> sessions = new ConcurrentHashMap<>();
+  private final ProducerSession.Switches switches = new ProducerSession.Switches();
 
-  public enum RecoveryResult {
-    WAITING,
-    EXHAUSTED,
-    SESSION_GONE,
-    SEGMENT_NOT_ADVERTISED,
-    // A request for another video variant stopped the variant, or its on-demand start failed.
-    // Only a new request for the variant starts it again (ADR 0019).
-    VARIANT_NOT_RUNNING,
-    // A newer request positioned the variant, and the request's segment needs the variant
-    // relocated or resumed. Only a request at least as new may relocate or resume it (ADR 0019).
-    SUPERSEDED,
-    // The segment lies past the normal end of the stream session's short copy, which no job attempt
-    // can produce (ADR 0052).
-    PAST_THE_NORMAL_END,
-    // The segment lies past a short copy that a source stream outlasts, which no job attempt of the
-    // copy can produce; the playback session falls back to an encode (ADR 0052).
-    PAST_A_FAILED_COPY,
-    // The variant's hardware encoder failed. The playback session continues on the software
-    // encoder in a new format attempt, so no job attempt of this stream session replaces the
-    // variant (ADR 0044).
-    HARDWARE_ENCODER_FAILED
+  @Builder
+  private ProducerLifecycleService(
+      TranscodeExecutor transcodeExecutor,
+      SegmentStore segmentStore,
+      StreamingProperties properties,
+      RuntimeStreamSessionRegistry runtimeRegistry,
+      MutexFactory<UUID> sessionMutex,
+      ServerSettingsService serverSettings,
+      @NonNull ApplicationEventPublisher eventPublisher,
+      @NonNull SeekPriority seekPriority,
+      Clock clock) {
+    this.runtimeRegistry = runtimeRegistry;
+    this.sessionMutex = sessionMutex;
+    this.eventPublisher = eventPublisher;
+    this.seekPriority = seekPriority;
+    this.clock = clock == null ? Clock.systemUTC() : clock;
+    this.media = new VariantMedia.Source(segmentStore, properties, seekPriority);
+    var requests =
+        new VariantJobRequests(
+            session -> MediaSegmentTimelines.of(session, properties),
+            decision -> serverSettings.resolveEncoderPreset(decision.videoCodecFamily()));
+    this.dispatch =
+        VariantDispatch.builder()
+            .executor(transcodeExecutor)
+            .registry(runtimeRegistry)
+            .properties(properties)
+            .requests(requests)
+            .build();
+  }
+
+  private ProducerSession producers(UUID id) {
+    return sessions.computeIfAbsent(id, _ -> new ProducerSession(dispatch, clock, switches));
   }
 
   /**
@@ -115,128 +86,6 @@ public class ProducerLifecycleService {
    * with (ADR 0043).
    */
   public record Recovery(@NonNull RecoveryResult result, @NonNull SegmentRequest examined) {}
-
-  private record VariantKey(UUID sessionId, String variantLabel) {}
-
-  @Builder
-  private record PendingSegment(
-      SegmentRequest request, int requestedIndex, LeftVariantReclaim reclaim) {}
-
-  // Whether a replacement that found no free worker job slot, or whose copy a worker refused,
-  // asks its caller to stop another stream session's left variant and try once more. The caller
-  // stops it only after it has released its own session mutex.
-  private static final class LeftVariantReclaim {
-
-    private final boolean allowed;
-    // The job attempt of a refused copy whose reclaim this pass settles.
-    private final UUID settledCopyAttempt;
-    private ExecutionTargetId retryTarget;
-    private SlotShortage requestedFor;
-    private UUID refusedCopyAttempt;
-
-    private LeftVariantReclaim(
-        boolean allowed, UUID settledCopyAttempt, ExecutionTargetId retryTarget) {
-      this.allowed = allowed;
-      this.settledCopyAttempt = settledCopyAttempt;
-      this.retryTarget = retryTarget;
-    }
-
-    private static LeftVariantReclaim allowed() {
-      return new LeftVariantReclaim(true, null, null);
-    }
-
-    private static LeftVariantReclaim spent() {
-      return new LeftVariantReclaim(false, null, null);
-    }
-
-    // After a left copy stopped on the worker that refused a copy, the next replacement tries that
-    // worker once more, even when recovery has already tried it. A copy place shortage names only
-    // the refusing worker.
-    private LeftVariantReclaim afterStop(boolean stopped) {
-      if (refusedCopyAttempt == null) {
-        return spent();
-      }
-
-      ExecutionTargetId target = null;
-      if (stopped) {
-        target = requestedFor.usableTargets().iterator().next();
-      }
-
-      return new LeftVariantReclaim(false, refusedCopyAttempt, target);
-    }
-
-    private boolean settles(UUID jobAttemptId) {
-      return jobAttemptId.equals(settledCopyAttempt);
-    }
-
-    private Optional<ExecutionTargetId> takeRetryTarget() {
-      var target = Optional.ofNullable(retryTarget);
-      retryTarget = null;
-      return target;
-    }
-
-    private boolean tryRequestForRefusedCopy(ExecutionTargetId refusingWorker, UUID jobAttemptId) {
-      if (!tryRequest(SlotShortage.copyPlaceOn(refusingWorker))) {
-        return false;
-      }
-
-      refusedCopyAttempt = jobAttemptId;
-      return true;
-    }
-
-    private Optional<UUID> refusedCopyAttempt() {
-      return Optional.ofNullable(refusedCopyAttempt);
-    }
-
-    private boolean tryRequest(SlotShortage shortage) {
-      if (allowed) {
-        requestedFor = shortage;
-      }
-
-      return allowed;
-    }
-
-    private Optional<SlotShortage> requested() {
-      return Optional.ofNullable(requestedFor);
-    }
-  }
-
-  private enum WorkerSlot {
-    NONE,
-    JOB,
-    COPY_PLACE
-  }
-
-  // The slots that a start found taken, and the execution targets that can run the start. Stopping
-  // a left variant helps the start only when it frees each taken slot. A worker that refused a copy
-  // lacks a copy place, which only a copy frees.
-  private record SlotShortage(
-      boolean configuredTranscodeSlot,
-      WorkerSlot workerSlot,
-      Set<ExecutionTargetId> usableTargets) {
-
-    private boolean any() {
-      return configuredTranscodeSlot || workerSlot != WorkerSlot.NONE;
-    }
-
-    private static SlotShortage withoutWorkerShortage(boolean configuredTranscodeSlot) {
-      return new SlotShortage(configuredTranscodeSlot, WorkerSlot.NONE, Set.of());
-    }
-
-    private static SlotShortage workerJobSlots(
-        boolean configuredTranscodeSlot, Set<ExecutionTargetId> usableTargets) {
-      return new SlotShortage(configuredTranscodeSlot, WorkerSlot.JOB, usableTargets);
-    }
-
-    // A replacement bypasses the configured transcode limit.
-    private static SlotShortage forReplacement(Set<ExecutionTargetId> usableTargets) {
-      return workerJobSlots(false, usableTargets);
-    }
-
-    private static SlotShortage copyPlaceOn(ExecutionTargetId refusingWorker) {
-      return new SlotShortage(false, WorkerSlot.COPY_PLACE, Set.of(refusingWorker));
-    }
-  }
 
   /**
    * Observes progress and decides to wait, replace or exhaust under the session mutex. A request a
@@ -265,32 +114,27 @@ public class ProducerLifecycleService {
       var afterStop = reclaim.afterStop(stopped);
       return withSessionLock(request.sessionId(), () -> doRecover(request, afterStop));
     } finally {
-      reclaim
-          .refusedCopyAttempt()
-          .ifPresent(attemptId -> copyReclaims.remove(variantKeyOf(request), attemptId));
+      reclaim.release();
     }
   }
 
-  // Also remembered when the relocation or resume fails, so the replacement starts at this
-  // request's segment (ADR 0019).
-  private void rememberNewestPositioningRequest(SegmentRequest request) {
-    newestPositioningRequests.put(variantKeyOf(request), request);
-  }
+  // Resolve the stream and its current audio writer again after releasing the requester mutex.
+  private Recovery doRecover(SegmentRequest prepared, LeftVariantReclaim reclaim) {
+    var request = resolvedToRequestedVariant(prepared);
+    var id = request.sessionId();
+    var session = runtimeRegistry.findById(id).orElse(null);
+    if (session == null) {
+      return new Recovery(RecoveryResult.SESSION_GONE, request);
+    }
 
-  // Once a newer request has positioned the variant, an older request that relocated or resumed it
-  // would move the variant away from the newer request's segment.
-  private boolean isSuperseded(SegmentRequest request) {
-    return newestPositioningRequest(request)
-        .filter(newest -> newest.arrival() > request.arrival())
-        .isPresent();
-  }
+    // A held request keeps the producer it waits for from going idle.
+    runtimeRegistry.touch(id, clock.instant());
+    if (!session.offersVariant(request.variantLabel())) {
+      return new Recovery(RecoveryResult.SESSION_GONE, request);
+    }
 
-  private Optional<SegmentRequest> newestPositioningRequest(SegmentRequest request) {
-    return Optional.ofNullable(newestPositioningRequests.get(variantKeyOf(request)));
-  }
-
-  private static VariantKey variantKeyOf(SegmentRequest request) {
-    return new VariantKey(request.sessionId(), request.variantLabel());
+    var variant = media.of(session, request.variantLabel());
+    return new Recovery(producers(id).recover(variant, request, reclaim), request);
   }
 
   /**
@@ -301,18 +145,20 @@ public class ProducerLifecycleService {
   public void restartStallClock(UUID sessionId, String variantLabel, UUID attemptId) {
     withSessionLock(
         sessionId,
-        () ->
-            runtimeRegistry
-                .findById(sessionId)
-                .flatMap(session -> session.getVariantHandle(variantLabel))
-                .filter(handle -> handle.attemptId().equals(attemptId))
-                .ifPresent(
-                    handle ->
-                        recoveryStates
-                            .computeIfAbsent(
-                                new VariantKey(sessionId, variantLabel),
-                                _ -> new VariantDeliveryState())
-                            .restartStallClock(handle, clock.instant())));
+        () -> {
+          var variant =
+              runtimeRegistry
+                  .findById(sessionId)
+                  .map(current -> media.of(current, variantLabel))
+                  .orElse(null);
+          if (variant == null) {
+            return;
+          }
+
+          variant
+              .current(attemptId)
+              .ifPresent(handle -> producers(sessionId).producer(variant).progress(handle));
+        });
   }
 
   /**
@@ -322,437 +168,33 @@ public class ProducerLifecycleService {
    */
   public Duration timeUntilStall(UUID sessionId, String variantLabel) {
     return withSessionLock(
-        sessionId, () -> doTimeUntilStall(new VariantKey(sessionId, variantLabel)));
-  }
+        sessionId,
+        () -> {
+          var owner = sessions.get(sessionId);
+          if (owner == null) {
+            return media.untrackedTimeout();
+          }
 
-  private Duration doTimeUntilStall(VariantKey key) {
-    var state = recoveryStates.get(key);
-    var session = runtimeRegistry.findById(key.sessionId());
-    if (state == null || session.isEmpty()) {
-      return startupStallThreshold(properties.targetSegmentDuration());
-    }
-
-    var deadline =
-        state.stallDeadline(
-            properties.producerStallThreshold(), startupStallThreshold(session.get(), state));
-    var remaining = Duration.between(clock.instant(), deadline);
-    if (remaining.isNegative()) {
-      return Duration.ZERO;
-    }
-
-    return remaining;
+          return runtimeRegistry
+              .findById(sessionId)
+              .map(current -> owner.timeUntilStall(media.of(current, variantLabel)))
+              .orElseGet(media::untrackedTimeout);
+        });
   }
 
   public void forgetRecovery(UUID sessionId) {
-    withSessionLock(
-        sessionId,
-        () -> {
-          recoveryStates.keySet().removeIf(key -> key.sessionId().equals(sessionId));
-          newestPositioningRequests.keySet().removeIf(key -> key.sessionId().equals(sessionId));
-          variantSwitchStates.remove(sessionId);
-          sessionsKeepingLeftVariant.remove(sessionId);
-          copyReclaims.keySet().removeIf(key -> key.sessionId().equals(sessionId));
-        });
+    withSessionLock(sessionId, () -> forget(sessionId));
     seekPriority.forgetSession(sessionId);
   }
 
-  // A gone session resolves to the default variant, so the lookup below still answers
-  // SESSION_GONE.
-  private Recovery doRecover(SegmentRequest prepared, LeftVariantReclaim reclaim) {
-    var request = resolvedToRequestedVariant(prepared);
-    return new Recovery(doRecoverOnResolved(request, reclaim), request);
+  private void forget(UUID id) {
+    sessions.remove(id);
+    switches.forget(id);
   }
 
-  private RecoveryResult doRecoverOnResolved(SegmentRequest request, LeftVariantReclaim reclaim) {
-    var sessionId = request.sessionId();
-    var segmentName = request.segmentName();
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null) {
-      return RecoveryResult.SESSION_GONE;
-    }
-
-    var variantLabel = request.variantLabel();
-
-    // A held request is the viewer's access: a long merged segment must not let the reaper
-    // suspend the producer the viewer waits on.
-    runtimeRegistry.touch(sessionId, clock.instant());
-    if (!session.offersVariant(variantLabel)) {
-      return RecoveryResult.SESSION_GONE;
-    }
-
-    var pastTheEnd = answerPastTheEnd(session, segmentName);
-    if (pastTheEnd.isPresent()) {
-      return pastTheEnd.get();
-    }
-
-    if (transcodeExecutor.terminalFailure(sessionId).isPresent()) {
-      session
-          .getVariantHandle(variantLabel)
-          .ifPresent(handle -> doExhaust(sessionId, variantLabel, handle.attemptId()));
-      return RecoveryResult.EXHAUSTED;
-    }
-
-    if (transcodeExecutor.hasHardwareEncoderFailed(sessionId, variantLabel)) {
-      return RecoveryResult.HARDWARE_ENCODER_FAILED;
-    }
-
-    // No job attempt may start at or past the media segment count it advertises, so a request
-    // beyond the playlist must neither relocate nor replace the variant's producer.
-    if (isUnadvertisedMediaSegment(session, segmentName)) {
-      return RecoveryResult.SEGMENT_NOT_ADVERTISED;
-    }
-
-    if (segmentStore.segmentExists(sessionId, segmentName)) {
-      return RecoveryResult.WAITING;
-    }
-
-    if (session.getVariantHandle(variantLabel).isEmpty()) {
-      return RecoveryResult.VARIANT_NOT_RUNNING;
-    }
-
-    if (isSuperseded(request) && needsPositioning(session, variantLabel, segmentName)) {
-      return superseded(request);
-    }
-
-    var positioning = tryEnsurePositioned(session, variantLabel, segmentName);
-    if (positioning != Positioning.UNCHANGED) {
-      rememberNewestPositioningRequest(request);
-    }
-
-    var handle = session.getVariantHandle(variantLabel).orElseThrow();
-    var state =
-        recoveryStates.computeIfAbsent(
-            new VariantKey(sessionId, variantLabel), _ -> new VariantDeliveryState());
-    var pending =
-        PendingSegment.builder()
-            .request(request)
-            .requestedIndex(
-                SegmentNames.indexOf(segmentName).orElseGet(() -> currentSegment(session)))
-            .reclaim(reclaim)
-            .build();
-    if (handle.status() == TranscodeStatus.FAILED
-        && !state.resetForFreshTargets(
-            eligibleTargets(session, variantLabel), handle, clock.instant())) {
-      return RecoveryResult.EXHAUSTED;
-    }
-
-    return attemptRecovery(state, pending, positioning != Positioning.FAILED);
-  }
-
-  private boolean needsPositioning(StreamSession session, String variantLabel, String segmentName) {
-    return session.isSuspended()
-        || attemptToRelocate(session, variantLabel, segmentName).isPresent();
-  }
-
-  private static RecoveryResult superseded(SegmentRequest request) {
-    log.info(
-        "Ended the request for {} of session {}: a newer request positioned variant {}",
-        request.segmentName(),
-        request.sessionId(),
-        request.variantLabel());
-    return RecoveryResult.SUPERSEDED;
-  }
-
-  private enum Positioning {
-    UNCHANGED,
-    MOVED,
-    // The request's relocation or resume failed to start a job attempt. A relocation has already
-    // stopped the earlier job attempt.
-    FAILED
-  }
-
-  private Positioning tryEnsurePositioned(
-      StreamSession session, String variantLabel, String segmentName) {
-    if (SegmentNames.indexOf(segmentName).isEmpty() && !session.isSuspended()) {
-      return Positioning.UNCHANGED;
-    }
-
-    try {
-      if (tryRelocateOrResume(session.getSessionId(), variantLabel, segmentName)) {
-        return Positioning.MOVED;
-      }
-
-      return Positioning.UNCHANGED;
-    } catch (TranscodeException e) {
-      log.warn(
-          "Positioning failed for session {} segment {}: {}",
-          session.getSessionId(),
-          segmentName,
-          e.getMessage());
-      return Positioning.FAILED;
-    }
-  }
-
-  private RecoveryResult attemptRecovery(
-      VariantDeliveryState state, PendingSegment pending, boolean positioned) {
-    Optional<RecoveryResult> finished;
-    do {
-      finished = observeAndAttemptRecovery(state, pending, positioned);
-    } while (finished.isEmpty());
-
-    return finished.orElseThrow();
-  }
-
-  // Only a refusal that consumed a target leaves recovery unfinished.
-  private Optional<RecoveryResult> observeAndAttemptRecovery(
-      VariantDeliveryState state, PendingSegment pending, boolean positioned) {
-    var request = pending.request();
-    var session = runtimeRegistry.findById(request.sessionId()).orElse(null);
-    if (session == null) {
-      return Optional.of(RecoveryResult.SESSION_GONE);
-    }
-
-    var handle = session.getVariantHandle(request.variantLabel()).orElseThrow();
-    syncProgress(state, handle, pending);
-    var running = transcodeExecutor.isRunning(request.sessionId(), request.variantLabel());
-    if (runsWithoutStall(running, state, session)) {
-      return Optional.of(RecoveryResult.WAITING);
-    }
-
-    var reason = replacementReason(running, positioned, session);
-    if (!isReplaceableStatus(handle, session, reason)) {
-      return Optional.of(RecoveryResult.WAITING);
-    }
-
-    var eligibleTargets = eligibleTargets(session, request.variantLabel());
-    // Segment publication is external to the session mutex and may advance during discovery.
-    syncProgress(state, handle, pending);
-    if (noLongerNeedsRecovery(pending, runsWithoutStall(running, state, session))) {
-      return Optional.of(RecoveryResult.WAITING);
-    }
-
-    if (waitsForRoomForRefusedCopy(session, handle, pending)) {
-      return Optional.of(RecoveryResult.WAITING);
-    }
-
-    var target =
-        pending
-            .reclaim()
-            .takeRetryTarget()
-            .filter(eligibleTargets::contains)
-            .or(() -> state.nextTarget(eligibleTargets));
-    if (target.isEmpty()) {
-      return Optional.of(exhaust(state, pending, handle.attemptId()));
-    }
-
-    return replaceOrConsumeRefusal(
-        state, pending, session, handle.attemptId(), reason, target.get());
-  }
-
-  private boolean runsWithoutStall(
-      boolean running, VariantDeliveryState state, StreamSession session) {
-    return running && !hasStalled(state, session);
-  }
-
-  private boolean waitsForRoomForRefusedCopy(
-      StreamSession session, TranscodeHandle handle, PendingSegment pending) {
-    return awaitsAnotherRequestsCopyReclaim(handle, pending)
-        || requestsRoomForRefusedCopy(session, handle, pending);
-  }
-
-  // A worker that refused the variant's copy because its copy cap was full may run another stream
-  // session's left copy, whose stop frees the place that the copy lacks (ADR 0019).
-  private boolean requestsRoomForRefusedCopy(
-      StreamSession session, TranscodeHandle handle, PendingSegment pending) {
-    if (!makesRoomForRefusedCopy(session, pending.request())) {
-      return false;
-    }
-
-    var refusingWorker = transcodeExecutor.refusedCopyStart(handle.attemptId());
-    if (refusingWorker.isEmpty()
-        || !pending.reclaim().tryRequestForRefusedCopy(refusingWorker.get(), handle.attemptId())) {
-      return false;
-    }
-
-    copyReclaims.put(variantKeyOf(pending.request()), handle.attemptId());
-    return true;
-  }
-
-  private boolean awaitsAnotherRequestsCopyReclaim(TranscodeHandle handle, PendingSegment pending) {
-    return handle.attemptId().equals(copyReclaims.get(variantKeyOf(pending.request())))
-        && !pending.reclaim().settles(handle.attemptId());
-  }
-
-  // Before the player's first media-segment request, a request of the first-listed variant also
-  // makes room: the player requests its initialization segment first. An audio rendition's request
-  // never makes room: its writer is the requested variant's own job attempt (ADR 0043).
-  private boolean makesRoomForRefusedCopy(StreamSession session, SegmentRequest request) {
-    if (request.isAudioRendition()) {
-      return false;
-    }
-
-    if (isMediaSegmentRequestOfRequestedVariant(request)) {
-      return true;
-    }
-
-    return !variantSwitchStates.containsKey(request.sessionId())
-        && request.variantLabel().equals(firstListedVariant(session));
-  }
-
-  // A replacement that starts past an audio rendition's missing segment strands the player's held
-  // request for it: the new job attempt writes every rendition from its own start (ADR 0043).
-  private int replacementStart(
-      VariantDeliveryState state, PendingSegment pending, StreamSession session) {
-    var start = positioningStart(state, pending);
-    return Math.min(start, firstMissingRenditionSegment(session, state.runStart(), start));
-  }
-
-  // Once a media-segment request positioned the variant, a replacement starts no later than that
-  // segment until it is stored, then where the replaced attempt stopped: a later held request's
-  // start would skip a superseded request's segment, which cannot move the variant back (ADR 0019).
-  private int positioningStart(VariantDeliveryState state, PendingSegment pending) {
-    var requestedIndex = pending.requestedIndex();
-    var newest = newestPositioningRequest(pending.request());
-    if (newest.isEmpty()) {
-      return requestedIndex;
-    }
-
-    var newestIndex = SegmentNames.indexOf(newest.get().segmentName());
-    if (newestIndex.isEmpty()) {
-      return requestedIndex;
-    }
-
-    if (!segmentStore.segmentExists(newest.get().sessionId(), newest.get().segmentName())) {
-      return Math.min(requestedIndex, newestIndex.getAsInt());
-    }
-
-    return state.frontier();
-  }
-
-  // The earliest media segment index below `bound` whose audio rendition segment no job attempt
-  // stored, across every rendition the session delivers, scanned from the run's start. The
-  // replacement starts at `bound` anyway, so the scan cannot lower the start further (ADR 0043).
-  private int firstMissingRenditionSegment(StreamSession session, int runStart, int bound) {
-    var streamIndexes = session.getTranscodeDecision().audioRenditionStreamIndexes();
-    if (streamIndexes.isEmpty()) {
-      return Integer.MAX_VALUE;
-    }
-
-    var timeline = timelineOf(session);
-    var index = runStart;
-    while (index < bound
-        && timeline.advertises(index)
-        && everyRenditionSegmentStored(session, streamIndexes, index)) {
-      index++;
-    }
-
-    return index < bound && timeline.advertises(index) ? index : Integer.MAX_VALUE;
-  }
-
-  private boolean everyRenditionSegmentStored(
-      StreamSession session, List<Integer> streamIndexes, int index) {
-    return streamIndexes.stream()
-        .allMatch(
-            streamIndex ->
-                segmentStore.segmentExists(
-                    session.getSessionId(),
-                    SegmentNames.storedAudioRenditionSegmentName(
-                        streamIndex, SegmentNames.mediaSegmentName(index))));
-  }
-
-  // Every later job attempt of a pinned variant runs only where its encoder backend runs.
-  private Set<ExecutionTargetId> eligibleTargets(StreamSession session, String variantLabel) {
-    return transcodeExecutor.executionTargets(requirementsFor(session, variantLabel));
-  }
-
-  private static VariantRequirements requirementsFor(StreamSession session, String variantLabel) {
-    return new VariantRequirements(
-        session.getTranscodeDecision(), session.getPinnedEncoder(variantLabel));
-  }
-
-  private boolean noLongerNeedsRecovery(PendingSegment pending, boolean runningWithoutStall) {
-    return runningWithoutStall
-        || segmentStore.segmentExists(
-            pending.request().sessionId(), pending.request().segmentName());
-  }
-
-  private RecoveryResult exhaust(
-      VariantDeliveryState state, PendingSegment pending, UUID expectedAttemptId) {
-    if (!doExhaust(
-        pending.request().sessionId(), pending.request().variantLabel(), expectedAttemptId)) {
-      return RecoveryResult.WAITING;
-    }
-
-    log.warn(
-        "Recovery exhausted for session {} variant {}: every eligible execution target in {} was tried",
-        pending.request().sessionId(),
-        pending.request().variantLabel(),
-        state.attemptedTargets());
-    return RecoveryResult.EXHAUSTED;
-  }
-
-  // The variant the request resolved to writes its video segments under its own label, so an
-  // audio rendition's request measures the variant's video progress, not its own track's (ADR
-  // 0043). A video request's stored name already sits under its variant's label.
-  private int firstUnstoredSegmentFromTheStart(
-      StreamSession session, SegmentRequest request, int segmentIndex) {
-    var index = startWithSourceMedia(session, segmentIndex);
-    while (segmentStore.segmentExists(
-        request.sessionId(),
-        SegmentNames.storedSegmentName(
-            request.variantLabel(), SegmentNames.mediaSegmentName(index)))) {
-      index++;
-    }
-
-    return index;
-  }
-
-  // The frontier measures the variant's video progress under the variant the request resolved to,
-  // which an audio rendition's request measures too: its own track's segments say nothing of the
-  // variant's video progress (ADR 0043).
-  private void syncProgress(
-      VariantDeliveryState state, TranscodeHandle handle, PendingSegment pending) {
-    state.syncProgress(
-        handle,
-        index ->
-            segmentStore.segmentExists(
-                pending.request().sessionId(),
-                SegmentNames.storedSegmentName(
-                    pending.request().variantLabel(), SegmentNames.mediaSegmentName(index))),
-        clock.instant());
-  }
-
-  private boolean hasStalled(VariantDeliveryState state, StreamSession session) {
-    return state.hasStalled(
-        properties.producerStallThreshold(),
-        startupStallThreshold(session, state),
-        clock.instant());
-  }
-
-  // Before its first media segment is stored, a job attempt gets the stall threshold plus the grid
-  // slots of each segment it encodes: its first segment and, when it encodes video from after
-  // segment 0, the preroll segment before it, where the worker starts encoding.
-  private Duration startupStallThreshold(StreamSession session, VariantDeliveryState state) {
-    var timeline = timelineOf(session);
-    if (session.getTranscodeDecision().transcodeMode().copiesVideo() || state.runStart() == 0) {
-      return startupStallThreshold(timeline.slotSpan(state.runStart(), FIRST_SEGMENT_ONLY));
-    }
-
-    return startupStallThreshold(
-        timeline.slotSpan(state.runStart() - 1, FIRST_SEGMENT_AND_PREROLL));
-  }
-
-  private Duration startupStallThreshold(Duration encodedBeforeFirstStored) {
-    return properties.producerStallThreshold().plus(encodedBeforeFirstStored);
-  }
-
-  private static ReplacementReason replacementReason(
-      boolean running, boolean positioned, StreamSession session) {
-    if (running) {
-      return ReplacementReason.STALLED;
-    }
-
-    if (!positioned && session.isSuspended()) {
-      return ReplacementReason.RESUME_FAILED;
-    }
-
-    return ReplacementReason.DEAD;
-  }
-
-  private enum ReplacementReason {
-    DEAD,
-    STALLED,
-    RESUME_FAILED
+  void discardFailedStartup(UUID id) {
+    runtimeRegistry.removeById(id);
+    forget(id);
   }
 
   /**
@@ -762,7 +204,8 @@ public class ProducerLifecycleService {
    */
   public StreamSession startFirstListedVariant(StreamSession session) {
     var sessionId = session.getSessionId();
-    var shortage = slotShortage(session, firstListedVariant(session));
+    var shortage =
+        dispatch.shortage(VariantDispatch.requirements(session, VariantMedia.firstListed(session)));
     if (shortage.any()) {
       stopLeftVariantOfAnotherStreamSession(sessionId, shortage);
     }
@@ -775,18 +218,8 @@ public class ProducerLifecycleService {
                   runtimeRegistry
                       .findById(sessionId)
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
-              try (var _ =
-                  transcodeLimit
-                      .tryReserve(current, properties, runtimeRegistry)
-                      .orElseThrow(() -> new TranscodeLimitReachedException(sessionId))) {
-                startVariant(current, firstListedVariant(current), current.getCurrentSegment());
-                if (runtimeRegistry.findById(sessionId).isEmpty()) {
-                  throw new SessionNotFoundException(sessionId);
-                }
-
-                runtimeRegistry.save(current);
-              }
-
+              var variant = media.of(current, VariantMedia.firstListed(current));
+              producers(sessionId).producer(variant).startFirst(variant);
               return current;
             });
     publishUnmeasuredCopyStart(started);
@@ -797,19 +230,12 @@ public class ProducerLifecycleService {
   // accepts no bitrate scan chunk from the start of a job attempt, so no chunk of the scan that
   // the library then moves forward starts on the job attempt's worker (ADR 0054).
   private void publishUnmeasuredCopyStart(StreamSession session) {
-    if (!copiesVideo(session) || session.getMediaProbe().streamMeasurements().isPresent()) {
+    if (!session.getTranscodeDecision().transcodeMode().copiesVideo()
+        || session.getMediaProbe().streamMeasurements().isPresent()) {
       return;
     }
 
     eventPublisher.publishEvent(new UnmeasuredCopyStartedEvent(session.getMediaFileId()));
-  }
-
-  private static String firstListedVariant(StreamSession session) {
-    if (session.getVariants().isEmpty()) {
-      return StreamSession.defaultVariant();
-    }
-
-    return session.getVariants().getFirst().label();
   }
 
   /**
@@ -823,7 +249,7 @@ public class ProducerLifecycleService {
         withSessionLock(
             sessionId, () -> doPrepareRequestedVariant(sessionId, variantLabel, segmentName));
     var shortage = prepared.shortage();
-    if (shortage.isEmpty() || !isNewestMediaSegmentRequest(prepared.request())) {
+    if (shortage.isEmpty() || !switches.newest(prepared.request())) {
       return prepared.request();
     }
 
@@ -843,27 +269,52 @@ public class ProducerLifecycleService {
             .segmentName(segmentName)
             .arrival(requestArrivals.incrementAndGet())
             .build();
-    if (SegmentNames.indexOf(segmentName).isPresent()) {
-      rememberNewestMediaSegmentRequest(request);
-      doStopVariantsTheSwitchLeaves(request);
-    }
 
-    var initialShortage = tryStartVariantOnDemand(request);
-    if (initialShortage.isEmpty() || !isNewestMediaSegmentRequest(request)) {
+    SegmentNames.indexOf(segmentName).ifPresent(index -> requestMedia(request, index));
+
+    var shortage = tryStartVariantOnDemand(request);
+    if (shortage.isEmpty() || !switches.newest(request)) {
       return new PreparedRequest(request, Optional.empty());
     }
 
     // Dispatch and local reclaim may have changed which worker can free a slot.
-    var currentShortage =
+    var remaining =
         runtimeRegistry
             .findById(sessionId)
-            .map(session -> slotShortage(session, variantLabel))
+            .map(current -> dispatch.shortage(VariantDispatch.requirements(current, variantLabel)))
             .filter(SlotShortage::any);
-    return new PreparedRequest(request, currentShortage);
+    return new PreparedRequest(request, remaining);
+  }
+
+  private void requestMedia(SegmentRequest request, int index) {
+    if (offered(request).isEmpty()) {
+      return;
+    }
+
+    var sessionId = request.sessionId();
+    seekPriority.mediaSegmentRequested(sessionId, index, request.arrival());
+    var owner = producers(sessionId);
+    if (owner.requested(request)) {
+      eventPublisher.publishEvent(new RequestedVariantChangedEvent(sessionId));
+    }
+
+    offered(request).ifPresent(variant -> owner.keepForSwitchBack(variant, index));
+  }
+
+  private Optional<VariantMedia> offered(SegmentRequest request) {
+    return runtimeRegistry
+        .findById(request.sessionId())
+        .filter(current -> current.offersVariant(request.variantLabel()))
+        .map(current -> media.of(current, request.variantLabel()));
+  }
+
+  private Optional<SlotShortage> tryStartVariantOnDemand(SegmentRequest request) {
+    return offered(request)
+        .flatMap(variant -> producers(request.sessionId()).startOnDemand(variant, request));
   }
 
   private void retryOnDemandStart(SegmentRequest request) {
-    if (isNewestMediaSegmentRequest(request)) {
+    if (switches.newest(request)) {
       tryStartVariantOnDemand(request);
     }
   }
@@ -920,11 +371,8 @@ public class ProducerLifecycleService {
    * session mutex. Answers whether it stopped one.
    */
   public boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
-    var requirements = VariantRequirements.initial(decision);
-    var configuredShortage =
-        TranscodeLimit.countsAgainstLimit(decision) && freeConfiguredTranscodeSlots() <= 0;
     return stopLeftVariantOfAnotherStreamSession(
-        sessionId, slotShortage(requirements, configuredShortage));
+        sessionId, dispatch.shortage(VariantRequirements.initial(decision)));
   }
 
   // Answers whether it stopped one. It takes another stream session's mutex only when that mutex is
@@ -940,7 +388,7 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    for (var other : List.copyOf(sessionsKeepingLeftVariant)) {
+    for (var other : switches.candidates()) {
       if (!other.equals(sessionId) && tryStopLeftVariant(other, shortage)) {
         return true;
       }
@@ -963,153 +411,15 @@ public class ProducerLifecycleService {
   }
 
   private boolean doStopLeftVariant(UUID sessionId, SlotShortage shortage) {
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    var left = Optional.ofNullable(session).flatMap(this::leftVariant);
-    if (left.isEmpty()) {
-      sessionsKeepingLeftVariant.remove(sessionId);
+    var session = runtimeRegistry.findById(sessionId);
+    var owner = sessions.get(sessionId);
+    if (session.isEmpty() || owner == null) {
+      switches.dropCandidate(sessionId);
       return false;
     }
 
-    var attempt = session.getVariantHandle(left.get()).orElseThrow();
-    if (!freesSlotFor(session, left.get(), shortage)) {
-      return false;
-    }
-
-    try {
-      if (!stopVariant(session, left.get(), attempt.attemptId())) {
-        return false;
-      }
-    } catch (IllegalStateException | TranscodeException e) {
-      // The stream session keeps its left variant, so a later start may try to stop it again.
-      log.warn(
-          "Could not stop left variant {} of session {} to free a slot for another stream session: {}",
-          left.get(),
-          sessionId,
-          e.getMessage());
-      return false;
-    }
-
-    sessionsKeepingLeftVariant.remove(sessionId);
-    runtimeRegistry.save(session);
-    log.info(
-        "Stopped left variant {} of session {} to free a slot for another stream session",
-        left.get(),
-        sessionId);
-    return true;
-  }
-
-  // While the switched-to variant has no running attempt, only the left variant can serve the
-  // player. Another session's left variant stops only while its attempt runs (ADR 0089); once it
-  // ends, that session's next media-segment request stops it.
-  private boolean freesSlotFor(StreamSession session, String leftVariant, SlotShortage shortage) {
-    var sessionId = session.getSessionId();
-    var switchedVariant = variantSwitchStates.get(sessionId).requestedLabel();
-    return transcodeExecutor.isRunning(sessionId, switchedVariant)
-        && transcodeExecutor.runningExecutionTarget(sessionId, leftVariant).isPresent()
-        && freesTakenSlots(session, leftVariant, shortage);
-  }
-
-  // A variant frees a configured transcode slot exactly when the limit counts it, whether or not
-  // its job attempt still runs. An encode frees a worker job slot, and a copy a copy place, only
-  // while its job attempt runs on a worker that can run the start.
-  private boolean freesTakenSlots(
-      StreamSession session, String variantLabel, SlotShortage shortage) {
-    if (shortage.configuredTranscodeSlot() && !TranscodeLimit.occupiesSlot(session, variantLabel)) {
-      return false;
-    }
-
-    return switch (shortage.workerSlot()) {
-      case NONE -> true;
-      case JOB -> !copiesVideo(session) && runsOnUsableTarget(session, variantLabel, shortage);
-      case COPY_PLACE ->
-          copiesVideo(session) && runsOnUsableTarget(session, variantLabel, shortage);
-    };
-  }
-
-  private boolean runsOnUsableTarget(
-      StreamSession session, String variantLabel, SlotShortage shortage) {
-    return transcodeExecutor
-        .runningExecutionTarget(session.getSessionId(), variantLabel)
-        .filter(shortage.usableTargets()::contains)
-        .isPresent();
-  }
-
-  // Only the stream session's newest media-segment request makes room for an on-demand start, and
-  // only that request tries the start once more. An initialization request never makes room.
-  private boolean isNewestMediaSegmentRequest(SegmentRequest request) {
-    var state = variantSwitchStates.get(request.sessionId());
-    return state != null && state.latestRequest().arrival() == request.arrival();
-  }
-
-  // Any media-segment request of the requested variant makes room for its replacement, so the
-  // replacement does not depend on which of them looks first. An initialization or audio
-  // rendition's request never does (ADR 0043).
-  private boolean isMediaSegmentRequestOfRequestedVariant(SegmentRequest request) {
-    if (request.isAudioRendition()) {
-      return false;
-    }
-
-    var state = variantSwitchStates.get(request.sessionId());
-    return SegmentNames.indexOf(request.segmentName()).isPresent()
-        && state != null
-        && state.requestedLabel().equals(request.variantLabel());
-  }
-
-  // The played variant while the newest media-segment request asks for another variant.
-  private Optional<String> leftVariant(StreamSession session) {
-    var state = variantSwitchStates.get(session.getSessionId());
-    if (state == null) {
-      return Optional.empty();
-    }
-
-    return state
-        .playingLabel()
-        .filter(played -> !played.equals(state.requestedLabel()))
-        .filter(played -> session.getVariantHandle(played).isPresent());
-  }
-
-  private void rememberNewestMediaSegmentRequest(SegmentRequest request) {
-    var offered =
-        runtimeRegistry
-            .findById(request.sessionId())
-            .filter(session -> session.offersVariant(request.variantLabel()));
-    if (offered.isEmpty()) {
-      return;
-    }
-
-    SegmentNames.indexOf(request.segmentName())
-        .ifPresent(
-            index ->
-                seekPriority.mediaSegmentRequested(request.sessionId(), index, request.arrival()));
-    var previous = variantSwitchStates.get(request.sessionId());
-    var next =
-        previous == null ? VariantSwitchState.firstRequest(request) : previous.requested(request);
-    variantSwitchStates.put(request.sessionId(), next);
-    if (next.startsVisit()) {
-      eventPublisher.publishEvent(new RequestedVariantChangedEvent(request.sessionId()));
-    }
-  }
-
-  /**
-   * The current segment (ADR 0089): the newest media-segment request's segment until it is stored,
-   * then the one after unless it is the last advertised; before any such request, the start
-   * segment.
-   */
-  private int currentSegment(StreamSession session) {
-    var state = variantSwitchStates.get(session.getSessionId());
-    if (state == null) {
-      return session.getCurrentSegment();
-    }
-
-    var newest = state.latestRequest();
-    var index = SegmentNames.indexOf(newest.segmentName()).orElseThrow();
-    var next = index + 1;
-    if (!segmentStore.segmentExists(session.getSessionId(), newest.segmentName())
-        || !timelineOf(session).advertises(next)) {
-      return index;
-    }
-
-    return next;
+    var current = session.get();
+    return owner.stopLeft(media.of(current, requestedVariant(current)), shortage);
   }
 
   /** The request waits for its segment, so no seek pauses the job attempt that produces it. */
@@ -1133,8 +443,10 @@ public class ProducerLifecycleService {
    * newest media-segment request, or any variant before the player requests a media segment.
    */
   public boolean isRequestedVariant(UUID sessionId, String variantLabel) {
-    var state = variantSwitchStates.get(sessionId);
-    return state == null || state.requestedLabel().equals(variantLabel);
+    return switches
+        .selection(sessionId)
+        .map(state -> state.requestedLabel().equals(variantLabel))
+        .orElse(true);
   }
 
   /**
@@ -1143,276 +455,20 @@ public class ProducerLifecycleService {
    * 0089). A delivery from a left variant or an earlier switch to the same variant changes nothing.
    */
   public void completeVariantSwitch(SegmentRequest delivered) {
-    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty() || hasNoSwitchPending(delivered)) {
+    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()
+        || switches.noSwitchPending(delivered)) {
       return;
     }
 
-    withSessionLock(delivered.sessionId(), () -> doCompleteVariantSwitch(delivered));
-  }
-
-  // Read without the session mutex so most deliveries skip it: with the delivered variant playing
-  // and no left variant, the locked step could stop only variants an initialization request
-  // started. A request or reclaim can change the answer before the locked recheck.
-  private boolean hasNoSwitchPending(SegmentRequest delivered) {
-    return delivered.variantLabel().equals(playingVariant(delivered.sessionId()).orElse(null))
-        && !sessionsKeepingLeftVariant.contains(delivered.sessionId());
-  }
-
-  private Optional<String> playingVariant(UUID sessionId) {
-    var state = variantSwitchStates.get(sessionId);
-    return state == null ? Optional.empty() : state.playingLabel();
-  }
-
-  private void doCompleteVariantSwitch(SegmentRequest delivered) {
-    var session = runtimeRegistry.findById(delivered.sessionId()).orElse(null);
-    var state = variantSwitchStates.get(delivered.sessionId());
-    if (session == null || state == null) {
-      return;
-    }
-
-    var switched = state.delivered(delivered);
-    if (switched.isEmpty()) {
-      return;
-    }
-
-    variantSwitchStates.put(delivered.sessionId(), switched.get());
-    sessionsKeepingLeftVariant.remove(delivered.sessionId());
-    List<String> stopped;
-    try {
-      stopped = doStopVideoVariantsExcept(session, Set.of(delivered.variantLabel()));
-    } catch (IllegalStateException | TranscodeException e) {
-      // The player already has its segment, so a stop that fails, as one during shutdown does,
-      // must not fail the delivery.
-      log.warn(
-          "Could not stop the variants that session {} left once variant {} delivered {}: {}",
-          delivered.sessionId(),
-          delivered.variantLabel(),
-          delivered.segmentName(),
-          e.getMessage());
-      return;
-    }
-
-    if (stopped.isEmpty()) {
-      return;
-    }
-
-    log.info(
-        "Stopped variants {} of session {} once variant {} delivered {}",
-        stopped,
-        delivered.sessionId(),
-        delivered.variantLabel(),
-        delivered.segmentName());
-  }
-
-  private void doStopVariantsTheSwitchLeaves(SegmentRequest request) {
-    var session = runtimeRegistry.findById(request.sessionId()).orElse(null);
-    if (session == null || !session.offersVariant(request.variantLabel())) {
-      return;
-    }
-
-    var kept = new HashSet<String>();
-    kept.add(request.variantLabel());
-    var left = variantToKeepForSwitchBack(session, request);
-    left.ifPresent(kept::add);
-    if (left.isPresent()) {
-      sessionsKeepingLeftVariant.add(request.sessionId());
-    } else {
-      sessionsKeepingLeftVariant.remove(request.sessionId());
-    }
-
-    var stopped = doStopVideoVariantsExcept(session, kept);
-    if (stopped.isEmpty()) {
-      return;
-    }
-
-    log.info(
-        "Stopped variants {} of session {} for a request of variant {}",
-        stopped,
-        request.sessionId(),
-        request.variantLabel());
-  }
-
-  // The variant that the player plays keeps running beside the requested variant while its job
-  // attempt can produce the requested segment without a relocation, so the player can switch back
-  // to it (ADR 0019).
-  private Optional<String> variantToKeepForSwitchBack(
-      StreamSession session, SegmentRequest request) {
-    var requestedIndex = SegmentNames.indexOf(request.segmentName()).orElseThrow();
-    return playingVariant(request.sessionId())
-        .filter(playing -> !playing.equals(request.variantLabel()))
-        .filter(playing -> canProduceWithoutRelocation(session, playing, requestedIndex));
-  }
-
-  // A job attempt that no longer runs still holds its configured transcode slot until its handle
-  // goes, so only a running job attempt keeps its variant.
-  private boolean canProduceWithoutRelocation(
-      StreamSession session, String variantLabel, int segmentIndex) {
-    if (session.getVariantHandle(variantLabel).isEmpty()
-        || !transcodeExecutor.isRunning(session.getSessionId(), variantLabel)) {
-      return false;
-    }
-
-    var segmentName = variantLabel + "/" + SegmentNames.mediaSegmentName(segmentIndex);
-    return attemptToRelocate(session, variantLabel, segmentName).isEmpty();
-  }
-
-  // Answers the labels of the variants it stopped.
-  private List<String> doStopVideoVariantsExcept(StreamSession session, Set<String> keptLabels) {
-    var attempts =
-        session.getVariantHandles().entrySet().stream()
-            .filter(entry -> !keptLabels.contains(entry.getKey()))
-            .toList();
-    var stopped = new ArrayList<String>();
-    for (var attempt : attempts) {
-      if (stopVariant(session, attempt.getKey(), attempt.getValue().attemptId())) {
-        stopped.add(attempt.getKey());
-      }
-    }
-
-    if (!stopped.isEmpty()) {
-      runtimeRegistry.save(session);
-    }
-
-    return stopped;
-  }
-
-  private boolean stopVariant(StreamSession session, String variantLabel, UUID attemptId) {
-    if (!stopAndCheckCurrentAttempt(session, variantLabel, attemptId)) {
-      return false;
-    }
-
-    session.removeVariantHandle(variantLabel);
-    seekPriority.variantChanged(session, variantLabel);
-    return true;
-  }
-
-  // A producer can already have ended. Only its own handle may be retired or replaced.
-  private boolean stopAndCheckCurrentAttempt(
-      StreamSession session, String variantLabel, UUID attemptId) {
-    transcodeExecutor.stopVariant(session.getSessionId(), variantLabel, attemptId);
-    return session
-        .getVariantHandle(variantLabel)
-        .filter(handle -> handle.attemptId().equals(attemptId))
-        .isPresent();
-  }
-
-  // Return the initial shortage only if the start remains refused after any local retry.
-  private Optional<SlotShortage> tryStartVariantOnDemand(SegmentRequest request) {
-    var sessionId = request.sessionId();
-    var variantLabel = request.variantLabel();
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null || !needsOnDemandStart(session, variantLabel, request.segmentName())) {
-      return Optional.empty();
-    }
-
-    var startSequenceNumber =
-        SegmentNames.indexOf(request.segmentName()).orElseGet(() -> currentSegment(session));
-    // The played variant must not keep the requested one from starting: when no slot was free and
-    // the start fails, it stops if that frees the slot and the start is tried once more (ADR 0089);
-    // a start failing for another reason leaves it running.
-    var shortage = slotShortage(session, variantLabel);
-    var refusal = attemptOnDemandStart(session, variantLabel, startSequenceNumber);
-    if (refusal.isPresent()
-        && shortage.any()
-        && isNewestMediaSegmentRequest(request)
-        && stopOwnVariantsToMakeRoom(session, variantLabel, shortage)) {
-      refusal = attemptOnDemandStart(session, variantLabel, startSequenceNumber);
-    }
-
-    if (refusal.isPresent()) {
-      log.warn(
-          "Variant {} of session {} did not start on demand at segment {}: {}",
-          variantLabel,
-          sessionId,
-          startSequenceNumber,
-          refusal.orElseThrow());
-      return Optional.of(shortage).filter(SlotShortage::any);
-    }
-
-    log.info(
-        "Started variant {} of session {} on demand at segment {}",
-        variantLabel,
-        sessionId,
-        startSequenceNumber);
-    rememberNewestPositioningRequest(request);
-    return Optional.empty();
-  }
-
-  // Stops the stream session's other video variants, the left variant among them, whose stop frees
-  // the slots that the start lacks. Answers whether it stopped any.
-  private boolean stopOwnVariantsToMakeRoom(
-      StreamSession session, String variantLabel, SlotShortage shortage) {
-    var kept =
-        session.getVariantHandles().keySet().stream()
-            .filter(
-                label -> label.equals(variantLabel) || !freesTakenSlots(session, label, shortage))
-            .collect(Collectors.toSet());
-    var stopped = doStopVideoVariantsExcept(session, kept);
-    if (leftVariant(session).isEmpty()) {
-      sessionsKeepingLeftVariant.remove(session.getSessionId());
-    }
-
-    if (stopped.isEmpty()) {
-      return false;
-    }
-
-    log.info(
-        "Stopped variants {} of session {} to make room for variant {}",
-        stopped,
-        session.getSessionId(),
-        variantLabel);
-    return true;
-  }
-
-  private Optional<String> attemptOnDemandStart(
-      StreamSession session, String variantLabel, int startSequenceNumber) {
-    var place = transcodeLimit.tryReserve(session, properties, runtimeRegistry);
-    if (place.isEmpty()) {
-      return Optional.of("the transcode limit is reached");
-    }
-
-    try (var _ = place.get()) {
-      startVariant(session, variantLabel, startSequenceNumber);
-      runtimeRegistry.save(session);
-      return Optional.empty();
-    } catch (TranscodeException e) {
-      return Optional.of(e.getMessage());
-    }
-  }
-
-  private boolean needsOnDemandStart(
-      StreamSession session, String variantLabel, String segmentName) {
-    if (!session.offersVariant(variantLabel)
-        || session.isFinishedResume()
-        || session.getVariantHandle(variantLabel).isPresent()
-        || isUnadvertisedMediaSegment(session, segmentName)
-        || transcodeExecutor.hasHardwareEncoderFailed(session.getSessionId(), variantLabel)) {
-      return false;
-    }
-
-    return SegmentNames.indexOf(segmentName).isEmpty()
-        || !segmentStore.segmentExists(session.getSessionId(), segmentName);
-  }
-
-  // Which of a configured transcode slot and a worker job slot are taken for the variant's start.
-  private SlotShortage slotShortage(StreamSession session, String variantLabel) {
-    var requirements = requirementsFor(session, variantLabel);
-    var configuredShortage =
-        TranscodeLimit.countsAgainstLimit(session) && freeConfiguredTranscodeSlots() <= 0;
-    return slotShortage(requirements, configuredShortage);
-  }
-
-  private SlotShortage slotShortage(VariantRequirements requirements, boolean configuredShortage) {
-    if (transcodeExecutor.availableSlots(requirements) > 0) {
-      return SlotShortage.withoutWorkerShortage(configuredShortage);
-    }
-
-    return SlotShortage.workerJobSlots(
-        configuredShortage, transcodeExecutor.executionTargets(requirements));
-  }
-
-  private boolean hasFreeWorkerJobSlotFor(StreamSession session, String variantLabel) {
-    return transcodeExecutor.availableSlots(requirementsFor(session, variantLabel)) > 0;
+    var id = delivered.sessionId();
+    withSessionLock(
+        id,
+        () -> {
+          var owner = sessions.get(id);
+          if (owner != null) {
+            offered(delivered).ifPresent(variant -> owner.completeSwitch(variant, delivered));
+          }
+        });
   }
 
   /**
@@ -1421,37 +477,34 @@ public class ProducerLifecycleService {
    * suspended or stopped variant has no running job attempt.
    */
   public long freeConfiguredTranscodeSlots() {
-    return transcodeLimit.freeSlots(properties, runtimeRegistry);
-  }
-
-  private static boolean copiesVideo(StreamSession session) {
-    return session.getTranscodeDecision().transcodeMode().copiesVideo();
+    return dispatch.freeSlots();
   }
 
   public void ensurePositioned(UUID sessionId, String variantLabel, String segmentName) {
-    tryRelocateOrResume(sessionId, variantLabel, segmentName);
-  }
-
-  // Throws TranscodeException when the new job attempt fails to start.
-  private boolean tryRelocateOrResume(UUID sessionId, String variantLabel, String segmentName) {
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null || !session.offersVariant(variantLabel)) {
-      return false;
+    var move =
+        runtimeRegistry
+            .findById(sessionId)
+            .filter(session -> session.offersVariant(variantLabel))
+            .map(session -> media.of(session, variantLabel).moveFor(segmentName))
+            .orElse(VariantMedia.Move.NONE);
+    if (move == VariantMedia.Move.NONE) {
+      return;
     }
 
-    if (segmentStore.segmentExists(sessionId, segmentName)) {
-      return false;
-    }
+    withSessionLock(
+        sessionId,
+        () -> {
+          var current = runtimeRegistry.findById(sessionId);
+          if (current.isEmpty()) {
+            return;
+          }
 
-    if (session.isSuspended()) {
-      return withSessionLock(sessionId, () -> tryResume(sessionId, variantLabel, segmentName));
-    }
-
-    if (attemptToRelocate(session, variantLabel, segmentName).isEmpty()) {
-      return false;
-    }
-
-    return withSessionLock(sessionId, () -> tryRelocate(sessionId, variantLabel, segmentName));
+          var variant = media.of(current.get(), variantLabel);
+          var latest = switches.selection(sessionId).map(VariantSwitchState::latestRequest);
+          producers(sessionId)
+              .producer(variant)
+              .position(variant, new VariantMedia.Position(segmentName, move, latest));
+        });
   }
 
   public void suspend(UUID sessionId) {
@@ -1464,8 +517,8 @@ public class ProducerLifecycleService {
       return;
     }
 
-    transcodeExecutor.stop(session.getSessionId());
-    sessionsKeepingLeftVariant.remove(sessionId);
+    dispatch.getExecutor().stop(session.getSessionId());
+    switches.dropCandidate(sessionId);
     session.suspendActiveVariants();
     runtimeRegistry.save(session);
     session
@@ -1494,221 +547,7 @@ public class ProducerLifecycleService {
    * the window where a concurrent replace could start a producer for a destroyed session.
    */
   public void stopForDestroy(UUID sessionId) {
-    withSessionLock(sessionId, () -> transcodeExecutor.destroySession(sessionId));
-  }
-
-  private Optional<RecoveryResult> replaceOrConsumeRefusal(
-      VariantDeliveryState state,
-      PendingSegment pending,
-      StreamSession observedSession,
-      UUID expectedAttemptId,
-      ReplacementReason reason,
-      ExecutionTargetId target) {
-    var request = pending.request();
-    var segmentIndex = replacementStart(state, pending, observedSession);
-    var makesRoom = isMediaSegmentRequestOfRequestedVariant(request);
-    // Snapshot the video frontier before dispatch so the replacement's output cannot enter it.
-    var firstUnstored = firstUnstoredSegmentFromTheStart(observedSession, request, segmentIndex);
-
-    var sessionId = request.sessionId();
-    var variantLabel = request.variantLabel();
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null) {
-      return Optional.of(RecoveryResult.SESSION_GONE);
-    }
-
-    if (!recheckAndStopStalledProducer(session, request, expectedAttemptId, reason)) {
-      return Optional.of(RecoveryResult.WAITING);
-    }
-
-    var shouldReclaimOnRefusal = !hasFreeWorkerJobSlotFor(session, variantLabel) && makesRoom;
-    var refusal = startReplacementOrReturnRefusal(session, variantLabel, segmentIndex, target);
-    // First reclaim under our own mutex and retry the same target.
-    if (refusal.isPresent()
-        && shouldReclaimOnRefusal
-        && stopOwnVariantsToMakeRoom(
-            session, variantLabel, SlotShortage.forReplacement(Set.of(target)))) {
-      refusal = startReplacementOrReturnRefusal(session, variantLabel, segmentIndex, target);
-    }
-
-    if (refusal.isEmpty()) {
-      var replacement = session.getVariantHandle(variantLabel).orElseThrow();
-      state.trackReplacement(target, replacement, firstUnstored, clock.instant());
-      log.info(
-          "Replaced producer for session {} variant {} on target {} at segment {} (attempt {})",
-          sessionId,
-          variantLabel,
-          target.value(),
-          segmentIndex,
-          replacement.attemptId());
-      return Optional.of(RecoveryResult.WAITING);
-    }
-
-    // Cross-session reclaim is deferred until recoverResolved releases our session mutex.
-    if (shouldReclaimOnRefusal
-        && pending
-            .reclaim()
-            .tryRequest(SlotShortage.forReplacement(eligibleTargets(session, variantLabel)))) {
-      log.info(
-          "No job slot is free to replace the producer of session {} variant {}: looking for another stream session's left variant to stop",
-          sessionId,
-          variantLabel);
-      return Optional.of(RecoveryResult.WAITING);
-    }
-
-    state.markRefused(target);
-    log.warn(
-        "Execution target {} refused replacement for session {} variant {}: {}",
-        target.value(),
-        sessionId,
-        variantLabel,
-        refusal.orElseThrow().getMessage());
-    return Optional.empty();
-  }
-
-  private boolean recheckAndStopStalledProducer(
-      StreamSession session,
-      SegmentRequest request,
-      UUID expectedAttemptId,
-      ReplacementReason reason) {
-    var sessionId = request.sessionId();
-    if (segmentStore.segmentExists(sessionId, request.segmentName())) {
-      return false;
-    }
-
-    var variantLabel = request.variantLabel();
-    var handle = session.getVariantHandle(variantLabel).orElse(null);
-    if (handle == null
-        || !handle.attemptId().equals(expectedAttemptId)
-        || !isReplaceableStatus(handle, session, reason)) {
-      return false;
-    }
-
-    // Only an observed stall licenses stopping a live producer.
-    if (reason != ReplacementReason.STALLED) {
-      return !transcodeExecutor.isRunning(sessionId, variantLabel);
-    }
-
-    return stopAndCheckCurrentAttempt(session, variantLabel, expectedAttemptId);
-  }
-
-  private Optional<TranscodeException> startReplacementOrReturnRefusal(
-      StreamSession session, String variantLabel, int segmentIndex, ExecutionTargetId target) {
-    TranscodeHandle replacement;
-    try {
-      replacement =
-          transcodeExecutor.start(jobAttemptRequest(session, variantLabel, segmentIndex), target);
-    } catch (TranscodeException refusal) {
-      return Optional.of(refusal);
-    }
-
-    installHandle(session, variantLabel, replacement);
-    runtimeRegistry.save(session);
-    seekPriority.variantChanged(session, variantLabel);
-    return Optional.empty();
-  }
-
-  private boolean doExhaust(UUID sessionId, String variantLabel, UUID expectedAttemptId) {
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null) {
-      return false;
-    }
-
-    // SUSPENDED is exhaustible here: with a healthy suspension every replacement supersedes
-    // instead of consuming a target, so exhaustion is only ever reached when nothing — not even a
-    // resume — can produce the segment (e.g. no eligible targets after a failed resume).
-    var handle = session.getVariantHandle(variantLabel).orElse(null);
-    if (handle == null || !handle.attemptId().equals(expectedAttemptId)) {
-      return false;
-    }
-
-    // The last attempt can be alive but stalled; FAILED promises "no producer", so honor it.
-    if (!stopAndCheckCurrentAttempt(session, variantLabel, expectedAttemptId)) {
-      return false;
-    }
-
-    session.setVariantHandle(variantLabel, handle.withStatus(TranscodeStatus.FAILED));
-    runtimeRegistry.save(session);
-    seekPriority.variantChanged(session, variantLabel);
-    return true;
-  }
-
-  /**
-   * A suspended handle is the planned-suspension fence: replaceable only after the caller's resume
-   * failed, or while the session is part-suspended. FAILED stays replaceable so the new-target
-   * reset can revive the exhausted attempt.
-   */
-  private static boolean isReplaceableStatus(
-      TranscodeHandle handle, StreamSession session, ReplacementReason reason) {
-    return switch (handle.status()) {
-      case ACTIVE, FAILED -> true;
-      case SUSPENDED -> reason == ReplacementReason.RESUME_FAILED || !session.isSuspended();
-      case STARTING, SEEKING, STOPPED -> false;
-    };
-  }
-
-  private TranscodeRequest jobAttemptRequest(
-      StreamSession session, String variantLabel, int requestedStart) {
-    var start = startWithSourceMedia(session, requestedStart);
-    return jobRequests.create(session, variantLabel, start);
-  }
-
-  /**
-   * A media segment needs the encoder relocated when it lies behind the job attempt's start, or so
-   * far ahead of its own output that waiting would stall longer than restarting; segments earlier
-   * attempts stored are not that output. A request past the last source segment counts as for it.
-   */
-  private Optional<TranscodeHandle> attemptToRelocate(
-      StreamSession session, String variantLabel, String segmentName) {
-    var requestedIndex = SegmentNames.indexOf(segmentName);
-    var handle = session.getVariantHandle(variantLabel);
-    if (requestedIndex.isEmpty() || handle.isEmpty()) {
-      return Optional.empty();
-    }
-
-    var startSequenceNumber = handle.get().startSequenceNumber();
-    var neededStart = startWithSourceMedia(session, requestedIndex.getAsInt());
-    if (neededStart < startSequenceNumber) {
-      return handle;
-    }
-
-    var probeIndex =
-        timelineOf(session).mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
-    if (probeIndex < startSequenceNumber
-        || seekPriority.runningJobAttemptHasStored(session, variantLabel, probeIndex)) {
-      return Optional.empty();
-    }
-
-    return handle;
-  }
-
-  // A relocation restarts only the requested variant (ADR 0019).
-  private boolean tryRelocate(UUID sessionId, String variantLabel, String segmentName) {
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null) {
-      return false;
-    }
-
-    var handle = attemptToRelocate(session, variantLabel, segmentName);
-    if (handle.isEmpty() || segmentStore.segmentExists(sessionId, segmentName)) {
-      return false;
-    }
-
-    var segmentIndex = SegmentNames.indexOf(segmentName).orElseThrow();
-    // Before the start, which can fail and leave the seek to a recovery replacement.
-    seekPriority.seekStarted(session, variantLabel, segmentIndex);
-    if (!stopAndCheckCurrentAttempt(session, variantLabel, handle.get().attemptId())) {
-      return false;
-    }
-
-    startVariant(session, variantLabel, segmentIndex);
-    session.setLastAccessedAt(Instant.now());
-    runtimeRegistry.save(session);
-    seekPriority.variantChanged(session, variantLabel);
-
-    log.info(
-        "Relocated variant {} of session {} to segment {}", variantLabel, sessionId, segmentIndex);
-    return true;
+    withSessionLock(sessionId, () -> dispatch.getExecutor().destroySession(sessionId));
   }
 
   /**
@@ -1717,77 +556,18 @@ public class ProducerLifecycleService {
    * short copy. A source-ended-early report caps later starts.
    */
   public Optional<ShortCopy> settleCompletedJobAttempt(@NonNull CompletedJobAttempt completion) {
+    var id = completion.streamSessionId();
     return withSessionLock(
-        completion.streamSessionId(),
-        () ->
-            runtimeRegistry
-                .findById(completion.streamSessionId())
-                .map(session -> rememberWhereTheSourceEnded(session, completion))
-                .filter(session -> session.getTranscodeDecision().transcodeMode().copiesVideo())
-                .flatMap(session -> shortCopyShownBy(session, completion)));
+        id, () -> runtimeRegistry.findById(id).flatMap(session -> settle(session, completion)));
   }
 
-  private static StreamSession rememberWhereTheSourceEnded(
-      StreamSession session, CompletedJobAttempt completion) {
+  private Optional<ShortCopy> settle(StreamSession session, CompletedJobAttempt completion) {
     completion
         .sourceEndedEarly()
         .ifPresent(
             report -> session.markLastSegmentWithSourceMedia(report.lastSegmentWithSourceMedia()));
-    return session;
-  }
-
-  // A job attempt never starts past the last segment that holds a source sample: one started there
-  // fills every later advertised segment of an encode with the last frame and silence (ADR 0037,
-  // early ends).
-  private static int startWithSourceMedia(StreamSession session, int requestedStart) {
-    var last = session.getLastSegmentWithSourceMedia();
-    if (last.isEmpty()) {
-      return requestedStart;
-    }
-
-    return Math.min(requestedStart, last.getAsInt());
-  }
-
-  private Optional<ShortCopy> shortCopyShownBy(
-      StreamSession session, CompletedJobAttempt completion) {
-    var variantLabel = completion.variantLabel();
-    var handle =
-        session
-            .getVariantHandle(variantLabel)
-            .filter(current -> current.attemptId().equals(completion.jobAttemptId()));
-    if (handle.isEmpty()) {
-      return Optional.empty();
-    }
-
-    var timeline = timelineOf(session);
-    var firstMissing = handle.get().startSequenceNumber();
-    while (timeline.advertises(firstMissing)
-        && segmentStore.segmentExists(
-            session.getSessionId(),
-            SegmentNames.storedSegmentName(
-                variantLabel, SegmentNames.mediaSegmentName(firstMissing)))) {
-      firstMissing++;
-    }
-
-    // The worker fails a job attempt that stores no media segment instead of completing it.
-    if (!timeline.advertises(firstMissing) || firstMissing == handle.get().startSequenceNumber()) {
-      return Optional.empty();
-    }
-
-    var probed = ShortCopy.endingWith(firstMissing - 1, timeline, session.getMediaProbe());
-    var shortCopy = completion.sourceEndedEarly().map(probed::settledBy).orElse(probed);
-    if (!session.tryMarkShortCopy(shortCopy)) {
-      return Optional.empty();
-    }
-
-    runtimeRegistry.save(session);
-    log.info(
-        "Copy of session {} ran short after media segment {} of {}: every source stream ended: {}",
-        session.getSessionId(),
-        shortCopy.lastMediaSegmentIndex(),
-        timeline.mediaSegmentCount(),
-        shortCopy.everySourceStreamEnded());
-    return Optional.of(shortCopy);
+    var variant = media.of(session, completion.variantLabel());
+    return producers(variant.id()).producer(variant).completed(variant, completion);
   }
 
   /**
@@ -1797,39 +577,9 @@ public class ProducerLifecycleService {
   public boolean liesPastTheNormalEnd(UUID sessionId, String segmentName) {
     return runtimeRegistry
         .findById(sessionId)
-        .map(session -> liesPastTheNormalEnd(session, segmentName))
-        .orElse(false);
-  }
-
-  private static boolean liesPastTheNormalEnd(StreamSession session, String segmentName) {
-    return answerPastTheEnd(session, segmentName)
+        .flatMap(session -> RecoveryResult.answerPastTheEnd(session, segmentName))
         .filter(RecoveryResult.PAST_THE_NORMAL_END::equals)
         .isPresent();
-  }
-
-  // How recovery answers a segment that no job attempt of the stream session can produce: every
-  // segment of a finished resume, and a segment past a short copy; empty for every other segment.
-  private static Optional<RecoveryResult> answerPastTheEnd(
-      StreamSession session, String segmentName) {
-    if (session.isFinishedResume()) {
-      return Optional.of(RecoveryResult.PAST_THE_NORMAL_END);
-    }
-
-    return session
-        .getShortCopy()
-        .filter(
-            shortCopy ->
-                SegmentNames.indexOf(segmentName).stream()
-                    .anyMatch(index -> index > shortCopy.lastMediaSegmentIndex()))
-        .map(ProducerLifecycleService::answerPast);
-  }
-
-  private static RecoveryResult answerPast(ShortCopy shortCopy) {
-    if (shortCopy.everySourceStreamEnded()) {
-      return RecoveryResult.PAST_THE_NORMAL_END;
-    }
-
-    return RecoveryResult.PAST_A_FAILED_COPY;
   }
 
   /**
@@ -1843,94 +593,22 @@ public class ProducerLifecycleService {
       return Optional.empty();
     }
 
-    var timeline = timelineOf(session);
-    var variantLabel = requestedVariant(session);
-    // Media that runs past its probed duration stores media segments that the playlist never
-    // advertises, and the run ends at the last advertised one.
-    IntPredicate stored =
-        index ->
-            timeline.advertises(index)
-                && segmentStore.segmentExists(
-                    session.getSessionId(),
-                    SegmentNames.storedSegmentName(
-                        variantLabel, SegmentNames.mediaSegmentName(index)));
-    var holding = timeline.mediaSegmentIndexAt(position);
-    if (!stored.test(holding)) {
-      return Optional.empty();
-    }
-
-    var first = holding;
-    while (stored.test(first - 1)) {
-      first--;
-    }
-
-    var last = holding;
-    while (stored.test(last + 1)) {
-      last++;
-    }
-
-    var start = timeline.mediaSegmentEnd(first).minus(timeline.mediaSegmentDuration(first));
-    return Optional.of(new MediaTimeRange(start, timeline.mediaSegmentEnd(last)));
+    return media.of(session, requestedVariant(session)).producedRangeAround(position);
   }
 
   private String requestedVariant(StreamSession session) {
-    var state = variantSwitchStates.get(session.getSessionId());
-    if (state == null) {
-      return firstListedVariant(session);
-    }
-
-    return state.requestedLabel();
+    return switches
+        .selection(session.getSessionId())
+        .map(VariantSwitchState::requestedLabel)
+        .orElseGet(() -> VariantMedia.firstListed(session));
   }
 
   /** A session that no longer exists advertises nothing to refuse, so this answers false. */
   public boolean isUnadvertisedMediaSegment(UUID sessionId, String segmentName) {
     return runtimeRegistry
         .findById(sessionId)
-        .map(session -> isUnadvertisedMediaSegment(session, segmentName))
+        .map(session -> media.unadvertised(session, segmentName))
         .orElse(false);
-  }
-
-  private boolean isUnadvertisedMediaSegment(StreamSession session, String segmentName) {
-    return SegmentNames.indexOf(segmentName).stream()
-        .anyMatch(index -> !timelineOf(session).advertises(index));
-  }
-
-  private MediaSegmentTimeline timelineOf(StreamSession session) {
-    return MediaSegmentTimelines.of(session, properties);
-  }
-
-  private boolean tryResume(UUID sessionId, String variantLabel, String segmentName) {
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null || !session.isSuspended()) {
-      return false;
-    }
-
-    var segmentIndex = SegmentNames.indexOf(segmentName).orElseGet(() -> currentSegment(session));
-
-    startVariant(session, variantLabel, segmentIndex);
-    session.setLastAccessedAt(Instant.now());
-    runtimeRegistry.save(session);
-
-    log.info(
-        "Resumed variant {} of suspended session {} at segment {}",
-        variantLabel,
-        sessionId,
-        segmentIndex);
-    return true;
-  }
-
-  private void startVariant(StreamSession session, String variantLabel, int startSequenceNumber) {
-    var request = jobAttemptRequest(session, variantLabel, startSequenceNumber);
-    installHandle(session, variantLabel, transcodeExecutor.start(request));
-  }
-
-  private void installHandle(StreamSession session, String variantLabel, TranscodeHandle handle) {
-    seekPriority.jobAttemptStarted(session, variantLabel, handle);
-    session.installAcceptedAttempt(variantLabel, handle);
-  }
-
-  private EncoderPreset presetFor(TranscodeDecision decision) {
-    return serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
   }
 
   private void withSessionLock(UUID sessionId, Runnable action) {

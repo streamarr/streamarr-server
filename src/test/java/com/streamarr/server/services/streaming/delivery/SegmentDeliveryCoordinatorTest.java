@@ -36,6 +36,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.RecoveryResult;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -2538,6 +2539,39 @@ class SegmentDeliveryCoordinatorTest {
 
     assertThat(runningVariants(switching.session())).containsExactly("1080p");
     deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName("Should not restart a refused copy when destruction overtakes a donor stop")
+  void shouldNotRestartARefusedCopyWhenDestructionOvertakesADonorStop() throws Exception {
+    var holding = new StopHoldingExecutor();
+    transcodeExecutor = holding;
+    var rig = rigWith(holding);
+    lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
+    coordinator = rig.coordinator();
+    holding.limitCopies(ExecutionTargetId.LOCAL, 2);
+    var donor = switchingTo1080p(startedCopyLadderSession());
+    var id = startedRefusedCopy(ExecutionTargetId.LOCAL).getSessionId();
+    var request = lifecycle.prepareRequestedVariant(id, StreamSession.defaultVariant(), "init.mp4");
+    holding.holdStopOf(donor.sessionId());
+
+    try (var recovery = BoundedTask.start(() -> lifecycle.recover(request))) {
+      holding.awaitHeldStop();
+      try (var removal = BoundedTask.start(() -> lifecycle.removeSession(id))) {
+        assertThat(removal.await(Duration.ofSeconds(2))).isTrue();
+        lifecycle.stopForDestroy(id);
+        coordinator.forgetSession(id);
+      } finally {
+        holding.releaseHeldStop();
+      }
+
+      assertThat(recovery.await(Duration.ofSeconds(2))).isEqualTo(RecoveryResult.SESSION_GONE);
+    }
+
+    assertThat(runtimeRegistry.findById(id)).isEmpty();
+    assertThat(holding.getStartedTargets()).isEmpty();
+    deliverSwitch(donor);
   }
 
   // A stream session whose every variant copies the video, so the variant that its player leaves
