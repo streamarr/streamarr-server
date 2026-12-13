@@ -31,24 +31,18 @@ import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
-import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
-import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
-import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.HoldBackCommand;
-import com.streamarr.transcode.v1.HoldBackJobAttempts;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
-import com.streamarr.transcode.v1.PauseJobAttempts;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptReportMetadata;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
@@ -56,12 +50,7 @@ import com.streamarr.transcode.v1.ProbeCancelReason;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeRequest;
-import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
-import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
-import com.streamarr.transcode.v1.StartProbeCommand;
-import com.streamarr.transcode.v1.StartVariantCommand;
-import com.streamarr.transcode.v1.StopVariantCommand;
 import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
 import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.Uuid;
@@ -71,9 +60,7 @@ import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
-import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
-import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.Counter;
@@ -125,8 +112,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
           ProbeRefusal.NO_COMPATIBLE_WORKER,
           ProbeRefusal.NO_CONNECTED_WORKER);
   private static final Duration DEFERRAL_WARNING_INTERVAL = Duration.ofMinutes(1);
-  // A worker ignores a hold or pause whose release time or hold limit is longer than this.
-  private static final Duration LONGEST_WORKER_DELAY = Duration.ofNanos(Long.MAX_VALUE);
   private static final Executor PROBE_DEADLINE_CALLBACKS =
       command -> Thread.ofVirtual().name("worker-probe-deadline").start(command);
   // Ends the open report call of a probe attempt that ended with its worker session.
@@ -1136,11 +1121,9 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     // A worker may report new background and keyframe packet scan capacities at any time during
     // its session.
     private final AtomicReference<GrantedProbeCapacities> grantedProbeCapacities;
-    private final StreamObserver<EstablishWorkerSessionResponse> responseObserver;
-    // Guards the response observer, which gRPC does not make thread safe. A command that reads no
-    // connection state takes only this lock, so it never waits for a publication that holds the
-    // connection's monitor through its file I/O. Taken after the monitor, never before it.
-    private final Object outbound = new Object();
+    // Taken after the connection monitor when both are needed. Commands that read no connection
+    // state take only the writer, so they never wait for a publication's file I/O.
+    private final WorkerCommands commands;
 
     private final Map<UUID, ActiveJobAttempt> activeVariants = new ConcurrentHashMap<>();
     private final Map<UUID, PendingProbe> activeProbes = new ConcurrentHashMap<>();
@@ -1164,7 +1147,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       encoders = new WorkerEncoders(registration.getCapabilities());
       maximumActiveVariants = registration.getAvailableSlots();
       grantedProbeCapacities = new AtomicReference<>(GrantedProbeCapacities.of(registration));
-      this.responseObserver = responseObserver;
+      commands = new WorkerCommands(workerSessionId, worker, responseObserver);
     }
 
     private UUID workerSessionId() {
@@ -1184,31 +1167,9 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     // A subtitle extraction start takes only the outbound lock, so the session's capacity is
     // offered under that lock: a start that it admits reaches the worker after the acceptance.
     private synchronized void accept(WorkerRegistration registration) {
-      var accepted =
-          WorkerSessionAccepted.newBuilder()
-              .setWorkerSessionId(toProto(workerSessionId))
-              .setSegmentUploadLimit(SegmentUploadLimits.MAXIMUM_SEGMENT_UPLOADS_PER_WORKER)
-              .setProbeReportLimit(ProbeReportLimits.REPORT_CALLS_PER_WORKER)
-              .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
-              .setKeyframeLimit(probeReportLimits.keyframeLimit())
-              .setMeasuredKeyframeIntervalLimit(probeReportLimits.measuredKeyframeIntervalLimit())
-              .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes())
-              .setSubtitleDocumentLengthLimitBytes(subtitleReportLimits.documentLengthLimitBytes())
-              .setSubtitleAssDocumentLengthLimitBytes(
-                  subtitleReportLimits.assDocumentLengthLimitBytes())
-              .setSubtitlePgsDocumentLengthLimitBytes(
-                  subtitleReportLimits.pgsDocumentLengthLimitBytes())
-              .setSubtitleFontLengthLimitBytes(subtitleReportLimits.fontLengthLimitBytes())
-              .setSubtitleExtractionTrackLimit(SubtitleReportLimits.TRACK_LIMIT)
-              .setSubtitleReportDataLengthLimitBytes(SubtitleReportLimits.DATA_LENGTH_LIMIT_BYTES)
-              .setSubtitleFontFileNameLengthLimitBytes(
-                  SubtitleReportLimits.FONT_FILE_NAME_LENGTH_LIMIT_BYTES)
-              .setSubtitleFontMediaTypeLengthLimitBytes(
-                  SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
-      synchronized (outbound) {
-        subtitleExtractions.connect(workerSessionId, registration, this::trySend);
-        responseObserver.onNext(
-            EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
+      synchronized (commands) {
+        subtitleExtractions.connect(workerSessionId, registration, commands::trySend);
+        commands.accept(probeReportLimits, subtitleReportLimits);
       }
     }
 
@@ -1225,8 +1186,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       }
 
       var sent = withSoftwareEncoderFlag(job, dispatch.get());
-      var command = StartVariantCommand.newBuilder().setTarget(worker).setJob(sent).build();
-      if (!trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build())) {
+      if (!commands.startVariant(sent)) {
         return Optional.empty();
       }
 
@@ -1283,8 +1243,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
                               pending, ProbeCancelReason.PROBE_CANCEL_REASON_TIMEOUT));
                 }
               });
-      var command = StartProbeCommand.newBuilder().setTarget(worker).setRequest(request).build();
-      if (!trySend(EstablishWorkerSessionResponse.newBuilder().setStartProbe(command).build())) {
+      if (!commands.startProbe(request)) {
         activeProbes.remove(attemptId, pending);
         pendingProbes.remove(attemptId, pending.result());
         return new ProbeDispatch.Refused(ProbeRefusal.WORKER_UNREACHABLE);
@@ -1330,13 +1289,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
           return;
         }
 
-        var command =
-            CancelProbeCommand.newBuilder()
-                .setTarget(worker)
-                .setProbeAttemptId(pending.request().getProbeAttemptId())
-                .setReason(reason)
-                .build();
-        trySend(EstablishWorkerSessionResponse.newBuilder().setCancelProbe(command).build());
+        commands.cancelProbe(pending.request().getProbeAttemptId(), reason);
       }
     }
 
@@ -1359,16 +1312,12 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       abandonAllJobsWithoutWaiting()
           .forEach(job -> logAbandonedJob(job, "probe cancellation timed out"));
       synchronized (this) {
-        synchronized (outbound) {
-          try {
-            responseObserver.onError(
-                Status.DEADLINE_EXCEEDED
-                    .withDescription("Worker did not stop a cancelled probe")
-                    .asRuntimeException());
-          } catch (RuntimeException failure) {
-            log.debug(
-                "Worker session {} already closed after probe timeout", workerSessionId, failure);
-          }
+        try {
+          commands.abort(
+              Status.DEADLINE_EXCEEDED.withDescription("Worker did not stop a cancelled probe"));
+        } catch (RuntimeException failure) {
+          log.debug(
+              "Worker session {} already closed after probe timeout", workerSessionId, failure);
         }
       }
     }
@@ -1549,12 +1498,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     private void stopClaimed(ActiveJobAttempt attempt) {
       stoppedJobAttempts.add(attempt.id);
       wakeHeldRequests(attempt.job);
-      var command =
-          StopVariantCommand.newBuilder()
-              .setTarget(worker)
-              .setJobAttemptId(attempt.job.getJobAttemptId())
-              .build();
-      trySend(EstablishWorkerSessionResponse.newBuilder().setStopVariant(command).build());
+      commands.stopVariant(attempt.job.getJobAttemptId());
     }
 
     private synchronized boolean stopVariant(
@@ -1564,19 +1508,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
           && fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId)
           && attempt.job.getVariant().getVariantLabel().equals(variantLabel)
           && tryStop(attempt);
-    }
-
-    /** A send can fail when the worker call died but its disconnect has not been reaped yet. */
-    private boolean trySend(EstablishWorkerSessionResponse response) {
-      synchronized (outbound) {
-        try {
-          responseObserver.onNext(response);
-          return true;
-        } catch (RuntimeException e) {
-          log.warn("Failed to send command over worker session {}", workerSessionId, e);
-          return false;
-        }
-      }
     }
 
     // A worker that failed an attempt before it saw the server's stop reports only the failure.
@@ -1744,59 +1675,15 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
 
     private void yieldToSeek(Set<UUID> jobAttemptIds, Duration holdLimit) {
-      var command = yieldCommand(jobAttemptIds, holdLimit).setTarget(worker);
-      if (trySend(EstablishWorkerSessionResponse.newBuilder().setYieldToSeek(command).build())) {
+      if (commands.yieldToSeek(jobAttemptIds, holdLimit)) {
         yieldCommands.increment();
       }
     }
 
-    private static YieldToSeekCommand.Builder yieldCommand(
-        Set<UUID> jobAttemptIds, Duration holdLimit) {
-      if (jobAttemptIds.isEmpty()) {
-        return YieldToSeekCommand.newBuilder()
-            .setResume(ResumePausedJobAttempts.getDefaultInstance());
-      }
-
-      var pause =
-          PauseJobAttempts.newBuilder()
-              .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
-      var schedulableHoldLimit = schedulable(holdLimit);
-      pause
-          .getHoldLimitBuilder()
-          .setSeconds(schedulableHoldLimit.getSeconds())
-          .setNanos(schedulableHoldLimit.getNano());
-      return YieldToSeekCommand.newBuilder().setPause(pause);
-    }
-
     private void holdBack(Map<UUID, Duration> releaseAfterByJobAttempt) {
-      var command = holdBackCommand(releaseAfterByJobAttempt).setTarget(worker);
-      if (trySend(EstablishWorkerSessionResponse.newBuilder().setHoldBack(command).build())) {
+      if (commands.holdBack(releaseAfterByJobAttempt)) {
         holdBackCommands.increment();
       }
-    }
-
-    private static HoldBackCommand.Builder holdBackCommand(
-        Map<UUID, Duration> releaseAfterByJobAttempt) {
-      if (releaseAfterByJobAttempt.isEmpty()) {
-        return HoldBackCommand.newBuilder()
-            .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance());
-      }
-
-      var hold = HoldBackJobAttempts.newBuilder();
-      releaseAfterByJobAttempt.forEach(
-          (jobAttemptId, releaseAfter) -> {
-            var schedulableReleaseAfter = schedulable(releaseAfter);
-            hold.addJobAttemptsBuilder()
-                .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
-                .getReleaseAfterBuilder()
-                .setSeconds(schedulableReleaseAfter.getSeconds())
-                .setNanos(schedulableReleaseAfter.getNano());
-          });
-      return HoldBackCommand.newBuilder().setHold(hold);
-    }
-
-    private static Duration schedulable(Duration delay) {
-      return delay.compareTo(LONGEST_WORKER_DELAY) > 0 ? LONGEST_WORKER_DELAY : delay;
     }
 
     private synchronized void stopStreamSession(UUID streamSessionId) {
@@ -1983,16 +1870,11 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
 
     // The monitor orders the replacement after any publication that the old session started.
-    private void closeAsReplaced() {
-      synchronized (this) {
-        synchronized (outbound) {
-          try {
-            responseObserver.onError(
-                Status.ABORTED.withDescription("Worker connection replaced").asRuntimeException());
-          } catch (RuntimeException _) {
-            // The previous call is already dead; the replacement proceeds regardless.
-          }
-        }
+    private synchronized void closeAsReplaced() {
+      try {
+        commands.abort(Status.ABORTED.withDescription("Worker connection replaced"));
+      } catch (RuntimeException _) {
+        // The previous call is already dead; the replacement proceeds regardless.
       }
     }
   }

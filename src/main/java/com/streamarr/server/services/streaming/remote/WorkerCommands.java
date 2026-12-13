@@ -1,0 +1,166 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+
+import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
+import com.streamarr.transcode.v1.CancelProbeCommand;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.HoldBackCommand;
+import com.streamarr.transcode.v1.HoldBackJobAttempts;
+import com.streamarr.transcode.v1.PauseJobAttempts;
+import com.streamarr.transcode.v1.ProbeCancelReason;
+import com.streamarr.transcode.v1.ProbeRequest;
+import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
+import com.streamarr.transcode.v1.ResumePausedJobAttempts;
+import com.streamarr.transcode.v1.StartProbeCommand;
+import com.streamarr.transcode.v1.StartVariantCommand;
+import com.streamarr.transcode.v1.StopVariantCommand;
+import com.streamarr.transcode.v1.Uuid;
+import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.WorkerIdentity;
+import com.streamarr.transcode.v1.WorkerSessionAccepted;
+import com.streamarr.transcode.v1.YieldToSeekCommand;
+import io.grpc.Status;
+import io.grpc.stub.StreamObserver;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@RequiredArgsConstructor
+final class WorkerCommands {
+
+  // A worker ignores a hold or pause whose release time or hold limit is longer than this.
+  private static final Duration LONGEST_WORKER_DELAY = Duration.ofNanos(Long.MAX_VALUE);
+
+  @NonNull private final UUID workerSessionId;
+  @NonNull private final WorkerIdentity worker;
+  @NonNull private final StreamObserver<EstablishWorkerSessionResponse> responseObserver;
+
+  synchronized void accept(
+      @NonNull ProbeReportLimits probeReportLimits,
+      @NonNull SubtitleReportLimits subtitleReportLimits) {
+    var accepted =
+        WorkerSessionAccepted.newBuilder()
+            .setWorkerSessionId(toProto(workerSessionId))
+            .setSegmentUploadLimit(SegmentUploadLimits.MAXIMUM_SEGMENT_UPLOADS_PER_WORKER)
+            .setProbeReportLimit(ProbeReportLimits.REPORT_CALLS_PER_WORKER)
+            .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
+            .setKeyframeLimit(probeReportLimits.keyframeLimit())
+            .setMeasuredKeyframeIntervalLimit(probeReportLimits.measuredKeyframeIntervalLimit())
+            .setProbeResultLengthLimitBytes(probeReportLimits.resultLengthLimitBytes())
+            .setSubtitleDocumentLengthLimitBytes(subtitleReportLimits.documentLengthLimitBytes())
+            .setSubtitleAssDocumentLengthLimitBytes(
+                subtitleReportLimits.assDocumentLengthLimitBytes())
+            .setSubtitlePgsDocumentLengthLimitBytes(
+                subtitleReportLimits.pgsDocumentLengthLimitBytes())
+            .setSubtitleFontLengthLimitBytes(subtitleReportLimits.fontLengthLimitBytes())
+            .setSubtitleExtractionTrackLimit(SubtitleReportLimits.TRACK_LIMIT)
+            .setSubtitleReportDataLengthLimitBytes(SubtitleReportLimits.DATA_LENGTH_LIMIT_BYTES)
+            .setSubtitleFontFileNameLengthLimitBytes(
+                SubtitleReportLimits.FONT_FILE_NAME_LENGTH_LIMIT_BYTES)
+            .setSubtitleFontMediaTypeLengthLimitBytes(
+                SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
+    responseObserver.onNext(
+        EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
+  }
+
+  boolean startVariant(@NonNull VariantJob job) {
+    var command = StartVariantCommand.newBuilder().setTarget(worker).setJob(job);
+    return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
+  }
+
+  void stopVariant(@NonNull Uuid jobAttemptId) {
+    var command =
+        StopVariantCommand.newBuilder().setTarget(worker).setJobAttemptId(jobAttemptId).build();
+    trySend(EstablishWorkerSessionResponse.newBuilder().setStopVariant(command).build());
+  }
+
+  boolean startProbe(@NonNull ProbeRequest request) {
+    var command = StartProbeCommand.newBuilder().setTarget(worker).setRequest(request);
+    return trySend(EstablishWorkerSessionResponse.newBuilder().setStartProbe(command).build());
+  }
+
+  void cancelProbe(@NonNull Uuid attemptId, @NonNull ProbeCancelReason reason) {
+    var command =
+        CancelProbeCommand.newBuilder()
+            .setTarget(worker)
+            .setProbeAttemptId(attemptId)
+            .setReason(reason)
+            .build();
+    trySend(EstablishWorkerSessionResponse.newBuilder().setCancelProbe(command).build());
+  }
+
+  boolean yieldToSeek(@NonNull Set<UUID> jobAttemptIds, @NonNull Duration holdLimit) {
+    var command = yieldCommand(jobAttemptIds, holdLimit).setTarget(worker);
+    return trySend(EstablishWorkerSessionResponse.newBuilder().setYieldToSeek(command).build());
+  }
+
+  private static YieldToSeekCommand.Builder yieldCommand(
+      Set<UUID> jobAttemptIds, Duration holdLimit) {
+    if (jobAttemptIds.isEmpty()) {
+      return YieldToSeekCommand.newBuilder()
+          .setResume(ResumePausedJobAttempts.getDefaultInstance());
+    }
+
+    var pause =
+        PauseJobAttempts.newBuilder()
+            .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
+    var schedulableHoldLimit = schedulable(holdLimit);
+    pause
+        .getHoldLimitBuilder()
+        .setSeconds(schedulableHoldLimit.getSeconds())
+        .setNanos(schedulableHoldLimit.getNano());
+    return YieldToSeekCommand.newBuilder().setPause(pause);
+  }
+
+  boolean holdBack(@NonNull Map<UUID, Duration> releaseAfterByJobAttempt) {
+    var command = holdBackCommand(releaseAfterByJobAttempt).setTarget(worker);
+    return trySend(EstablishWorkerSessionResponse.newBuilder().setHoldBack(command).build());
+  }
+
+  private static HoldBackCommand.Builder holdBackCommand(
+      Map<UUID, Duration> releaseAfterByJobAttempt) {
+    if (releaseAfterByJobAttempt.isEmpty()) {
+      return HoldBackCommand.newBuilder()
+          .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance());
+    }
+
+    var hold = HoldBackJobAttempts.newBuilder();
+    releaseAfterByJobAttempt.forEach(
+        (jobAttemptId, releaseAfter) -> {
+          var schedulableReleaseAfter = schedulable(releaseAfter);
+          hold.addJobAttemptsBuilder()
+              .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
+              .getReleaseAfterBuilder()
+              .setSeconds(schedulableReleaseAfter.getSeconds())
+              .setNanos(schedulableReleaseAfter.getNano());
+        });
+    return HoldBackCommand.newBuilder().setHold(hold);
+  }
+
+  private static Duration schedulable(Duration delay) {
+    return delay.compareTo(LONGEST_WORKER_DELAY) > 0 ? LONGEST_WORKER_DELAY : delay;
+  }
+
+  /** A send can fail when the worker call died but its disconnect has not been reaped yet. */
+  synchronized boolean trySend(@NonNull EstablishWorkerSessionResponse response) {
+    try {
+      responseObserver.onNext(response);
+      return true;
+    } catch (RuntimeException e) {
+      log.warn("Failed to send command over worker session {}", workerSessionId, e);
+      return false;
+    }
+  }
+
+  synchronized void abort(@NonNull Status status) {
+    responseObserver.onError(status.asRuntimeException());
+  }
+}
