@@ -16,6 +16,7 @@ import com.streamarr.server.domain.task.BitrateScanInputs;
 import com.streamarr.server.domain.task.BitrateScanKey;
 import com.streamarr.server.domain.task.BitrateScanTaskRequest;
 import com.streamarr.server.exceptions.ProbeExecutionException;
+import com.streamarr.server.exceptions.ProbeTimedOutException;
 import com.streamarr.server.fakes.FakeBitrateScanRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.BitrateScanner;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -170,6 +172,24 @@ class BitrateScanExecutionTest {
               assertThat(chunk.keyframes()).isEqualTo(positionsOf(5).keyframes().subList(0, 2));
               assertThat(chunk.end()).contains(positionsOf(5).keyframes().get(2));
             });
+  }
+
+  @Test
+  @DisplayName("Should use a fresh attempt ID when retrying a timed out bitrate scan chunk")
+  void shouldUseFreshAttemptIdWhenRetryingTimedOutBitrateScanChunk() {
+    var timedOut =
+        execution(
+            _ -> {
+              throw new ProbeTimedOutException(new TimeoutException());
+            });
+    assertThat(timedOut.execute(request)).isInstanceOf(BitrateScanResult.Failed.class);
+
+    assertThat(execution(this::measured).execute(request))
+        .isEqualTo(new BitrateScanResult.ChunkStored());
+    assertThat(chunks)
+        .hasSize(2)
+        .extracting(BitrateScanChunkRequest::attemptId)
+        .doesNotHaveDuplicates();
   }
 
   @Test

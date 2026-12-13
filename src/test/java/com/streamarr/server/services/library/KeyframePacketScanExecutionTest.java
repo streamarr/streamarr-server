@@ -395,6 +395,24 @@ class KeyframePacketScanExecutionTest {
   }
 
   @Test
+  @DisplayName("Should use a fresh attempt ID when retrying a timed out keyframe packet scan")
+  void shouldUseFreshAttemptIdWhenRetryingTimedOutKeyframePacketScan() {
+    var request = storePacketScanRequired();
+    scanner =
+        _ -> {
+          throw new ProbeTimedOutException(new TimeoutException());
+        };
+    assertThat(execution().execute(request)).isEqualTo(new KeyframePacketScanResult.Failed());
+
+    scanner = scanAnswering(success(known()));
+    assertThat(execution().execute(request)).isEqualTo(new KeyframePacketScanResult.Completed());
+    assertThat(scanRequests)
+        .hasSize(2)
+        .extracting(ProbeExecutionRequest::attemptId)
+        .doesNotHaveDuplicates();
+  }
+
+  @Test
   @DisplayName("Should end the scan as failed when the worker reply breaks the worker contract")
   void shouldEndTheScanAsFailedWhenTheWorkerReplyBreaksTheWorkerContract() {
     var request = storePacketScanRequired();

@@ -1283,7 +1283,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
 
     private void cancelProbeIfRequested(PendingProbe pending, ProbeCancelReason reason) {
-      // Publication may hold the connection monitor. The recovery deadline must not wait for it.
+      // Grace includes time waiting for the writer. Publication can hold the connection
+      // monitor throughout, so neither the deadline nor the cancel takes that monitor.
       pending
           .terminated()
           .orTimeout(probeCancellationTimeoutNanos, TimeUnit.NANOSECONDS)
@@ -1292,9 +1293,11 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
                 PROBE_DEADLINE_CALLBACKS.execute(() -> fenceUnresponsiveProbe(pending));
                 return null;
               });
-      synchronized (this) {
+
+      synchronized (commands) {
         var attemptId = fromProto(pending.request().getProbeAttemptId());
-        if (activeProbes.get(attemptId) != pending) {
+        // An admitted report still holds its unit but has ended execution on the worker.
+        if (activeProbes.get(attemptId) != pending || pending.terminated().isDone()) {
           return;
         }
 
@@ -1317,13 +1320,13 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
       capacityMeters.disconnected(workerId, this);
 
-      log.warn("Worker session {} ignored cancellation of probe {}", workerSessionId, attemptId);
+      log.warn(
+          "Cancellation on worker session {} timed out for probe {}", workerSessionId, attemptId);
       abandonAllJobsWithoutWaiting()
           .forEach(job -> logAbandonedJob(job, "probe cancellation timed out"));
       synchronized (this) {
         try {
-          commands.abort(
-              Status.DEADLINE_EXCEEDED.withDescription("Worker did not stop a cancelled probe"));
+          commands.abort(Status.DEADLINE_EXCEEDED.withDescription("Probe cancellation timed out"));
         } catch (RuntimeException failure) {
           log.debug(
               "Worker session {} already closed after probe timeout", workerSessionId, failure);

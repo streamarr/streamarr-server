@@ -66,6 +66,7 @@ import com.streamarr.transcode.v1.JobAttemptStopped;
 import com.streamarr.transcode.v1.KeyframePositionSource;
 import com.streamarr.transcode.v1.KeyframePositions;
 import com.streamarr.transcode.v1.MediaSourceRef;
+import com.streamarr.transcode.v1.ProbeAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
@@ -450,6 +451,64 @@ class WorkerSessionServerIT {
         }
 
         upload.get(5, TimeUnit.SECONDS);
+      } finally {
+        segmentStore.release.countDown();
+        shutdown(channel);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should cancel a probe during publication and keep playback when the worker acknowledges")
+  void shouldCancelProbeDuringPublicationWhenWorkerAcknowledges() throws Exception {
+    var segmentStore = new PausedPublicationStore();
+    try (var server = server(segmentStore)) {
+      server.start();
+      var channel = workerChannel(server.port());
+      var identity = workerIdentity(UUID.randomUUID());
+      try (var executor = Executors.newVirtualThreadPerTaskExecutor();
+          var worker = connectProbeWorker(channel, identity)) {
+        var session = worker.nextResponse().getSessionAccepted();
+        var job = variantJob();
+        assertThat(server.dispatch(job, Optional.empty())).isPresent();
+        assertThat(worker.nextResponse().hasStartVariant()).isTrue();
+        var request = probeRequest();
+        var pending = dispatched(server.dispatchProbe(request));
+        assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(request);
+        var bytes = ByteString.copyFromUtf8("segment").toByteArray();
+        var metadata =
+            segmentMetadata(session, identity, job).setContentLengthBytes(bytes.length).build();
+        var upload = upload(channel, metadata, bytes);
+        try {
+          assertThat(segmentStore.entered.await(5, TimeUnit.SECONDS)).isTrue();
+          assertThat(executor.submit(() -> pending.cancel(true)).get(3, TimeUnit.SECONDS)).isTrue();
+          var cancel = worker.nextResponse().getCancelProbe();
+          assertThat(cancel.getProbeAttemptId()).isEqualTo(request.getProbeAttemptId());
+          assertThat(cancel.getTarget()).isEqualTo(identity);
+          worker.send(
+              EstablishWorkerSessionRequest.newBuilder()
+                  .setProbeAttemptEndedWithoutReport(
+                      ProbeAttemptEndedWithoutReport.newBuilder()
+                          .setProbeAttemptId(request.getProbeAttemptId()))
+                  .build());
+
+          var grace = serverConfigurationBuilder().build().probeCancellationTimeout();
+          assertThat(grace).isEqualTo(Duration.ofSeconds(5));
+          await()
+              .during(grace.plusMillis(500))
+              .atMost(9, TimeUnit.SECONDS)
+              .until(() -> server.hasConnectedWorker(SOURCE_NAMESPACE_ID));
+          assertThat(worker.closed()).isNotDone();
+          assertThat(upload).isNotDone();
+        } finally {
+          segmentStore.release.countDown();
+        }
+
+        upload.get(5, TimeUnit.SECONDS);
+        assertThat(server.probeCapacity(SOURCE_NAMESPACE_ID, 1).runningProbes()).isZero();
+        assertThat(server.isRunning(fromProto(job.getStreamSessionId()), "720p")).isTrue();
+        assertThat(worker.responses()).isEmpty();
       } finally {
         segmentStore.release.countDown();
         shutdown(channel);
