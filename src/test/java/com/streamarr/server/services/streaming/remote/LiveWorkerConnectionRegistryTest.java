@@ -36,6 +36,7 @@ import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -56,8 +57,10 @@ import com.streamarr.transcode.v1.DolbyVisionOutput;
 import com.streamarr.transcode.v1.DolbyVisionPresent;
 import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase;
 import com.streamarr.transcode.v1.HeldBackJobAttempt;
 import com.streamarr.transcode.v1.HoldBackCommand;
+import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
@@ -513,6 +516,201 @@ class LiveWorkerConnectionRegistryTest {
             EstablishWorkerSessionResponse.CommandCase.START_VARIANT,
             EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
             EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
+  }
+
+  @Test
+  @DisplayName("Should send a job attempt only once when two workers compete for its assignment")
+  void shouldSendAJobAttemptOnlyOnceWhenTwoWorkersCompeteForItsAssignment() throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var observer = new GatedDispatchObserver();
+    var first = registry.register(WORKER_ID, registration(), observer);
+    var spare = UUID.randomUUID();
+    var responses = new ArrayList<EstablishWorkerSessionResponse>();
+    var second = registry.register(spare, registration(spare, 1), collecting(responses));
+    var target = new ExecutionTargetId(first.toString());
+    var other = new ExecutionTargetId(second.toString());
+    var job = variantJob();
+
+    try (var sending =
+        BoundedTask.start(() -> registry.dispatchTo(target, job, Optional.empty()))) {
+      try {
+        assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(registry.dispatchTo(other, job, Optional.empty())).isEmpty();
+      } finally {
+        observer.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(Duration.ofSeconds(5))).isPresent();
+    }
+
+    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    assertThat(registry.endReportedJobAttempt(spare, second, fromProto(job.getJobAttemptId())))
+        .isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
+    assertThat(registry.runningExecutionTarget(fromProto(job.getStreamSessionId()), "720p"))
+        .contains(target);
+  }
+
+  @Test
+  @DisplayName("Should ignore the first worker's reports when dispatch continued on another worker")
+  void shouldIgnoreTheFirstWorkersReportsWhenDispatchContinuedOnAnotherWorker() throws Exception {
+    var events = new CapturingEventPublisher();
+    var registry =
+        LiveWorkerConnectionRegistry.builder()
+            .configuration(WorkerSessionServerConfiguration.builder().build())
+            .meterRegistry(new SimpleMeterRegistry())
+            .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
+            .eventPublisher(events)
+            .build();
+    var hardware =
+        registration(
+            WORKER_ID,
+            keyframeVerifiedHardwareEncoder(
+                VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc"));
+    var observer = new GatedDispatchObserver();
+    var first = registry.register(WORKER_ID, hardware, observer);
+    var spare = UUID.randomUUID();
+    var software = registration(spare, libx264Encoder());
+    var responses = new ArrayList<EstablishWorkerSessionResponse>();
+    var second = registry.register(spare, software, collecting(responses));
+    var job = encodeJob("h264");
+    var replacement = new BlockingAcceptanceObserver();
+    replacement.reject = true;
+    var bound = Duration.ofSeconds(5);
+
+    try (var sending = BoundedTask.start(() -> registry.dispatch(job, Optional.empty()))) {
+      assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+      try (var replacing =
+          BoundedTask.start(() -> registry.register(WORKER_ID, hardware, replacement))) {
+        try {
+          assertThat(replacement.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
+          observer.dispatchRelease.countDown();
+          assertThat(sending.await(bound))
+              .contains(new VariantDispatch.Encode(WorkerVerifiedEncoderFixture.libx264()));
+        } finally {
+          replacement.acceptanceRelease.countDown();
+        }
+
+        assertThatThrownBy(() -> replacing.await(bound)).isInstanceOf(IllegalStateException.class);
+      }
+    }
+
+    assertThat(responses.getLast().getStartVariant().getJob())
+        .isEqualTo(softwareEncoderAskedFor(job));
+    var id = job.getJobAttemptId();
+    registry.checkReportedEncoderBackend(WORKER_ID, first, nvencStarted(id));
+    registry.reportProgress(
+        WORKER_ID, first, JobAttemptProgress.newBuilder().setJobAttemptId(id).build());
+    assertThat(
+            registry.authorizesUpload(WORKER_ID, uploadMetadata(first, hardware.getWorker(), job)))
+        .isFalse();
+    var completed = JobAttemptCompleted.newBuilder().setJobAttemptId(id).build();
+    assertThat(registry.completeReportedJobAttempt(WORKER_ID, first, completed))
+        .isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
+    var failed = JobAttemptFailed.newBuilder().setJobAttemptId(id).build();
+    assertThat(registry.failJobAttempt(WORKER_ID, first, failed))
+        .isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
+    assertThat(events.getEventsOfType(JobAttemptProgressedEvent.class)).isEmpty();
+    assertThat(events.getEventsOfType(JobAttemptCompletedEvent.class)).isEmpty();
+
+    registry.checkReportedEncoderBackend(spare, second, libx264Started(id));
+    var metadata = uploadMetadata(second, software.getWorker(), job);
+    assertThat(registry.publishIfAuthorized(spare, metadata, () -> SegmentPublication.PUBLISHED))
+        .contains(SegmentPublication.PUBLISHED);
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+  }
+
+  @Test
+  @DisplayName("Should admit the upload and confirm the encoder when both arrive during the send")
+  void shouldAdmitTheUploadAndConfirmTheEncoderWhenBothArriveDuringTheSend() throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var worker = registration(WORKER_ID, libx264Encoder());
+    var observer = new GatedDispatchObserver();
+    var session = registry.register(WORKER_ID, worker, observer);
+    var job = encodeJob("h264");
+    var upload = uploadMetadata(session, worker.getWorker(), job);
+    var started = libx264Started(job.getJobAttemptId());
+
+    try (var sending = BoundedTask.start(() -> registry.dispatch(job, Optional.empty()))) {
+      assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+      var report =
+          new FutureTask<Void>(
+              () -> registry.checkReportedEncoderBackend(WORKER_ID, session, started), null);
+      var admission = new FutureTask<>(() -> registry.authorizesUpload(WORKER_ID, upload));
+      try {
+        LiveWorkerConnectionRegistryFixture.startBlocked(report);
+        LiveWorkerConnectionRegistryFixture.startBlocked(admission);
+      } finally {
+        observer.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(Duration.ofSeconds(5))).isPresent();
+      report.get(5, TimeUnit.SECONDS);
+      assertThat(admission.get(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    assertThat(registry.publishIfAuthorized(WORKER_ID, upload, () -> SegmentPublication.PUBLISHED))
+        .contains(SegmentPublication.PUBLISHED);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Should send a waiting stop only when the matching start succeeds")
+  void shouldSendAWaitingStopOnlyWhenTheMatchingStartSucceeds(boolean reject) throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var observer = new GatedDispatchObserver();
+    observer.reject = reject;
+    var session = registry.register(WORKER_ID, registration(), observer);
+    var target = new ExecutionTargetId(session.toString());
+    var job = variantJob();
+    var stream = fromProto(job.getStreamSessionId());
+    var id = fromProto(job.getJobAttemptId());
+    var stop = new FutureTask<>(() -> registry.stopVariant(stream, "720p", id));
+
+    try (var sending =
+        BoundedTask.start(() -> registry.dispatchTo(target, job, Optional.empty()))) {
+      try {
+        assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+        LiveWorkerConnectionRegistryFixture.startBlocked(stop);
+      } finally {
+        observer.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(Duration.ofSeconds(5)).isPresent()).isEqualTo(!reject);
+      assertThat(stop.get(5, TimeUnit.SECONDS)).isEqualTo(!reject);
+    }
+
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    assertThat(observer.commands)
+        .containsExactlyElementsOf(
+            reject
+                ? List.of(CommandCase.SESSION_ACCEPTED, CommandCase.START_VARIANT)
+                : List.of(
+                    CommandCase.SESSION_ACCEPTED,
+                    CommandCase.START_VARIANT,
+                    CommandCase.STOP_VARIANT));
+  }
+
+  @Test
+  @DisplayName("Should reject a stale stop without waiting when another attempt is publishing")
+  void shouldRejectAStaleStopWithoutWaitingWhenAnotherAttemptIsPublishing() throws Exception {
+    var variant = HeldVariant.dispatch();
+    var registry = variant.registry();
+    var stream = variant.sessionId();
+    var stale = UUID.randomUUID();
+    try (var wake = variant.wake()) {
+      variant.publish(
+          () -> {
+            var stop = new FutureTask<>(() -> registry.stopVariant(stream, "720p", stale));
+            Thread.startVirtualThread(stop);
+            await().atMost(3, TimeUnit.SECONDS).until(stop::isDone);
+            assertThat(stop.resultNow()).isFalse();
+            return SegmentPublication.PUBLISHED;
+          });
+      assertThat(wake.await(Duration.ZERO)).isTrue();
+      assertThat(variant.isRunning()).isTrue();
+    }
   }
 
   @Test
@@ -3579,17 +3777,25 @@ class LiveWorkerConnectionRegistryTest {
 
     private final CountDownLatch dispatchReached = new CountDownLatch(1);
     private final CountDownLatch dispatchRelease = new CountDownLatch(1);
+    private final List<CommandCase> commands = new ArrayList<>();
+    private boolean reject;
 
     @Override
     public void onNext(EstablishWorkerSessionResponse value) {
+      commands.add(value.getCommandCase());
       if (!value.hasStartVariant()) {
         return;
       }
+
       dispatchReached.countDown();
       try {
         dispatchRelease.await(5, TimeUnit.SECONDS);
       } catch (InterruptedException _) {
         Thread.currentThread().interrupt();
+      }
+
+      if (reject) {
+        throw Status.CANCELLED.asRuntimeException();
       }
     }
 

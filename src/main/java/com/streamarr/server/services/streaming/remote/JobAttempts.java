@@ -32,9 +32,7 @@ final class JobAttempts {
   private static final String ENCODER_BACKEND_MISMATCH_METRIC =
       "streamarr.streaming.encoder_backend_mismatches";
 
-  private record Key(JobAttemptRoute route, UUID id) {}
-
-  private final Map<Key, ActiveJobAttempt> active = new ConcurrentHashMap<>();
+  private final Map<UUID, ActiveJobAttempt> assignments = new ConcurrentHashMap<>();
   private final Map<UUID, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
   // The labels of each stream session's variants whose hardware encoder failed (ADR 0044).
   private final Map<UUID, Set<String>> hardwareEncoderFailures = new ConcurrentHashMap<>();
@@ -60,20 +58,41 @@ final class JobAttempts {
             .register(meterRegistry);
   }
 
+  // Called under the registration monitor. Reserve before the send, but expose only successful
+  // sends to reports and drain. A send overtaken by a drain rolls back at the membership check.
   Optional<ActiveJobAttempt> start(
-      JobAttemptRoute route, VariantJob sent, VariantDispatch dispatch) {
-    if (!route.commands.startVariant(sent)) {
+      JobAttemptRoute route, VariantJob job, VariantDispatch dispatch) {
+    if (!Thread.holdsLock(route)) {
+      throw new IllegalStateException("Starting a job attempt requires the registration monitor");
+    }
+
+    var attempt = new ActiveJobAttempt(route, job, dispatch);
+    if (assignments.putIfAbsent(attempt.id, attempt) != null) {
       return Optional.empty();
     }
 
-    var attempt = new ActiveJobAttempt(route, sent, dispatch);
-    active.put(new Key(route, attempt.id), attempt);
-    route.assigned.add(attempt.id);
-    return Optional.of(attempt);
+    try {
+      if (!attempt.send()) {
+        return Optional.empty();
+      }
+
+      route.assigned.add(attempt.id);
+      return Optional.of(attempt);
+    } finally {
+      if (!attempt.isSent()) {
+        assignments.remove(attempt.id, attempt);
+      }
+    }
   }
 
   Optional<ActiveJobAttempt> activeAttempt(JobAttemptRoute route, UUID id) {
-    return Optional.ofNullable(active.get(new Key(route, id)));
+    return Optional.ofNullable(assignments.get(id))
+        .filter(attempt -> attempt.route == route && attempt.isSent());
+  }
+
+  Optional<ActiveJobAttempt> assignment(UUID streamSessionId, String label, UUID id) {
+    return Optional.ofNullable(assignments.get(id))
+        .filter(attempt -> attempt.matches(streamSessionId, label));
   }
 
   private Stream<ActiveJobAttempt> on(JobAttemptRoute route) {
@@ -102,7 +121,7 @@ final class JobAttempts {
 
   boolean tryStop(ActiveJobAttempt attempt) {
     synchronized (attempt.route) {
-      if (!claim(attempt)) {
+      if (!attempt.isSent() || !claim(attempt)) {
         return false;
       }
 
@@ -249,7 +268,7 @@ final class JobAttempts {
   }
 
   private boolean remove(ActiveJobAttempt attempt) {
-    if (!active.remove(new Key(attempt.route, attempt.id), attempt)) {
+    if (!assignments.remove(attempt.id, attempt)) {
       return false;
     }
 
@@ -298,7 +317,7 @@ final class JobAttempts {
       Supplier<SegmentPublication> publish) {
     synchronized (attempt.route) {
       if (!attempt.authorizes(metadata)
-          || active.get(new Key(attempt.route, fromProto(metadata.getJobAttemptId()))) != attempt) {
+          || assignments.get(fromProto(metadata.getJobAttemptId())) != attempt) {
         return Optional.empty();
       }
 

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import lombok.Getter;
 import lombok.NonNull;
 
 // Conditional removal must compare the installed object by identity, even for equal jobs.
@@ -18,17 +19,24 @@ final class ActiveJobAttempt {
   final VariantJob job;
   final VariantDispatch dispatch;
   private final Optional<CompletableFuture<Boolean>> confirmation;
+  // Progress and completion can read the assignment without taking the registration monitor.
+  @Getter private volatile boolean sent;
 
   ActiveJobAttempt(
-      @NonNull JobAttemptRoute route, @NonNull VariantJob sent, @NonNull VariantDispatch dispatch) {
+      @NonNull JobAttemptRoute route, @NonNull VariantJob job, @NonNull VariantDispatch dispatch) {
     this.route = route;
-    id = fromProto(sent.getJobAttemptId());
-    job = sent;
+    id = fromProto(job.getJobAttemptId());
+    this.job = job;
     this.dispatch = dispatch;
     confirmation =
         dispatch instanceof VariantDispatch.Encode
             ? Optional.of(new CompletableFuture<>())
             : Optional.empty();
+  }
+
+  boolean send() {
+    sent = route.commands.startVariant(job);
+    return sent;
   }
 
   boolean matches(UUID streamSessionId, String variantLabel) {

@@ -555,19 +555,13 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
   }
 
   boolean stopVariant(UUID streamSessionId, String variantLabel, UUID attemptId) {
-    for (var connection : connections.values()) {
-      synchronized (connection) {
-        var stopped =
-            jobAttempts
-                .activeAttempt(connection, attemptId)
-                .filter(attempt -> attempt.matches(streamSessionId, variantLabel))
-                .filter(jobAttempts::tryStop);
-        if (stopped.isPresent()) {
-          return true;
-        }
-      }
-    }
-    return false;
+    // A stop can find the attempt from reservation through send. Before reservation it returns
+    // false, even during placement checks. Playback receives its handle only after dispatch.
+    return jobAttempts
+        .assignment(streamSessionId, variantLabel, attemptId)
+        .filter(attempt -> connections.get(attempt.route.registeredWorkerId) == attempt.route)
+        .map(jobAttempts::tryStop)
+        .orElse(false);
   }
 
   void stopStreamSession(UUID streamSessionId) {
