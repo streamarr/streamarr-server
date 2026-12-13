@@ -666,8 +666,7 @@ class RemotePlaybackIT {
       var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
       var request = transcodeRequest(UUID.randomUUID(), mediaRoot.resolve("movie.mkv"));
 
-      // The thrown refusal is what recovery classifies as ReplaceResult.Refused — the exact
-      // contract that moves it to the next execution target.
+      // Recovery can advance to another execution target after a dispatch refusal.
       assertThatThrownBy(() -> executor.start(request)).isInstanceOf(TranscodeException.class);
       var ghostWorker = new ExecutionTargetId("ghost-worker");
       assertThatThrownBy(() -> executor.start(request, ghostWorker))

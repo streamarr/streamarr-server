@@ -483,63 +483,58 @@ public class ProducerLifecycleService {
 
   private RecoveryResult attemptRecovery(
       VariantDeliveryState state, PendingSegment pending, boolean positioned) {
+    Optional<RecoveryResult> finished;
+    do {
+      finished = observeAndAttemptRecovery(state, pending, positioned);
+    } while (finished.isEmpty());
+
+    return finished.orElseThrow();
+  }
+
+  // Only a refusal that consumed a target leaves recovery unfinished.
+  private Optional<RecoveryResult> observeAndAttemptRecovery(
+      VariantDeliveryState state, PendingSegment pending, boolean positioned) {
     var request = pending.request();
-    while (true) {
-      var session = runtimeRegistry.findById(request.sessionId()).orElse(null);
-      if (session == null) {
-        return RecoveryResult.SESSION_GONE;
-      }
-
-      var handle = session.getVariantHandle(request.variantLabel()).orElseThrow();
-      syncProgress(state, handle, pending);
-      var running = transcodeExecutor.isRunning(request.sessionId(), request.variantLabel());
-      if (runsWithoutStall(running, state, session)) {
-        return RecoveryResult.WAITING;
-      }
-
-      var reason = replacementReason(running, positioned, session);
-      if (!isReplaceableStatus(handle, session, reason)) {
-        return RecoveryResult.WAITING;
-      }
-
-      var eligibleTargets = eligibleTargets(session, request.variantLabel());
-      // Segment publication is external to the session mutex and may advance during discovery.
-      syncProgress(state, handle, pending);
-      if (noLongerNeedsRecovery(pending, runsWithoutStall(running, state, session))) {
-        return RecoveryResult.WAITING;
-      }
-
-      if (waitsForRoomForRefusedCopy(session, handle, pending)) {
-        return RecoveryResult.WAITING;
-      }
-
-      var target =
-          pending
-              .reclaim()
-              .takeRetryTarget()
-              .filter(eligibleTargets::contains)
-              .or(() -> state.nextTarget(eligibleTargets));
-      if (target.isEmpty()) {
-        return exhaust(state, pending, handle.attemptId());
-      }
-
-      var command =
-          ReplaceProducerCommand.builder()
-              .sessionId(request.sessionId())
-              .variantLabel(request.variantLabel())
-              .segmentName(request.segmentName())
-              .segmentIndex(replacementStart(state, pending, session))
-              .expectedAttemptId(handle.attemptId())
-              .reason(reason)
-              .target(target.get())
-              .makesRoom(isMediaSegmentRequestOfRequestedVariant(request))
-              .reclaim(pending.reclaim())
-              .build();
-      var outcome = replaceAndTrack(state, session, command);
-      if (outcome.isPresent()) {
-        return outcome.get();
-      }
+    var session = runtimeRegistry.findById(request.sessionId()).orElse(null);
+    if (session == null) {
+      return Optional.of(RecoveryResult.SESSION_GONE);
     }
+
+    var handle = session.getVariantHandle(request.variantLabel()).orElseThrow();
+    syncProgress(state, handle, pending);
+    var running = transcodeExecutor.isRunning(request.sessionId(), request.variantLabel());
+    if (runsWithoutStall(running, state, session)) {
+      return Optional.of(RecoveryResult.WAITING);
+    }
+
+    var reason = replacementReason(running, positioned, session);
+    if (!isReplaceableStatus(handle, session, reason)) {
+      return Optional.of(RecoveryResult.WAITING);
+    }
+
+    var eligibleTargets = eligibleTargets(session, request.variantLabel());
+    // Segment publication is external to the session mutex and may advance during discovery.
+    syncProgress(state, handle, pending);
+    if (noLongerNeedsRecovery(pending, runsWithoutStall(running, state, session))) {
+      return Optional.of(RecoveryResult.WAITING);
+    }
+
+    if (waitsForRoomForRefusedCopy(session, handle, pending)) {
+      return Optional.of(RecoveryResult.WAITING);
+    }
+
+    var target =
+        pending
+            .reclaim()
+            .takeRetryTarget()
+            .filter(eligibleTargets::contains)
+            .or(() -> state.nextTarget(eligibleTargets));
+    if (target.isEmpty()) {
+      return Optional.of(exhaust(state, pending, handle.attemptId()));
+    }
+
+    return replaceOrConsumeRefusal(
+        state, pending, session, handle.attemptId(), reason, target.get());
   }
 
   private boolean runsWithoutStall(
@@ -684,59 +679,16 @@ public class ProducerLifecycleService {
     return RecoveryResult.EXHAUSTED;
   }
 
-  private Optional<RecoveryResult> replaceAndTrack(
-      VariantDeliveryState state, StreamSession session, ReplaceProducerCommand command) {
-    // Read before the replacement starts, so that none of its own output counts as stored before
-    // it.
-    var firstUnstored = firstUnstoredSegmentFromTheStart(session, command);
-    return switch (doReplace(command)) {
-      case ReplaceResult.Replaced(UUID newAttemptId) -> {
-        state.trackReplacement(
-            command.target(),
-            session.getVariantHandle(command.variantLabel()).orElseThrow(),
-            clock.instant());
-        state.skipSegmentsStoredBefore(firstUnstored);
-        log.info(
-            "Replaced producer for session {} variant {} on target {} at segment {} (attempt {})",
-            command.sessionId(),
-            command.variantLabel(),
-            command.target().value(),
-            command.segmentIndex(),
-            newAttemptId);
-        yield Optional.of(RecoveryResult.WAITING);
-      }
-      case ReplaceResult.Refused(String refusal) -> {
-        state.markRefused(command.target());
-        log.warn(
-            "Execution target {} refused replacement for session {} variant {}: {}",
-            command.target().value(),
-            command.sessionId(),
-            command.variantLabel(),
-            refusal);
-        yield Optional.empty();
-      }
-      case ReplaceResult.NoFreeSlot() -> {
-        log.info(
-            "No job slot is free to replace the producer of session {} variant {}: looking for another stream session's left variant to stop",
-            command.sessionId(),
-            command.variantLabel());
-        yield Optional.of(RecoveryResult.WAITING);
-      }
-      case ReplaceResult.Superseded() -> Optional.of(RecoveryResult.WAITING);
-      case ReplaceResult.SessionGone() -> Optional.of(RecoveryResult.SESSION_GONE);
-    };
-  }
-
   // The variant the request resolved to writes its video segments under its own label, so an
   // audio rendition's request measures the variant's video progress, not its own track's (ADR
   // 0043). A video request's stored name already sits under its variant's label.
   private int firstUnstoredSegmentFromTheStart(
-      StreamSession session, ReplaceProducerCommand command) {
-    var index = startWithSourceMedia(session, command.segmentIndex());
+      StreamSession session, SegmentRequest request, int segmentIndex) {
+    var index = startWithSourceMedia(session, segmentIndex);
     while (segmentStore.segmentExists(
-        command.sessionId(),
+        request.sessionId(),
         SegmentNames.storedSegmentName(
-            command.variantLabel(), SegmentNames.mediaSegmentName(index)))) {
+            request.variantLabel(), SegmentNames.mediaSegmentName(index)))) {
       index++;
     }
 
@@ -799,31 +751,6 @@ public class ProducerLifecycleService {
     DEAD,
     STALLED,
     RESUME_FAILED
-  }
-
-  @Builder
-  private record ReplaceProducerCommand(
-      UUID sessionId,
-      String variantLabel,
-      String segmentName,
-      int segmentIndex,
-      UUID expectedAttemptId,
-      ReplacementReason reason,
-      ExecutionTargetId target,
-      boolean makesRoom,
-      LeftVariantReclaim reclaim) {}
-
-  private sealed interface ReplaceResult {
-    record Replaced(UUID newAttemptId) implements ReplaceResult {}
-
-    record Refused(String reason) implements ReplaceResult {}
-
-    // No worker job slot was free, so the caller looks for another stream session's left variant.
-    record NoFreeSlot() implements ReplaceResult {}
-
-    record Superseded() implements ReplaceResult {}
-
-    record SessionGone() implements ReplaceResult {}
   }
 
   /**
@@ -1412,7 +1339,7 @@ public class ProducerLifecycleService {
           variantLabel,
           sessionId,
           startSequenceNumber,
-          refusal.get());
+          refusal.orElseThrow());
       return refusedStart(shortage.any());
     }
 
@@ -1666,78 +1593,121 @@ public class ProducerLifecycleService {
     withSessionLock(sessionId, () -> transcodeExecutor.destroySession(sessionId));
   }
 
-  private ReplaceResult doReplace(ReplaceProducerCommand command) {
-    var session = runtimeRegistry.findById(command.sessionId()).orElse(null);
+  private Optional<RecoveryResult> replaceOrConsumeRefusal(
+      VariantDeliveryState state,
+      PendingSegment pending,
+      StreamSession observedSession,
+      UUID expectedAttemptId,
+      ReplacementReason reason,
+      ExecutionTargetId target) {
+    var request = pending.request();
+    var segmentIndex = replacementStart(state, pending, observedSession);
+    var makesRoom = isMediaSegmentRequestOfRequestedVariant(request);
+    // Snapshot the video frontier before dispatch so the replacement's output cannot enter it.
+    var firstUnstored = firstUnstoredSegmentFromTheStart(observedSession, request, segmentIndex);
+
+    var sessionId = request.sessionId();
+    var variantLabel = request.variantLabel();
+    var session = runtimeRegistry.findById(sessionId).orElse(null);
     if (session == null) {
-      return new ReplaceResult.SessionGone();
+      return Optional.of(RecoveryResult.SESSION_GONE);
     }
 
-    if (segmentStore.segmentExists(command.sessionId(), command.segmentName())) {
-      return new ReplaceResult.Superseded();
+    if (!recheckAndStopStalledProducer(session, request, expectedAttemptId, reason)) {
+      return Optional.of(RecoveryResult.WAITING);
     }
 
-    var handle = session.getVariantHandle(command.variantLabel()).orElse(null);
-    if (handle == null
-        || !handle.attemptId().equals(command.expectedAttemptId())
-        || !isReplaceableStatus(handle, session, command.reason())) {
-      return new ReplaceResult.Superseded();
+    var shouldReclaimOnRefusal = !hasFreeWorkerJobSlotFor(session, variantLabel) && makesRoom;
+    var refusal = startReplacementOrReturnRefusal(session, variantLabel, segmentIndex, target);
+    // First reclaim under our own mutex and retry the same target.
+    if (refusal.isPresent()
+        && shouldReclaimOnRefusal
+        && stopOwnVariantsToMakeRoom(
+            session, variantLabel, SlotShortage.forReplacement(Set.of(target)))) {
+      refusal = startReplacementOrReturnRefusal(session, variantLabel, segmentIndex, target);
     }
 
-    var producerRunning = transcodeExecutor.isRunning(command.sessionId(), command.variantLabel());
-    if (producerRunning && command.reason() != ReplacementReason.STALLED) {
-      // Only a stall observation licenses stopping a live producer; a caller claiming death
-      // against a producer that is running holds a stale view (e.g. another waiter's healthy
-      // replacement) and must re-observe instead.
-      return new ReplaceResult.Superseded();
+    if (refusal.isEmpty()) {
+      var replacement = session.getVariantHandle(variantLabel).orElseThrow();
+      state.trackReplacement(target, replacement, clock.instant());
+      state.skipSegmentsStoredBefore(firstUnstored);
+      log.info(
+          "Replaced producer for session {} variant {} on target {} at segment {} (attempt {})",
+          sessionId,
+          variantLabel,
+          target.value(),
+          segmentIndex,
+          replacement.attemptId());
+      return Optional.of(RecoveryResult.WAITING);
     }
 
-    if (producerRunning) {
-      transcodeExecutor.stopVariant(command.sessionId(), command.variantLabel());
+    // Cross-session reclaim is deferred until recoverResolved releases our session mutex.
+    if (shouldReclaimOnRefusal
+        && pending
+            .reclaim()
+            .tryRequest(SlotShortage.forReplacement(eligibleTargets(session, variantLabel)))) {
+      log.info(
+          "No job slot is free to replace the producer of session {} variant {}: looking for another stream session's left variant to stop",
+          sessionId,
+          variantLabel);
+      return Optional.of(RecoveryResult.WAITING);
     }
 
-    var noFreeSlot = !hasFreeWorkerJobSlotFor(session, command.variantLabel());
-    var result = startReplacement(session, command);
-    if (result instanceof ReplaceResult.Refused && noFreeSlot && command.makesRoom()) {
-      return makeRoomForReplacement(session, command, result);
-    }
-
-    return result;
+    state.markRefused(target);
+    log.warn(
+        "Execution target {} refused replacement for session {} variant {}: {}",
+        target.value(),
+        sessionId,
+        variantLabel,
+        refusal.orElseThrow().getMessage());
+    return Optional.empty();
   }
 
-  private ReplaceResult startReplacement(StreamSession session, ReplaceProducerCommand command) {
+  private boolean recheckAndStopStalledProducer(
+      StreamSession session,
+      SegmentRequest request,
+      UUID expectedAttemptId,
+      ReplacementReason reason) {
+    var sessionId = request.sessionId();
+    if (segmentStore.segmentExists(sessionId, request.segmentName())) {
+      return false;
+    }
+
+    var variantLabel = request.variantLabel();
+    var handle = session.getVariantHandle(variantLabel).orElse(null);
+    if (handle == null
+        || !handle.attemptId().equals(expectedAttemptId)
+        || !isReplaceableStatus(handle, session, reason)) {
+      return false;
+    }
+
+    if (!transcodeExecutor.isRunning(sessionId, variantLabel)) {
+      return true;
+    }
+
+    // Only an observed stall licenses stopping a live producer.
+    if (reason != ReplacementReason.STALLED) {
+      return false;
+    }
+
+    transcodeExecutor.stopVariant(sessionId, variantLabel);
+    return true;
+  }
+
+  private Optional<TranscodeException> startReplacementOrReturnRefusal(
+      StreamSession session, String variantLabel, int segmentIndex, ExecutionTargetId target) {
     TranscodeHandle replacement;
     try {
       replacement =
-          transcodeExecutor.start(
-              jobAttemptRequest(session, command.variantLabel(), command.segmentIndex()),
-              command.target());
+          transcodeExecutor.start(jobAttemptRequest(session, variantLabel, segmentIndex), target);
     } catch (TranscodeException refusal) {
-      return new ReplaceResult.Refused(refusal.getMessage());
+      return Optional.of(refusal);
     }
 
-    installHandle(session, command.variantLabel(), replacement);
+    installHandle(session, variantLabel, replacement);
     runtimeRegistry.save(session);
-    seekPriority.variantChanged(session, command.variantLabel());
-    return new ReplaceResult.Replaced(replacement.attemptId());
-  }
-
-  // Like an on-demand start, a replacement that finds no free slot stops the stream session's own
-  // left variant first when that frees a slot on the replacement's target, then asks its caller to
-  // look for another stream session's left variant.
-  private ReplaceResult makeRoomForReplacement(
-      StreamSession session, ReplaceProducerCommand command, ReplaceResult refused) {
-    var result = refused;
-    var onTarget = SlotShortage.forReplacement(Set.of(command.target()));
-    if (stopOwnVariantsToMakeRoom(session, command.variantLabel(), onTarget)) {
-      result = startReplacement(session, command);
-    }
-
-    if (result instanceof ReplaceResult.Replaced) {
-      return result;
-    }
-
-    var shortage = SlotShortage.forReplacement(eligibleTargets(session, command.variantLabel()));
-    return command.reclaim().tryRequest(shortage) ? new ReplaceResult.NoFreeSlot() : result;
+    seekPriority.variantChanged(session, variantLabel);
+    return Optional.empty();
   }
 
   private boolean doExhaust(UUID sessionId, String variantLabel, UUID expectedAttemptId) {
