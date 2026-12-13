@@ -289,6 +289,25 @@ public class StreamSession {
     variantHandles.remove(variantLabel);
   }
 
+  /** Each accepted attempt sets the fallback segment. The first reported encoder stays pinned. */
+  public void installAcceptedAttempt(
+      @NonNull String variantLabel, @NonNull TranscodeHandle handle) {
+    setVariantHandle(variantLabel, handle);
+    setCurrentSegment(handle.startSequenceNumber());
+    handle.encoder().ifPresent(encoder -> pinEncoder(variantLabel, encoder));
+  }
+
+  public void suspendActiveVariants() {
+    for (var entry : variantHandles.entrySet()) {
+      var handle = entry.getValue();
+      if (handle.status() != TranscodeStatus.ACTIVE) {
+        continue;
+      }
+
+      setVariantHandle(entry.getKey(), handle.withStatus(TranscodeStatus.SUSPENDED));
+    }
+  }
+
   /**
    * Whether the stream session offers this variant: a variant of its ladder, or the default variant
    * when the session has no ladder.

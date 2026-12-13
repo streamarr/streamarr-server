@@ -2716,12 +2716,18 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER));
     var session = defaultLadderSessionBuilder().build();
     var sessionId = session.getSessionId();
+    var handles = session.getVariantHandles();
     runtimeRegistry.save(session);
     lifecycle.startFirstListedVariant(session);
+    var firstAttempt = handles.get("480p").attemptId();
     serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
 
     lifecycle.prepareRequestedVariant(sessionId, "720p", "720p/segment3.m4s");
+    assertThat(handles).containsOnlyKeys("720p");
+    assertThat(session.getCurrentSegment()).isEqualTo(3);
+    assertThat(session.getPinnedEncoder("480p")).contains(libx264());
+
     lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment9.m4s");
 
     assertThat(transcodeExecutor.getStartedRequests())
@@ -2736,6 +2742,8 @@ class ProducerLifecycleServiceTest {
             tuple("480p", 9, EncoderPreset.FASTER, Optional.of(libx264())));
     assertThat(session.getPinnedEncoder("720p")).contains(h264Nvenc());
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
+    assertThat(handles.get("480p").attemptId()).isNotEqualTo(firstAttempt);
+    assertThat(session.getCurrentSegment()).isEqualTo(9);
   }
 
   private List<TranscodeRequest> startedSince(int startedBefore) {
