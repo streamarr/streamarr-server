@@ -236,8 +236,13 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     try {
       var move = media.moveFor(name);
-      if (move != VariantMedia.Move.NONE
-          && position(media, new VariantMedia.Position(name, move, request.latest()))) {
+      if (move == VariantMedia.Move.NONE) {
+        return Positioning.UNCHANGED;
+      }
+
+      var current = media.refresh(registry()).orElse(null);
+      if (current != null
+          && position(current, new VariantMedia.Position(name, move, request.latest()))) {
         positionedBy = request.segment();
         return Positioning.MOVED;
       }

@@ -11,8 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,43 +22,7 @@ final class SessionVariants {
   private final Map<String, VariantLifecycle> variants = new HashMap<>();
   private final VariantDispatcher dispatch;
   private final Clock clock;
-  private final Switches switches;
-
-  static final class Switches {
-    private final ConcurrentHashMap<UUID, VariantSwitchState> states = new ConcurrentHashMap<>();
-    private final Set<UUID> keepingLeft = ConcurrentHashMap.newKeySet();
-
-    Optional<VariantSwitchState> selection(UUID id) {
-      return Optional.ofNullable(states.get(id));
-    }
-
-    boolean newest(SegmentRequest request) {
-      return selection(request.sessionId())
-          .filter(state -> state.latestRequest().arrival() == request.arrival())
-          .isPresent();
-    }
-
-    boolean noSwitchPending(SegmentRequest delivered) {
-      return selection(delivered.sessionId())
-              .flatMap(VariantSwitchState::playingLabel)
-              .filter(delivered.variantLabel()::equals)
-              .isPresent()
-          && !keepingLeft.contains(delivered.sessionId());
-    }
-
-    List<UUID> candidates() {
-      return List.copyOf(keepingLeft);
-    }
-
-    void dropCandidate(UUID id) {
-      keepingLeft.remove(id);
-    }
-
-    void forget(UUID id) {
-      states.remove(id);
-      dropCandidate(id);
-    }
-  }
+  private final VariantSwitches switches;
 
   VariantLifecycle lifecycle(VariantMedia media) {
     return variants.computeIfAbsent(
@@ -74,20 +36,6 @@ final class SessionVariants {
   Duration timeUntilStall(VariantMedia media) {
     var existing = variants.get(media.label());
     return existing == null ? media.source().untrackedTimeout() : existing.timeUntilStall(media);
-  }
-
-  boolean requested(SegmentRequest request) {
-    var next =
-        switches
-            .selection(request.sessionId())
-            .map(state -> state.requested(request))
-            .orElseGet(() -> VariantSwitchState.firstRequest(request));
-    switches.states.put(request.sessionId(), next);
-    return next.startsVisit();
-  }
-
-  private Optional<SegmentRequest> latest(UUID id) {
-    return switches.selection(id).map(VariantSwitchState::latestRequest);
   }
 
   private Optional<String> leftVariant(StreamSession session) {
@@ -109,7 +57,7 @@ final class SessionVariants {
         .filter(playing -> lifecycle(playing).canProduceWithoutRelocation(playing, index))
         .ifPresent(playing -> kept.add(playing.label()));
     if (kept.size() > 1) {
-      switches.keepingLeft.add(requested.id());
+      switches.keepCandidate(requested.id());
     } else {
       switches.dropCandidate(requested.id());
     }
@@ -125,13 +73,10 @@ final class SessionVariants {
   }
 
   void completeSwitch(VariantMedia media, SegmentRequest delivered) {
-    var switched = switches.selection(media.id()).flatMap(state -> state.delivered(delivered));
-    if (switched.isEmpty()) {
+    if (!switches.delivered(delivered)) {
       return;
     }
 
-    switches.states.put(media.id(), switched.get());
-    switches.dropCandidate(media.id());
     List<String> stopped;
     try {
       stopped = stopExcept(media, Set.of(delivered.variantLabel()));
@@ -267,7 +212,7 @@ final class SessionVariants {
       return Optional.empty();
     }
 
-    var index = media.requestedIndex(request.segmentName(), latest(media.id()));
+    var index = media.requestedIndex(request.segmentName(), switches.latest(media.id()));
     var shortage =
         dispatch.shortage(VariantDispatcher.requirements(media.session(), media.label()));
     var refusal = variant.startOnDemand(media, request, index);
@@ -293,7 +238,7 @@ final class SessionVariants {
 
   RecoveryResult recover(VariantMedia media, SegmentRequest request, LeftVariantReclaim reclaim) {
     var variant = lifecycle(media);
-    var step = variant.recover(media, new RecoveryRequest(request, latest(media.id()), reclaim));
+    var step = variant.recover(media, new RecoveryRequest(request, switches, reclaim));
     do {
       step = settleRefusal(variant, step);
     } while (!(step instanceof VariantLifecycle.Finished(var result)));

@@ -1431,6 +1431,158 @@ class ProducerLifecycleServiceTest {
             .build());
   }
 
+  @ParameterizedTest
+  @EnumSource(
+      value = TranscodeStatus.class,
+      names = {"SUSPENDED", "ACTIVE"})
+  @DisplayName("Should leave the stream gone when it is removed during a storage check")
+  void shouldLeaveTheStreamGoneWhenItIsRemovedDuringAStorageCheck(TranscodeStatus status) {
+    var beforeLookup = new ArrayDeque<Runnable>();
+    segmentStore =
+        new FakeSegmentStore() {
+          @Override
+          public boolean segmentExists(UUID sessionId, String name) {
+            var removal = beforeLookup.poll();
+            if (removal != null) {
+              removal.run();
+            }
+
+            return super.segmentExists(sessionId, name);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var session = midTimelineSession();
+    var id = session.getSessionId();
+    if (status == TranscodeStatus.SUSPENDED) {
+      lifecycle.suspend(id);
+    }
+
+    beforeLookup.add(
+        () -> {
+          assertThat(lifecycle.removeSession(id)).isTrue();
+          lifecycle.stopForDestroy(id);
+          lifecycle.forgetRecovery(id);
+        });
+
+    assertThat(recover(session)).isEqualTo(RecoveryResult.SESSION_GONE);
+    assertThat(runtimeRegistry.findById(id)).isEmpty();
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(1);
+    assertThat(transcodeExecutor.getRunningCount()).isZero();
+  }
+
+  private enum RollbackPoint {
+    LOOKUP,
+    TOUCH
+  }
+
+  @ParameterizedTest
+  @EnumSource(RollbackPoint.class)
+  @DisplayName("Should use copy timing when an earlier encode rolls back during a held request")
+  void shouldUseCopyTimingWhenAnEarlierEncodeRollsBackDuringAHeldRequest(RollbackPoint point) {
+    var pending = new ArrayDeque<RollbackPoint>();
+    runtimeRegistry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public Optional<StreamSession> findById(UUID id) {
+            var found = super.findById(id);
+            if (pending.remove(RollbackPoint.LOOKUP)) {
+              lifecycle.discardFailedStartup(id);
+            }
+
+            return found;
+          }
+
+          @Override
+          public void touch(UUID id, Instant accessedAt) {
+            if (pending.remove(RollbackPoint.TOUCH)) {
+              lifecycle.discardFailedStartup(id);
+            }
+
+            super.touch(id, accessedAt);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var encode = defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build();
+    var id = encode.getSessionId();
+    runtimeRegistry.save(encode);
+    pending.add(point);
+    recover(encode);
+    assertThat(runtimeRegistry.findById(id)).isEmpty();
+
+    var copy = defaultSessionBuilder().sessionId(id).build();
+    copy.setCurrentSegment(2);
+    runtimeRegistry.save(copy);
+    lifecycle.startFirstListedVariant(copy);
+    assertThat(recover(copy)).isEqualTo(RecoveryResult.WAITING);
+
+    assertThat(copy.getHandle().orElseThrow().startSequenceNumber()).isEqualTo(2);
+    assertThat(timeUntilStall(copy)).isEqualTo(Duration.ofSeconds(16));
+  }
+
+  private ArrayDeque<Runnable> onTargetDiscovery() {
+    var changes = new ArrayDeque<Runnable>();
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
+            var change = changes.poll();
+            if (change != null) {
+              change.run();
+            }
+
+            return super.executionTargets(requirements);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    return changes;
+  }
+
+  @Test
+  @DisplayName("Should keep the newly requested encode when a switch overtakes target discovery")
+  void shouldKeepTheNewlyRequestedEncodeWhenASwitchOvertakesTargetDiscovery() {
+    var changes = onTargetDiscovery();
+    var id = startedLadderSession().getSessionId();
+    var played = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s");
+    lifecycle.completeVariantSwitch(played);
+    lifecycle.recover(played);
+    clock.advance(Duration.ofSeconds(16));
+    changes.add(
+        () -> {
+          lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+          transcodeExecutor.limitJobSlots(1);
+        });
+
+    assertThat(lifecycle.recover(played)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
+    assertThat(transcodeExecutor.isRunning(id, "1080p")).isTrue();
+    assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep the donor copy when a media request overtakes initialization recovery")
+  void shouldKeepTheDonorCopyWhenAMediaRequestOvertakesInitializationRecovery() {
+    var changes = onTargetDiscovery();
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
+    var donor = defaultLadderSessionBuilder().transcodeDecision(remuxDecision()).build();
+    runtimeRegistry.save(donor);
+    lifecycle.startFirstListedVariant(donor);
+    var donorId = donor.getSessionId();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(donorId, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(donorId, "1080p", "1080p/segment1.m4s");
+    var session = startedSession();
+    var id = session.getSessionId();
+    var label = StreamSession.defaultVariant();
+    assertThat(transcodeExecutor.refusedCopyStart(session.getHandle().orElseThrow().attemptId()))
+        .contains(ExecutionTargetId.LOCAL);
+    var init = lifecycle.prepareRequestedVariant(id, label, "init.mp4");
+    changes.add(() -> lifecycle.prepareRequestedVariant(id, label, "segment0.m4s"));
+
+    assertThat(lifecycle.recover(init)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(donor.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+    assertThat(transcodeExecutor.isRunning(donorId, "480p")).isTrue();
+  }
+
   private Duration timeUntilStall(StreamSession session) {
     return lifecycle.timeUntilStall(session.getSessionId(), StreamSession.defaultVariant());
   }
