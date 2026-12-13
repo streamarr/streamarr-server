@@ -18,27 +18,45 @@ Update these fixtures deliberately when an accepted contract changes, then updat
 
 ## Home failure and recovery
 
-Run each named scenario in [home-failures.json](home-failures.json) independently in Swift Testing and Vitest. Open Home with a fresh store for Profile `p1` in Household `h1`. Drive the real Home loading and recovery paths with stubbed reads. Apply `steps` in order, letting the client process each step before continuing. At each `expected`, compare the displayed state with the literal arrays before releasing any other results. Leave outstanding reads pending without sleeps or assumptions about transport calls.
+Run the 16 scenarios in [home-failures.json](home-failures.json) independently in Swift Testing and Vitest. Start each with a fresh normalized cache for Profile `p1` in Household `h1` and open Home. Drive the client's real loading, retry and shared recovery paths through a stub transport. Apply `steps` in order. Hold each operation until its response step, including cancelled work.
 
-### Inputs
+### Responses
 
-- A `read` step completes one logical read. `continueWatching` and `libraries` can finish independently. For `libraries`, `ids` lists library IDs in server order. Each ID (such as `b`) also names that library's Recently added read and shelf. For either kind of shelf, `ids` holds item IDs. An empty array is a successful result. Adapters supply valid selection fields and preserve fixture identities across steps.
-- `error` replaces `ids`. Use a temporary network failure for `transient`, a fixture label. For `FORBIDDEN`, use the server's GraphQL code and the supplied `message` on the named read. Keep credentials. Hide the refused data immediately, including any derived billboard, until an authorized result arrives. A list refusal covers its dependent shelves. A single shelf refusal affects only that shelf.
-- `action: retry` activates Retry on the `target` row or on the panel (`page`). Retry only failed reads in that scope and their dependencies. Keep the control in place with progress. A repeated activation while pending shares the same work.
-- `action: refresh` triggers shared revalidation on return or reconnect. A transient failure silently retains the last success for this identity, including emptiness. When a retry is still pending, simulate leaving Home and cancelling that retry before returning for the refresh.
-- `action: switchIdentity` replaces the store and socket and opens Home for the supplied `profile` and `household`. Release a step marked `from` against the held read from the previous identity (`initial`) or cancelled retry (`retry`). Deliver it even if cancelled to exercise isolation. All other completions belong to the current work.
+Deliver the entire `data` and `errors` of a step together. A missing `errors` array means success. For `networkError: "transient"`, fail the operation at the transport without delivering GraphQL data. The `response` value identifies the scope to complete.
+
+| `response` | Fields supplied |
+| --- | --- |
+| `home` | Both `continueWatching` and `libraries`, including each library's `items`, in a single Home result |
+| `continueWatching` | Only `continueWatching` |
+| `libraries` | The library list and its `items` in server order |
+| `library` | One `library(id: …)` with its `id` and `items` |
+
+Expand each array of movie IDs (`continueWatching` or `items`) to a connection with those edges. Supply the remaining selection fields, including stable library names and valid movie data. Preserve IDs across steps. An empty array is a success that replaces previous data. Keep an explicit null as null. In a targeted response, omit unselected fields entirely. In Swift, use `response` to distinguish unselected fields from selected fields decoded as `nil`.
+
+Pass through each error's `message`, `extensions.code` and `path`. Preserve numeric indices. For example, `["libraries", 1, "items"]` refers to the second library in **this response**, even if the cache had a different order. A targeted retry can return `["library", "items"]`. Let the client associate paths with sections. Never supply the expected failure list as input.
+
+### Actions
+
+- `retry` activates the `target` row or the panel (`page`). Retry only the failed sections in that scope and their missing dependencies. A row can use a targeted query. The assertions concern visible and cached results, independent of request count. Keep working content and the Retry control in place, show progress and ignore repeated presses while pending.
+- `refresh` triggers shared revalidation on return or reconnect. If a retry is pending, leave Home and cancel it before returning. A transient network or `INTERNAL` error silently retains the last success for this identity, including an empty result.
+- `switchIdentity` replaces the store and socket and opens Home for the supplied `profile` and `household`. Clear private state immediately.
+- A response marked `from` completes the cancelled `retry` or the previous identity's `refresh`. Release it even if cancelled. Neither its data nor its errors may affect the current Home or cache.
+
+A `FORBIDDEN` error immediately hides the refused content, including any derived billboard, until an authorized result arrives. Keep credentials. Refusing the list hides its dependent shelves. Refusing one shelf leaves the others available. Use the server's sanitized explanation.
 
 ### Checkpoints
 
-`visible` lists nonempty shelf IDs in display order. Each has one movie in these examples, with its ID at the same position in `itemIds`. Omit empty headings. `failed` lists the sections represented by rows or the panel in Home order, including any being retried. Continue Watching comes first, then the `libraries` row when present, then Recently added in library order.
-
-If Continue Watching recovers first on a panel retry, show it immediately. Keep the `libraries` Retry busy until a Recently added shelf has titles or all shelf reads started by that retry settle, whichever happens first. If `a` fails while `b` is pending, `failed` is temporarily `["libraries", "a"]`. The Retry for `a` is already available. When `b` succeeds, remove the list row and keep the failure for `a`.
+After each response and identity switch, let the client process it, then compare with the literal `expected` before releasing more work. Assert the page, displayed shelves and failures, and check the corresponding membership through the real cache. Compare arrays in order. `visible` names nonempty shelves, each with one movie at the same position in `itemIds`. Omit empty headings. `failed` names the sections represented by rows or the panel. Read Continue Watching first, then the list failure or Recently added in server library order, regardless of error order.
 
 | `page` | Expected presentation |
 | --- | --- |
-| `loading` | No usable shelf yet and reads pending. Defer empty guidance and the failure panel. |
-| `content` | Show available shelves immediately and a FailureRow with cause and Retry in each failed section's place. |
-| `empty` | All reads have successful results and every shelf is empty. Show the platform's existing guidance. |
-| `failure` | No usable shelf and at least one failure after settlement. Show one FailurePanel with cause, Retry and a way out. Retain navigation and keep the panel during retry. |
+| `loading` | No usable titles yet and work pending. Defer empty guidance and the failure panel. |
+| `content` | Keep populated shelves available. Show a FailureRow with the cause and Retry for each failed section without a valid result. |
+| `empty` | All sections succeeded and there are no titles. Show empty guidance once. |
+| `failure` | Work settled without usable titles and at least one section failed. Show one FailurePanel with the cause, Retry and a way out. Keep navigation available. |
 
-Check focus and scroll position in platform tests. Late content must leave the reader in place. Move focus to recovered content only if it stayed on Retry. The optional billboard may use only authorized content. These read scenarios leave subscription ordering, shared recovery, shelf caps and normalized list membership under ADRs 0042, 0046 and 0048.
+If results arrive progressively, show titles as soon as available. During a panel retry, keep a pending list retry busy until one dependent shelf has titles or all settle. A failed shelf can offer Retry as soon as other content is visible. The fixture requires no intermediate sibling completions.
+
+Check focus, scroll position and billboard eligibility in platform tests. Late content leaves the viewer in place. Move focus to recovered content only if it stayed on Retry. ADRs 0042, 0046 and 0048 govern subscription recovery, shelf caps and normalized list membership.
+
+Validate a fixture update with `jq -e '.scenarios | length == 16' contracts/home-failures.json` from the server root, update both client pins and run all scenarios through both adapters. Reject missing checkpoints, mismatched error paths and unconsumed responses in the adapters.

@@ -1,260 +1,211 @@
 {
   "scenarios": [
     {
-      "name": "Continue Watching arrives before the library list and the last library finishes first",
+      "name": "Continue Watching precedes Recently added in server library order",
       "steps": [
-        { "read": "continueWatching", "ids": ["cw1"],
-          "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": [] } },
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "a", "ids": ["a1"],
-          "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a1"], "failed": [] } },
-        { "read": "b", "ids": ["b1"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "b", "items": ["b1"] }, { "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "b", "a"], "itemIds": ["cw1", "b1", "a1"], "failed": [] } }
       ]
     },
     {
-      "name": "Recently added appears while Continue Watching is pending and skips an empty library",
+      "name": "A successful empty shelf replaces earlier titles and loses its heading",
       "steps": [
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "b", "ids": [],
-          "expected": { "page": "loading", "visible": [], "itemIds": [], "failed": [] } },
-        { "read": "a", "ids": ["a1"],
-          "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": [] } },
-        { "read": "continueWatching", "ids": ["cw1"],
+        { "response": "home", "data": { "continueWatching": [], "libraries": [{ "id": "b", "items": ["b1"] }, { "id": "a", "items": ["a1"] }] },
+          "expected": { "page": "content", "visible": ["b", "a"], "itemIds": ["b1", "a1"], "failed": [] } },
+        { "action": "refresh" },
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "b", "items": [] }, { "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a1"], "failed": [] } }
       ]
     },
     {
       "name": "All shelves succeed empty",
       "steps": [
-        { "read": "continueWatching", "ids": [] },
-        { "read": "libraries", "ids": ["a"],
-          "expected": { "page": "loading", "visible": [], "itemIds": [], "failed": [] } },
-        { "read": "a", "ids": [],
+        { "response": "home", "data": { "continueWatching": [], "libraries": [{ "id": "a", "items": [] }] },
           "expected": { "page": "empty", "visible": [], "itemIds": [], "failed": [] } }
       ]
     },
     {
-      "name": "An empty library list and empty Continue Watching survive a transient refresh",
+      "name": "An empty library list and empty Continue Watching survive a network failure",
       "steps": [
-        { "read": "libraries", "ids": [] },
-        { "read": "continueWatching", "ids": [],
+        { "response": "home", "data": { "continueWatching": [], "libraries": [] },
           "expected": { "page": "empty", "visible": [], "itemIds": [], "failed": [] } },
         { "action": "refresh" },
-        { "read": "continueWatching", "error": "transient" },
-        { "read": "libraries", "error": "transient",
+        { "response": "home", "networkError": "transient",
           "expected": { "page": "empty", "visible": [], "itemIds": [], "failed": [] } }
       ]
     },
     {
-      "name": "Both independent reads fail and the panel retries them with their dependencies",
+      "name": "Both root fields fail and the panel retries them with their dependencies",
       "steps": [
-        { "read": "libraries", "error": "transient",
-          "expected": { "page": "loading", "visible": [], "itemIds": [], "failed": [] } },
-        { "read": "continueWatching", "error": "transient",
+        { "response": "home", "data": { "continueWatching": null, "libraries": null },
+          "errors": [
+            { "path": ["libraries"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } },
+            { "path": ["continueWatching"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }
+          ],
           "expected": { "page": "failure", "visible": [], "itemIds": [], "failed": ["continueWatching", "libraries"] } },
-        { "action": "retry", "target": "page",
-          "expected": { "page": "failure", "visible": [], "itemIds": [], "failed": ["continueWatching", "libraries"] } },
-        { "read": "continueWatching", "ids": [] },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "ids": ["a1"],
+        { "action": "retry", "target": "page" },
+        { "response": "home", "data": { "continueWatching": [], "libraries": [{ "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": [] } }
       ]
     },
     {
-      "name": "One failure and otherwise empty shelves yield a single panel only after settlement",
+      "name": "One failed shelf among empty shelves yields a panel until that shelf succeeds empty",
       "steps": [
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "continueWatching", "ids": [] },
-        { "read": "a", "error": "transient",
-          "expected": { "page": "loading", "visible": [], "itemIds": [], "failed": [] } },
-        { "read": "b", "ids": [],
-          "expected": { "page": "failure", "visible": [], "itemIds": [], "failed": ["a"] } }
+        { "response": "home", "data": { "continueWatching": [], "libraries": [{ "id": "b", "items": [] }, { "id": "a", "items": null }] },
+          "errors": [{ "path": ["libraries", 1, "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
+          "expected": { "page": "failure", "visible": [], "itemIds": [], "failed": ["a"] } },
+        { "action": "retry", "target": "page" },
+        { "response": "library", "data": { "library": { "id": "a", "items": [] } },
+          "expected": { "page": "empty", "visible": [], "itemIds": [], "failed": [] } }
       ]
     },
     {
       "name": "A row retry preserves another failure and shared recovery repairs it later",
       "steps": [
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "continueWatching", "error": "transient" },
-        { "read": "a", "ids": ["a1"],
-          "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": ["continueWatching"] } },
-        { "read": "b", "error": "transient",
+        { "response": "home", "data": { "continueWatching": null, "libraries": [{ "id": "b", "items": null }, { "id": "a", "items": ["a1"] }] },
+          "errors": [
+            { "path": ["libraries", 0, "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } },
+            { "path": ["continueWatching"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }
+          ],
           "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": ["continueWatching", "b"] } },
-        { "action": "retry", "target": "b",
-          "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": ["continueWatching", "b"] } },
-        { "action": "retry", "target": "b",
-          "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": ["continueWatching", "b"] } },
-        { "read": "b", "ids": ["b1"],
+        { "action": "retry", "target": "b" },
+        { "action": "retry", "target": "b" },
+        { "response": "library", "data": { "library": { "id": "b", "items": ["b1"] } },
           "expected": { "page": "content", "visible": ["b", "a"], "itemIds": ["b1", "a1"], "failed": ["continueWatching"] } },
         { "action": "refresh" },
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "b", "ids": ["b1"] },
-        { "read": "a", "ids": ["a1"] },
-        { "read": "continueWatching", "ids": ["cw2"],
+        { "response": "home", "data": { "continueWatching": ["cw2"], "libraries": [{ "id": "b", "items": ["b1"] }, { "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "b", "a"], "itemIds": ["cw2", "b1", "a1"], "failed": [] } }
       ]
     },
     {
       "name": "Library list failure leaves Continue Watching and one retry for the list",
       "steps": [
-        { "read": "libraries", "error": "transient" },
-        { "read": "continueWatching", "ids": ["cw1"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": null },
+          "errors": [{ "path": ["libraries"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
           "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["libraries"] } },
-        { "action": "retry", "target": "libraries",
-          "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["libraries"] } },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "ids": ["a1"],
+        { "action": "retry", "target": "libraries" },
+        { "response": "libraries", "data": { "libraries": [{ "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a1"], "failed": [] } }
       ]
     },
     {
-      "name": "A late retry result cannot replace newer content after returning to Home",
+      "name": "A cancelled row retry cannot replace newer content after returning to Home",
       "steps": [
-        { "read": "continueWatching", "ids": ["cw1"] },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "error": "transient",
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "a", "items": null }] },
+          "errors": [{ "path": ["libraries", 0, "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
           "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["a"] } },
-        { "action": "retry", "target": "a",
-          "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["a"] } },
+        { "action": "retry", "target": "a" },
         { "action": "refresh" },
-        { "read": "continueWatching", "ids": ["cw1"] },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "ids": ["a3"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "a", "items": ["a3"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a3"], "failed": [] } },
-        { "read": "a", "from": "retry", "ids": ["a2"],
+        { "response": "library", "from": "retry", "data": { "library": { "id": "a", "items": ["a2"] } },
           "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a3"], "failed": [] } }
       ]
     },
     {
       "name": "Transient failures preserve content and valid emptiness while a sibling updates",
       "steps": [
-        { "read": "continueWatching", "ids": ["cw1"] },
-        { "read": "libraries", "ids": ["b", "a", "c"] },
-        { "read": "b", "ids": ["b1"] },
-        { "read": "a", "ids": [] },
-        { "read": "c", "ids": ["c1"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "b", "items": ["b1"] }, { "id": "a", "items": [] }, { "id": "c", "items": ["c1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "b", "c"], "itemIds": ["cw1", "b1", "c1"], "failed": [] } },
-        { "action": "refresh",
-          "expected": { "page": "content", "visible": ["continueWatching", "b", "c"], "itemIds": ["cw1", "b1", "c1"], "failed": [] } },
-        { "read": "libraries", "ids": ["b", "a", "c"] },
-        { "read": "continueWatching", "error": "transient" },
-        { "read": "b", "error": "transient" },
-        { "read": "a", "error": "transient" },
-        { "read": "c", "ids": ["c2"],
-          "expected": { "page": "content", "visible": ["continueWatching", "b", "c"], "itemIds": ["cw1", "b1", "c2"], "failed": [] } }
+        { "action": "refresh" },
+        { "response": "home", "data": { "continueWatching": null, "libraries": [{ "id": "c", "items": ["c2"] }, { "id": "a", "items": null }, { "id": "b", "items": null }] },
+          "errors": [
+            { "path": ["continueWatching"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } },
+            { "path": ["libraries", 2, "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } },
+            { "path": ["libraries", 1, "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }
+          ],
+          "expected": { "page": "content", "visible": ["continueWatching", "c", "b"], "itemIds": ["cw1", "c2", "b1"], "failed": [] } }
       ]
     },
     {
-      "name": "Forbidden Continue Watching disappears immediately and stays hidden until authorized",
+      "name": "Forbidden Continue Watching stays hidden until authorized",
       "steps": [
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "ids": ["a1"] },
-        { "read": "continueWatching", "ids": ["cw1"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a1"], "failed": [] } },
         { "action": "refresh" },
-        { "read": "continueWatching", "error": "FORBIDDEN", "message": "Not allowed.",
+        { "response": "home", "data": { "continueWatching": null, "libraries": [{ "id": "a", "items": ["a1"] }] },
+          "errors": [{ "path": ["continueWatching"], "message": "Not allowed.", "extensions": { "code": "FORBIDDEN" } }],
           "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": ["continueWatching"] } },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "ids": ["a1"] },
         { "action": "refresh" },
-        { "read": "continueWatching", "error": "transient" },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "ids": ["a1"],
+        { "response": "home", "data": { "continueWatching": null, "libraries": [{ "id": "a", "items": ["a1"] }] },
+          "errors": [{ "path": ["continueWatching"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
           "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": ["continueWatching"] } },
-        { "action": "retry", "target": "continueWatching",
-          "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": ["continueWatching"] } },
-        { "read": "continueWatching", "ids": ["cw3"],
+        { "action": "retry", "target": "continueWatching" },
+        { "response": "continueWatching", "data": { "continueWatching": ["cw3"] },
           "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw3", "a1"], "failed": [] } }
       ]
     },
     {
-      "name": "One forbidden library leaves other shelves in place",
+      "name": "One forbidden library leaves other shelves usable even if its targeted retry fails",
       "steps": [
-        { "read": "continueWatching", "ids": ["cw1"] },
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "b", "ids": ["b1"] },
-        { "read": "a", "ids": ["a1"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "b", "items": ["b1"] }, { "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "b", "a"], "itemIds": ["cw1", "b1", "a1"], "failed": [] } },
         { "action": "refresh" },
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "b", "error": "FORBIDDEN", "message": "Not allowed.",
-          "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a1"], "failed": ["b"] } },
-        { "read": "continueWatching", "ids": ["cw1"] },
-        { "read": "a", "ids": ["a2"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "b", "items": null }, { "id": "a", "items": ["a2"] }] },
+          "errors": [{ "path": ["libraries", 0, "items"], "message": "Not allowed.", "extensions": { "code": "FORBIDDEN" } }],
+          "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a2"], "failed": ["b"] } },
+        { "action": "retry", "target": "b" },
+        { "response": "library", "data": { "library": { "id": "b", "items": null } },
+          "errors": [{ "path": ["library", "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
           "expected": { "page": "content", "visible": ["continueWatching", "a"], "itemIds": ["cw1", "a2"], "failed": ["b"] } }
       ]
     },
     {
       "name": "A transient library list failure keeps shelves until a refusal hides them",
       "steps": [
-        { "read": "continueWatching", "ids": ["cw1"] },
-        { "read": "libraries", "ids": ["b", "a"] },
-        { "read": "b", "ids": ["b1"] },
-        { "read": "a", "ids": ["a1"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "b", "items": ["b1"] }, { "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching", "b", "a"], "itemIds": ["cw1", "b1", "a1"], "failed": [] } },
         { "action": "refresh" },
-        { "read": "continueWatching", "ids": ["cw1"] },
-        { "read": "libraries", "error": "transient",
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": null },
+          "errors": [{ "path": ["libraries"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
           "expected": { "page": "content", "visible": ["continueWatching", "b", "a"], "itemIds": ["cw1", "b1", "a1"], "failed": [] } },
         { "action": "refresh" },
-        { "read": "libraries", "error": "FORBIDDEN", "message": "Not allowed.",
-          "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["libraries"] } },
-        { "read": "continueWatching", "ids": ["cw2"],
+        { "response": "home", "data": { "continueWatching": ["cw2"], "libraries": null },
+          "errors": [{ "path": ["libraries"], "message": "Not allowed.", "extensions": { "code": "FORBIDDEN" } }],
           "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw2"], "failed": ["libraries"] } }
       ]
     },
     {
-      "name": "Switching Profile clears private content and ignores late Continue Watching",
+      "name": "Switching Profile clears cached shelves and ignores a late refresh after the new Home loads",
       "steps": [
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "ids": ["a1"],
+        { "response": "home", "data": { "continueWatching": [], "libraries": [{ "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["a"], "itemIds": ["a1"], "failed": [] } },
+        { "action": "refresh" },
         { "action": "switchIdentity", "profile": "p2", "household": "h1",
           "expected": { "page": "loading", "visible": [], "itemIds": [], "failed": [] } },
-        { "read": "continueWatching", "ids": ["cw2"] },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "error": "transient",
+        { "response": "home", "data": { "continueWatching": ["cw2"], "libraries": [{ "id": "a", "items": null }] },
+          "errors": [{ "path": ["libraries", 0, "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
           "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw2"], "failed": ["a"] } },
-        { "read": "continueWatching", "from": "initial", "ids": ["cw1"],
+        { "response": "home", "from": "refresh", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "a", "items": ["a1"] }] },
           "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw2"], "failed": ["a"] } }
       ]
     },
     {
-      "name": "Switching Household with the same Profile discards old results and pending work",
+      "name": "Switching Household with the same Profile discards old data and errors while loading",
       "steps": [
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "continueWatching", "ids": ["cw1"],
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "a", "items": [] }] },
           "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": [] } },
+        { "action": "refresh" },
         { "action": "switchIdentity", "profile": "p1", "household": "h2",
           "expected": { "page": "loading", "visible": [], "itemIds": [], "failed": [] } },
-        { "read": "libraries", "ids": ["a"] },
-        { "read": "a", "from": "initial", "ids": ["a1"],
+        { "response": "home", "from": "refresh", "data": { "continueWatching": null, "libraries": [{ "id": "a", "items": ["a1"] }] },
+          "errors": [{ "path": ["continueWatching"], "message": "Not allowed.", "extensions": { "code": "FORBIDDEN" } }],
           "expected": { "page": "loading", "visible": [], "itemIds": [], "failed": [] } },
-        { "read": "continueWatching", "ids": [] },
-        { "read": "a", "ids": ["a2"],
+        { "response": "home", "data": { "continueWatching": [], "libraries": [{ "id": "a", "items": ["a2"] }] },
           "expected": { "page": "content", "visible": ["a"], "itemIds": ["a2"], "failed": [] } }
       ]
     },
     {
-      "name": "Panel retry keeps the library list busy while a failed shelf offers its own retry",
+      "name": "A panel retry recovers the library list and leaves one failed shelf with its own retry",
       "steps": [
-        { "read": "libraries", "error": "transient" },
-        { "read": "continueWatching", "error": "transient",
+        { "response": "home", "networkError": "transient",
           "expected": { "page": "failure", "visible": [], "itemIds": [], "failed": ["continueWatching", "libraries"] } },
-        { "action": "retry", "target": "page",
-          "expected": { "page": "failure", "visible": [], "itemIds": [], "failed": ["continueWatching", "libraries"] } },
-        { "read": "continueWatching", "ids": ["cw1"],
-          "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["libraries"] } },
-        { "read": "libraries", "ids": ["a", "b"],
-          "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["libraries"] } },
-        { "read": "a", "error": "transient",
-          "expected": { "page": "content", "visible": ["continueWatching"], "itemIds": ["cw1"], "failed": ["libraries", "a"] } },
-        { "read": "b", "ids": ["b1"],
+        { "action": "retry", "target": "page" },
+        { "response": "home", "data": { "continueWatching": ["cw1"], "libraries": [{ "id": "a", "items": null }, { "id": "b", "items": ["b1"] }] },
+          "errors": [{ "path": ["libraries", 0, "items"], "message": "The request could not be completed.", "extensions": { "code": "INTERNAL" } }],
           "expected": { "page": "content", "visible": ["continueWatching", "b"], "itemIds": ["cw1", "b1"], "failed": ["a"] } },
-        { "action": "retry", "target": "a",
-          "expected": { "page": "content", "visible": ["continueWatching", "b"], "itemIds": ["cw1", "b1"], "failed": ["a"] } },
-        { "read": "a", "ids": ["a1"],
+        { "action": "retry", "target": "a" },
+        { "response": "library", "data": { "library": { "id": "a", "items": ["a1"] } },
           "expected": { "page": "content", "visible": ["continueWatching", "a", "b"], "itemIds": ["cw1", "a1", "b1"], "failed": [] } }
       ]
     }
