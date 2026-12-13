@@ -200,29 +200,40 @@ public class ProducerLifecycleService {
     }
   }
 
+  private enum WorkerSlot {
+    NONE,
+    JOB,
+    COPY_PLACE
+  }
+
   // The slots that a start found taken, and the execution targets that can run the start. Stopping
   // a left variant helps the start only when it frees each taken slot. A worker that refused a copy
   // lacks a copy place, which only a copy frees.
-  @Builder(toBuilder = true)
   private record SlotShortage(
       boolean configuredTranscodeSlot,
-      boolean workerJobSlot,
-      boolean workerCopyPlace,
+      WorkerSlot workerSlot,
       Set<ExecutionTargetId> usableTargets) {
 
     private boolean any() {
-      return configuredTranscodeSlot || workerJobSlot || workerCopyPlace;
+      return configuredTranscodeSlot || workerSlot != WorkerSlot.NONE;
     }
 
-    private boolean onWorker() {
-      return workerJobSlot || workerCopyPlace;
+    private static SlotShortage withoutWorkerShortage(boolean configuredTranscodeSlot) {
+      return new SlotShortage(configuredTranscodeSlot, WorkerSlot.NONE, Set.of());
+    }
+
+    private static SlotShortage workerJobSlots(
+        boolean configuredTranscodeSlot, Set<ExecutionTargetId> usableTargets) {
+      return new SlotShortage(configuredTranscodeSlot, WorkerSlot.JOB, usableTargets);
+    }
+
+    // A replacement bypasses the configured transcode limit.
+    private static SlotShortage forReplacement(Set<ExecutionTargetId> usableTargets) {
+      return workerJobSlots(false, usableTargets);
     }
 
     private static SlotShortage copyPlaceOn(ExecutionTargetId refusingWorker) {
-      return SlotShortage.builder()
-          .workerCopyPlace(true)
-          .usableTargets(Set.of(refusingWorker))
-          .build();
+      return new SlotShortage(false, WorkerSlot.COPY_PLACE, Set.of(refusingWorker));
     }
   }
 
@@ -1005,14 +1016,10 @@ public class ProducerLifecycleService {
    */
   public boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
     var requirements = VariantRequirements.initial(decision);
+    var configuredShortage =
+        countsAgainstTranscodeLimit(decision) && freeConfiguredTranscodeSlots() <= 0;
     return stopLeftVariantOfAnotherStreamSession(
-        sessionId,
-        SlotShortage.builder()
-            .configuredTranscodeSlot(
-                countsAgainstTranscodeLimit(decision) && freeConfiguredTranscodeSlots() <= 0)
-            .workerJobSlot(transcodeExecutor.availableSlots(requirements) <= 0)
-            .usableTargets(transcodeExecutor.executionTargets(requirements))
-            .build());
+        sessionId, slotShortage(requirements, configuredShortage));
   }
 
   // Answers whether it stopped one. It takes another stream session's mutex only when that mutex is
@@ -1104,19 +1111,20 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    if (shortage.workerJobSlot() && copiesVideo(session)) {
-      return false;
-    }
+    return switch (shortage.workerSlot()) {
+      case NONE -> true;
+      case JOB -> !copiesVideo(session) && runsOnUsableTarget(session, variantLabel, shortage);
+      case COPY_PLACE ->
+          copiesVideo(session) && runsOnUsableTarget(session, variantLabel, shortage);
+    };
+  }
 
-    if (shortage.workerCopyPlace() && !copiesVideo(session)) {
-      return false;
-    }
-
-    return !shortage.onWorker()
-        || transcodeExecutor
-            .runningExecutionTarget(session.getSessionId(), variantLabel)
-            .filter(shortage.usableTargets()::contains)
-            .isPresent();
+  private boolean runsOnUsableTarget(
+      StreamSession session, String variantLabel, SlotShortage shortage) {
+    return transcodeExecutor
+        .runningExecutionTarget(session.getSessionId(), variantLabel)
+        .filter(shortage.usableTargets()::contains)
+        .isPresent();
   }
 
   private static boolean takesConfiguredTranscodeSlot(StreamSession session, String variantLabel) {
@@ -1482,12 +1490,17 @@ public class ProducerLifecycleService {
 
   // Which of a configured transcode slot and a worker job slot are taken for the variant's start.
   private SlotShortage slotShortage(StreamSession session, String variantLabel) {
-    var requirements = requirementsFor(session, variantLabel);
-    return SlotShortage.builder()
-        .configuredTranscodeSlot(!hasConfiguredTranscodeSlotFor(session))
-        .workerJobSlot(transcodeExecutor.availableSlots(requirements) <= 0)
-        .usableTargets(transcodeExecutor.executionTargets(requirements))
-        .build();
+    return slotShortage(
+        requirementsFor(session, variantLabel), !hasConfiguredTranscodeSlotFor(session));
+  }
+
+  private SlotShortage slotShortage(VariantRequirements requirements, boolean configuredShortage) {
+    if (transcodeExecutor.availableSlots(requirements) > 0) {
+      return SlotShortage.withoutWorkerShortage(configuredShortage);
+    }
+
+    return SlotShortage.workerJobSlots(
+        configuredShortage, transcodeExecutor.executionTargets(requirements));
   }
 
   private boolean hasFreeWorkerJobSlotFor(StreamSession session, String variantLabel) {
@@ -1714,30 +1727,17 @@ public class ProducerLifecycleService {
   private ReplaceResult makeRoomForReplacement(
       StreamSession session, ReplaceProducerCommand command, ReplaceResult refused) {
     var result = refused;
-    var onTarget =
-        replacementShortage(session, command.variantLabel()).toBuilder()
-            .usableTargets(Set.of(command.target()))
-            .build();
+    var onTarget = SlotShortage.forReplacement(Set.of(command.target()));
     if (stopOwnVariantsToMakeRoom(session, command.variantLabel(), onTarget)) {
       result = startReplacement(session, command);
     }
 
-    if (result instanceof ReplaceResult.Replaced
-        || !command.reclaim().tryRequest(replacementShortage(session, command.variantLabel()))) {
+    if (result instanceof ReplaceResult.Replaced) {
       return result;
     }
 
-    return new ReplaceResult.NoFreeSlot();
-  }
-
-  // A replacement starts without checking the configured transcode limit, so it lacks only a
-  // worker job slot.
-  private SlotShortage replacementShortage(StreamSession session, String variantLabel) {
-    return SlotShortage.builder()
-        .configuredTranscodeSlot(false)
-        .workerJobSlot(true)
-        .usableTargets(eligibleTargets(session, variantLabel))
-        .build();
+    var shortage = SlotShortage.forReplacement(eligibleTargets(session, command.variantLabel()));
+    return command.reclaim().tryRequest(shortage) ? new ReplaceResult.NoFreeSlot() : result;
   }
 
   private boolean doExhaust(UUID sessionId, String variantLabel, UUID expectedAttemptId) {
