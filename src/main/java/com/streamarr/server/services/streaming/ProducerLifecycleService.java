@@ -25,6 +25,7 @@ import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -439,7 +440,8 @@ public class ProducerLifecycleService {
   }
 
   private boolean needsPositioning(StreamSession session, String variantLabel, String segmentName) {
-    return session.isSuspended() || requiresRelocation(session, variantLabel, segmentName);
+    return session.isSuspended()
+        || attemptToRelocate(session, variantLabel, segmentName).isPresent();
   }
 
   private static RecoveryResult superseded(SegmentRequest request) {
@@ -968,12 +970,15 @@ public class ProducerLifecycleService {
       return false;
     }
 
+    var attempt = session.getVariantHandle(left.get()).orElseThrow();
     if (!freesSlotFor(session, left.get(), shortage)) {
       return false;
     }
 
     try {
-      stopVariant(session, left.get());
+      if (!stopVariant(session, left.get(), attempt.attemptId())) {
+        return false;
+      }
     } catch (IllegalStateException | TranscodeException e) {
       // The stream session keeps its left variant, so a later start may try to stop it again.
       log.warn(
@@ -1248,34 +1253,47 @@ public class ProducerLifecycleService {
     }
 
     var segmentName = variantLabel + "/" + SegmentNames.mediaSegmentName(segmentIndex);
-    return !requiresRelocation(session, variantLabel, segmentName);
+    return attemptToRelocate(session, variantLabel, segmentName).isEmpty();
   }
 
   // Answers the labels of the variants it stopped.
   private List<String> doStopVideoVariantsExcept(StreamSession session, Set<String> keptLabels) {
-    var stopped =
-        session.getVariantHandles().keySet().stream()
-            .filter(label -> !keptLabels.contains(label))
+    var attempts =
+        session.getVariantHandles().entrySet().stream()
+            .filter(entry -> !keptLabels.contains(entry.getKey()))
             .toList();
-    if (stopped.isEmpty()) {
-      return stopped;
+    var stopped = new ArrayList<String>();
+    for (var attempt : attempts) {
+      if (stopVariant(session, attempt.getKey(), attempt.getValue().attemptId())) {
+        stopped.add(attempt.getKey());
+      }
     }
 
-    for (var variantLabel : stopped) {
-      stopVariant(session, variantLabel);
+    if (!stopped.isEmpty()) {
+      runtimeRegistry.save(session);
     }
 
-    runtimeRegistry.save(session);
     return stopped;
   }
 
-  private void stopVariant(StreamSession session, String variantLabel) {
-    if (transcodeExecutor.isRunning(session.getSessionId(), variantLabel)) {
-      transcodeExecutor.stopVariant(session.getSessionId(), variantLabel);
+  private boolean stopVariant(StreamSession session, String variantLabel, UUID attemptId) {
+    if (!stopAndCheckCurrentAttempt(session, variantLabel, attemptId)) {
+      return false;
     }
 
     session.removeVariantHandle(variantLabel);
     seekPriority.variantChanged(session, variantLabel);
+    return true;
+  }
+
+  // A producer can already have ended. Only its own handle may be retired or replaced.
+  private boolean stopAndCheckCurrentAttempt(
+      StreamSession session, String variantLabel, UUID attemptId) {
+    transcodeExecutor.stopVariant(session.getSessionId(), variantLabel, attemptId);
+    return session
+        .getVariantHandle(variantLabel)
+        .filter(handle -> handle.attemptId().equals(attemptId))
+        .isPresent();
   }
 
   // Return the initial shortage only if the start remains refused after any local retry.
@@ -1429,7 +1447,7 @@ public class ProducerLifecycleService {
       return withSessionLock(sessionId, () -> tryResume(sessionId, variantLabel, segmentName));
     }
 
-    if (!requiresRelocation(session, variantLabel, segmentName)) {
+    if (attemptToRelocate(session, variantLabel, segmentName).isEmpty()) {
       return false;
     }
 
@@ -1566,17 +1584,12 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    if (!transcodeExecutor.isRunning(sessionId, variantLabel)) {
-      return true;
-    }
-
     // Only an observed stall licenses stopping a live producer.
     if (reason != ReplacementReason.STALLED) {
-      return false;
+      return !transcodeExecutor.isRunning(sessionId, variantLabel);
     }
 
-    transcodeExecutor.stopVariant(sessionId, variantLabel);
-    return true;
+    return stopAndCheckCurrentAttempt(session, variantLabel, expectedAttemptId);
   }
 
   private Optional<TranscodeException> startReplacementOrReturnRefusal(
@@ -1610,8 +1623,8 @@ public class ProducerLifecycleService {
     }
 
     // The last attempt can be alive but stalled; FAILED promises "no producer", so honor it.
-    if (transcodeExecutor.isRunning(sessionId, variantLabel)) {
-      transcodeExecutor.stopVariant(sessionId, variantLabel);
+    if (!stopAndCheckCurrentAttempt(session, variantLabel, expectedAttemptId)) {
+      return false;
     }
 
     session.setVariantHandle(variantLabel, handle.withStatus(TranscodeStatus.FAILED));
@@ -1645,45 +1658,47 @@ public class ProducerLifecycleService {
    * far ahead of its own output that waiting would stall longer than restarting; segments earlier
    * attempts stored are not that output. A request past the last source segment counts as for it.
    */
-  private boolean requiresRelocation(
+  private Optional<TranscodeHandle> attemptToRelocate(
       StreamSession session, String variantLabel, String segmentName) {
     var requestedIndex = SegmentNames.indexOf(segmentName);
     var handle = session.getVariantHandle(variantLabel);
     if (requestedIndex.isEmpty() || handle.isEmpty()) {
-      return false;
+      return Optional.empty();
     }
 
     var startSequenceNumber = handle.get().startSequenceNumber();
     var neededStart = startWithSourceMedia(session, requestedIndex.getAsInt());
     if (neededStart < startSequenceNumber) {
-      return true;
+      return handle;
     }
 
     var probeIndex =
         timelineOf(session).mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
-    if (probeIndex < startSequenceNumber) {
-      return false;
+    if (probeIndex < startSequenceNumber
+        || seekPriority.runningJobAttemptHasStored(session, variantLabel, probeIndex)) {
+      return Optional.empty();
     }
 
-    return !seekPriority.runningJobAttemptHasStored(session, variantLabel, probeIndex);
+    return handle;
   }
 
   // A relocation restarts only the requested variant (ADR 0019).
   private boolean tryRelocate(UUID sessionId, String variantLabel, String segmentName) {
     var session = runtimeRegistry.findById(sessionId).orElse(null);
-    if (session == null || !requiresRelocation(session, variantLabel, segmentName)) {
+    if (session == null) {
       return false;
     }
 
-    if (segmentStore.segmentExists(sessionId, segmentName)) {
+    var handle = attemptToRelocate(session, variantLabel, segmentName);
+    if (handle.isEmpty() || segmentStore.segmentExists(sessionId, segmentName)) {
       return false;
     }
 
     var segmentIndex = SegmentNames.indexOf(segmentName).orElseThrow();
     // Before the start, which can fail and leave the seek to a recovery replacement.
     seekPriority.seekStarted(session, variantLabel, segmentIndex);
-    if (transcodeExecutor.isRunning(sessionId, variantLabel)) {
-      transcodeExecutor.stopVariant(sessionId, variantLabel);
+    if (!stopAndCheckCurrentAttempt(session, variantLabel, handle.get().attemptId())) {
+      return false;
     }
 
     startVariant(session, variantLabel, segmentIndex);

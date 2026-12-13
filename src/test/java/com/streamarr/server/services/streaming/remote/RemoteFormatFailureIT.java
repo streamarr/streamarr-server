@@ -224,6 +224,26 @@ class RemoteFormatFailureIT {
   }
 
   @Test
+  @DisplayName("Should keep the replacement running when the executor repeats the previous stop")
+  void shouldKeepTheReplacementRunningWhenTheExecutorRepeatsThePreviousStop() throws Exception {
+    try (var rig = new FailureRig(new CapturingEventPublisher());
+        var worker = new TestWorker(rig.server)) {
+      var sessionId = rig.session.getSessionId();
+      var label = StreamSession.defaultVariant();
+      var first = rig.executor.start(rig.requestBuilder().build());
+      assertThat(fromProto(worker.nextJob().getJobAttemptId())).isEqualTo(first.attemptId());
+      rig.executor.stopVariant(sessionId, label, first.attemptId());
+      assertThat(rig.executor.isRunning(sessionId, label)).isFalse();
+      var replacement = rig.executor.start(rig.requestBuilder().build());
+      assertThat(fromProto(worker.nextJob().getJobAttemptId())).isEqualTo(replacement.attemptId());
+
+      rig.executor.stopVariant(sessionId, label, first.attemptId());
+
+      assertThat(rig.executor.isRunning(sessionId, label)).isTrue();
+    }
+  }
+
+  @Test
   @DisplayName("Should ignore a stale attempt failure when a replacement producer is running")
   void shouldIgnoreStaleAttemptFailureWhenReplacementProducerIsRunning() throws Exception {
     var events = new CapturingEventPublisher();
@@ -231,7 +251,10 @@ class RemoteFormatFailureIT {
         var worker = new TestWorker(rig.server)) {
       rig.executor.start(rig.requestBuilder().build());
       var oldJob = worker.nextJob();
-      rig.executor.stopVariant(rig.session.getSessionId(), StreamSession.defaultVariant());
+      rig.executor.stopVariant(
+          rig.session.getSessionId(),
+          StreamSession.defaultVariant(),
+          fromProto(oldJob.getJobAttemptId()));
       rig.executor.start(rig.requestBuilder().build());
       var newJob = worker.nextJob();
 

@@ -285,7 +285,10 @@ class SeekPriorityIT {
 
     assertThat(seekJob.getExecution().getStartSequenceNumber()).isEqualTo(SEEK_SEGMENT);
     assertThat(yieldsUntilTheSteadyAttemptStops(steadyWorker, steady)).isEmpty();
-    server.stopVariant(seeking.sessionId(), "480p");
+    assertThat(
+            server.stopVariant(
+                seeking.sessionId(), "480p", ProtoUuid.fromProto(seekJob.getJobAttemptId())))
+        .isTrue();
     assertThat(
             seekWorker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant).stream()
                 .filter(EstablishWorkerSessionResponse::hasYieldToSeek))
@@ -852,7 +855,12 @@ class SeekPriorityIT {
   // the worker session carries after any yield that the seek sent.
   private List<YieldToSeekCommand> yieldsUntilTheSteadyAttemptStops(
       LoopbackWorker worker, Playing steady) throws InterruptedException {
-    server.stopVariant(steady.sessionId(), steady.job().getVariant().getVariantLabel());
+    assertThat(
+            server.stopVariant(
+                steady.sessionId(),
+                steady.job().getVariant().getVariantLabel(),
+                ProtoUuid.fromProto(steady.job().getJobAttemptId())))
+        .isTrue();
     var yields = new ArrayList<>(unreadYields);
     unreadYields.clear();
     worker

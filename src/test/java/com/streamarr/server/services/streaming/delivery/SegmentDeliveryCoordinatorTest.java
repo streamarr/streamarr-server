@@ -3124,13 +3124,13 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     @Override
-    public void stopVariant(UUID sessionId, String variantLabel) {
+    public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
       if (sessionId.equals(heldSessionId)) {
         reachedStop.countDown();
         awaitRelease();
       }
 
-      super.stopVariant(sessionId, variantLabel);
+      super.stopVariant(sessionId, variantLabel, attemptId);
     }
 
     private void awaitRelease() {
@@ -3154,13 +3154,13 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     @Override
-    public void stopVariant(UUID sessionId, String variantLabel) {
+    public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
       if (sessionId.equals(failingSessionId)) {
         throw new UncheckedIOException(
             new IOException("Simulated unexpected variant stop failure"));
       }
 
-      super.stopVariant(sessionId, variantLabel);
+      super.stopVariant(sessionId, variantLabel, attemptId);
     }
   }
 

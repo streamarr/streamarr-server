@@ -186,7 +186,7 @@ class WorkerSessionServerTest {
     assertNotStarted(() -> server.hasConnectedWorker(sourceNamespaceId));
     assertNotStarted(() -> server.encoders(sourceNamespaceId, FREE_NOW));
     assertNotStarted(() -> server.encoders(sourceNamespaceId, VERIFIED));
-    assertNotStarted(() -> server.stopVariant(UUID.randomUUID(), "720p"));
+    assertNotStarted(() -> server.stopVariant(UUID.randomUUID(), "720p", UUID.randomUUID()));
     assertNotStarted(() -> server.terminalFailure(UUID.randomUUID()));
     assertNotStarted(() -> server.refusedCopyStart(UUID.randomUUID()));
     assertNotStarted(() -> server.destroyStreamSession(UUID.randomUUID()));

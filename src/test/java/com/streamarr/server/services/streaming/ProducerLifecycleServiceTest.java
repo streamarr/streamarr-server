@@ -1004,8 +1004,8 @@ class ProducerLifecycleServiceTest {
           }
 
           @Override
-          public void stopVariant(UUID sessionId, String label) {
-            super.stopVariant(sessionId, label);
+          public void stopVariant(UUID sessionId, String label, UUID attemptId) {
+            super.stopVariant(sessionId, label, attemptId);
             setExecutionTargets(List.of(LIBX264_WORKER, ExecutionTargetId.LOCAL));
           }
         };
@@ -1784,6 +1784,141 @@ class ProducerLifecycleServiceTest {
 
     assertThat(segmentStore.segmentExists(session.getSessionId(), "segment2.m4s")).isTrue();
     assertThat(session.getHandle()).contains(original);
+    assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
+    assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+  }
+
+  private UUID takeOverOnStop() {
+    var newer = UUID.randomUUID();
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public void stopVariant(UUID sessionId, String label, UUID attemptId) {
+            var session = runtimeRegistry.findById(sessionId).orElseThrow();
+            markDead(sessionId, label);
+            var replacement =
+                TranscodeRequest.builder()
+                    .sessionId(sessionId)
+                    .variantLabel(label)
+                    .attemptId(newer)
+                    .sourcePath(session.getSourcePath())
+                    .transcodeDecision(session.getTranscodeDecision())
+                    .encoderPreset(EncoderPreset.FASTER)
+                    .build();
+            session.setVariantHandle(label, start(replacement));
+            super.stopVariant(sessionId, label, attemptId);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    return newer;
+  }
+
+  @Test
+  @DisplayName("Should leave the new handle active when exhaustion stops the earlier attempt")
+  void shouldLeaveTheNewHandleActiveWhenExhaustionStopsTheEarlierAttempt() {
+    var newer = takeOverOnStop();
+    var session = startedSession();
+    recover(session);
+    transcodeExecutor.setExecutionTargets(List.of());
+    clock.advance(Duration.ofSeconds(16));
+
+    assertThat(recover(session)).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+
+    assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(newer);
+    assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
+    assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
+        .isTrue();
+    assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should leave the new attempt running when a relocation stops the earlier attempt")
+  void shouldLeaveTheNewAttemptRunningWhenARelocationStopsTheEarlierAttempt() {
+    var newer = takeOverOnStop();
+    var session = startedSession();
+
+    lifecycle.ensurePositioned(
+        session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+
+    assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(newer);
+    assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
+        .isTrue();
+  }
+
+  @Test
+  @DisplayName("Should retain the new handle when switch cleanup stops the previous attempt")
+  void shouldRetainTheNewHandleWhenSwitchCleanupStopsThePreviousAttempt() {
+    var newer = takeOverOnStop();
+    var session = switchingLadderSession(lifecycle);
+    var switched =
+        lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment2.m4s");
+
+    lifecycle.completeVariantSwitch(switched);
+
+    assertThat(session.getVariantHandle("480p").orElseThrow().attemptId()).isEqualTo(newer);
+    assertThat(transcodeExecutor.isRunning(session.getSessionId(), "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should reclaim no slot when a new attempt takes over during a stop")
+  void shouldReclaimNoSlotWhenANewAttemptTakesOverDuringAStop() {
+    var newer = takeOverOnStop();
+    var session = switchingLadderSession(lifecycle);
+    transcodeExecutor.limitJobSlots(2);
+
+    assertThat(
+            lifecycle.stopLeftVariantOfAnotherStreamSession(
+                UUID.randomUUID(), session.getTranscodeDecision()))
+        .isFalse();
+
+    assertThat(session.getVariantHandle("480p").orElseThrow().attemptId()).isEqualTo(newer);
+    assertThat(transcodeExecutor.availableSlots()).isZero();
+    assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep a newer attempt when a stale stall observation reaches exhaustion")
+  void shouldKeepANewerAttemptWhenAStaleStallObservationReachesExhaustion() {
+    var newer = mintHandle(2L, TranscodeStatus.ACTIVE);
+    changeBeforeReplacementLookup(session -> session.setHandle(newer));
+    var session = startedSession();
+    recover(session);
+    transcodeExecutor.setExecutionTargets(List.of());
+    clock.advance(Duration.ofSeconds(16));
+
+    assertThat(recover(session)).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+
+    assertThat(session.getHandle()).contains(newer);
+    assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
+    assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = TranscodeStatus.class,
+      names = {"ACTIVE", "SUSPENDED"})
+  @DisplayName("Should skip replacement when a producer appears live after death or failed resume")
+  void shouldSkipReplacementWhenAProducerAppearsLiveAfterDeathOrFailedResume(
+      TranscodeStatus status) {
+    var observations = new ArrayDeque<>(List.of(false, true));
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public boolean isRunning(UUID sessionId, String variantLabel) {
+            return observations.remove();
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var session = startedSession();
+    if (status == TranscodeStatus.SUSPENDED) {
+      lifecycle.suspend(session.getSessionId());
+      transcodeExecutor.failUntargetedStarts();
+    }
+
+    var original = session.getHandle();
+    assertThat(recover(session)).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+
+    assertThat(session.getHandle()).isEqualTo(original);
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
   }

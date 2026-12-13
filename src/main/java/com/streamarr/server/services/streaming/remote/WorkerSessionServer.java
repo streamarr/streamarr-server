@@ -190,9 +190,10 @@ public final class WorkerSessionServer
     return workerConnections.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder);
   }
 
-  public synchronized boolean stopVariant(UUID streamSessionId, String variantLabel) {
+  public synchronized boolean stopVariant(
+      UUID streamSessionId, String variantLabel, UUID attemptId) {
     requireStarted();
-    return workerConnections.stopVariant(streamSessionId, variantLabel);
+    return workerConnections.stopVariant(streamSessionId, variantLabel, attemptId);
   }
 
   // Not under this monitor: a dispatch can hold it while it waits for a worker connection whose

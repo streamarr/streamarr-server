@@ -39,7 +39,8 @@ public interface TranscodeExecutor {
   /** Stops the stream's producers and discards retained outcomes when its session is destroyed. */
   void destroySession(UUID sessionId);
 
-  void stopVariant(UUID sessionId, String variantLabel);
+  /** Stops only the named attempt if it still runs for this stream session and variant. */
+  void stopVariant(UUID sessionId, String variantLabel, UUID attemptId);
 
   /**
    * Tells the execution target which of its job attempts to pause while a seek's first segment is

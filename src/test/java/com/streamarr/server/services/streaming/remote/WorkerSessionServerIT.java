@@ -1330,7 +1330,7 @@ class WorkerSessionServerIT {
       var identity = workerIdentity(UUID.randomUUID());
       try (var worker = connect(channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
-        assertThat(server.stopVariant(UUID.randomUUID(), "720p")).isFalse();
+        assertThat(server.stopVariant(UUID.randomUUID(), "720p", UUID.randomUUID())).isFalse();
         assertThat(
                 server.dispatch(variantJob().toBuilder().clearSource().build(), Optional.empty()))
             .isEmpty();
@@ -1714,7 +1714,9 @@ class WorkerSessionServerIT {
                 assertUploadRejectedAsInvalidMetadata(upload(channel, unsafe, new byte[] {1})));
         assertThat(
                 server.stopVariant(
-                    fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                    fromProto(job.getStreamSessionId()),
+                    job.getVariant().getVariantLabel(),
+                    fromProto(job.getJobAttemptId())))
             .isTrue();
         assertThat(worker.nextResponse().hasStopVariant()).isTrue();
 
@@ -1732,7 +1734,8 @@ class WorkerSessionServerIT {
           assertThat(
                   server.stopVariant(
                       fromProto(unsafeJob.getStreamSessionId()),
-                      unsafeJob.getVariant().getVariantLabel()))
+                      unsafeJob.getVariant().getVariantLabel(),
+                      fromProto(unsafeJob.getJobAttemptId())))
               .isTrue();
           assertThat(worker.nextResponse().hasStopVariant()).isTrue();
         }
@@ -1849,7 +1852,9 @@ class WorkerSessionServerIT {
 
         assertThat(
                 server.stopVariant(
-                    fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                    fromProto(job.getStreamSessionId()),
+                    job.getVariant().getVariantLabel(),
+                    fromProto(job.getJobAttemptId())))
             .isTrue();
         assertThat(worker.nextResponse().hasStopVariant()).isTrue();
         segmentStore.continuePreparation();
@@ -2001,8 +2006,11 @@ class WorkerSessionServerIT {
         var stoppedSession = fromProto(stoppedJob.getStreamSessionId());
         assertThat(server.dispatch(stoppedJob, Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(stoppedJob);
-        assertThat(server.stopVariant(stoppedSession, "720p")).isTrue();
-        assertThat(worker.nextResponse().hasStopVariant()).isTrue();
+        assertThat(
+                server.stopVariant(stoppedSession, "720p", fromProto(stoppedJob.getJobAttemptId())))
+            .isTrue();
+        assertThat(worker.nextResponse().getStopVariant().getJobAttemptId())
+            .isEqualTo(stoppedJob.getJobAttemptId());
         worker.send(
             EstablishWorkerSessionRequest.newBuilder()
                 .setJobAttemptStopped(

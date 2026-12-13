@@ -536,8 +536,8 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public void stopVariant(UUID sessionId, String variantLabel) {
-      delegate.stopVariant(sessionId, variantLabel);
+    public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
+      delegate.stopVariant(sessionId, variantLabel, attemptId);
     }
 
     @Override
