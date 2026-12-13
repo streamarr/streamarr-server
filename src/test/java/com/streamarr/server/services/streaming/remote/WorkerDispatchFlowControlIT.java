@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -93,12 +94,24 @@ class WorkerDispatchFlowControlIT {
             .as("every dispatch must be accepted despite the exhausted stream window")
             .isEqualTo(FLOOD_COMMANDS);
         assertThat(unknownSessionRunning).isFalse();
+
+        var closing = new FutureTask<>(() -> dispatchToStalledWorkerAndClose(server));
+        Thread.startVirtualThread(closing);
+        assertThat(closing.get(5, TimeUnit.SECONDS)).isTrue();
       } finally {
         releaseClient.countDown();
         channel.shutdownNow();
         channel.awaitTermination(5, TimeUnit.SECONDS);
       }
     }
+  }
+
+  private boolean dispatchToStalledWorkerAndClose(WorkerSessionServer server) {
+    var job = variantJob();
+    var targets = server.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty());
+    var dispatched = server.dispatchTo(targets.iterator().next(), job, Optional.empty());
+    server.close();
+    return dispatched.isPresent();
   }
 
   private WorkerSessionServer server() {

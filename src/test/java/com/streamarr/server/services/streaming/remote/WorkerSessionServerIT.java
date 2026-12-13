@@ -108,15 +108,20 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -215,6 +220,166 @@ class WorkerSessionServerIT {
         segmentStore.release.countDown();
         shutdown(channel);
       }
+    }
+  }
+
+  @Nested
+  @DisplayName("Named dispatch during segment publication")
+  class NamedDispatch {
+
+    private final PausedPublicationStore store = new PausedPublicationStore();
+    private final WorkerSessionServer server = server(store);
+    private final VariantJob publishing = variantJob();
+    private ManagedChannel firstChannel;
+    private ManagedChannel secondChannel;
+    private LoopbackWorker first;
+    private LoopbackWorker second;
+    private ExecutionTargetId busy;
+    private ExecutionTargetId free;
+    private CompletableFuture<UploadSegmentResponse> upload;
+
+    @BeforeEach
+    void pauseFirstWorker() throws Exception {
+      server.start();
+      var otherId = UUID.randomUUID();
+      firstChannel = workerChannel(server.port());
+      secondChannel = plaintextChannelBuilder(server.port(), otherId).build();
+      first = LoopbackWorker.register(firstChannel, 2);
+      second = LoopbackWorker.register(secondChannel, otherId, 2);
+      busy = acceptedTarget(first);
+      free = acceptedTarget(second);
+      assertThat(server.dispatchTo(busy, publishing, Optional.empty())).isPresent();
+      assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(publishing);
+      upload = first.uploadMediaSegment(publishing, 0);
+      assertThat(store.entered.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @AfterEach
+    void releaseWorkers() throws InterruptedException {
+      store.release.countDown();
+      first.close();
+      second.close();
+      server.close();
+      shutdown(firstChannel);
+      shutdown(secondChannel);
+    }
+
+    private ExecutionTargetId acceptedTarget(LoopbackWorker worker) throws InterruptedException {
+      var session = worker.nextResponse().getSessionAccepted();
+      return new ExecutionTargetId(fromProto(session.getWorkerSessionId()).toString());
+    }
+
+    @Test
+    @DisplayName("Should dispatch twice to another worker when a dispatch waits for publication")
+    void shouldDispatchTwiceToAnotherWorkerWhenADispatchWaitsForPublication() throws Exception {
+      assertDeliveredToSecondWorker(variantJob());
+      var waiting = variantJob();
+      var pending = startAndAwaitBlock(dispatch(busy, waiting));
+
+      assertDeliveredToSecondWorker(variantJob());
+      assertThat(upload).isNotDone();
+      assertThat(pending).isNotDone();
+
+      store.release.countDown();
+      upload.get(5, TimeUnit.SECONDS);
+      assertThat(pending.get(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(waiting);
+    }
+
+    @Test
+    @DisplayName(
+        "Should drain contenders for the last slot and reject later dispatches when closing")
+    void shouldDrainContendersForTheLastSlotAndRejectLaterDispatchesWhenClosing() throws Exception {
+      var one = variantJob();
+      var two = variantJob();
+      var held = server.heldSegmentRequests();
+      try (var firstWake = held.nextWake(fromProto(one.getStreamSessionId()), "720p");
+          var secondWake = held.nextWake(fromProto(two.getStreamSessionId()), "720p")) {
+        var firstDispatch = startAndAwaitBlock(dispatch(busy, one));
+        var secondDispatch = startAndAwaitBlock(dispatch(busy, two));
+        var closing = startAndAwaitBlock(new FutureTask<>(server::close, null));
+        var late = startAndAwaitBlock(dispatch(free, variantJob()));
+
+        store.release.countDown();
+        var firstWon = firstDispatch.get(5, TimeUnit.SECONDS);
+        assertThat(secondDispatch.get(5, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
+        closing.get(5, TimeUnit.SECONDS);
+        assertThatThrownBy(() -> late.get(5, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(firstWake.await(Duration.ZERO)).isEqualTo(firstWon);
+        assertThat(secondWake.await(Duration.ZERO)).isEqualTo(!firstWon);
+      }
+
+      server.start();
+      assertThat(server.dispatchTo(busy, variantJob(), Optional.empty())).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should stop only the selected stream when another stream starts on a second worker")
+    void shouldStopOnlyTheSelectedStreamWhenAnotherStreamStartsOnASecondWorker() throws Exception {
+      assertStreamCleanup(server::stopStreamSession);
+    }
+
+    @Test
+    @DisplayName(
+        "Should destroy only the selected stream when another stream starts on a second worker")
+    void shouldDestroyOnlyTheSelectedStreamWhenAnotherStreamStartsOnASecondWorker()
+        throws Exception {
+      assertStreamCleanup(server::destroyStreamSession);
+    }
+
+    private void assertStreamCleanup(Consumer<UUID> endStream) throws Exception {
+      var session = fromProto(publishing.getStreamSessionId());
+      var lower =
+          variantJob().toBuilder()
+              .setStreamSessionId(publishing.getStreamSessionId())
+              .setVariant(VariantSpec.newBuilder().setVariantLabel("480p"))
+              .build();
+      assertDeliveredToSecondWorker(lower);
+      var ending = startAndAwaitBlock(new FutureTask<>(() -> endStream.accept(session), null));
+      var other = variantJob();
+      sendToSecondWorker(other);
+      assertThat(ending).isNotDone();
+
+      store.release.countDown();
+      upload.get(5, TimeUnit.SECONDS);
+      ending.get(5, TimeUnit.SECONDS);
+      assertThat(first.nextResponse().getStopVariant().getJobAttemptId())
+          .isEqualTo(publishing.getJobAttemptId());
+      var commands = List.of(second.nextResponse(), second.nextResponse());
+      assertThat(commands)
+          .extracting(c -> c.getStopVariant().getJobAttemptId())
+          .contains(lower.getJobAttemptId());
+      assertThat(commands).extracting(c -> c.getStartVariant().getJob()).contains(other);
+      assertThat(server.isRunning(session, "720p")).isFalse();
+      assertThat(server.isRunning(session, "480p")).isFalse();
+      assertThat(server.isRunning(fromProto(other.getStreamSessionId()), "720p")).isTrue();
+    }
+
+    private void assertDeliveredToSecondWorker(VariantJob job) throws Exception {
+      sendToSecondWorker(job);
+      assertThat(second.nextResponse().getStartVariant().getJob()).isEqualTo(job);
+    }
+
+    private void sendToSecondWorker(VariantJob job) throws Exception {
+      var sent = dispatch(free, job);
+      Thread.startVirtualThread(sent);
+      assertThat(sent.get(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    private FutureTask<Boolean> dispatch(ExecutionTargetId target, VariantJob job) {
+      return new FutureTask<>(() -> server.dispatchTo(target, job, Optional.empty()).isPresent());
+    }
+
+    private <T> FutureTask<T> startAndAwaitBlock(FutureTask<T> task) {
+      var caller = Thread.startVirtualThread(task);
+      await()
+          .atMost(5, TimeUnit.SECONDS)
+          .untilAsserted(
+              () -> assertThat(caller.getState()).isIn(Thread.State.BLOCKED, Thread.State.WAITING));
+      return task;
     }
   }
 
