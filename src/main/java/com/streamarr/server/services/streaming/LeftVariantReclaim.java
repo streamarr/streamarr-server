@@ -4,8 +4,9 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import lombok.NonNull;
 
-// Whether a replacement that found no free worker job slot, or whose copy a worker refused,
+// Whether a replacement attempt that found no free job slot, or whose copy a worker refused,
 // asks its caller to stop another stream session's left variant and try once more. The caller
 // stops it only after it has released its own session mutex.
 final class LeftVariantReclaim {
@@ -17,7 +18,7 @@ final class LeftVariantReclaim {
   private SlotShortage requestedFor;
   private CopyClaim claim;
 
-  private record CopyClaim(UUID attempt, Set<UUID> outstanding) {}
+  private record CopyClaim(@NonNull UUID attempt, @NonNull Set<UUID> outstanding) {}
 
   private LeftVariantReclaim(
       boolean allowed, UUID settledCopyAttempt, ExecutionTargetId retryTarget) {
@@ -34,7 +35,7 @@ final class LeftVariantReclaim {
     return new LeftVariantReclaim(false, null, null);
   }
 
-  // After a left copy stopped on the worker that refused a copy, the next replacement tries that
+  // After a left copy stopped on the refusing worker, the next replacement attempt tries that
   // worker once more, even when recovery has already tried it. A copy place shortage names only
   // the refusing worker.
   LeftVariantReclaim afterStop(boolean stopped) {
@@ -71,7 +72,7 @@ final class LeftVariantReclaim {
     return true;
   }
 
-  // Outside the mutex, even after teardown. Release only the original producer's attempt.
+  // Outside the mutex, even after teardown. Release only the original job attempt's claim.
   void release() {
     if (claim != null) {
       claim.outstanding().remove(claim.attempt());

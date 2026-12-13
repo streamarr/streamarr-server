@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.Builder;
+import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -27,8 +28,8 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 @RequiredArgsConstructor
-abstract sealed class Producer permits CopyProducer, EncodeProducer {
-  private final VariantDispatch dispatch;
+abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVariantLifecycle {
+  private final VariantDispatcher dispatch;
   private final Clock clock;
   private SegmentRequest positionedBy;
   private VariantDeliveryState delivery;
@@ -209,7 +210,7 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
 
     var index = SegmentNames.indexOf(name).orElseThrow();
     // A failed dispatch still leaves the seek for recovery to finish.
-    media.source().seekPriority().seekStarted(media.session(), media.label(), index);
+    media.seekStarted(index);
     if (!stopAndCheckCurrentAttempt(media, observed.get().attemptId())) {
       return false;
     }
@@ -252,19 +253,22 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
 
   sealed interface Step permits Finished, Refused {}
 
-  record Finished(RecoveryResult result) implements Step {}
+  record Finished(@NonNull RecoveryResult result) implements Step {}
 
   record Refused(
-      Replacement replacement, TranscodeException failure, Optional<SlotShortage> shortage)
+      @NonNull ReplacementAttempt attempt,
+      @NonNull TranscodeException failure,
+      @NonNull Optional<SlotShortage> shortage)
       implements Step {}
 
-  private record Pending(RecoveryRequest request, int index, Positioning positioning) {}
+  private record Pending(
+      @NonNull RecoveryRequest request, int index, @NonNull Positioning positioning) {}
 
   @Builder
-  record Replacement(
-      VariantMedia media,
-      Pending pending,
-      ExecutionTargetId target,
+  record ReplacementAttempt(
+      @NonNull VariantMedia media,
+      @NonNull Pending pending,
+      @NonNull ExecutionTargetId target,
       int start,
       int firstUnstored) {}
 
@@ -276,7 +280,7 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
     }
 
     if (executor().terminalFailure(media.id()).isPresent()) {
-      media.handle().ifPresent(run -> exhaust(media, run.attemptId()));
+      media.handle().ifPresent(handle -> exhaust(media, handle.attemptId()));
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
@@ -312,15 +316,15 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
 
   private Step recoverPositioned(VariantMedia media, RecoveryRequest request) {
     var positioning = tryPosition(media, request);
-    var run = media.handle().orElseThrow();
+    var handle = media.handle().orElseThrow();
     var state = tracking();
     var pending =
         new Pending(
             request,
             media.requestedIndex(request.segment().segmentName(), request.latest()),
             positioning);
-    if (run.status() == TranscodeStatus.FAILED
-        && !state.resetForFreshTargets(dispatch.targets(media), run, clock.instant())) {
+    if (handle.status() == TranscodeStatus.FAILED
+        && !state.resetForFreshTargets(dispatch.targets(media), handle, clock.instant())) {
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
@@ -333,21 +337,21 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
       return new Finished(RecoveryResult.SESSION_GONE);
     }
 
-    var run = media.handle().orElseThrow();
-    delivery.syncProgress(run, media::stored, clock.instant());
+    var handle = media.handle().orElseThrow();
+    delivery.syncProgress(handle, media::stored, clock.instant());
     var running = executor().isRunning(media.id(), media.label());
     var reason = replacementReason(running, pending.positioning(), media.session());
-    if (runsWithoutStall(running, media) || !isReplaceableStatus(run, media.session(), reason)) {
+    if (runsWithoutStall(running, media) || !isReplaceableStatus(handle, media.session(), reason)) {
       return new Finished(RecoveryResult.WAITING);
     }
 
     var eligible = dispatch.targets(media);
     // Publication does not need the session mutex and may advance during discovery.
-    delivery.syncProgress(run, media::stored, clock.instant());
+    delivery.syncProgress(handle, media::stored, clock.instant());
     var request = pending.request();
     if (runsWithoutStall(running, media)
         || media.stored(request.segment().segmentName())
-        || waitsForCopyPlace(run.attemptId(), request, media.session())) {
+        || waitsForCopyPlace(handle.attemptId(), request, media.session())) {
       return new Finished(RecoveryResult.WAITING);
     }
 
@@ -358,7 +362,7 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
             .filter(eligible::contains)
             .or(() -> delivery.nextTarget(eligible));
     if (target.isEmpty()) {
-      return exhausted(media, run.attemptId());
+      return exhausted(media, handle.attemptId());
     }
 
     var start =
@@ -371,12 +375,12 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
     }
 
     if (current.stored(request.segment().segmentName())
-        || !canReplace(current, run.attemptId(), reason)) {
+        || !canReplace(current, handle.attemptId(), reason)) {
       return new Finished(RecoveryResult.WAITING);
     }
 
     return replace(
-        Replacement.builder()
+        ReplacementAttempt.builder()
             .media(current)
             .pending(pending)
             .target(target.get())
@@ -398,7 +402,7 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
     return new Finished(RecoveryResult.EXHAUSTED);
   }
 
-  // Until the newest positioning request is stored a replacement must still be able to serve
+  // Until the newest positioning request is stored a replacement attempt must be able to serve
   // it. Once stored, follow the first gap in video output instead (ADR 0019).
   private int positioningStart(VariantMedia media, int requested) {
     if (positionedBy == null) {
@@ -415,26 +419,26 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
         : Math.min(requested, newest.getAsInt());
   }
 
-  private Step replace(Replacement replacement) {
+  private Step replace(ReplacementAttempt attempt) {
     var makesRoom =
-        !dispatch.hasFreeJobSlot(replacement.media())
-            && replacement.pending().request().makesRoomForReplacement();
-    var refusal = dispatchReplacement(replacement);
+        !dispatch.hasFreeJobSlot(attempt.media())
+            && attempt.pending().request().makesRoomForReplacementAttempt();
+    var refusal = dispatchReplacementAttempt(attempt);
     if (refusal.isEmpty()) {
       return new Finished(RecoveryResult.WAITING);
     }
 
     var shortage =
         makesRoom
-            ? Optional.of(SlotShortage.forReplacement(Set.of(replacement.target())))
+            ? Optional.of(SlotShortage.forReplacementAttempt(Set.of(attempt.target())))
             : Optional.<SlotShortage>empty();
-    return new Refused(replacement, refusal.get(), shortage);
+    return new Refused(attempt, refusal.get(), shortage);
   }
 
   private boolean canReplace(VariantMedia media, UUID observed, ReplacementReason reason) {
     if (media
         .current(observed)
-        .filter(run -> isReplaceableStatus(run, media.session(), reason))
+        .filter(handle -> isReplaceableStatus(handle, media.session(), reason))
         .isEmpty()) {
       return false;
     }
@@ -445,46 +449,46 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
         : !executor().isRunning(media.id(), media.label());
   }
 
-  private Optional<TranscodeException> dispatchReplacement(Replacement replacement) {
-    var media = replacement.media();
-    var target = replacement.target();
-    var refusal = dispatch.replace(media, replacement.start(), target);
+  private Optional<TranscodeException> dispatchReplacementAttempt(ReplacementAttempt attempt) {
+    var media = attempt.media();
+    var target = attempt.target();
+    var refusal = dispatch.replace(media, attempt.start(), target);
     if (refusal.isPresent()) {
       return refusal;
     }
 
     saveChange(media);
     var accepted = media.handle().orElseThrow();
-    delivery.trackReplacement(target, accepted, replacement.firstUnstored(), clock.instant());
+    delivery.trackReplacement(target, accepted, attempt.firstUnstored(), clock.instant());
     log.info(
         "Replaced producer for session {} variant {} on target {} at segment {} (attempt {})",
         media.id(),
         media.label(),
         target.value(),
-        replacement.start(),
+        attempt.start(),
         accepted.attemptId());
     return Optional.empty();
   }
 
   final Step retry(Refused refused) {
-    var replacement = refused.replacement();
-    var retry = dispatchReplacement(replacement);
+    var attempt = refused.attempt();
+    var retry = dispatchReplacementAttempt(attempt);
     if (retry.isEmpty()) {
       return new Finished(RecoveryResult.WAITING);
     }
 
-    return afterRefusal(new Refused(replacement, retry.get(), refused.shortage()));
+    return afterRefusal(new Refused(attempt, retry.get(), refused.shortage()));
   }
 
   final Step afterRefusal(Refused refused) {
-    var replacement = refused.replacement();
-    var media = replacement.media();
-    var pending = replacement.pending();
+    var attempt = refused.attempt();
+    var media = attempt.media();
+    var pending = attempt.pending();
     if (refused.shortage().isPresent()
         && pending
             .request()
             .reclaim()
-            .tryRequest(SlotShortage.forReplacement(dispatch.targets(media)))) {
+            .tryRequest(SlotShortage.forReplacementAttempt(dispatch.targets(media)))) {
       log.info(
           "No job slot is free to replace the producer of session {} variant {}: looking for another stream session's left variant to stop",
           media.id(),
@@ -492,10 +496,10 @@ abstract sealed class Producer permits CopyProducer, EncodeProducer {
       return new Finished(RecoveryResult.WAITING);
     }
 
-    delivery.markRefused(replacement.target());
+    delivery.markRefused(attempt.target());
     log.warn(
         "Execution target {} refused replacement for session {} variant {}: {}",
-        replacement.target().value(),
+        attempt.target().value(),
         media.id(),
         media.label(),
         refused.failure().getMessage());

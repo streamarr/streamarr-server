@@ -11,9 +11,9 @@ import java.util.Set;
 import lombok.Builder;
 import lombok.Getter;
 
-/** Admission and dispatch shared by all producers. A replacement bypasses configured capacity. */
+/** Admission and dispatch for all variants. A replacement attempt bypasses configured capacity. */
 @Builder
-final class VariantDispatch {
+final class VariantDispatcher {
   @Getter private final TranscodeExecutor executor;
   @Getter private final RuntimeStreamSessionRegistry registry;
   private final VariantJobRequests requests;
@@ -71,7 +71,7 @@ final class VariantDispatch {
   }
 
   private static void install(VariantMedia media, TranscodeHandle accepted) {
-    media.source().seekPriority().jobAttemptStarted(media.session(), media.label(), accepted);
+    media.jobAttemptStarted(accepted);
     media.session().installAcceptedAttempt(media.label(), accepted);
   }
 }

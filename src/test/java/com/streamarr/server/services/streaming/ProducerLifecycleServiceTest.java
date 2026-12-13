@@ -1467,18 +1467,18 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should retain the worker budget when a replacement reports progress without storing video")
-  void shouldRetainTheWorkerBudgetWhenAReplacementReportsProgressWithoutStoringVideo() {
+      "Should retain the worker budget when a replacement attempt reports progress without storing video")
+  void shouldRetainTheWorkerBudgetWhenAReplacementAttemptReportsProgressWithoutStoringVideo() {
     var session = startedSession();
     var first = session.getHandle().orElseThrow();
     transcodeExecutor.markDead(session.getSessionId());
     recover(session);
-    var replacement = session.getHandle().orElseThrow();
-    assertThat(replacement.attemptId()).isNotEqualTo(first.attemptId());
+    var attempt = session.getHandle().orElseThrow();
+    assertThat(attempt.attemptId()).isNotEqualTo(first.attemptId());
 
     var listener = new JobAttemptProgressListener(lifecycle);
     clock.advance(Duration.ofSeconds(12));
-    listener.onJobAttemptProgressed(progressOf(session, replacement.attemptId()));
+    listener.onJobAttemptProgressed(progressOf(session, attempt.attemptId()));
     clock.advance(Duration.ofSeconds(9));
     listener.onJobAttemptProgressed(progressOf(session, first.attemptId()));
 
@@ -1916,33 +1916,36 @@ class ProducerLifecycleServiceTest {
   @DisplayName(
       "Should leave a planned transition alone when status changes during target discovery")
   void shouldLeaveAPlannedTransitionAloneWhenStatusChangesDuringTargetDiscovery() {
-    changeBeforeReplacementLookup(
-        session ->
-            session.setHandle(
-                session.getHandle().orElseThrow().withStatus(TranscodeStatus.SEEKING)));
-    var session = startedSession();
-    recover(session);
-    clock.advance(Duration.ofSeconds(16));
+    var session =
+        recoverStalledAttemptAfter(
+            current ->
+                current.setHandle(
+                    current.getHandle().orElseThrow().withStatus(TranscodeStatus.SEEKING)));
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SEEKING);
-    assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
-    assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
   }
 
   @Test
-  @DisplayName("Should skip replacement when the handle disappears during target discovery")
-  void shouldSkipReplacementWhenTheHandleDisappearsDuringTargetDiscovery() {
-    changeBeforeReplacementLookup(
-        session -> session.removeVariantHandle(StreamSession.defaultVariant()));
+  @DisplayName(
+      "Should skip a replacement attempt when the handle disappears during target discovery")
+  void shouldSkipAReplacementAttemptWhenTheHandleDisappearsDuringTargetDiscovery() {
+    var session =
+        recoverStalledAttemptAfter(
+            current -> current.removeVariantHandle(StreamSession.defaultVariant()));
+
+    assertThat(session.getHandle()).isEmpty();
+  }
+
+  private StreamSession recoverStalledAttemptAfter(Consumer<StreamSession> change) {
+    changeBeforeReplacementLookup(change);
     var session = startedSession();
     recover(session);
     clock.advance(Duration.ofSeconds(16));
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
-    assertThat(session.getHandle()).isEmpty();
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+    return session;
   }
 
   @Test

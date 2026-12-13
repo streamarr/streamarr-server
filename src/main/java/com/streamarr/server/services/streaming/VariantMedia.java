@@ -12,9 +12,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.IntPredicate;
+import lombok.NonNull;
 
-record VariantMedia(StreamSession session, String label, Source source) {
-  record Source(SegmentStore store, StreamingProperties properties, SeekPriority seekPriority) {
+record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonNull Source source) {
+  record Source(
+      @NonNull SegmentStore store,
+      @NonNull StreamingProperties properties,
+      @NonNull SeekPriority seekPriority) {
     VariantMedia of(StreamSession session, String label) {
       return new VariantMedia(session, label, this);
     }
@@ -54,7 +58,7 @@ record VariantMedia(StreamSession session, String label, Source source) {
   }
 
   Optional<TranscodeHandle> current(UUID expected) {
-    return handle().filter(run -> run.attemptId().equals(expected));
+    return handle().filter(handle -> handle.attemptId().equals(expected));
   }
 
   Duration stallThreshold() {
@@ -63,6 +67,14 @@ record VariantMedia(StreamSession session, String label, Source source) {
 
   void changed() {
     source.seekPriority().variantChanged(session, label);
+  }
+
+  void seekStarted(int index) {
+    source.seekPriority().seekStarted(session, label, index);
+  }
+
+  void jobAttemptStarted(TranscodeHandle handle) {
+    source.seekPriority().jobAttemptStarted(session, label, handle);
   }
 
   boolean stored(String name) {
@@ -85,7 +97,8 @@ record VariantMedia(StreamSession session, String label, Source source) {
     return stored(newest.segmentName()) && timeline().advertises(index + 1) ? index + 1 : index;
   }
 
-  record Position(String name, Move move, Optional<SegmentRequest> latest) {}
+  record Position(
+      @NonNull String name, @NonNull Move move, @NonNull Optional<SegmentRequest> latest) {}
 
   enum Move {
     NONE,
@@ -151,7 +164,7 @@ record VariantMedia(StreamSession session, String label, Source source) {
   Optional<MediaTimeRange> producedRangeAround(Duration position) {
     var timeline = timeline();
     // Media that runs past its probed duration stores media segments that the playlist never
-    // advertises, and the run ends at the last advertised one.
+    // advertises, and the range ends at the last advertised one.
     IntPredicate stored = index -> timeline.advertises(index) && stored(index);
     var holding = timeline.mediaSegmentIndexAt(position);
     if (!stored.test(holding)) {
@@ -182,16 +195,16 @@ record VariantMedia(StreamSession session, String label, Source source) {
   }
 
   // The earliest media segment index below `bound` whose audio rendition segment no job attempt
-  // stored, across every rendition the session delivers, scanned from the run's start. The
-  // replacement starts at `bound` anyway, so the scan cannot lower the start further (ADR 0043).
-  int includingMissingAudio(int runStart, int bound) {
+  // stored, across every delivered rendition, scanned from the job attempt's start. The
+  // replacement attempt starts at `bound` or earlier (ADR 0043).
+  int includingMissingAudio(int attemptStart, int bound) {
     var streamIndexes = session.getTranscodeDecision().audioRenditionStreamIndexes();
     if (streamIndexes.isEmpty()) {
       return bound;
     }
 
     var timeline = timeline();
-    var index = runStart;
+    var index = attemptStart;
     while (index < bound
         && timeline.advertises(index)
         && everyRenditionSegmentStored(streamIndexes, index)) {

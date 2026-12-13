@@ -13,11 +13,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-final class CopyProducer extends Producer {
+final class CopyVariantLifecycle extends VariantLifecycle {
   // A different request can observe the claim while the first one holds only a donor mutex.
   private final Set<UUID> outstanding = ConcurrentHashMap.newKeySet();
 
-  CopyProducer(VariantDispatch dispatch, Clock clock) {
+  CopyVariantLifecycle(VariantDispatcher dispatch, Clock clock) {
     super(dispatch, clock);
   }
 

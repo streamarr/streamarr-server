@@ -40,11 +40,11 @@ public class ProducerLifecycleService {
   private final ApplicationEventPublisher eventPublisher;
   private final SeekPriority seekPriority;
   private final Clock clock;
-  private final VariantDispatch dispatch;
+  private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
   private final AtomicLong requestArrivals = new AtomicLong();
-  private final ConcurrentHashMap<UUID, ProducerSession> sessions = new ConcurrentHashMap<>();
-  private final ProducerSession.Switches switches = new ProducerSession.Switches();
+  private final ConcurrentHashMap<UUID, SessionVariants> sessions = new ConcurrentHashMap<>();
+  private final SessionVariants.Switches switches = new SessionVariants.Switches();
 
   @Builder
   private ProducerLifecycleService(
@@ -68,7 +68,7 @@ public class ProducerLifecycleService {
             session -> MediaSegmentTimelines.of(session, properties),
             decision -> serverSettings.resolveEncoderPreset(decision.videoCodecFamily()));
     this.dispatch =
-        VariantDispatch.builder()
+        VariantDispatcher.builder()
             .executor(transcodeExecutor)
             .registry(runtimeRegistry)
             .properties(properties)
@@ -76,13 +76,13 @@ public class ProducerLifecycleService {
             .build();
   }
 
-  private ProducerSession producers(UUID id) {
+  private SessionVariants sessionVariants(UUID id) {
     return sessions.computeIfAbsent(
         id,
         _ -> {
           // A new registration can precede delivery cleanup of the old one.
           switches.forget(id);
-          return new ProducerSession(dispatch, clock, switches);
+          return new SessionVariants(dispatch, clock, switches);
         });
   }
 
@@ -140,7 +140,7 @@ public class ProducerLifecycleService {
     }
 
     var variant = media.of(session, request.variantLabel());
-    return new Recovery(producers(id).recover(variant, request, reclaim), request);
+    return new Recovery(sessionVariants(id).recover(variant, request, reclaim), request);
   }
 
   /**
@@ -163,7 +163,7 @@ public class ProducerLifecycleService {
 
           variant
               .current(attemptId)
-              .ifPresent(handle -> producers(sessionId).producer(variant).progress(handle));
+              .ifPresent(handle -> sessionVariants(sessionId).lifecycle(variant).progress(handle));
         });
   }
 
@@ -221,7 +221,8 @@ public class ProducerLifecycleService {
   public StreamSession startFirstListedVariant(StreamSession session) {
     var sessionId = session.getSessionId();
     var shortage =
-        dispatch.shortage(VariantDispatch.requirements(session, VariantMedia.firstListed(session)));
+        dispatch.shortage(
+            VariantDispatcher.requirements(session, VariantMedia.firstListed(session)));
     if (shortage.any()) {
       stopLeftVariantOfAnotherStreamSession(sessionId, shortage);
     }
@@ -235,7 +236,7 @@ public class ProducerLifecycleService {
                       .findById(sessionId)
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
               var variant = media.of(current, VariantMedia.firstListed(current));
-              producers(sessionId).producer(variant).startFirst(variant);
+              sessionVariants(sessionId).lifecycle(variant).startFirst(variant);
               return current;
             });
     publishUnmeasuredCopyStart(started);
@@ -274,7 +275,8 @@ public class ProducerLifecycleService {
     return prepared.request();
   }
 
-  private record PreparedRequest(SegmentRequest request, Optional<SlotShortage> shortage) {}
+  private record PreparedRequest(
+      @NonNull SegmentRequest request, @NonNull Optional<SlotShortage> shortage) {}
 
   private PreparedRequest doPrepareRequestedVariant(
       UUID sessionId, String variantLabel, String segmentName) {
@@ -297,7 +299,8 @@ public class ProducerLifecycleService {
     var remaining =
         runtimeRegistry
             .findById(sessionId)
-            .map(current -> dispatch.shortage(VariantDispatch.requirements(current, variantLabel)))
+            .map(
+                current -> dispatch.shortage(VariantDispatcher.requirements(current, variantLabel)))
             .filter(SlotShortage::any);
     return new PreparedRequest(request, remaining);
   }
@@ -309,7 +312,7 @@ public class ProducerLifecycleService {
 
     var sessionId = request.sessionId();
     seekPriority.mediaSegmentRequested(sessionId, index, request.arrival());
-    var owner = producers(sessionId);
+    var owner = sessionVariants(sessionId);
     if (owner.requested(request)) {
       eventPublisher.publishEvent(new RequestedVariantChangedEvent(sessionId));
     }
@@ -326,7 +329,7 @@ public class ProducerLifecycleService {
 
   private Optional<SlotShortage> tryStartVariantOnDemand(SegmentRequest request) {
     return offered(request)
-        .flatMap(variant -> producers(request.sessionId()).startOnDemand(variant, request));
+        .flatMap(variant -> sessionVariants(request.sessionId()).startOnDemand(variant, request));
   }
 
   private void retryOnDemandStart(SegmentRequest request) {
@@ -517,8 +520,8 @@ public class ProducerLifecycleService {
 
           var variant = media.of(current.get(), variantLabel);
           var latest = switches.selection(sessionId).map(VariantSwitchState::latestRequest);
-          producers(sessionId)
-              .producer(variant)
+          sessionVariants(sessionId)
+              .lifecycle(variant)
               .position(variant, new VariantMedia.Position(segmentName, move, latest));
         });
   }
@@ -595,7 +598,7 @@ public class ProducerLifecycleService {
         .ifPresent(
             report -> session.markLastSegmentWithSourceMedia(report.lastSegmentWithSourceMedia()));
     var variant = media.of(session, completion.variantLabel());
-    return producers(variant.id()).producer(variant).completed(variant, completion);
+    return sessionVariants(variant.id()).lifecycle(variant).completed(variant, completion);
   }
 
   /**

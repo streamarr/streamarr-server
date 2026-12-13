@@ -4,8 +4,8 @@ import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import java.time.Clock;
 import java.time.Duration;
 
-final class EncodeProducer extends Producer {
-  EncodeProducer(VariantDispatch dispatch, Clock clock) {
+final class EncodeVariantLifecycle extends VariantLifecycle {
+  EncodeVariantLifecycle(VariantDispatcher dispatch, Clock clock) {
     super(dispatch, clock);
   }
 

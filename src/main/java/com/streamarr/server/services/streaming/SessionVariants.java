@@ -20,9 +20,9 @@ import lombok.extern.slf4j.Slf4j;
 /** Sibling coordination under one stream mutex. Only the published selection is read without it. */
 @RequiredArgsConstructor
 @Slf4j
-final class ProducerSession {
-  private final Map<String, Producer> variants = new HashMap<>();
-  private final VariantDispatch dispatch;
+final class SessionVariants {
+  private final Map<String, VariantLifecycle> variants = new HashMap<>();
+  private final VariantDispatcher dispatch;
   private final Clock clock;
   private final Switches switches;
 
@@ -62,13 +62,13 @@ final class ProducerSession {
     }
   }
 
-  Producer producer(VariantMedia media) {
+  VariantLifecycle lifecycle(VariantMedia media) {
     return variants.computeIfAbsent(
         media.label(),
         _ ->
             media.session().getTranscodeDecision().transcodeMode().copiesVideo()
-                ? new CopyProducer(dispatch, clock)
-                : new EncodeProducer(dispatch, clock));
+                ? new CopyVariantLifecycle(dispatch, clock)
+                : new EncodeVariantLifecycle(dispatch, clock));
   }
 
   Duration timeUntilStall(VariantMedia media) {
@@ -106,7 +106,7 @@ final class ProducerSession {
         .flatMap(VariantSwitchState::playingLabel)
         .filter(label -> !label.equals(requested.label()))
         .map(requested::sibling)
-        .filter(playing -> producer(playing).canProduceWithoutRelocation(playing, index))
+        .filter(playing -> lifecycle(playing).canProduceWithoutRelocation(playing, index))
         .ifPresent(playing -> kept.add(playing.label()));
     if (kept.size() > 1) {
       switches.keepingLeft.add(requested.id());
@@ -175,7 +175,7 @@ final class ProducerSession {
     }
 
     try {
-      if (!producer(media).stop(media, attempt.attemptId())) {
+      if (!lifecycle(media).stop(media, attempt.attemptId())) {
         return false;
       }
     } catch (IllegalStateException | TranscodeException e) {
@@ -208,7 +208,7 @@ final class ProducerSession {
       return true;
     }
 
-    return producer(media).workerSlot() == shortage.workerSlot()
+    return lifecycle(media).workerSlot() == shortage.workerSlot()
         && dispatch
             .getExecutor()
             .runningExecutionTarget(media.id(), media.label())
@@ -249,7 +249,7 @@ final class ProducerSession {
     var stopped = new ArrayList<String>();
     for (var attempt : attempts) {
       var media = requested.sibling(attempt.getKey());
-      if (producer(media).stop(media, attempt.getValue().attemptId())) {
+      if (lifecycle(media).stop(media, attempt.getValue().attemptId())) {
         stopped.add(attempt.getKey());
       }
     }
@@ -262,13 +262,14 @@ final class ProducerSession {
   }
 
   Optional<SlotShortage> startOnDemand(VariantMedia media, SegmentRequest request) {
-    var variant = producer(media);
+    var variant = lifecycle(media);
     if (!variant.needsOnDemandStart(media, request.segmentName())) {
       return Optional.empty();
     }
 
     var index = media.requestedIndex(request.segmentName(), latest(media.id()));
-    var shortage = dispatch.shortage(VariantDispatch.requirements(media.session(), media.label()));
+    var shortage =
+        dispatch.shortage(VariantDispatcher.requirements(media.session(), media.label()));
     var refusal = variant.startOnDemand(media, request, index);
     if (refusal.isPresent()
         && shortage.any()
@@ -291,22 +292,26 @@ final class ProducerSession {
   }
 
   RecoveryResult recover(VariantMedia media, SegmentRequest request, LeftVariantReclaim reclaim) {
-    var variant = producer(media);
+    var variant = lifecycle(media);
     var step = variant.recover(media, new RecoveryRequest(request, latest(media.id()), reclaim));
-    while (true) {
-      switch (step) {
-        case Producer.Finished(var result) -> {
-          return result;
-        }
-        case Producer.Refused refused -> {
-          var freed =
-              refused
-                  .shortage()
-                  .filter(shortage -> makeRoom(refused.replacement().media(), shortage))
-                  .isPresent();
-          step = freed ? variant.retry(refused) : variant.afterRefusal(refused);
-        }
-      }
-    }
+    do {
+      step = settleRefusal(variant, step);
+    } while (!(step instanceof VariantLifecycle.Finished(var result)));
+
+    return result;
+  }
+
+  private VariantLifecycle.Step settleRefusal(
+      VariantLifecycle variant, VariantLifecycle.Step step) {
+    return switch (step) {
+      case VariantLifecycle.Finished(_) -> step;
+      case VariantLifecycle.Refused refused when makeRoom(refused) -> variant.retry(refused);
+      case VariantLifecycle.Refused refused -> variant.afterRefusal(refused);
+    };
+  }
+
+  private boolean makeRoom(VariantLifecycle.Refused refused) {
+    return refused.shortage().isPresent()
+        && makeRoom(refused.attempt().media(), refused.shortage().orElseThrow());
   }
 }
