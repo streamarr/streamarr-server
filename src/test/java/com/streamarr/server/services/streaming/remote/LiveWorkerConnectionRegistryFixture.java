@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -25,10 +26,24 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 final class LiveWorkerConnectionRegistryFixture {
 
   private LiveWorkerConnectionRegistryFixture() {}
+
+  // With the observer held, wait for actual contention. A future can show cancellation
+  // before the thread cancelling it has even entered its callback.
+  static void startBlocked(FutureTask<?> task) {
+    var sender = Thread.startVirtualThread(task);
+    await()
+        .atMost(3, TimeUnit.SECONDS)
+        .until(
+            () ->
+                sender.getState() == Thread.State.BLOCKED
+                    || sender.getState() == Thread.State.WAITING);
+  }
 
   static LiveWorkerConnectionRegistry defaultRegistry() {
     return registryWaking(new HeldSegmentRequests(new SimpleMeterRegistry()));

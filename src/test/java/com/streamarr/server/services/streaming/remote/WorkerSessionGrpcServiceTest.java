@@ -13,6 +13,7 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_S
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.UnknownFieldSet;
@@ -76,11 +77,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.Builder;
@@ -206,6 +210,115 @@ class WorkerSessionGrpcServiceTest {
     var changed = registry.encoders(sourceNamespaceId, FREE_NOW);
     assertThat(changed.hardwareCodecFamilies()).isEmpty();
     assertThat(changed.codecFamilies()).containsExactly("h264");
+  }
+
+  @Test
+  @DisplayName("Should finish the old call only once when a replaced worker half-closes")
+  void shouldFinishOldCallOnlyOnceWhenReplacedWorkerHalfCloses() throws Exception {
+    var workerId = UUID.randomUUID();
+    var namespace = UUID.randomUUID();
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var responses = new TerminalErrorObserver();
+    var old = workerSession(service, workerId, responses);
+    var registration =
+        EstablishWorkerSessionRequest.newBuilder()
+            .setRegistration(registration(worker(workerId), namespace))
+            .build();
+    old.onNext(registration);
+    workerSession(service, workerId, new IgnoringResponseObserver()).onNext(registration);
+
+    assertThat(Status.fromThrowable(responses.error).getCode()).isEqualTo(Status.Code.ABORTED);
+    old.onCompleted();
+    assertThat(registry.hasConnectedWorker(namespace)).isTrue();
+  }
+
+  @ParameterizedTest(name = "half-close={0}")
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Should detach and discard waiting commands when input ends during a start")
+  void shouldDetachAndDiscardWaitingCommandsWhenInputEndsDuringStart(boolean halfClose)
+      throws Exception {
+    var workerId = UUID.randomUUID();
+    var namespace = UUID.randomUUID();
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var sending = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var target = new AtomicReference<ExecutionTargetId>();
+    var events = new CopyOnWriteArrayList<String>();
+    var observer =
+        new StreamObserver<EstablishWorkerSessionResponse>() {
+          @Override
+          public void onNext(EstablishWorkerSessionResponse response) {
+            if (response.hasSessionAccepted()) {
+              target.set(
+                  new ExecutionTargetId(
+                      fromProto(response.getSessionAccepted().getWorkerSessionId()).toString()));
+            }
+
+            if (response.hasStartVariant()) {
+              sending.countDown();
+              try {
+                assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+              } catch (InterruptedException e) {
+                throw new AssertionError(e);
+              }
+            }
+
+            events.add(response.getCommandCase().name());
+          }
+
+          @Override
+          public void onError(Throwable failure) {
+            throw new AssertionError(failure);
+          }
+
+          @Override
+          public void onCompleted() {
+            events.add("completed");
+          }
+        };
+    var session = workerSession(service, workerId, observer);
+    session.onNext(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setRegistration(registration(worker(workerId), namespace))
+            .build());
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var dispatch =
+          executor.submit(() -> registry.dispatch(variantJob(namespace), Optional.empty()));
+      var hold = new FutureTask<Void>(() -> registry.holdBack(target.get(), Map.of()), null);
+      var completion = new FutureTask<Void>(session::onCompleted, null);
+      try {
+        assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
+        LiveWorkerConnectionRegistryFixture.startBlocked(hold);
+        if (halfClose) {
+          executor.execute(completion);
+        } else {
+          executor
+              .submit(() -> session.onError(Status.CANCELLED.asRuntimeException()))
+              .get(3, TimeUnit.SECONDS);
+        }
+
+        await().atMost(3, TimeUnit.SECONDS).until(() -> !registry.hasConnectedWorker(namespace));
+      } finally {
+        release.countDown();
+      }
+
+      if (halfClose) {
+        completion.get(5, TimeUnit.SECONDS);
+      }
+
+      hold.get(5, TimeUnit.SECONDS);
+      assertThat(dispatch.get(5, TimeUnit.SECONDS)).isEmpty();
+    }
+
+    var expected = new ArrayList<>(List.of("SESSION_ACCEPTED", "START_VARIANT"));
+    if (halfClose) {
+      expected.add("completed");
+    }
+
+    assertThat(events).containsExactlyElementsOf(expected);
   }
 
   @Test

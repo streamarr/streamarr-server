@@ -205,23 +205,17 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       WorkerRegistration registration,
       StreamObserver<EstablishWorkerSessionResponse> responseObserver) {
     var connection = new WorkerConnection(workerId, registration, responseObserver);
-    WorkerConnection replaced;
+    Optional<WorkerConnection> replaced;
     List<VariantJob> abandonedJobs;
     synchronized (connection) {
-      replaced = connections.put(workerId, connection);
-      try {
-        connection.accept(registration);
-      } catch (RuntimeException e) {
-        rollbackRegistration(workerId, connection, replaced);
-        throw e;
-      }
-
-      abandonedJobs = replaced == null ? List.of() : replaced.abandonAllJobsWithoutWaiting();
+      replaced = install(workerId, registration, connection);
+      abandonedJobs =
+          replaced.map(WorkerConnection::abandonAllJobsWithoutWaiting).orElseGet(List::of);
     }
     warnIfNoBackgroundProbeCapacity(workerId, registration.getBackgroundProbeCapacity());
     capacityMeters.connected(workerId, connection);
     warnIfMissingEncoders(workerId, connection);
-    if (replaced == null) {
+    if (replaced.isEmpty()) {
       log.info(
           "Worker {} connected with {} playback slots, {} playback probes, {} background probes"
               + " ({}) and {} keyframe packet scans",
@@ -234,7 +228,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return connection.workerSessionId();
     }
 
-    replaced.closeAsReplaced();
+    replaced.orElseThrow().closeAsReplaced();
     abandonedJobs.forEach(job -> logAbandonedJob(job, "replaced"));
     log.warn(
         "Worker {} reconnected; abandoning {} active variant job(s) from its previous"
@@ -242,6 +236,26 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         workerId,
         abandonedJobs.size());
     return connection.workerSessionId();
+  }
+
+  // Hold and subtitle commands can find the provisional registration without the
+  // connection monitor. Take its writer before exposing either route.
+  private Optional<WorkerConnection> install(
+      @NonNull UUID workerId,
+      @NonNull WorkerRegistration registration,
+      @NonNull WorkerConnection connection) {
+    synchronized (connection.commands) {
+      var replaced = connections.put(workerId, connection);
+      try {
+        subtitleExtractions.connect(
+            connection.workerSessionId(), registration, connection.commands::trySend);
+        connection.commands.accept(probeReportLimits, subtitleReportLimits);
+        return Optional.ofNullable(replaced);
+      } catch (RuntimeException failure) {
+        rollbackRegistration(workerId, connection, replaced);
+        throw failure;
+      }
+    }
   }
 
   private static void warnIfMissingEncoders(UUID workerId, WorkerConnection connection) {
@@ -301,7 +315,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     connections.replace(workerId, connection, replaced);
   }
 
-  synchronized void disconnect(UUID workerId, UUID workerSessionId) {
+  // Only the caller that removed this registration may finish its stream.
+  synchronized Optional<WorkerCommands> disconnect(UUID workerId, UUID workerSessionId) {
     var connection = connections.get(workerId);
     if (connection != null
         && connection.workerSessionId().equals(workerSessionId)
@@ -311,7 +326,10 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
           .abandonAllJobsWithoutWaiting()
           .forEach(job -> logAbandonedJob(job, "disconnected"));
       log.info("Worker {} disconnected", workerId);
+      return Optional.of(connection.commands);
     }
+
+    return Optional.empty();
   }
 
   Optional<VariantDispatch> dispatch(
@@ -1164,15 +1182,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return new ExecutionTargetId(workerSessionId.toString());
     }
 
-    // A subtitle extraction start takes only the outbound lock, so the session's capacity is
-    // offered under that lock: a start that it admits reaches the worker after the acceptance.
-    private synchronized void accept(WorkerRegistration registration) {
-      synchronized (commands) {
-        subtitleExtractions.connect(workerSessionId, registration, commands::trySend);
-        commands.accept(probeReportLimits, subtitleReportLimits);
-      }
-    }
-
     // The encoder is chosen under this monitor, so an encoder change cannot come between the
     // choice and the start command.
     private synchronized Optional<ActiveJobAttempt> tryDispatch(
@@ -1849,6 +1858,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
      * why {@code activeVariants} is a {@code ConcurrentHashMap}.
      */
     private List<VariantJob> abandonAllJobsWithoutWaiting() {
+      commands.detach();
       var drained = new ArrayList<ActiveJobAttempt>();
       for (var attempt : activeVariants.values()) {
         if (activeVariants.remove(attempt.id, attempt)) {

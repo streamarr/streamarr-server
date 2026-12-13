@@ -43,6 +43,9 @@ final class WorkerCommands {
   @NonNull private final WorkerIdentity worker;
   @NonNull private final StreamObserver<EstablishWorkerSessionResponse> responseObserver;
 
+  // Detachment must fence queued commands even while a send is blocked in gRPC.
+  private volatile boolean writable;
+
   synchronized void accept(
       @NonNull ProbeReportLimits probeReportLimits,
       @NonNull SubtitleReportLimits subtitleReportLimits) {
@@ -69,6 +72,7 @@ final class WorkerCommands {
                 SubtitleReportLimits.FONT_MEDIA_TYPE_LENGTH_LIMIT_BYTES);
     responseObserver.onNext(
         EstablishWorkerSessionResponse.newBuilder().setSessionAccepted(accepted).build());
+    writable = true;
   }
 
   boolean startVariant(@NonNull VariantJob job) {
@@ -151,6 +155,10 @@ final class WorkerCommands {
 
   /** A send can fail when the worker call died but its disconnect has not been reaped yet. */
   synchronized boolean trySend(@NonNull EstablishWorkerSessionResponse response) {
+    if (!writable) {
+      return false;
+    }
+
     try {
       responseObserver.onNext(response);
       return true;
@@ -158,6 +166,14 @@ final class WorkerCommands {
       log.warn("Failed to send command over worker session {}", workerSessionId, e);
       return false;
     }
+  }
+
+  void detach() {
+    writable = false;
+  }
+
+  synchronized void complete() {
+    responseObserver.onCompleted();
   }
 
   synchronized void abort(@NonNull Status status) {
