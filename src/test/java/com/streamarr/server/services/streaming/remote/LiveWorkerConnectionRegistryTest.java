@@ -531,11 +531,18 @@ class LiveWorkerConnectionRegistryTest {
     var other = new ExecutionTargetId(second.toString());
     var job = variantJob();
 
-    try (var sending =
-        BoundedTask.start(() -> registry.dispatchTo(target, job, Optional.empty()))) {
+    try (var sending = BoundedTask.start(() -> registry.dispatchTo(target, job, Optional.empty()));
+        var competing =
+            BoundedTask.start(
+                () -> {
+                  assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+                  return registry.dispatchTo(other, job, Optional.empty());
+                })) {
       try {
-        assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(registry.dispatchTo(other, job, Optional.empty())).isEmpty();
+        await("the competing dispatch to finish while the first start is gated")
+            .atMost(3, TimeUnit.SECONDS)
+            .until(() -> competing.isDone() && sending.isAwaitingALatchWithDeadline());
+        assertThat(competing.await(Duration.ZERO)).isEmpty();
       } finally {
         observer.dispatchRelease.countDown();
       }
@@ -3790,7 +3797,9 @@ class LiveWorkerConnectionRegistryTest {
 
       dispatchReached.countDown();
       try {
-        dispatchRelease.await(5, TimeUnit.SECONDS);
+        assertThat(dispatchRelease.await(5, TimeUnit.SECONDS))
+            .as("the test released the gated StartVariant send")
+            .isTrue();
       } catch (InterruptedException _) {
         Thread.currentThread().interrupt();
       }
