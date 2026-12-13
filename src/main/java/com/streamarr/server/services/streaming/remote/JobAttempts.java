@@ -105,18 +105,18 @@ final class JobAttempts {
   }
 
   boolean isRunning(JobAttemptRoute route, UUID streamSessionId, String label) {
-    synchronized (route) {
-      return on(route).anyMatch(attempt -> attempt.matches(streamSessionId, label));
-    }
+    return route.withRegistrationLock(
+        () -> on(route).anyMatch(attempt -> attempt.matches(streamSessionId, label)));
   }
 
   void stopStreamSession(JobAttemptRoute route, UUID streamSessionId) {
-    synchronized (route) {
-      on(route)
-          .filter(attempt -> fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId))
-          .toList()
-          .forEach(this::tryStop);
-    }
+    route.withRegistrationLock(
+        () ->
+            on(route)
+                .filter(
+                    attempt -> fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId))
+                .toList()
+                .forEach(this::tryStop));
   }
 
   boolean tryStop(ActiveJobAttempt attempt) {
@@ -146,21 +146,23 @@ final class JobAttempts {
   }
 
   FailureReport failJobAttempt(JobAttemptRoute route, JobAttemptFailed failed) {
-    synchronized (route) {
-      var id = fromProto(failed.getJobAttemptId());
-      var owned = activeAttempt(route, id).filter(this::claim);
-      if (owned.isEmpty()) {
-        return new FailureReport.Ignored(stoppedOrUnknown(route, id));
-      }
+    return route.withRegistrationLock(() -> claimAndClassifyFailure(route, failed));
+  }
 
-      var attempt = owned.get();
-      try {
-        var failure = JobFailure.classify(attempt.job.getDecision(), failed);
-        rememberFailure(attempt, failure);
-        return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt.job), failure);
-      } finally {
-        wakeHeldRequests(attempt.job);
-      }
+  private FailureReport claimAndClassifyFailure(JobAttemptRoute route, JobAttemptFailed failed) {
+    var id = fromProto(failed.getJobAttemptId());
+    var owned = activeAttempt(route, id).filter(this::claim);
+    if (owned.isEmpty()) {
+      return new FailureReport.Ignored(stoppedOrUnknown(route, id));
+    }
+
+    var attempt = owned.get();
+    try {
+      var failure = JobFailure.classify(attempt.job.getDecision(), failed);
+      rememberFailure(attempt, failure);
+      return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt.job), failure);
+    } finally {
+      wakeHeldRequests(attempt.job);
     }
   }
 
@@ -215,20 +217,19 @@ final class JobAttempts {
   }
 
   ReportedJobAttemptEnd endReportedJobAttempt(JobAttemptRoute route, UUID id) {
-    synchronized (route) {
-      return endReportedJobAttempt(route, id, activeAttempt(route, id));
-    }
+    return route.withRegistrationLock(
+        () -> endReportedJobAttempt(route, id, activeAttempt(route, id)));
   }
 
   ReportedJobAttemptEnd endReportedJobAttempt(
       JobAttemptRoute route, UUID id, Optional<ActiveJobAttempt> attempt) {
-    synchronized (route) {
-      return attempt
-          .filter(expected -> expected.route == route && expected.id.equals(id))
-          .flatMap(this::releaseJobAttempt)
-          .<ReportedJobAttemptEnd>map(ReportedJobAttemptEnd.Released::new)
-          .orElseGet(() -> stoppedOrUnknown(route, id));
-    }
+    return route.withRegistrationLock(
+        () ->
+            attempt
+                .filter(expected -> expected.route == route && expected.id.equals(id))
+                .flatMap(this::releaseJobAttempt)
+                .<ReportedJobAttemptEnd>map(ReportedJobAttemptEnd.Released::new)
+                .orElseGet(() -> stoppedOrUnknown(route, id)));
   }
 
   private ReportedJobAttemptEnd stoppedOrUnknown(JobAttemptRoute route, UUID id) {
@@ -240,9 +241,8 @@ final class JobAttempts {
   }
 
   Optional<VariantJob> releaseJobAttempt(JobAttemptRoute route, UUID id) {
-    synchronized (route) {
-      return activeAttempt(route, id).flatMap(this::releaseJobAttempt);
-    }
+    return route.withRegistrationLock(
+        () -> activeAttempt(route, id).flatMap(this::releaseJobAttempt));
   }
 
   Optional<VariantJob> releaseJobAttempt(ActiveJobAttempt attempt) {
@@ -295,11 +295,11 @@ final class JobAttempts {
   }
 
   boolean authorizesUpload(JobAttemptRoute route, SegmentUploadMetadata metadata) {
-    synchronized (route) {
-      return activeAttempt(route, fromProto(metadata.getJobAttemptId()))
-          .filter(attempt -> attempt.authorizes(metadata))
-          .isPresent();
-    }
+    return route.withRegistrationLock(
+        () ->
+            activeAttempt(route, fromProto(metadata.getJobAttemptId()))
+                .filter(attempt -> attempt.authorizes(metadata))
+                .isPresent());
   }
 
   // One upload's publication outcome with the start of the job attempt it was authorized
@@ -358,22 +358,22 @@ final class JobAttempts {
 
   StartReportFollowUp checkReportedEncoderBackend(
       JobAttemptRoute route, JobAttemptStarted started) {
-    synchronized (route) {
-      return activeAttempt(route, fromProto(started.getJobAttemptId()))
-          .map(attempt -> confirmEncoder(attempt, started))
-          .orElseGet(StartReportFollowUp.None::new);
-    }
+    return route.withRegistrationLock(
+        () ->
+            activeAttempt(route, fromProto(started.getJobAttemptId()))
+                .map(attempt -> confirmEncoder(attempt, started))
+                .orElseGet(StartReportFollowUp.None::new));
   }
 
   // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so
   // the encoder that the attempt was dispatched for is the pin.
   private StartReportFollowUp confirmEncoder(ActiveJobAttempt attempt, JobAttemptStarted started) {
-    if (!(attempt.dispatch instanceof VariantDispatch.Encode encode)) {
+    if (!(attempt.dispatch instanceof VariantDispatch.Encode(var encoder))) {
       return new StartReportFollowUp.None();
     }
 
     var encoders = attempt.route.encoders;
-    var pinned = encode.encoder().backend();
+    var pinned = encoder.backend();
     var reported =
         Optional.of(started)
             .filter(JobAttemptStarted::hasEncoderBackend)
@@ -413,7 +413,7 @@ final class JobAttempts {
     stopClaimed(attempt);
     // The worker runs another encoder than it advertised, so no later attempt may rely on the
     // advertisement, including a replacement attempt of this variant.
-    var withdrawn = encoders.withdraw(encode.encoder());
+    var withdrawn = encoders.withdraw(encoder);
     encoderBackendMismatches.increment();
     log.warn(
         "Stopped job attempt {} for stream session {} variant {} because the worker reported"

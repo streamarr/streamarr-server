@@ -824,8 +824,9 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(registry.dispatch(first, Optional.empty())).isPresent();
     assertThat(registry.dispatch(second, Optional.empty())).isPresent();
 
-    assertThatThrownBy(
-            () -> registry.register(WORKER_ID, registration(), new RejectingAcceptanceObserver()))
+    var replacement = registration();
+    var observer = new RejectingAcceptanceObserver();
+    assertThatThrownBy(() -> registry.register(WORKER_ID, replacement, observer))
         .isInstanceOf(StatusRuntimeException.class);
 
     assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();

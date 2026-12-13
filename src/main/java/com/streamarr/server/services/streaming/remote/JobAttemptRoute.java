@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import lombok.NonNull;
 
 /** The registration whose monitor orders dispatch, publication and stop for a job attempt. */
@@ -38,6 +39,14 @@ class JobAttemptRoute {
 
   final UUID workerSessionId() {
     return workerSessionId;
+  }
+
+  final synchronized <T> T withRegistrationLock(@NonNull Supplier<T> operation) {
+    return operation.get();
+  }
+
+  final synchronized void withRegistrationLock(@NonNull Runnable operation) {
+    operation.run();
   }
 
   final ExecutionTargetId executionTargetId() {
