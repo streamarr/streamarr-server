@@ -1313,12 +1313,11 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
       pendingProbes.remove(attemptId, pending.result());
       pending.endReportCall(WORKER_SESSION_ENDED);
-      var workerId = fromProto(worker.getWorkerId());
-      if (!connections.remove(workerId, this)) {
+      if (!connections.remove(registeredWorkerId, this)) {
         return;
       }
 
-      capacityMeters.disconnected(workerId, this);
+      capacityMeters.disconnected(registeredWorkerId, this);
 
       log.warn(
           "Cancellation on worker session {} timed out for probe {}", workerSessionId, attemptId);

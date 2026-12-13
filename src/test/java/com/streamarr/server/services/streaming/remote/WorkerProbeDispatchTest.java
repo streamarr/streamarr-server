@@ -39,6 +39,7 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Context;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -766,6 +767,33 @@ class WorkerProbeDispatchTest {
     assertThat(attempt).isCancelled();
     assertThat(responses.errors).isEmpty();
     assertThat(runningProbes(registry, 1)).isZero();
+  }
+
+  @Test
+  @DisplayName("Should remove the registered worker and its meters when cancellation times out")
+  void shouldRemoveRegisteredWorkerAndItsMetersWhenCancellationTimesOut() {
+    var meters = new SimpleMeterRegistry();
+    var registry = LiveWorkerConnectionRegistryFixture.registryMeteredBy(meters);
+    var registrationKey = UUID.randomUUID();
+    var registration = registration();
+    registration.getCapabilitiesBuilder().addProbeVersions(1);
+    var responses = new CapturingResponses();
+    var session = registry.register(registrationKey, registration.build(), responses);
+    var attempt = dispatched(registry.dispatchProbe(probe().build()));
+
+    assertThat(session).isNotEqualTo(registrationKey);
+    assertThat(responses.values.getFirst().getSessionAccepted().getWorkerSessionId())
+        .isEqualTo(toProto(session));
+    assertThat(meters.find("streamarr.streaming.playback_slots").gauge()).isNotNull();
+    assertThat(attempt.cancel(true)).isTrue();
+
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(() -> assertThat(responses.errors).hasSize(1));
+    assertThat(Status.fromThrowable(responses.errors.getFirst()).getCode())
+        .isEqualTo(Status.Code.DEADLINE_EXCEEDED);
+    assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
+    assertThat(meters.find("streamarr.streaming.playback_slots").gauge()).isNull();
   }
 
   @ParameterizedTest(name = "{0}")
