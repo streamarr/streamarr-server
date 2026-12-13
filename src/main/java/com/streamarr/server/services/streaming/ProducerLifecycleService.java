@@ -775,7 +775,7 @@ public class ProducerLifecycleService {
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
               try (var _ =
                   transcodeLimit
-                      .tryReserve(current)
+                      .tryReserve(current, properties, runtimeRegistry)
                       .orElseThrow(() -> new TranscodeLimitReachedException(sessionId))) {
                 startVariant(current, firstListedVariant(current), current.getCurrentSegment());
                 if (runtimeRegistry.findById(sessionId).isEmpty()) {
@@ -944,7 +944,7 @@ public class ProducerLifecycleService {
   public boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
     var requirements = VariantRequirements.initial(decision);
     var configuredShortage =
-        countsAgainstTranscodeLimit(decision) && freeConfiguredTranscodeSlots() <= 0;
+        TranscodeLimit.countsAgainstLimit(decision) && freeConfiguredTranscodeSlots() <= 0;
     return stopLeftVariantOfAnotherStreamSession(
         sessionId, slotShortage(requirements, configuredShortage));
   }
@@ -1033,8 +1033,7 @@ public class ProducerLifecycleService {
   // while its job attempt runs on a worker that can run the start.
   private boolean freesTakenSlots(
       StreamSession session, String variantLabel, SlotShortage shortage) {
-    if (shortage.configuredTranscodeSlot()
-        && !takesConfiguredTranscodeSlot(session, variantLabel)) {
+    if (shortage.configuredTranscodeSlot() && !TranscodeLimit.occupiesSlot(session, variantLabel)) {
       return false;
     }
 
@@ -1052,14 +1051,6 @@ public class ProducerLifecycleService {
         .runningExecutionTarget(session.getSessionId(), variantLabel)
         .filter(shortage.usableTargets()::contains)
         .isPresent();
-  }
-
-  private static boolean takesConfiguredTranscodeSlot(StreamSession session, String variantLabel) {
-    return countsAgainstTranscodeLimit(session)
-        && session
-            .getVariantHandle(variantLabel)
-            .filter(ProducerLifecycleService::takesConfiguredTranscodeSlot)
-            .isPresent();
   }
 
   // Only the stream session's newest media-segment request makes room for an on-demand start, and
@@ -1387,7 +1378,7 @@ public class ProducerLifecycleService {
 
   private Optional<String> attemptOnDemandStart(
       StreamSession session, String variantLabel, int startSequenceNumber) {
-    var place = transcodeLimit.tryReserve(session);
+    var place = transcodeLimit.tryReserve(session, properties, runtimeRegistry);
     if (place.isEmpty()) {
       return Optional.of("the transcode limit is reached");
     }
@@ -1417,8 +1408,10 @@ public class ProducerLifecycleService {
 
   // Which of a configured transcode slot and a worker job slot are taken for the variant's start.
   private SlotShortage slotShortage(StreamSession session, String variantLabel) {
-    return slotShortage(
-        requirementsFor(session, variantLabel), !hasConfiguredTranscodeSlotFor(session));
+    var requirements = requirementsFor(session, variantLabel);
+    var configuredShortage =
+        TranscodeLimit.countsAgainstLimit(session) && freeConfiguredTranscodeSlots() <= 0;
+    return slotShortage(requirements, configuredShortage);
   }
 
   private SlotShortage slotShortage(VariantRequirements requirements, boolean configuredShortage) {
@@ -1434,86 +1427,17 @@ public class ProducerLifecycleService {
     return transcodeExecutor.availableSlots(requirementsFor(session, variantLabel)) > 0;
   }
 
-  private boolean hasConfiguredTranscodeSlotFor(StreamSession session) {
-    return !countsAgainstTranscodeLimit(session) || freeConfiguredTranscodeSlots() > 0;
-  }
-
   /**
    * The configured transcode limit minus the running job attempts of every stream session that
    * encodes the video and the places that starts hold while their job attempts dispatch. A
    * suspended or stopped variant has no running job attempt.
    */
   public long freeConfiguredTranscodeSlots() {
-    return transcodeLimit.freePlaces();
-  }
-
-  /**
-   * The transcode limit across stream sessions that encode the video (ADR 0089). A start gives its
-   * reserved place back once the limit counts its saved job attempt or the dispatch fails, so two
-   * starts never both take the last place; the monitor guards only counts, never a dispatch.
-   */
-  private final class TranscodeLimit {
-
-    private int reservedPlaces;
-
-    private synchronized long freePlaces() {
-      var runningJobAttempts =
-          runtimeRegistry.findAll().stream()
-              .filter(ProducerLifecycleService::countsAgainstTranscodeLimit)
-              .mapToLong(ProducerLifecycleService::countRunningJobAttempts)
-              .sum();
-      return properties.maxConcurrentTranscodes() - runningJobAttempts - reservedPlaces;
-    }
-
-    // Empty when no place is free. A stream session that copies the video needs no place.
-    private synchronized Optional<TranscodeLimitPlace> tryReserve(StreamSession session) {
-      if (!countsAgainstTranscodeLimit(session)) {
-        return Optional.of(() -> {});
-      }
-
-      if (freePlaces() <= 0) {
-        return Optional.empty();
-      }
-
-      reservedPlaces++;
-      return Optional.of(this::giveBack);
-    }
-
-    private synchronized void giveBack() {
-      reservedPlaces--;
-    }
-  }
-
-  // A place under the transcode limit that a start holds while its job attempt dispatches.
-  private interface TranscodeLimitPlace extends AutoCloseable {
-
-    @Override
-    void close();
-  }
-
-  // A direct-play stream session starts no job attempt and holds no transcode decision.
-  private static boolean countsAgainstTranscodeLimit(StreamSession session) {
-    return session.getDelivery() == StreamDelivery.HLS
-        && countsAgainstTranscodeLimit(session.getTranscodeDecision());
+    return transcodeLimit.freeSlots(properties, runtimeRegistry);
   }
 
   private static boolean copiesVideo(StreamSession session) {
     return session.getTranscodeDecision().transcodeMode().copiesVideo();
-  }
-
-  // A stream session that copies the video, with or without an audio encode, takes no place.
-  private static boolean countsAgainstTranscodeLimit(TranscodeDecision decision) {
-    return !decision.transcodeMode().copiesVideo();
-  }
-
-  private static long countRunningJobAttempts(StreamSession session) {
-    return session.getVariantHandles().values().stream()
-        .filter(ProducerLifecycleService::takesConfiguredTranscodeSlot)
-        .count();
-  }
-
-  private static boolean takesConfiguredTranscodeSlot(TranscodeHandle handle) {
-    return handle.status() == TranscodeStatus.ACTIVE;
   }
 
   public void ensurePositioned(UUID sessionId, String variantLabel, String segmentName) {
