@@ -23,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -36,8 +38,11 @@ import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.Av1EncodeCase.Picture;
+import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistry.ReportedJobAttemptEnd;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.AudioChannelLayout;
 import com.streamarr.transcode.v1.AudioDecision;
 import com.streamarr.transcode.v1.AudioFeature;
@@ -54,6 +59,7 @@ import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HeldBackJobAttempt;
 import com.streamarr.transcode.v1.HoldBackCommand;
+import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MasteringDisplayColorVolume;
@@ -614,6 +620,49 @@ class LiveWorkerConnectionRegistryTest {
 
       assertThat(dispatching.get(5, TimeUnit.SECONDS)).isEmpty();
       assertThat(registry.isRunning(streamSessionId, job.getVariant().getVariantLabel())).isFalse();
+    }
+  }
+
+  @Test
+  @DisplayName("Should roll back the old encode when a worker reconnects during send")
+  void shouldRollBackTheOldEncodeWhenAWorkerReconnectsDuringSend() throws Exception {
+    var held = new HeldSegmentRequests(new SimpleMeterRegistry());
+    var registry = LiveWorkerConnectionRegistryFixture.registryWaking(held);
+    var observer = new GatedDispatchObserver();
+    var worker = registration(WORKER_ID, libx264Encoder());
+    var oldSession = registry.register(WORKER_ID, worker, observer);
+    var job = encodeJob("h264");
+    var stream = fromProto(job.getStreamSessionId());
+    var variant = job.getVariant().getVariantLabel();
+    var bound = Duration.ofSeconds(5);
+
+    try (var wake = held.nextWake(stream, variant);
+        var sending = BoundedTask.start(() -> registry.dispatch(job, Optional.empty()))) {
+      try {
+        assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+        BoundedTask.runWithin(bound, () -> registry.disconnect(WORKER_ID, oldSession));
+        registry.register(WORKER_ID, worker, new CancellableObserver());
+        assertThat(wake.await(Duration.ZERO)).isFalse();
+      } finally {
+        observer.dispatchRelease.countDown();
+      }
+
+      assertThat(sending.await(bound)).isEmpty();
+      assertThat(wake.await(Duration.ZERO)).isTrue();
+      assertThat(registry.isRunning(stream, variant)).isFalse();
+      assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    }
+
+    var replacement = job.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+    assertThat(registry.dispatch(replacement, Optional.empty())).isPresent();
+    try (var wake = held.nextWake(stream, variant)) {
+      assertThat(
+              registry.endReportedJobAttempt(
+                  WORKER_ID, oldSession, fromProto(job.getJobAttemptId())))
+          .isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
+      assertThat(wake.await(Duration.ZERO)).isFalse();
+      assertThat(registry.isRunning(stream, variant)).isTrue();
+      assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
     }
   }
 
@@ -2002,24 +2051,26 @@ class LiveWorkerConnectionRegistryTest {
           return SegmentPublication.PUBLISHED;
         };
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var publishing =
-          executor.submit(() -> registry.publishIfAuthorized(WORKER_ID, metadata, blockingPublish));
+    var bound = Duration.ofSeconds(2);
+    try (var publishing =
+        BoundedTask.start(
+            () -> registry.publishIfAuthorized(WORKER_ID, metadata, blockingPublish))) {
       assertThat(inPublish.await(5, TimeUnit.SECONDS)).isTrue();
-
-      var disconnected = new CountDownLatch(1);
-      executor.submit(
+      Supplier<SegmentPublication> refused =
           () -> {
-            registry.disconnect(WORKER_ID, workerSessionId);
-            disconnected.countDown();
-          });
-      var disconnectedPromptly = disconnected.await(2, TimeUnit.SECONDS);
-      releasePublish.countDown();
-      publishing.get(5, TimeUnit.SECONDS);
+            throw new AssertionError("Published a queued upload after disconnect");
+          };
+      try (var queued =
+          BoundedTask.start(() -> registry.publishIfAuthorized(WORKER_ID, metadata, refused))) {
+        await().atMost(bound).until(queued::isBlockedOnAMonitor);
+        BoundedTask.runWithin(bound, () -> registry.disconnect(WORKER_ID, workerSessionId));
+        releasePublish.countDown();
 
-      assertThat(disconnectedPromptly)
-          .as("disconnect must not be blocked by an in-progress segment publish")
-          .isTrue();
+        assertThat(publishing.await(Duration.ofSeconds(5))).contains(SegmentPublication.PUBLISHED);
+        assertThat(queued.await(bound)).isEmpty();
+      }
+    } finally {
+      releasePublish.countDown();
     }
   }
 
@@ -2931,14 +2982,16 @@ class LiveWorkerConnectionRegistryTest {
 
     var published = new AtomicBoolean();
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var publication = executor.submit(() -> encode.publishInitializationSegment(published));
+    var bound = Duration.ofSeconds(5);
+    try (var publication =
+        BoundedTask.start(() -> encode.publishInitializationSegment(published))) {
+      await().atMost(bound).until(publication::isWaiting);
       encode
           .registry()
           .checkReportedEncoderBackend(
               WORKER_ID, encode.workerSessionId(), libx264Started(encode.job().getJobAttemptId()));
 
-      assertThat(publication.get(5, TimeUnit.SECONDS)).contains(SegmentPublication.PUBLISHED);
+      assertThat(publication.await(bound)).contains(SegmentPublication.PUBLISHED);
     }
 
     assertThat(published).isTrue();
@@ -2953,14 +3006,16 @@ class LiveWorkerConnectionRegistryTest {
     var encode = RunningEncode.dispatch();
     var published = new AtomicBoolean();
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var publication = executor.submit(() -> encode.publishInitializationSegment(published));
+    var bound = Duration.ofSeconds(5);
+    try (var publication =
+        BoundedTask.start(() -> encode.publishInitializationSegment(published))) {
+      await().atMost(bound).until(publication::isWaiting);
       encode
           .registry()
           .checkReportedEncoderBackend(
               WORKER_ID, encode.workerSessionId(), nvencStarted(encode.job().getJobAttemptId()));
 
-      assertThat(publication.get(5, TimeUnit.SECONDS)).isEmpty();
+      assertThat(publication.await(bound)).isEmpty();
     }
 
     assertThat(published).isFalse();
@@ -2982,6 +3037,54 @@ class LiveWorkerConnectionRegistryTest {
 
     assertThat(published).isFalse();
     assertThat(encode.isRunning()).isTrue();
+
+    encode
+        .registry()
+        .checkReportedEncoderBackend(
+            WORKER_ID, encode.workerSessionId(), libx264Started(encode.job().getJobAttemptId()));
+    assertThat(encode.publishInitializationSegment(published))
+        .contains(SegmentPublication.PUBLISHED);
+    assertThat(published).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should free the encode and wake playback when failure classification throws")
+  void shouldFreeTheEncodeAndWakePlaybackWhenFailureClassificationThrows() throws Exception {
+    var encode = RunningEncode.dispatch();
+    var registry = encode.registry();
+    var session = encode.workerSessionId();
+    var job = encode.job();
+    var stream = fromProto(job.getStreamSessionId());
+    var published = new AtomicBoolean();
+    var bound = Duration.ofSeconds(5);
+    var failure = new IllegalStateException("classification failed");
+    try (var wake = encode.held().nextWake(stream, job.getVariant().getVariantLabel());
+        var upload = BoundedTask.start(() -> encode.publishInitializationSegment(published))) {
+      await().atMost(bound).until(upload::isWaiting);
+      var failed = mock(JobAttemptFailed.class);
+      when(failed.getJobAttemptId()).thenReturn(job.getJobAttemptId());
+      when(failed.getFailure())
+          .thenAnswer(
+              _ -> {
+                assertThat(upload.await(bound)).isEmpty();
+                assertThat(wake.await(Duration.ZERO)).isFalse();
+                throw failure;
+              });
+
+      assertThatThrownBy(() -> registry.failJobAttempt(WORKER_ID, session, failed))
+          .isSameAs(failure);
+      assertThat(wake.await(Duration.ZERO)).isTrue();
+      assertThat(published).isFalse();
+      assertThat(encode.isRunning()).isFalse();
+      assertThat(registry.terminalFailure(stream)).isEmpty();
+      assertThat(encode.events().getEventsOfType(TerminalTranscodeFailureEvent.class)).isEmpty();
+      assertThat(
+              registry.endReportedJobAttempt(WORKER_ID, session, fromProto(job.getJobAttemptId())))
+          .isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
+      assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    } finally {
+      registry.close();
+    }
   }
 
   @Test
@@ -2997,8 +3100,10 @@ class LiveWorkerConnectionRegistryTest {
 
     var published = new AtomicBoolean();
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var publication = executor.submit(() -> encode.publishInitializationSegment(published));
+    var bound = Duration.ofSeconds(5);
+    try (var publication =
+        BoundedTask.start(() -> encode.publishInitializationSegment(published))) {
+      await().atMost(bound).until(publication::isWaiting);
       encode
           .registry()
           .stopVariant(
@@ -3006,8 +3111,16 @@ class LiveWorkerConnectionRegistryTest {
               encode.job().getVariant().getVariantLabel(),
               fromProto(encode.job().getJobAttemptId()));
 
-      assertThat(publication.get(5, TimeUnit.SECONDS)).isEmpty();
+      assertThat(publication.await(bound)).isEmpty();
     }
+
+    encode
+        .registry()
+        .checkReportedEncoderBackend(
+            WORKER_ID, encode.workerSessionId(), libx264Started(encode.job().getJobAttemptId()));
+    assertThat(encode.publishInitializationSegment(published)).isEmpty();
+    assertThat(published).isFalse();
+    assertThat(encode.isRunning()).isFalse();
   }
 
   @Test
@@ -3022,11 +3135,13 @@ class LiveWorkerConnectionRegistryTest {
 
     var published = new AtomicBoolean();
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var publication = executor.submit(() -> encode.publishInitializationSegment(published));
+    var bound = Duration.ofSeconds(5);
+    try (var publication =
+        BoundedTask.start(() -> encode.publishInitializationSegment(published))) {
+      await().atMost(bound).until(publication::isWaiting);
       encode.registry().disconnect(WORKER_ID, encode.workerSessionId());
 
-      assertThat(publication.get(5, TimeUnit.SECONDS)).isEmpty();
+      assertThat(publication.await(bound)).isEmpty();
     }
   }
 
@@ -3043,14 +3158,16 @@ class LiveWorkerConnectionRegistryTest {
 
     var published = new AtomicBoolean();
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var publication = executor.submit(() -> encode.publishInitializationSegment(published));
+    var bound = Duration.ofSeconds(5);
+    try (var publication =
+        BoundedTask.start(() -> encode.publishInitializationSegment(published))) {
+      await().atMost(bound).until(publication::isWaiting);
       encode
           .registry()
           .releaseJobAttempt(
               WORKER_ID, encode.workerSessionId(), fromProto(encode.job().getJobAttemptId()));
 
-      assertThat(publication.get(5, TimeUnit.SECONDS)).isEmpty();
+      assertThat(publication.await(bound)).isEmpty();
     }
   }
 
@@ -3074,19 +3191,23 @@ class LiveWorkerConnectionRegistryTest {
       LiveWorkerConnectionRegistry registry,
       UUID workerSessionId,
       WorkerIdentity worker,
-      VariantJob job) {
+      VariantJob job,
+      HeldSegmentRequests held,
+      CapturingEventPublisher events) {
 
     private static RunningEncode dispatch() {
       return dispatch(WorkerSessionServerConfiguration.builder().build());
     }
 
     private static RunningEncode dispatch(WorkerSessionServerConfiguration configuration) {
+      var held = new HeldSegmentRequests(new SimpleMeterRegistry());
+      var events = new CapturingEventPublisher();
       var registry =
           LiveWorkerConnectionRegistry.builder()
-              .eventPublisher(new CapturingEventPublisher())
+              .eventPublisher(events)
               .configuration(configuration)
               .meterRegistry(new SimpleMeterRegistry())
-              .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
+              .heldRequests(held)
               .build();
       var workerRegistration = registration(WORKER_ID, libx264Encoder());
       var workerSessionId =
@@ -3098,6 +3219,8 @@ class LiveWorkerConnectionRegistryTest {
           .workerSessionId(workerSessionId)
           .worker(workerRegistration.getWorker())
           .job(job)
+          .held(held)
+          .events(events)
           .build();
     }
 
