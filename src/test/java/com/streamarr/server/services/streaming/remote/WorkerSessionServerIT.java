@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusals.statusDetails;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -275,7 +276,7 @@ class WorkerSessionServerIT {
     void shouldDispatchTwiceToAnotherWorkerWhenADispatchWaitsForPublication() throws Exception {
       assertDeliveredToSecondWorker(variantJob());
       var waiting = variantJob();
-      var pending = startAndAwaitBlock(dispatch(busy, waiting));
+      var pending = startBlocked(dispatch(busy, waiting));
 
       assertDeliveredToSecondWorker(variantJob());
       assertThat(upload).isNotDone();
@@ -296,10 +297,10 @@ class WorkerSessionServerIT {
       var held = server.heldSegmentRequests();
       try (var firstWake = held.nextWake(fromProto(one.getStreamSessionId()), "720p");
           var secondWake = held.nextWake(fromProto(two.getStreamSessionId()), "720p")) {
-        var firstDispatch = startAndAwaitBlock(dispatch(busy, one));
-        var secondDispatch = startAndAwaitBlock(dispatch(busy, two));
-        var closing = startAndAwaitBlock(new FutureTask<>(server::close, null));
-        var late = startAndAwaitBlock(dispatch(free, variantJob()));
+        var firstDispatch = startBlocked(dispatch(busy, one));
+        var secondDispatch = startBlocked(dispatch(busy, two));
+        var closing = startBlocked(new FutureTask<>(server::close, null));
+        var late = startBlocked(dispatch(free, variantJob()));
 
         store.release.countDown();
         var firstWon = firstDispatch.get(5, TimeUnit.SECONDS);
@@ -339,7 +340,7 @@ class WorkerSessionServerIT {
               .setVariant(VariantSpec.newBuilder().setVariantLabel("480p"))
               .build();
       assertDeliveredToSecondWorker(lower);
-      var ending = startAndAwaitBlock(new FutureTask<>(() -> endStream.accept(session), null));
+      var ending = startBlocked(new FutureTask<>(() -> endStream.accept(session), null));
       var other = variantJob();
       sendToSecondWorker(other);
       assertThat(ending).isNotDone();
@@ -372,15 +373,6 @@ class WorkerSessionServerIT {
 
     private FutureTask<Boolean> dispatch(ExecutionTargetId target, VariantJob job) {
       return new FutureTask<>(() -> server.dispatchTo(target, job, Optional.empty()).isPresent());
-    }
-
-    private <T> FutureTask<T> startAndAwaitBlock(FutureTask<T> task) {
-      var caller = Thread.startVirtualThread(task);
-      await()
-          .atMost(5, TimeUnit.SECONDS)
-          .untilAsserted(
-              () -> assertThat(caller.getState()).isIn(Thread.State.BLOCKED, Thread.State.WAITING));
-      return task;
     }
   }
 

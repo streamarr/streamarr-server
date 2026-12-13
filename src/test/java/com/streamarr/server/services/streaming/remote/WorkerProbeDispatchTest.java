@@ -808,26 +808,28 @@ class WorkerProbeDispatchTest {
         LiveWorkerConnectionRegistryFixture.startBlocked(cancel);
         assertThat(attempt).isCancelled();
 
-        switch (outcome) {
-          case ENDED -> {
-            assertThat(executor.submit(() -> runningProbes(registry, 1)).get(3, TimeUnit.SECONDS))
-                .isOne();
-            assertThat(registry.endProbeAttemptWithoutReport(WORKER_ID, session, id)).isTrue();
-          }
-          case REPORTED ->
-              assertThat(
-                      report(
-                              registry,
-                              reportingSession(session, registration.getWorker()),
-                              invalidMediaReply(request))
-                          .isAnswered())
-                  .isTrue();
-          case TIMEOUT ->
-              await()
-                  .atMost(5, TimeUnit.SECONDS)
-                  .until(() -> !registry.hasConnectedWorker(SOURCE_NAMESPACE_ID));
-        }
-
+        var settled =
+            switch (outcome) {
+              case ENDED -> {
+                assertThat(
+                        executor.submit(() -> runningProbes(registry, 1)).get(3, TimeUnit.SECONDS))
+                    .isOne();
+                yield registry.endProbeAttemptWithoutReport(WORKER_ID, session, id);
+              }
+              case REPORTED ->
+                  report(
+                          registry,
+                          reportingSession(session, registration.getWorker()),
+                          invalidMediaReply(request))
+                      .isAnswered();
+              case TIMEOUT ->
+                  await()
+                      .atMost(5, TimeUnit.SECONDS)
+                      .until(
+                          () -> !registry.hasConnectedWorker(SOURCE_NAMESPACE_ID),
+                          Boolean::booleanValue);
+            };
+        assertThat(settled).isTrue();
         assertThat(writing).isNotDone();
         assertThat(cancel).isNotDone();
       } finally {

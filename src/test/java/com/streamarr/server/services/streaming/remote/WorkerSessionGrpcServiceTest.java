@@ -212,6 +212,49 @@ class WorkerSessionGrpcServiceTest {
     assertThat(changed.codecFamilies()).containsExactly("h264");
   }
 
+  @ParameterizedTest(name = "half-close={0}")
+  @ValueSource(booleans = {true, false})
+  @DisplayName(
+      "Should leave the current session connected when another call ends before registration")
+  void shouldLeaveCurrentSessionConnectedWhenAnotherCallEndsBeforeRegistration(boolean halfClose)
+      throws Exception {
+    var workerId = UUID.randomUUID();
+    var namespace = UUID.randomUUID();
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    registry.register(
+        workerId, registration(worker(workerId), namespace), new IgnoringResponseObserver());
+    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var responses =
+        new StreamObserver<EstablishWorkerSessionResponse>() {
+          private int completions;
+
+          @Override
+          public void onNext(EstablishWorkerSessionResponse response) {
+            throw new AssertionError("No command before registration");
+          }
+
+          @Override
+          public void onError(Throwable failure) {
+            throw new AssertionError(failure);
+          }
+
+          @Override
+          public void onCompleted() {
+            completions++;
+          }
+        };
+    var session = workerSession(service, workerId, responses);
+
+    if (halfClose) {
+      session.onCompleted();
+    } else {
+      session.onError(Status.CANCELLED.asRuntimeException());
+    }
+
+    assertThat(responses.completions).isEqualTo(halfClose ? 1 : 0);
+    assertThat(registry.hasConnectedWorker(namespace)).isTrue();
+  }
+
   @Test
   @DisplayName("Should finish the old call only once when a replaced worker half-closes")
   void shouldFinishOldCallOnlyOnceWhenReplacedWorkerHalfCloses() throws Exception {
