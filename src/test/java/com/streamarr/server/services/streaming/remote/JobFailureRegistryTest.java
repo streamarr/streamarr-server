@@ -52,8 +52,8 @@ class JobFailureRegistryTest {
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final CompletableFuture<Void> published = new CompletableFuture<>();
   private final CompletableFuture<Void> resume = new CompletableFuture<>();
-  private final LiveWorkerConnectionRegistry registry =
-      LiveWorkerConnectionRegistry.builder()
+  private final WorkerServices registry =
+      WorkerServices.builder()
           .configuration(WorkerSessionServerConfiguration.builder().build())
           .meterRegistry(meters)
           .heldRequests(held)
@@ -65,7 +65,7 @@ class JobFailureRegistryTest {
               })
           .build();
   private final UUID workerSession =
-      registry.register(
+      registry.connections.register(
           WORKER_ID,
           registration(
               WORKER_ID, keyframeVerifiedHardwareEncoder(VIDEO_CODEC_FAMILY_H264, "h264_nvenc")),
@@ -81,7 +81,7 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(registry.terminalFailure(session)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+      assertThat(registry.jobs.terminalFailure(session)).contains(TranscodeFailure.OUTPUT_MISMATCH);
       published.get(5, TimeUnit.SECONDS);
 
       var duplicate = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH));
@@ -121,8 +121,8 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(registry.hasHardwareEncoderFailed(session, VARIANT)).isTrue();
-      assertThat(registry.terminalFailure(session)).isEmpty();
+      assertThat(registry.jobs.hasHardwareEncoderFailed(session, VARIANT)).isTrue();
+      assertThat(registry.jobs.terminalFailure(session)).isEmpty();
       resume.complete(null);
       assertThat(reporting.get(5, TimeUnit.SECONDS))
           .isInstanceOf(ReportedJobAttemptEnd.Released.class);
@@ -139,14 +139,14 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(registry.refusedCopyStart(fromProto(job.getJobAttemptId())))
+      assertThat(registry.jobs.refusedCopyStart(fromProto(job.getJobAttemptId())))
           .contains(new ExecutionTargetId(workerSession.toString()));
       assertThat(reporting.get(5, TimeUnit.SECONDS))
           .isInstanceOf(ReportedJobAttemptEnd.Released.class);
     }
 
     assertThat(published).isNotDone();
-    assertThat(registry.terminalFailure(session)).isEmpty();
+    assertThat(registry.jobs.terminalFailure(session)).isEmpty();
   }
 
   @Test
@@ -154,7 +154,8 @@ class JobFailureRegistryTest {
       "Should acknowledge only once and leave the replacement alone when a stopped job fails")
   void shouldAcknowledgeOnlyOnceAndLeaveTheReplacementAloneWhenAStoppedJobFails() {
     var job = start(streamCopyDecision());
-    assertThat(registry.stopVariant(session, VARIANT, fromProto(job.getJobAttemptId()))).isTrue();
+    assertThat(registry.control.stopVariant(session, VARIANT, fromProto(job.getJobAttemptId())))
+        .isTrue();
     start(streamCopyDecision());
 
     assertThat(fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH))
@@ -163,8 +164,8 @@ class JobFailureRegistryTest {
     assertThat(fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH))
         .isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
     assertThat(unknownReports()).isOne();
-    assertThat(registry.isRunning(session, VARIANT)).isTrue();
-    assertThat(registry.terminalFailure(session)).isEmpty();
+    assertThat(registry.control.isRunning(session, VARIANT)).isTrue();
+    assertThat(registry.jobs.terminalFailure(session)).isEmpty();
     assertThat(published).isNotDone();
   }
 
@@ -182,12 +183,12 @@ class JobFailureRegistryTest {
             .setVariant(VariantSpec.newBuilder().setVariantLabel(VARIANT))
             .setDecision(decision)
             .build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     return job;
   }
 
   private ReportedJobAttemptEnd fail(VariantJob job, JobAttemptFailure failure) {
-    return registry.failJobAttempt(
+    return registry.reports.failJobAttempt(
         WORKER_ID,
         workerSession,
         JobAttemptFailed.newBuilder()

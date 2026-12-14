@@ -41,7 +41,7 @@ final class ReportingWorker {
   static final int PROBE_VERSION = 1;
   static final int MEASUREMENT_VERSION = 1;
 
-  private final LiveWorkerConnectionRegistry registry;
+  private final WorkerServices registry;
   private final WorkerSessionGrpcService service;
   private final UUID workerId = UUID.randomUUID();
   private final UUID sourceNamespaceId = UUID.randomUUID();
@@ -56,7 +56,7 @@ final class ReportingWorker {
   private StreamObserver<EstablishWorkerSessionRequest> earlierSession;
 
   private ReportingWorker(
-      LiveWorkerConnectionRegistry registry,
+      WorkerServices registry,
       WorkerSessionGrpcService service,
       WorkerRegistration.Builder registration)
       throws Exception {
@@ -84,7 +84,9 @@ final class ReportingWorker {
       throws Exception {
     var registry = LiveWorkerConnectionRegistryFixture.registryWith(configuration.build());
     return new ReportingWorker(
-        registry, new WorkerSessionGrpcService(registry, new FakeSegmentStore()), capacities);
+        registry,
+        new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore()),
+        capacities);
   }
 
   /** Another worker of this worker's server. */
@@ -156,11 +158,11 @@ final class ReportingWorker {
 
   DispatchedProbe dispatch(ProbeRequest.Builder probe) {
     var request = probe.build();
-    return new DispatchedProbe(request, dispatched(registry.dispatchProbe(request)));
+    return new DispatchedProbe(request, dispatched(registry.probes.dispatchProbe(request)));
   }
 
   ProbeDispatch tryDispatch() {
-    return registry.dispatchProbe(probe().build());
+    return registry.probes.dispatchProbe(probe().build());
   }
 
   /** The first message of a report call of this worker's session for the probe attempt. */
@@ -287,7 +289,7 @@ final class ReportingWorker {
   }
 
   boolean isConnected() {
-    return registry.hasConnectedWorker(sourceNamespaceId);
+    return registry.placement.hasConnectedWorker(sourceNamespaceId);
   }
 
   record DispatchedProbe(ProbeRequest request, Future<ProbeAttemptReport> outcome) {}

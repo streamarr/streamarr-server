@@ -230,15 +230,13 @@ class SubtitleExtractionAttemptsTest {
                 .subtitleExtractionTimeout(Duration.ofNanos(1))
                 .build());
     var registration = registration(1);
-    registry.register(
+    registry.connections.register(
         fromProto(registration.getWorker().getWorkerId()), registration, controlStream(_ -> false));
 
-    assertThat(registry.subtitleExtractions().start(request(UUID.randomUUID()).build(), UNREPORTED))
-        .isEmpty();
+    assertThat(registry.subtitles.start(request(UUID.randomUUID()).build(), UNREPORTED)).isEmpty();
     assertThat(
-            registry
-                .subtitleExtractions()
-                .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES))
+            registry.subtitles.capacity(
+                SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
   }
 
@@ -251,7 +249,7 @@ class SubtitleExtractionAttemptsTest {
     var registration = registration(1);
     var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
 
-    registry.register(
+    registry.connections.register(
         workerId(registration),
         registration,
         onAcceptance(() -> capacityAtAcceptance.add(capacityOf(registry))));
@@ -272,14 +270,12 @@ class SubtitleExtractionAttemptsTest {
 
     try (var registering =
             BoundedTask.start(
-                () -> registry.register(workerId(registration), registration, worker));
+                () -> registry.connections.register(workerId(registration), registration, worker));
         var starting =
             BoundedTask.start(
                 () -> {
                   worker.awaitArrival();
-                  return registry
-                      .subtitleExtractions()
-                      .start(request(UUID.randomUUID()).build(), UNREPORTED);
+                  return registry.subtitles.start(request(UUID.randomUUID()).build(), UNREPORTED);
                 })) {
       try {
         await().atMost(BOUND).until(() -> starting.isDone() || starting.isBlockedOnAMonitor());
@@ -311,7 +307,7 @@ class SubtitleExtractionAttemptsTest {
     var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
     var cancelledCall = cancelledAtAcceptance(registry, capacityAtAcceptance);
 
-    assertThatThrownBy(() -> registry.register(workerId, registration, cancelledCall))
+    assertThatThrownBy(() -> registry.connections.register(workerId, registration, cancelledCall))
         .isInstanceOf(StatusRuntimeException.class);
 
     assertThat(capacityAtAcceptance)
@@ -330,14 +326,13 @@ class SubtitleExtractionAttemptsTest {
     var registration = registration(2);
     var workerId = workerId(registration);
     var connectedSessionId =
-        registry.register(workerId, registration, controlStream(commands::add));
+        registry.connections.register(workerId, registration, controlStream(commands::add));
     var attemptId = UUID.randomUUID();
-    var running =
-        registry.subtitleExtractions().start(request(attemptId).build(), UNREPORTED).orElseThrow();
+    var running = registry.subtitles.start(request(attemptId).build(), UNREPORTED).orElseThrow();
     var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
     var cancelledCall = cancelledAtAcceptance(registry, capacityAtAcceptance);
 
-    assertThatThrownBy(() -> registry.register(workerId, registration, cancelledCall))
+    assertThatThrownBy(() -> registry.connections.register(workerId, registration, cancelledCall))
         .isInstanceOf(StatusRuntimeException.class);
 
     assertThat(capacityAtAcceptance)
@@ -346,7 +341,7 @@ class SubtitleExtractionAttemptsTest {
             SubtitleExtractionCapacity.builder().freeUnits(3).waitedAttempts(1).build());
     assertThat(capacityOf(registry))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
-    assertThat(registry.subtitleExtractions().endWithoutReport(connectedSessionId, attemptId))
+    assertThat(registry.subtitles.endWithoutReport(connectedSessionId, attemptId))
         .as("The connected session still runs the attempt")
         .isTrue();
     assertThat(running.awaitEnd()).contains(new SubtitleExtractionAttemptEnd.EndedWithoutReport());
@@ -373,9 +368,9 @@ class SubtitleExtractionAttemptsTest {
     var sessionIds =
         Map.of(
             first.getWorker(),
-            registry.register(workerId(first), first, controlStream(firstSendHeld)),
+            registry.connections.register(workerId(first), first, controlStream(firstSendHeld)),
             second.getWorker(),
-            registry.register(workerId(second), second, controlStream(firstSendHeld)));
+            registry.connections.register(workerId(second), second, controlStream(firstSendHeld)));
     var registrations = Map.of(first.getWorker(), first, second.getWorker(), second);
     var storage = Files.createDirectories(folder.resolve("subtitles"));
     var creation =
@@ -396,7 +391,7 @@ class SubtitleExtractionAttemptsTest {
       var held = starts.getFirst();
       var early =
           new SubtitleReportObserver(
-              fromProto(held.getTarget().getWorkerId()), registry, earlyAnswer);
+              fromProto(held.getTarget().getWorkerId()), registry.subtitleReports, earlyAnswer);
       early.onNext(
           metadata(
               registrations.get(held.getTarget()),
@@ -750,13 +745,12 @@ class SubtitleExtractionAttemptsTest {
   // It records the stored files when the start returns, and runs no attempt to its end.
   private static final class AttemptsExtractor implements SubtitleExtractor {
 
-    private final LiveWorkerConnectionRegistry registry;
+    private final WorkerServices registry;
     private final SubtitleDocumentStore store;
     private final Path storage;
     private final CompletableFuture<List<Path>> filesWhenStartReturned = new CompletableFuture<>();
 
-    private AttemptsExtractor(
-        LiveWorkerConnectionRegistry registry, SubtitleDocumentStore store, Path storage) {
+    private AttemptsExtractor(WorkerServices registry, SubtitleDocumentStore store, Path storage) {
       this.registry = registry;
       this.store = store;
       this.storage = storage;
@@ -765,7 +759,7 @@ class SubtitleExtractionAttemptsTest {
     @Override
     public boolean hasFreeCapacity() {
       return registry
-              .subtitleExtractions()
+              .subtitles
               .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES)
               .freeUnits()
           > 0;
@@ -774,11 +768,9 @@ class SubtitleExtractionAttemptsTest {
     @Override
     public Optional<SubtitleExtractionAttemptEnd> extract(SubtitleExtractionAttempt attempt) {
       var started =
-          registry
-              .subtitleExtractions()
-              .start(
-                  request(attempt.attemptId()).build(),
-                  new SubtitleReportTarget(attempt.inputs().tracks(), store, attempt.folder()));
+          registry.subtitles.start(
+              request(attempt.attemptId()).build(),
+              new SubtitleReportTarget(attempt.inputs().tracks(), store, attempt.folder()));
       try {
         filesWhenStartReturned.complete(storedFiles(storage));
       } catch (IOException e) {
@@ -912,8 +904,7 @@ class SubtitleExtractionAttemptsTest {
   // A worker's call that is cancelled as the session's acceptance arrives, after it reads the
   // capacity that the registry offers at that moment.
   private static StreamObserver<EstablishWorkerSessionResponse> cancelledAtAcceptance(
-      LiveWorkerConnectionRegistry registry,
-      List<SubtitleExtractionCapacity> capacityAtAcceptance) {
+      WorkerServices registry, List<SubtitleExtractionCapacity> capacityAtAcceptance) {
     return onAcceptance(
         () -> {
           capacityAtAcceptance.add(capacityOf(registry));
@@ -966,10 +957,9 @@ class SubtitleExtractionAttemptsTest {
     }
   }
 
-  private static SubtitleExtractionCapacity capacityOf(LiveWorkerConnectionRegistry registry) {
-    return registry
-        .subtitleExtractions()
-        .capacity(SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES);
+  private static SubtitleExtractionCapacity capacityOf(WorkerServices registry) {
+    return registry.subtitles.capacity(
+        SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES);
   }
 
   private static SubtitleExtractionRequest.Builder request(UUID attemptId) {

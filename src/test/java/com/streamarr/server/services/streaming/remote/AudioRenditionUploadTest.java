@@ -428,7 +428,7 @@ class AudioRenditionUploadTest {
       UUID workerSessionId,
       UUID sourceNamespaceId,
       UUID streamSessionId,
-      LiveWorkerConnectionRegistry registry,
+      WorkerServices registry,
       WorkerSessionGrpcService service,
       LocalSegmentStore segmentStore,
       Path segmentFolder,
@@ -445,14 +445,14 @@ class AudioRenditionUploadTest {
       var meterRegistry = new SimpleMeterRegistry();
       var heldRequests = new HeldSegmentRequests(new SimpleMeterRegistry());
       var registry =
-          LiveWorkerConnectionRegistry.builder()
+          WorkerServices.builder()
               .eventPublisher(events)
               .configuration(WorkerSessionServerConfiguration.builder().build())
               .meterRegistry(meterRegistry)
               .heldRequests(heldRequests)
               .build();
       var segmentStore = new LocalSegmentStore(segmentFolder);
-      var service = new WorkerSessionGrpcService(registry, segmentStore);
+      var service = new WorkerSessionGrpcService(registry.routes(), segmentStore);
       var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
       var worker =
           WorkerIdentity.newBuilder()
@@ -539,13 +539,13 @@ class AudioRenditionUploadTest {
               .setExecution(
                   TranscodeExecution.newBuilder().setStartSequenceNumber(startSequenceNumber))
               .build();
-      assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+      assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
       return job;
     }
 
     private VariantJob replaceAt(VariantJob first, int segment) {
       assertThat(
-              registry.stopVariant(
+              registry.control.stopVariant(
                   streamSessionId,
                   first.getVariant().getVariantLabel(),
                   fromProto(first.getJobAttemptId())))
@@ -560,7 +560,7 @@ class AudioRenditionUploadTest {
               .setJobAttemptId(toProto(UUID.randomUUID()))
               .setExecution(first.getExecution().toBuilder().setStartSequenceNumber(segment))
               .build();
-      assertThat(registry.dispatch(replacement, Optional.empty())).isPresent();
+      assertThat(registry.placement.dispatch(replacement, Optional.empty())).isPresent();
       return replacement;
     }
 
@@ -599,7 +599,7 @@ class AudioRenditionUploadTest {
     }
 
     private boolean isRunning(VariantJob job) {
-      return registry.isRunning(streamSessionId, job.getVariant().getVariantLabel());
+      return registry.control.isRunning(streamSessionId, job.getVariant().getVariantLabel());
     }
 
     private long stopsSentFor(VariantJob job) {

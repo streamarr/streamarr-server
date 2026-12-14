@@ -9,6 +9,8 @@ import org.slf4j.Logger;
 
 final class WorkerSessionServerRuntime {
 
+  static final int MAXIMUM_CONCURRENT_CALLS_PER_CONNECTION = 33;
+  static final int MAXIMUM_INBOUND_MESSAGE_BYTES = 128 * 1024;
   private static final int SHUTDOWN_TIMEOUT_SECONDS = 5;
 
   private final Logger logger;

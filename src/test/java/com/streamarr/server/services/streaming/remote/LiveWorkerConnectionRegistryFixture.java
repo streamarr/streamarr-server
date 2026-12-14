@@ -45,15 +45,15 @@ final class LiveWorkerConnectionRegistryFixture {
     return task;
   }
 
-  static LiveWorkerConnectionRegistry defaultRegistry() {
+  static WorkerServices defaultRegistry() {
     return registryWaking(new HeldSegmentRequests(new SimpleMeterRegistry()));
   }
 
-  static LiveWorkerConnectionRegistry registryWaking(HeldSegmentRequests heldRequests) {
+  static WorkerServices registryWaking(HeldSegmentRequests heldRequests) {
     return registry(WorkerSessionServerConfiguration.builder().build(), heldRequests);
   }
 
-  static LiveWorkerConnectionRegistry registryWith(WorkerSessionServerConfiguration configuration) {
+  static WorkerServices registryWith(WorkerSessionServerConfiguration configuration) {
     return registry(configuration, new HeldSegmentRequests(new SimpleMeterRegistry()));
   }
 
@@ -124,7 +124,7 @@ final class LiveWorkerConnectionRegistryFixture {
 
   /** Sends a probe report that holds the result alone, as the other overload sends a report. */
   static ReportCall report(
-      LiveWorkerConnectionRegistry registry,
+      WorkerServices registry,
       ProbeAttemptReportMetadata.Builder session,
       ProbeAttemptResult result)
       throws Exception {
@@ -136,17 +136,17 @@ final class LiveWorkerConnectionRegistryFixture {
    * the metadata names, for the probe attempt that the report's result names.
    */
   static ReportCall report(
-      LiveWorkerConnectionRegistry registry,
+      WorkerServices registry,
       ProbeAttemptReportMetadata.Builder session,
       ProbeAttemptReport report)
       throws Exception {
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     return ReportCall.open(service, fromProto(session.getWorker().getWorkerId()))
         .report(session.clone().setProbeAttemptId(report.getResult().getProbeAttemptId()), report);
   }
 
-  static LiveWorkerConnectionRegistry registryMeteredBy(MeterRegistry meterRegistry) {
-    return LiveWorkerConnectionRegistry.builder()
+  static WorkerServices registryMeteredBy(MeterRegistry meterRegistry) {
+    return WorkerServices.builder()
         .eventPublisher(new CapturingEventPublisher())
         .configuration(WorkerSessionServerConfiguration.builder().build())
         .meterRegistry(meterRegistry)
@@ -154,9 +154,9 @@ final class LiveWorkerConnectionRegistryFixture {
         .build();
   }
 
-  private static LiveWorkerConnectionRegistry registry(
+  private static WorkerServices registry(
       WorkerSessionServerConfiguration configuration, HeldSegmentRequests heldRequests) {
-    return LiveWorkerConnectionRegistry.builder()
+    return WorkerServices.builder()
         .eventPublisher(new CapturingEventPublisher())
         .configuration(configuration)
         .meterRegistry(new SimpleMeterRegistry())

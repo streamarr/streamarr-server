@@ -34,8 +34,8 @@ class ProbeTimeoutRaceTest {
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final HeldSegmentRequests held = new HeldSegmentRequests(meters);
   private final CapturingEventPublisher events = new CapturingEventPublisher();
-  private final LiveWorkerConnectionRegistry registry =
-      LiveWorkerConnectionRegistry.builder()
+  private final WorkerServices registry =
+      WorkerServices.builder()
           .configuration(
               WorkerSessionServerConfiguration.builder()
                   .probeCancellationTimeout(Duration.ofMillis(50))
@@ -48,9 +48,9 @@ class ProbeTimeoutRaceTest {
 
   @BeforeEach
   void startCopy() {
-    assertThat(registry.dispatch(copy(), Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(copy(), Optional.empty())).isPresent();
     var spare = UUID.randomUUID();
-    registry.register(spare, registration(spare, 1), collecting(new ArrayList<>()));
+    registry.connections.register(spare, registration(spare, 1), collecting(new ArrayList<>()));
   }
 
   private VariantJob copy() {
@@ -65,7 +65,7 @@ class ProbeTimeoutRaceTest {
 
   @AfterEach
   void close() {
-    registry.close();
+    registry.connections.close();
   }
 
   @Test
@@ -77,15 +77,15 @@ class ProbeTimeoutRaceTest {
         var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
       assertThat(wake.await(Duration.ZERO)).isFalse();
-      assertThat(registry.terminalFailure(stream)).isEmpty();
+      assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
       assertThat(report.finish()).isEqualTo(new ReportedJobAttemptEnd.Released(primary.job()));
       assertThat(wake.await(Duration.ZERO)).isTrue();
-      assertThat(registry.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+      assertThat(registry.jobs.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
           .containsExactly(
               new VideoCopyOutputMismatchEvent(
                   stream, fromProto(primary.job().getJobAttemptId()), LABEL));
-      assertThat(registry.dispatch(copy(), Optional.empty())).isEmpty();
+      assertThat(registry.placement.dispatch(copy(), Optional.empty())).isEmpty();
     }
   }
 
@@ -101,9 +101,9 @@ class ProbeTimeoutRaceTest {
         assertThat(next.await(Duration.ZERO)).isFalse();
       }
 
-      assertThat(registry.terminalFailure(stream)).isEmpty();
+      assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
-      assertThat(registry.dispatch(copy(), Optional.empty())).isPresent();
+      assertThat(registry.placement.dispatch(copy(), Optional.empty())).isPresent();
     }
   }
 }

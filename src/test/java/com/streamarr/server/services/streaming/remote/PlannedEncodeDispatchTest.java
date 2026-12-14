@@ -71,7 +71,7 @@ class PlannedEncodeDispatchTest {
     var worker = connect(registry, encode.features(), pgs.workerFormats);
     var job = plan(registry, encode, pgs);
 
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(job));
   }
 
@@ -99,12 +99,13 @@ class PlannedEncodeDispatchTest {
     var changed =
         VideoEncodersChanged.newBuilder().addVideoEncoders(svtAv1Encoder(remaining)).build();
 
-    assertThat(registry.changeVideoEncoders(worker.id(), worker.sessionId(), changed)).isTrue();
+    assertThat(registry.placement.changeVideoEncoders(worker.id(), worker.sessionId(), changed))
+        .isTrue();
 
-    assertThat(registry.dispatch(original, Optional.empty())).isEmpty();
+    assertThat(registry.placement.dispatch(original, Optional.empty())).isEmpty();
     assertThat(worker.starts()).isEmpty();
     var alternative = plan(registry, encode.as8BitSdr(), pgs);
-    assertThat(registry.dispatch(alternative, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(alternative, Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(alternative));
   }
 
@@ -119,16 +120,16 @@ class PlannedEncodeDispatchTest {
     var other = connect(registry, encode.features(), List.of(IMAGE_SUBTITLE_FORMAT_VOBSUB));
     var job = plan(registry, encode, Pgs.BURN_IN);
 
-    registry.disconnect(originalWorker.id(), originalWorker.sessionId());
+    registry.connections.disconnect(originalWorker.id(), originalWorker.sessionId());
 
     var source = encode.source().session();
     assertThat(
             rejectionOf(
                 source.plan(
-                    registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
+                    registry.placement.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
                     Pgs.BURN_IN.layer)))
         .isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
-    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isEmpty();
     assertThat(originalWorker.starts()).isEmpty();
     assertThat(other.starts()).isEmpty();
   }
@@ -153,16 +154,16 @@ class PlannedEncodeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var eligible = connect(registry, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
     var job = plan(registry, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
-    registry.disconnect(eligible.id(), eligible.sessionId());
+    registry.connections.disconnect(eligible.id(), eligible.sessionId());
     var pq = connect(registry, List.of(VIDEO_ENCODE_FEATURE_PQ), Pgs.BURN_IN.workerFormats);
     var conversion =
         connect(
             registry, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
 
-    assertThat(registry.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isEmpty();
 
     var replacement = connect(registry, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     assertThat(replacement.starts()).containsExactly(softwareEncoderAskedFor(job));
     assertThat(eligible.starts()).isEmpty();
     assertThat(pq.starts()).isEmpty();
@@ -179,20 +180,21 @@ class PlannedEncodeDispatchTest {
     var job = plan(registry, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
     var competing = plan(registry, Av1EncodeCase.SDR_8_BIT, Pgs.CLIENT_LAYER);
     var target = new ExecutionTargetId(busy.sessionId().toString());
-    assertThat(registry.dispatchTo(target, competing, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatchTo(target, competing, Optional.empty())).isPresent();
 
-    assertThat(registry.dispatchTo(target, job, Optional.empty())).isEmpty();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatchTo(target, job, Optional.empty())).isEmpty();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     assertThat(busy.starts()).containsExactly(softwareEncoderAskedFor(competing));
     assertThat(free.starts()).containsExactly(softwareEncoderAskedFor(job));
   }
 
-  private static VariantJob plan(
-      LiveWorkerConnectionRegistry registry, Av1EncodeCase encode, Pgs pgs) {
+  private static VariantJob plan(WorkerServices registry, Av1EncodeCase encode, Pgs pgs) {
     var source = encode.source().session();
     var request =
         accepted(
-            source.plan(registry.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(), pgs.layer));
+            source.plan(
+                registry.placement.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
+                pgs.layer));
     var expected = encode.output();
     var decision = request.transcodeDecision();
     assertThat(decision.burnedInSubtitle().isPresent()).isEqualTo(pgs == Pgs.BURN_IN);
@@ -235,14 +237,14 @@ class PlannedEncodeDispatchTest {
   }
 
   private static Worker connect(
-      LiveWorkerConnectionRegistry registry,
+      WorkerServices registry,
       List<VideoEncodeFeature> features,
       List<ImageSubtitleFormat> burnInFormats) {
     var id = UUID.randomUUID();
     var worker = registration(id, svtAv1Encoder(features)).toBuilder();
     worker.getCapabilitiesBuilder().addAllBurnInSubtitleFormats(burnInFormats);
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    var sessionId = registry.register(id, worker.build(), collecting(responses));
+    var sessionId = registry.connections.register(id, worker.build(), collecting(responses));
     return new Worker(id, sessionId, responses);
   }
 }

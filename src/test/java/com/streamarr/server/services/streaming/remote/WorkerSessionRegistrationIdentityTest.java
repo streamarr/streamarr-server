@@ -26,7 +26,7 @@ class WorkerSessionRegistrationIdentityTest {
   void shouldRejectRegistrationWithUnauthenticatedWhenNoWorkerIdentityInContext() {
     var service =
         new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.defaultRegistry(), new FakeSegmentStore());
+            LiveWorkerConnectionRegistryFixture.defaultRegistry().routes(), new FakeSegmentStore());
     var responses = new RecordingResponseObserver();
 
     // Deliberately no AUTHENTICATED_WORKER_ID in the current context: the server was wired

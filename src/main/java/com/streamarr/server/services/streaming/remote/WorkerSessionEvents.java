@@ -16,14 +16,18 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.UUID;
+import lombok.Builder;
 import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-@RequiredArgsConstructor
+@Builder
 final class WorkerSessionEvents {
   @NonNull private final LiveWorkerConnectionRegistry connections;
+  @NonNull private final JobAttemptEvents reports;
+  @NonNull private final WorkerPlacement placement;
+  @NonNull private final WorkerProbes probes;
+  @NonNull private final SubtitleExtractionAttempts subtitles;
 
   StreamObserver<EstablishWorkerSessionRequest> open(
       UUID authenticatedWorkerId, StreamObserver<EstablishWorkerSessionResponse> responseObserver) {
@@ -87,10 +91,8 @@ final class WorkerSessionEvents {
     // runs the family's jobs, software_video_encoders its software encoder.
     private static boolean advertisesOneCodecFamilyTwice(WorkerRegistration registration) {
       var capabilities = registration.getCapabilities();
-      return LiveWorkerConnectionRegistry.listsOneCodecFamilyTwice(
-              capabilities.getVideoEncodersList())
-          || LiveWorkerConnectionRegistry.listsOneCodecFamilyTwice(
-              capabilities.getSoftwareVideoEncodersList());
+      return WorkerPlacement.listsOneCodecFamilyTwice(capabilities.getVideoEncodersList())
+          || WorkerPlacement.listsOneCodecFamilyTwice(capabilities.getSoftwareVideoEncodersList());
     }
 
     @Override
@@ -132,7 +134,7 @@ final class WorkerSessionEvents {
                 request.getSubtitleExtractionAttemptEndedWithoutReport());
         case VIDEO_ENCODERS_CHANGED -> changeVideoEncoders(request.getVideoEncodersChanged());
         case JOB_ATTEMPT_PROGRESS ->
-            connections.reportProgress(
+            reports.reportProgress(
                 authenticatedWorkerId, workerSessionId, request.getJobAttemptProgress());
         default ->
             log.warn(
@@ -143,7 +145,7 @@ final class WorkerSessionEvents {
     }
 
     private void changeVideoEncoders(VideoEncodersChanged changed) {
-      if (connections.changeVideoEncoders(authenticatedWorkerId, workerSessionId, changed)) {
+      if (placement.changeVideoEncoders(authenticatedWorkerId, workerSessionId, changed)) {
         log.info(
             "Worker {} now offers encoders {}",
             authenticatedWorkerId,
@@ -160,7 +162,7 @@ final class WorkerSessionEvents {
     }
 
     private void changeProbeCapacity(ProbeCapacityChanged changed) {
-      if (connections.tryChangeProbeCapacity(authenticatedWorkerId, workerSessionId, changed)) {
+      if (probes.tryChangeProbeCapacity(authenticatedWorkerId, workerSessionId, changed)) {
         return;
       }
 
@@ -172,7 +174,7 @@ final class WorkerSessionEvents {
 
     private void endProbeAttemptWithoutReport(ProbeAttemptEndedWithoutReport ended) {
       var probeAttemptId = fromProto(ended.getProbeAttemptId());
-      if (connections.endProbeAttemptWithoutReport(
+      if (probes.endProbeAttemptWithoutReport(
           authenticatedWorkerId, workerSessionId, probeAttemptId)) {
         log.debug(
             "Worker {} ended probe attempt {} without a probe report",
@@ -191,7 +193,7 @@ final class WorkerSessionEvents {
     private void endSubtitleExtractionWithoutReport(
         SubtitleExtractionAttemptEndedWithoutReport ended) {
       var attemptId = fromProto(ended.getSubtitleExtractionAttemptId());
-      if (connections.subtitleExtractions().endWithoutReport(workerSessionId, attemptId)) {
+      if (subtitles.endWithoutReport(workerSessionId, attemptId)) {
         log.debug(
             "Worker {} ended subtitle extraction attempt {} without a report",
             authenticatedWorkerId,
@@ -211,11 +213,11 @@ final class WorkerSessionEvents {
           "Worker {} started job attempt {}",
           authenticatedWorkerId,
           fromProto(started.getJobAttemptId()));
-      connections.checkReportedEncoderBackend(authenticatedWorkerId, workerSessionId, started);
+      reports.checkReportedEncoderBackend(authenticatedWorkerId, workerSessionId, started);
     }
 
     private void reportFailedJobAttempt(JobAttemptFailed failed) {
-      switch (connections.failJobAttempt(authenticatedWorkerId, workerSessionId, failed)) {
+      switch (reports.failJobAttempt(authenticatedWorkerId, workerSessionId, failed)) {
         case ReportedJobAttemptEnd.Released(var job) ->
             log.warn(
                 "Worker {} failed variant {} of stream session {}: {}",
@@ -241,14 +243,14 @@ final class WorkerSessionEvents {
     private void finishOrWarn(Uuid jobAttemptId, String detail) {
       var attemptId = fromProto(jobAttemptId);
       logReportedEnd(
-          connections.endReportedJobAttempt(authenticatedWorkerId, workerSessionId, attemptId),
+          reports.endReportedJobAttempt(authenticatedWorkerId, workerSessionId, attemptId),
           attemptId,
           detail);
     }
 
     private void completeOrWarn(JobAttemptCompleted completed) {
       logReportedEnd(
-          connections.completeReportedJobAttempt(authenticatedWorkerId, workerSessionId, completed),
+          reports.completeReportedJobAttempt(authenticatedWorkerId, workerSessionId, completed),
           fromProto(completed.getJobAttemptId()),
           "completed");
     }
