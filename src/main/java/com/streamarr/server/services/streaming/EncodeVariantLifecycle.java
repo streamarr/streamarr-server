@@ -1,8 +1,13 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.CompletedJobAttempt;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
+import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.StreamSession;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
 
 final class EncodeVariantLifecycle extends VariantLifecycle {
   EncodeVariantLifecycle(VariantDispatcher dispatch, Clock clock) {
@@ -11,12 +16,22 @@ final class EncodeVariantLifecycle extends VariantLifecycle {
 
   @Override
   Duration startupAllowance(MediaSegmentTimeline timeline, int start) {
-    // A seek encodes the preceding segment as preroll before it can publish the first segment.
+    // Allow time to decode preceding media when seeking past the first segment.
     return start == 0 ? timeline.slotSpan(0, 1) : timeline.slotSpan(start - 1, 2);
   }
 
   @Override
   SlotShortage.WorkerSlot workerSlot() {
     return SlotShortage.WorkerSlot.JOB;
+  }
+
+  @Override
+  Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion) {
+    return Optional.empty();
+  }
+
+  @Override
+  boolean waitsForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
+    return false;
   }
 }

@@ -38,13 +38,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   abstract SlotShortage.WorkerSlot workerSlot();
 
-  Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion) {
-    return Optional.empty();
-  }
+  abstract Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion);
 
-  boolean waitsForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
-    return false;
-  }
+  abstract boolean waitsForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session);
 
   final TranscodeExecutor executor() {
     return dispatch.getExecutor();
