@@ -50,7 +50,10 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   Optional<VariantMedia> refresh(RuntimeStreamSessionRegistry registry) {
-    return registry.findById(id()).map(current -> source.of(current, label));
+    return registry
+        .findById(id())
+        .filter(current -> current.offersVariant(label))
+        .map(current -> source.of(current, label));
   }
 
   Optional<TranscodeHandle> handle() {

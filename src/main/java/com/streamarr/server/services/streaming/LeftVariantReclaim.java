@@ -79,7 +79,7 @@ final class LeftVariantReclaim {
     }
   }
 
-  boolean tryRequest(SlotShortage shortage) {
+  boolean tryRequest(@NonNull SlotShortage shortage) {
     if (allowed) {
       requestedFor = shortage;
     }

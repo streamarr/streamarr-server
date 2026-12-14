@@ -220,6 +220,7 @@ class HlsStreamingServiceTest {
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private HlsStreamingService service;
   private SegmentDeliveryCoordinator coordinator;
+  private ProducerLifecycleService producerLifecycle;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
@@ -3725,6 +3726,7 @@ class HlsStreamingServiceTest {
             .sessionMutex(sessionMutex)
             .build();
     coordinator = rig.coordinator();
+    producerLifecycle = rig.lifecycle();
     return hlsStreamingServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
@@ -3739,7 +3741,7 @@ class HlsStreamingServiceTest {
         .properties(properties)
         .authorityGate(authorityGate)
         .runtimeRegistry(registry)
-        .producerLifecycle(rig.lifecycle())
+        .producerLifecycle(producerLifecycle)
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
@@ -7087,6 +7089,35 @@ class HlsStreamingServiceTest {
     assertThat(session.getNormalEnd()).contains(Duration.ofSeconds(12));
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should resolve a finished resume's audio against its own variants before late cleanup")
+  void shouldResolveFinishedResumeAudioAgainstItsOwnVariantsBeforeLateCleanup() {
+    probeResults.setDefaultProbe(probeWithAudioEnd(Optional.empty()).build());
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .startPosition(Optional.of(Duration.ofSeconds(40)))
+            .build();
+    var id = command.streamSessionId();
+    var old = defaultLadderSessionBuilder().sessionId(id).build();
+    runtimeRegistry.save(old);
+    producerLifecycle.startFirstListedVariant(old);
+    producerLifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+    assertThat(producerLifecycle.removeSession(id)).isTrue();
+    producerLifecycle.stopForDestroy(id);
+    assertThat(producerLifecycle.isRequestedVariant(id, "480p")).isFalse();
+
+    var finished = accepted(service.createSession(command));
+    assertThat(finished.isFinishedResume()).isTrue();
+    assertThat(finished.offersVariant("1080p")).isFalse();
+    var audio = producerLifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4");
+    coordinator.forgetSession(id);
+
+    assertThat(producerLifecycle.recover(audio)).isEqualTo(RecoveryResult.PAST_THE_NORMAL_END);
+    assertThat(finished.offersVariant(audio.variantLabel())).isTrue();
+    assertThat(finished.getVariantHandles()).isEmpty();
   }
 
   // No stream states its end, so the session has no copied-audio boundary and its media ends at

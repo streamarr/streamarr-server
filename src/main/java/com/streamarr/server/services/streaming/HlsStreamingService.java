@@ -233,7 +233,7 @@ public class HlsStreamingService implements StreamingService {
     var sessionId = session.getSessionId();
     var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
-      runtimeRegistry.save(session);
+      producerLifecycle.registerHls(session);
       return Outcome.accepted(session);
     }
 
@@ -241,7 +241,7 @@ public class HlsStreamingService implements StreamingService {
 
     unservedSegments.streamSessionStarts(sessionId);
     try {
-      runtimeRegistry.save(session);
+      producerLifecycle.registerHls(session);
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (TranscodeLimitReachedException _) {
       // Another start took the last place under the transcode limit after this admission, so no

@@ -91,6 +91,7 @@ public class ProducerLifecycleService {
       return Optional.empty();
     }
 
+    // A session can also start from an existing registry entry.
     switches.forget(id);
     return Optional.of(owner);
   }
@@ -205,19 +206,26 @@ public class ProducerLifecycleService {
         });
   }
 
-  public void forgetRecovery(UUID sessionId) {
-    if (withSessionLock(sessionId, () -> forgetIfReleased(sessionId))) {
-      seekPriority.forgetSession(sessionId);
-    }
+  // A finished resume never creates a producer. Retire the previous visit's selection before
+  // publishing either kind of HLS session, even if delivery cleanup has yet to run.
+  void registerHls(@NonNull StreamSession session) {
+    var id = session.getSessionId();
+    withSessionLock(
+        id,
+        () -> {
+          switches.forget(id);
+          runtimeRegistry.save(session);
+        });
   }
 
-  private boolean forgetIfReleased(UUID id) {
-    if (runtimeRegistry.findById(id).isPresent()) {
-      return false;
-    }
-
-    forget(id);
-    return true;
+  public void forgetRecovery(UUID sessionId) {
+    withSessionLock(
+        sessionId,
+        () -> {
+          if (runtimeRegistry.findById(sessionId).isEmpty()) {
+            forget(sessionId);
+          }
+        });
   }
 
   private void forget(UUID id) {
@@ -542,7 +550,10 @@ public class ProducerLifecycleService {
     withSessionLock(
         sessionId,
         () -> {
-          var current = runtimeRegistry.findById(sessionId);
+          var current =
+              runtimeRegistry
+                  .findById(sessionId)
+                  .filter(session -> session.offersVariant(variantLabel));
           if (current.isEmpty()) {
             return;
           }
@@ -606,7 +617,16 @@ public class ProducerLifecycleService {
    * the window where a concurrent replace could start a producer for a destroyed session.
    */
   public void stopForDestroy(UUID sessionId) {
-    withSessionLock(sessionId, () -> dispatch.getExecutor().destroySession(sessionId));
+    withSessionLock(
+        sessionId,
+        () -> {
+          try {
+            dispatch.getExecutor().destroySession(sessionId);
+          } finally {
+            // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this visit.
+            seekPriority.forgetSession(sessionId);
+          }
+        });
   }
 
   /**

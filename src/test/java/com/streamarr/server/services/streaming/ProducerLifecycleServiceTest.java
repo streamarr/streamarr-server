@@ -1437,20 +1437,7 @@ class ProducerLifecycleServiceTest {
       names = {"SUSPENDED", "ACTIVE"})
   @DisplayName("Should leave the stream gone when it is removed during a storage check")
   void shouldLeaveTheStreamGoneWhenItIsRemovedDuringAStorageCheck(TranscodeStatus status) {
-    var beforeLookup = new ArrayDeque<Runnable>();
-    segmentStore =
-        new FakeSegmentStore() {
-          @Override
-          public boolean segmentExists(UUID sessionId, String name) {
-            var removal = beforeLookup.poll();
-            if (removal != null) {
-              removal.run();
-            }
-
-            return super.segmentExists(sessionId, name);
-          }
-        };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var beforeLookup = beforeStorageCheck();
     var session = midTimelineSession();
     var id = session.getSessionId();
     if (status == TranscodeStatus.SUSPENDED) {
@@ -1468,6 +1455,62 @@ class ProducerLifecycleServiceTest {
     assertThat(runtimeRegistry.findById(id)).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(1);
     assertThat(transcodeExecutor.getRunningCount()).isZero();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName(
+      "Should not resume a variant absent from the registration found after a storage check")
+  void shouldNotResumeAVariantAbsentFromTheNewRegistration(boolean recovery) {
+    var beforeLookup = beforeStorageCheck();
+    var id = startedLadderSession().getSessionId();
+    var request = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment2.m4s");
+    lifecycle.suspend(id);
+    var next = defaultSessionBuilder().sessionId(id).build();
+    beforeLookup.add(
+        () -> {
+          assertThat(lifecycle.removeSession(id)).isTrue();
+          lifecycle.stopForDestroy(id);
+          suspendHandle(next);
+          runtimeRegistry.save(next);
+        });
+
+    if (recovery) {
+      assertThat(lifecycle.recover(request)).isEqualTo(RecoveryResult.SESSION_GONE);
+    } else {
+      lifecycle.ensurePositioned(id, request.variantLabel(), request.segmentName());
+    }
+
+    assertThat(next.isSuspended()).isTrue();
+    assertThat(next.getVariantHandles()).containsOnlyKeys(StreamSession.defaultVariant());
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(1);
+  }
+
+  private ArrayDeque<Runnable> beforeStorageCheck() {
+    var beforeLookup = new ArrayDeque<Runnable>();
+    segmentStore =
+        new FakeSegmentStore() {
+          @Override
+          public boolean segmentExists(UUID sessionId, String name) {
+            var change = beforeLookup.poll();
+            if (change != null) {
+              change.run();
+            }
+
+            return super.segmentExists(sessionId, name);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    return beforeLookup;
+  }
+
+  @Test
+  @DisplayName("Should reject a missing shortage without recording a reclaim")
+  void shouldRejectAMissingShortageWithoutRecordingAReclaim() {
+    var reclaim = LeftVariantReclaim.allowed();
+
+    assertThatThrownBy(() -> reclaim.tryRequest(null)).isInstanceOf(NullPointerException.class);
+    assertThat(reclaim.requested()).isEmpty();
   }
 
   private enum RollbackPoint {
@@ -1639,6 +1682,27 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(1));
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
+  }
+
+  @Test
+  @DisplayName("Should measure producer lead from the new visit before delayed delivery cleanup")
+  void shouldMeasureProducerLeadFromTheNewVisitBeforeDelayedCleanup() {
+    var id = startedSession().getSessionId();
+    var label = StreamSession.defaultVariant();
+    lifecycle.prepareRequestedVariant(id, label, "segment100.m4s");
+    assertThat(lifecycle.removeSession(id)).isTrue();
+    lifecycle.stopForDestroy(id);
+
+    var next = defaultSessionBuilder().sessionId(id).build();
+    runtimeRegistry.save(next);
+    lifecycle.startFirstListedVariant(next);
+    lifecycle.prepareRequestedVariant(id, label, "segment0.m4s");
+    lifecycle.forgetRecovery(id);
+    publishDefaultSegments(next, 0, 12);
+
+    var attempt = next.getHandle().orElseThrow().attemptId();
+    assertThat(transcodeExecutor.holdBacks())
+        .anySatisfy(hold -> assertThat(hold.releaseAfterByJobAttempt()).containsKey(attempt));
   }
 
   @Test
