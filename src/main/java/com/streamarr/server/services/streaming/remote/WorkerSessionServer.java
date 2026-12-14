@@ -52,6 +52,7 @@ public final class WorkerSessionServer
   // Start and close take the server monitor first. Named dispatch takes only the read lock
   // through the membership check, so one slow worker cannot hold up another. Fairness keeps
   // new dispatches behind a queued close.
+  @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
   // Read without this monitor by the commands that must not wait for a dispatch that waits on a
