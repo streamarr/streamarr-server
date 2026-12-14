@@ -65,13 +65,6 @@ final class ProbeAttempts {
                     deferred));
   }
 
-  private void countIfNoFreeCapacity(ProbeAttemptResult result) {
-    if (result.getFailure() == ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY) {
-      countDeferredProbe(
-          "no_free_capacity", "A worker had no free unit of the probe's capacity when it arrived");
-    }
-  }
-
   Session openSession() {
     return new Session();
   }
@@ -183,6 +176,14 @@ final class ProbeAttempts {
               pending.complete(report);
               countIfNoFreeCapacity(report.getResult());
             });
+      }
+
+      private void countIfNoFreeCapacity(ProbeAttemptResult result) {
+        if (result.getFailure() == ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY) {
+          countDeferredProbe(
+              "no_free_capacity",
+              "A worker had no free unit of the probe's capacity when it arrived");
+        }
       }
 
       @Override

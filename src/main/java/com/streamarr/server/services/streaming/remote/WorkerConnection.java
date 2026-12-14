@@ -43,9 +43,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
   private final Set<Integer> videoCopyFeatures;
   private final Set<Integer> audioFeatures;
   private final int maximumActiveVariants;
-  // A worker may report new background and keyframe packet scan capacities at any time during
-  // its session.
-  private volatile GrantedProbeCapacities grantedProbeCapacities;
+  private final GrantedProbeCapacities grantedProbeCapacities;
   final ProbeAttempts.Session probes;
 
   @Builder
@@ -65,7 +63,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     videoCopyFeatures = Set.copyOf(registration.getCapabilities().getVideoCopyFeaturesValueList());
     audioFeatures = Set.copyOf(registration.getCapabilities().getAudioFeaturesValueList());
     maximumActiveVariants = registration.getAvailableSlots();
-    grantedProbeCapacities = GrantedProbeCapacities.of(registration);
+    grantedProbeCapacities = new GrantedProbeCapacities(registration);
   }
 
   void warnIfMissingEncoders() {
@@ -230,7 +228,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
   }
 
   synchronized void changeProbeCapacity(ProbeCapacityChanged changed) {
-    grantedProbeCapacities = grantedProbeCapacities.changedTo(changed);
+    grantedProbeCapacities.update(changed);
   }
 
   synchronized boolean hasFreePlaybackProbeUnit() {

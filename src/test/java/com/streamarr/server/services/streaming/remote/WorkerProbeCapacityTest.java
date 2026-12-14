@@ -24,6 +24,7 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -450,6 +451,29 @@ class WorkerProbeCapacityTest {
                 .gauge()
                 .value())
         .isOne();
+  }
+
+  @Test
+  @DisplayName("Should read updated probe gauges while the worker registration is busy")
+  void shouldReadUpdatedProbeGaugesWhileTheWorkerRegistrationIsBusy() {
+    var sessionId =
+        registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+    assertThat(registry.probes.tryChangeProbeCapacity(WORKER_ID, sessionId, capacityChanged(3, 2)))
+        .isTrue();
+
+    var connection = registry.connections.find(WORKER_ID).orElseThrow();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      connection.withRegistrationLock(
+          () -> {
+            var gauges =
+                executor.submit(
+                    () ->
+                        List.of(
+                            capacityGauge(WORKER_ID, "background"),
+                            capacityGauge(WORKER_ID, "keyframe_packet_scan")));
+            assertThat(gauges).succeedsWithin(Duration.ofSeconds(3)).isEqualTo(List.of(3.0, 2.0));
+          });
+    }
   }
 
   @Test
