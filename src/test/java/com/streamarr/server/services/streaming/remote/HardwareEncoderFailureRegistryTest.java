@@ -8,6 +8,8 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -15,6 +17,7 @@ import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
@@ -34,6 +37,7 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -440,6 +444,40 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(
             meterRegistry.get("streamarr.streaming.encoder_backend_mismatches").counter().count())
         .isZero();
+  }
+
+  @Test
+  @DisplayName("Should ignore a software start when disconnect drains the hardware attempt first")
+  void shouldIgnoreASoftwareStartWhenDisconnectDrainsTheHardwareAttemptFirst() {
+    var worker = UUID.randomUUID();
+    var session =
+        registry.register(worker, nvencWorker(worker, 1), collecting(new CopyOnWriteArrayList<>()));
+    var job = h264Encode(false);
+    assertThat(registry.dispatch(job, Optional.of(PINNED_NVENC))).isPresent();
+    assertThat(
+            registry.changeVideoEncoders(
+                worker,
+                session,
+                VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build()))
+        .isTrue();
+
+    // Disconnect can drain a job while the start report is being read under the connection monitor.
+    var started = mock(JobAttemptStarted.class);
+    when(started.getJobAttemptId()).thenReturn(job.getJobAttemptId());
+    when(started.hasEncoderBackend()).thenReturn(true);
+    when(started.getEncoderBackend())
+        .thenAnswer(
+            _ -> {
+              BoundedTask.runWithin(
+                  Duration.ofSeconds(5), () -> registry.disconnect(worker, session));
+              return LIBX264.getBackend();
+            });
+    registry.checkReportedEncoderBackend(worker, session, started);
+
+    assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
+    assertThat(registry.hasHardwareEncoderFailed(fromProto(job.getStreamSessionId()), "720p"))
+        .isFalse();
+    assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class)).isEmpty();
   }
 
   private static JobAttemptStarted startedOn(VariantJob job, WorkerVerifiedVideoEncoder encoder) {
