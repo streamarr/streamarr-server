@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.transcode.v1.AudioDecision;
@@ -62,19 +61,16 @@ class CopiedStreamsWithoutSamplesRegistryTest {
 
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-  private final WorkerServices registry =
-      WorkerServices.builder()
-          .eventPublisher(events)
-          .configuration(WorkerSessionServerConfiguration.builder().build())
-          .meterRegistry(meterRegistry)
-          .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
-          .build();
+  private final InProcessListener listener =
+      InProcessListener.serving(
+          InProcessListener.defaultSessions().eventPublisher(events).meterRegistry(meterRegistry));
+  private final WorkerSessions sessions = listener.sessions();
   private final CommandsToTheWorker worker = new CommandsToTheWorker();
-  private UUID workerSessionId;
+  private ReportingWorker connectedWorker;
 
   @BeforeEach
   void connectH264Worker() {
-    workerSessionId = registry.connections.register(WORKER_ID, h264Worker(), worker);
+    connectedWorker = ReportingWorker.connect(listener, h264Worker(), worker);
   }
 
   static Stream<Arguments> copiedStreamsNamedWithoutSamples() {
@@ -169,7 +165,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
     failWithoutSamples(job, streamsWithoutSamples(report.named()));
 
     var streamSessionId = fromProto(job.getStreamSessionId());
-    assertThat(registry.jobs.terminalFailure(streamSessionId))
+    assertThat(sessions.terminalFailure(streamSessionId))
         .contains(TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
     assertThat(events.getEventsOfType(CopiedStreamsWithoutSamplesEvent.class))
         .containsExactly(
@@ -229,7 +225,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
 
     failWithoutSamples(job, named);
 
-    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(sessions.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
     assertThat(events.getEventsOfType(CopiedStreamsWithoutSamplesEvent.class)).isEmpty();
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class)).isEmpty();
     assertThat(meterRegistry.find(TERMINAL_FAILURES).counters()).isEmpty();
@@ -242,16 +238,14 @@ class CopiedStreamsWithoutSamplesRegistryTest {
   void shouldKeepOrdinaryRecoveryWhenAJobAttemptThatFailedAnotherWayNamesACopiedStream() {
     var job = jobRunning(copyingRenditions());
 
-    registry.reports.failJobAttempt(
-        WORKER_ID,
-        workerSessionId,
+    connectedWorker.reportFailed(
         JobAttemptFailed.newBuilder()
             .setJobAttemptId(job.getJobAttemptId())
             .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED)
             .addAllStreamsWithoutSamples(streamsWithoutSamples(List.of(2)))
             .build());
 
-    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(sessions.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
     assertThat(events.getEventsOfType(CopiedStreamsWithoutSamplesEvent.class)).isEmpty();
   }
 
@@ -348,7 +342,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
             .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
             .setDecision(decision)
             .build();
-    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     assertThat(worker.commands)
         .as("the worker received the job")
         .anySatisfy(
@@ -359,9 +353,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
   }
 
   private void failWithoutSamples(VariantJob job, List<SourceStreamWithoutSamples> named) {
-    registry.reports.failJobAttempt(
-        WORKER_ID,
-        workerSessionId,
+    connectedWorker.reportFailed(
         JobAttemptFailed.newBuilder()
             .setJobAttemptId(job.getJobAttemptId())
             .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_STREAM_WITHOUT_SAMPLES)

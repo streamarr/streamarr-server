@@ -57,13 +57,13 @@ class SegmentCapFailureRegistryTest {
           .setSegmentStartTimeBase(Fraction.newBuilder().setNumerator(1).setDenominator(1))
           .build();
 
-  private final WorkerServices registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-  private UUID workerSessionId;
+  private final InProcessListener listener = InProcessListener.withDefaults();
+  private final WorkerSessions sessions = listener.sessions();
+  private ReportingWorker connectedWorker;
 
   @BeforeEach
   void connectH264Worker() {
-    workerSessionId =
-        registry.connections.register(WORKER_ID, h264Worker(), new DiscardingObserver());
+    connectedWorker = ReportingWorker.connect(listener, h264Worker(), new DiscardingObserver());
   }
 
   static Stream<Arguments> encodesOnAMergedPlainGrid() {
@@ -82,7 +82,7 @@ class SegmentCapFailureRegistryTest {
 
     failOverTheCap(job);
 
-    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId())))
+    assertThat(sessions.terminalFailure(fromProto(job.getStreamSessionId())))
         .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
   }
 
@@ -97,7 +97,7 @@ class SegmentCapFailureRegistryTest {
 
     failOverTheCap(job);
 
-    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(sessions.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
   }
 
   private VariantJob jobRunning(
@@ -121,14 +121,12 @@ class SegmentCapFailureRegistryTest {
                             .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264)))
             .setExecution(execution)
             .build();
-    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     return job;
   }
 
   private void failOverTheCap(VariantJob job) {
-    registry.reports.failJobAttempt(
-        WORKER_ID,
-        workerSessionId,
+    connectedWorker.reportFailed(
         JobAttemptFailed.newBuilder()
             .setJobAttemptId(job.getJobAttemptId())
             .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_SEGMENT_CAP_EXCEEDED)
@@ -154,7 +152,7 @@ class SegmentCapFailureRegistryTest {
       implements StreamObserver<EstablishWorkerSessionResponse> {
     @Override
     public void onNext(EstablishWorkerSessionResponse value) {
-      // The tests read the outcome from the registry, not from the commands sent to the worker.
+      // The tests read the outcome from the server, not from the commands sent to the worker.
     }
 
     @Override
