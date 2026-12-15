@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistry.ReportedJobAttemptEnd;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportObserver;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;

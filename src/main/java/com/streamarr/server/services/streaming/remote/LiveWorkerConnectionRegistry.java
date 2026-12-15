@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.WorkerEncoders.encodesVideo;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
-import static com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls.storedSegmentName;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
@@ -31,6 +30,9 @@ import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.remote.JobAttempts.AuthorizedPublication;
+import com.streamarr.server.services.streaming.remote.JobAttempts.FailureReport;
+import com.streamarr.server.services.streaming.remote.JobAttempts.StartReportFollowUp;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
@@ -58,7 +60,6 @@ import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoCopyFeature;
 import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
-import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.Status;
@@ -94,10 +95,6 @@ import org.springframework.context.ApplicationEventPublisher;
 @Slf4j
 final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, SegmentUploadSessions {
 
-  private static final String INITIALIZATION_SEGMENT_MISMATCH_METRIC =
-      "streamarr.streaming.initialization_segment_mismatches";
-  private static final String ENCODER_BACKEND_MISMATCH_METRIC =
-      "streamarr.streaming.encoder_backend_mismatches";
   private static final String DEFERRED_PROBES_METRIC = "streamarr.probes.deferred";
   private static final String UNKNOWN_JOB_ATTEMPT_REPORTS_METRIC =
       "streamarr.streaming.unknown_job_attempt_reports";
@@ -130,8 +127,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
   private final ProbeReportLimits probeReportLimits;
   private final SubtitleReportLimits subtitleReportLimits;
   private final SubtitleExtractionAttempts subtitleExtractions;
-  private final Counter initializationSegmentMismatches;
-  private final Counter encoderBackendMismatches;
+  private final JobAttempts jobAttempts;
   private final Counter unknownJobAttemptReports;
   private final Counter yieldCommands;
   private final Counter holdBackCommands;
@@ -161,18 +157,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     probeReportLimits = configuration.probeReportLimits();
     subtitleReportLimits = configuration.subtitleReportLimits();
     subtitleExtractions = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
-    initializationSegmentMismatches =
-        Counter.builder(INITIALIZATION_SEGMENT_MISMATCH_METRIC)
-            .description(
-                "Initialization segment uploads refused because they differ from the one stored"
-                    + " for the variant")
-            .register(meterRegistry);
-    encoderBackendMismatches =
-        Counter.builder(ENCODER_BACKEND_MISMATCH_METRIC)
-            .description(
-                "Job attempts stopped because the worker reported an encoder backend other than"
-                    + " the one pinned for the variant")
-            .register(meterRegistry);
+    jobAttempts = new JobAttempts(heldRequests, meterRegistry);
     unknownJobAttemptReports =
         Counter.builder(UNKNOWN_JOB_ATTEMPT_REPORTS_METRIC)
             .description(
@@ -192,11 +177,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
   }
 
   private final ConcurrentHashMap<UUID, WorkerConnection> connections = new ConcurrentHashMap<>();
-  private final Map<UUID, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
-  // The labels of each stream session's variants whose hardware encoder failed (ADR 0044).
-  private final Map<UUID, Set<String>> hardwareEncoderFailures = new ConcurrentHashMap<>();
-  // Keyed by job attempt. Each entry lasts until its stream session is destroyed.
-  private final Map<UUID, RefusedCopyStart> refusedCopyStarts = new ConcurrentHashMap<>();
   private final Map<UUID, CompletableFuture<ProbeAttemptReport>> pendingProbes =
       new ConcurrentHashMap<>();
 
@@ -507,11 +487,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         .flatMap(connection -> tryDispatchUnlessDisconnected(connection, job, pinnedEncoder));
   }
 
-  /**
-   * {@code tryDispatch} is synchronized, but a disconnect drains {@code activeVariants} without
-   * that monitor, so the drain can land between the send and the put. The job would then be
-   * orphaned: held by a dropped connection, never logged as abandoned.
-   */
+  // The drain takes no registration monitor and can miss a start still inside its send.
+  // Recheck this exact registration and release only its attempt if it lost membership.
   private Optional<VariantDispatch> tryDispatchUnlessDisconnected(
       WorkerConnection connection, VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var dispatched = connection.tryDispatch(job, pinnedEncoder);
@@ -521,7 +498,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
     var attempt = dispatched.get();
     if (connections.get(connection.registeredWorkerId) != connection) {
-      connection.releaseJobAttempt(attempt);
+      jobAttempts.releaseJobAttempt(attempt);
       return Optional.empty();
     }
 
@@ -578,16 +555,19 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
   }
 
   boolean stopVariant(UUID streamSessionId, String variantLabel, UUID attemptId) {
-    for (var connection : connections.values()) {
-      if (connection.stopVariant(streamSessionId, variantLabel, attemptId)) {
-        return true;
-      }
-    }
-    return false;
+    // A stop can find the attempt from reservation through send. Before reservation it returns
+    // false, even during placement checks. Playback receives its handle only after dispatch.
+    return jobAttempts
+        .assignment(streamSessionId, variantLabel, attemptId)
+        .filter(attempt -> connections.get(attempt.route.registeredWorkerId) == attempt.route)
+        .map(jobAttempts::tryStop)
+        .orElse(false);
   }
 
   void stopStreamSession(UUID streamSessionId) {
-    connections.values().forEach(connection -> connection.stopStreamSession(streamSessionId));
+    connections
+        .values()
+        .forEach(connection -> jobAttempts.stopStreamSession(connection, streamSessionId));
   }
 
   void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
@@ -606,11 +586,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     try {
       stopStreamSession(streamSessionId);
     } finally {
-      terminalFailures.remove(streamSessionId);
-      hardwareEncoderFailures.remove(streamSessionId);
-      refusedCopyStarts
-          .values()
-          .removeIf(refusal -> refusal.streamSessionId().equals(streamSessionId));
+      jobAttempts.forgetFailures(streamSessionId);
     }
   }
 
@@ -625,13 +601,12 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
   }
 
   boolean isRunning(UUID streamSessionId, String variantLabel) {
-    return connections.values().stream()
-        .anyMatch(connection -> connection.isRunning(streamSessionId, variantLabel));
+    return runningExecutionTarget(streamSessionId, variantLabel).isPresent();
   }
 
   Optional<ExecutionTargetId> runningExecutionTarget(UUID streamSessionId, String variantLabel) {
     return connections.values().stream()
-        .filter(connection -> connection.isRunning(streamSessionId, variantLabel))
+        .filter(connection -> jobAttempts.isRunning(connection, streamSessionId, variantLabel))
         .map(WorkerConnection::executionTargetId)
         .findFirst();
   }
@@ -694,18 +669,16 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
   }
 
   Optional<TranscodeFailure> terminalFailure(UUID streamSessionId) {
-    return Optional.ofNullable(terminalFailures.get(streamSessionId));
+    return jobAttempts.terminalFailure(streamSessionId);
   }
 
   boolean hasHardwareEncoderFailed(UUID streamSessionId, String variantLabel) {
-    return hardwareEncoderFailures.getOrDefault(streamSessionId, Set.of()).contains(variantLabel);
+    return jobAttempts.hasHardwareEncoderFailed(streamSessionId, variantLabel);
   }
 
   Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedCopyStart::target);
+    return jobAttempts.refusedCopyStart(jobAttemptId);
   }
-
-  private record RefusedCopyStart(UUID streamSessionId, ExecutionTargetId target) {}
 
   /** From this call on, a probe cancelled before its timeout tells its worker of the shutdown. */
   void beginShutdown() {
@@ -716,9 +689,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     var closed = List.copyOf(connections.values());
     connections.clear();
     closed.forEach(WorkerConnection::abandonAllJobsWithoutWaiting);
-    terminalFailures.clear();
-    hardwareEncoderFailures.clear();
-    refusedCopyStarts.clear();
+    jobAttempts.clearFailures();
   }
 
   ReportedJobAttemptEnd failJobAttempt(
@@ -819,37 +790,16 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
   }
 
-  private sealed interface FailureReport {
-    ReportedJobAttemptEnd end();
-
-    record Released(ReportedJobAttemptEnd.Released end, JobFailure failure)
-        implements FailureReport {}
-
-    record Ignored(ReportedJobAttemptEnd end) implements FailureReport {}
-  }
-
   private synchronized FailureReport acceptJobAttemptFailure(
       UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
     return currentConnection(workerId, workerSessionId)
-        .map(connection -> connection.failJobAttempt(failed))
+        .map(connection -> jobAttempts.failJobAttempt(connection, failed))
         .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
   }
 
   Optional<VariantJob> releaseJobAttempt(UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
     return currentConnection(workerId, workerSessionId)
-        .flatMap(connection -> connection.releaseJobAttempt(jobAttemptId));
-  }
-
-  /** How a worker's report that a job attempt ended matched the server's state. */
-  sealed interface ReportedJobAttemptEnd {
-    /** The worker's session ran the job attempt, which the report ends. */
-    record Released(VariantJob job) implements ReportedJobAttemptEnd {}
-
-    /** The server had stopped the job attempt and was waiting for the worker to report its end. */
-    record StoppedByServer() implements ReportedJobAttemptEnd {}
-
-    /** The worker's current session neither ran the job attempt nor was told to stop it. */
-    record Unknown() implements ReportedJobAttemptEnd {}
+        .flatMap(connection -> jobAttempts.releaseJobAttempt(connection, jobAttemptId));
   }
 
   /**
@@ -861,7 +811,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
     var end =
         currentConnection(workerId, workerSessionId)
-            .map(connection -> connection.endReportedJobAttempt(jobAttemptId))
+            .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId))
             .orElseGet(ReportedJobAttemptEnd.Unknown::new);
     countIfUnknown(end);
     return end;
@@ -877,11 +827,11 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     var jobAttemptId = fromProto(completed.getJobAttemptId());
     var attempt =
         currentConnection(workerId, workerSessionId)
-            .flatMap(connection -> connection.activeAttempt(jobAttemptId));
+            .flatMap(connection -> jobAttempts.activeAttempt(connection, jobAttemptId));
     attempt.ifPresent(active -> publishCompletion(active.job, completed));
     var end =
         currentConnection(workerId, workerSessionId)
-            .map(connection -> connection.endReportedJobAttempt(jobAttemptId, attempt))
+            .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId, attempt))
             .orElseGet(ReportedJobAttemptEnd.Unknown::new);
     countIfUnknown(end);
     // A seek can stop the job attempt while its completion is published, so its end wakes no
@@ -898,7 +848,9 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
    */
   void reportProgress(UUID workerId, UUID workerSessionId, JobAttemptProgress progress) {
     currentConnection(workerId, workerSessionId)
-        .flatMap(connection -> connection.activeAttempt(fromProto(progress.getJobAttemptId())))
+        .flatMap(
+            connection ->
+                jobAttempts.activeAttempt(connection, fromProto(progress.getJobAttemptId())))
         .map(attempt -> attempt.job)
         .ifPresent(
             job ->
@@ -1013,7 +965,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
   private void followUpStartReport(
       UUID workerId, WorkerConnection connection, JobAttemptStarted started) {
-    switch (connection.checkReportedEncoderBackend(started)) {
+    switch (jobAttempts.checkReportedEncoderBackend(connection, started)) {
       case StartReportFollowUp.None _ -> {
         // The attempt runs its pinned encoder, or no encoder was withdrawn.
       }
@@ -1024,14 +976,6 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
   }
 
-  private sealed interface StartReportFollowUp {
-    record None() implements StartReportFollowUp {}
-
-    record WarnOfMissingEncoders() implements StartReportFollowUp {}
-
-    record PublishHardwareEncoderFailure(VariantJob job) implements StartReportFollowUp {}
-  }
-
   private Optional<WorkerConnection> currentConnection(UUID workerId, UUID workerSessionId) {
     return Optional.ofNullable(connections.get(workerId))
         .filter(connection -> connection.workerSessionId().equals(workerSessionId));
@@ -1040,16 +984,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
   @Override
   public boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
     var connection = connections.get(authenticatedWorkerId);
-    return connection != null && connection.authorizesUpload(metadata);
-  }
-
-  // One upload's publication outcome with the start of the job attempt it was authorized
-  // against, which an audio rendition's announcement names (#503).
-  private record AuthorizedPublication(SegmentPublication publication, int startSequenceNumber) {
-
-    private boolean isPublished() {
-      return publication == SegmentPublication.PUBLISHED;
-    }
+    return connection != null && jobAttempts.authorizesUpload(connection, metadata);
   }
 
   /** Empty when the upload no longer belongs to an active job attempt of this connection. */
@@ -1058,21 +993,18 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       UUID authenticatedWorkerId,
       SegmentUploadMetadata metadata,
       Supplier<SegmentPublication> publish) {
-    // Unsynchronized on purpose: a segment publish renames a file, or reads and compares an
-    // initialization segment, and must not queue behind worker register/disconnect. Stale lookups
-    // fail the connection's re-check.
     var connection = connections.get(authenticatedWorkerId);
     if (connection == null) {
       return Optional.empty();
     }
 
     // The start report needs the connection monitor. Wait outside it, then check the same attempt.
-    var attempt = connection.activeAttempt(fromProto(metadata.getJobAttemptId()));
+    var attempt = jobAttempts.activeAttempt(connection, fromProto(metadata.getJobAttemptId()));
     if (attempt.isEmpty() || !attempt.get().awaitEncoder(startReportTimeoutNanos)) {
       return Optional.empty();
     }
 
-    var outcome = connection.publishIfStillAuthorized(attempt.get(), metadata, publish);
+    var outcome = jobAttempts.publishIfStillAuthorized(attempt.get(), metadata, publish);
     if (metadata.hasAudioRenditionSegment()) {
       announceRenditionSegmentStored(outcome, metadata);
       return outcome.map(AuthorizedPublication::publication);
@@ -1123,37 +1055,25 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     heldRequests.wakeAudioRendition(streamSessionId, streamIndex);
   }
 
-  private final class WorkerConnection implements WorkerCapacityMeters.Session {
-
-    private final UUID registeredWorkerId;
-    private final UUID workerSessionId = UUID.randomUUID();
-    private final WorkerIdentity worker;
+  private final class WorkerConnection extends JobAttemptRoute
+      implements WorkerCapacityMeters.Session {
     private final Set<Uuid> sourceNamespaceIds;
     private final Set<Integer> probeVersions;
     private final Set<Integer> measurementVersions;
     private final Set<Integer> bitstreamRewrites;
     private final Set<Integer> videoCopyFeatures;
     private final Set<Integer> audioFeatures;
-    private final WorkerEncoders encoders;
     private final int maximumActiveVariants;
     // A worker may report new background and keyframe packet scan capacities at any time during
     // its session.
     private final AtomicReference<GrantedProbeCapacities> grantedProbeCapacities;
-    // Taken after the connection monitor when both are needed. Commands that read no connection
-    // state take only the writer, so they never wait for a publication's file I/O.
-    private final WorkerCommands commands;
-
-    private final Map<UUID, ActiveJobAttempt> activeVariants = new ConcurrentHashMap<>();
     private final Map<UUID, PendingProbe> activeProbes = new ConcurrentHashMap<>();
-    // The job attempts that this server stopped and whose end the worker has not reported yet.
-    private final Set<UUID> stoppedJobAttempts = ConcurrentHashMap.newKeySet();
 
     private WorkerConnection(
         @NonNull UUID registeredWorkerId,
         WorkerRegistration registration,
         StreamObserver<EstablishWorkerSessionResponse> responseObserver) {
-      this.registeredWorkerId = registeredWorkerId;
-      worker = registration.getWorker();
+      super(registeredWorkerId, registration, responseObserver);
       sourceNamespaceIds = Set.copyOf(registration.getCapabilities().getSourceNamespaceIdsList());
       probeVersions = Set.copyOf(registration.getCapabilities().getProbeVersionsList());
       measurementVersions = Set.copyOf(registration.getCapabilities().getMeasurementVersionsList());
@@ -1162,14 +1082,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       videoCopyFeatures =
           Set.copyOf(registration.getCapabilities().getVideoCopyFeaturesValueList());
       audioFeatures = Set.copyOf(registration.getCapabilities().getAudioFeaturesValueList());
-      encoders = new WorkerEncoders(registration.getCapabilities());
       maximumActiveVariants = registration.getAvailableSlots();
       grantedProbeCapacities = new AtomicReference<>(GrantedProbeCapacities.of(registration));
-      commands = new WorkerCommands(workerSessionId, worker, responseObserver);
-    }
-
-    private UUID workerSessionId() {
-      return workerSessionId;
     }
 
     private synchronized boolean replaceVideoEncoders(
@@ -1178,30 +1092,21 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return true;
     }
 
-    private ExecutionTargetId executionTargetId() {
-      return new ExecutionTargetId(workerSessionId.toString());
-    }
-
     // The encoder is chosen under this monitor, so an encoder change cannot come between the
     // choice and the start command.
     private synchronized Optional<ActiveJobAttempt> tryDispatch(
         VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
       var dispatch = match(job.getDecision(), pinnedEncoder);
       if (dispatch.isEmpty()
-          || terminalFailures.containsKey(fromProto(job.getStreamSessionId()))
+          || jobAttempts.terminalFailure(fromProto(job.getStreamSessionId())).isPresent()
           || !canAccessSource(job)
-          || (!copiesVideo(job) && availableSlots() == 0)) {
+          || (!RemoteVideoCopyRequirements.copiesVideo(job.getDecision())
+              && availableSlots() == 0)) {
         return Optional.empty();
       }
 
       var sent = withSoftwareEncoderFlag(job, dispatch.get());
-      if (!commands.startVariant(sent)) {
-        return Optional.empty();
-      }
-
-      var attempt = new ActiveJobAttempt(sent, dispatch.get());
-      activeVariants.put(attempt.id, attempt);
-      return Optional.of(attempt);
+      return jobAttempts.start(this, sent, dispatch.get());
     }
 
     // A job on a software encoder asks for it even where the worker counts it: the worker may offer
@@ -1497,137 +1402,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return sourceNamespaceIds.contains(sourceNamespaceId);
     }
 
-    private boolean tryStop(ActiveJobAttempt attempt) {
-      if (!claim(attempt)) {
-        return false;
-      }
-
-      stopClaimed(attempt);
-      return true;
-    }
-
-    private void stopClaimed(ActiveJobAttempt attempt) {
-      stoppedJobAttempts.add(attempt.id);
-      wakeHeldRequests(attempt.job);
-      commands.stopVariant(attempt.job.getJobAttemptId());
-    }
-
-    private synchronized boolean stopVariant(
-        UUID streamSessionId, String variantLabel, UUID attemptId) {
-      var attempt = activeVariants.get(attemptId);
-      return attempt != null
-          && fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId)
-          && attempt.job.getVariant().getVariantLabel().equals(variantLabel)
-          && tryStop(attempt);
-    }
-
-    // A worker that failed an attempt before it saw the server's stop reports only the failure.
-    // The server stopped that attempt on purpose, so its failure reaches neither the stream
-    // session nor the attempt that replaced it.
-    private synchronized FailureReport failJobAttempt(JobAttemptFailed failed) {
-      var attemptId = fromProto(failed.getJobAttemptId());
-      var attempt = activeVariants.get(attemptId);
-      if (attempt == null || !claim(attempt)) {
-        return new FailureReport.Ignored(stoppedOrUnknown(attemptId));
-      }
-
-      try {
-        var failure = JobFailure.classify(attempt.job.getDecision(), failed);
-        rememberFailure(attemptId, attempt.job, failure);
-        return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt.job), failure);
-      } finally {
-        wakeHeldRequests(attempt.job);
-      }
-    }
-
-    private void rememberFailure(UUID attemptId, VariantJob job, JobFailure failure) {
-      switch (failure) {
-        case JobFailure.Terminal terminal ->
-            terminalFailures.put(fromProto(job.getStreamSessionId()), terminal.reason());
-        case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> markHardwareEncoderFailure(job);
-        case JobFailure.Recovery.COPY_CAP_REACHED ->
-            refusedCopyStarts.put(
-                attemptId,
-                new RefusedCopyStart(fromProto(job.getStreamSessionId()), executionTargetId()));
-        case JobFailure.Recovery.RETRY -> {
-          // Nothing survives the attempt.
-        }
-      }
-    }
-
-    private void markHardwareEncoderFailure(VariantJob job) {
-      encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
-      hardwareEncoderFailures
-          .computeIfAbsent(fromProto(job.getStreamSessionId()), _ -> ConcurrentHashMap.newKeySet())
-          .add(job.getVariant().getVariantLabel());
-    }
-
-    private static boolean copiesVideo(VariantJob job) {
-      return RemoteVideoCopyRequirements.copiesVideo(job.getDecision());
-    }
-
-    private Optional<ActiveJobAttempt> activeAttempt(UUID jobAttemptId) {
-      return Optional.ofNullable(activeVariants.get(jobAttemptId));
-    }
-
-    private synchronized ReportedJobAttemptEnd endReportedJobAttempt(UUID jobAttemptId) {
-      return endReportedJobAttempt(jobAttemptId, activeAttempt(jobAttemptId));
-    }
-
-    private synchronized ReportedJobAttemptEnd endReportedJobAttempt(
-        UUID jobAttemptId, Optional<ActiveJobAttempt> attempt) {
-      return attempt
-          .flatMap(this::releaseJobAttempt)
-          .<ReportedJobAttemptEnd>map(ReportedJobAttemptEnd.Released::new)
-          .orElseGet(() -> stoppedOrUnknown(jobAttemptId));
-    }
-
-    private ReportedJobAttemptEnd stoppedOrUnknown(UUID jobAttemptId) {
-      if (stoppedJobAttempts.remove(jobAttemptId)) {
-        return new ReportedJobAttemptEnd.StoppedByServer();
-      }
-
-      return new ReportedJobAttemptEnd.Unknown();
-    }
-
-    private synchronized Optional<VariantJob> releaseJobAttempt(UUID jobAttemptId) {
-      return activeAttempt(jobAttemptId).flatMap(this::releaseJobAttempt);
-    }
-
-    private synchronized Optional<VariantJob> releaseJobAttempt(ActiveJobAttempt attempt) {
-      if (!claim(attempt)) {
-        return Optional.empty();
-      }
-
-      wakeHeldRequests(attempt.job);
-      return Optional.of(attempt.job);
-    }
-
-    // A probe timeout can drain without this monitor. Refuse waiting uploads as soon as we
-    // take ownership, even if classifying a failure delays the playback wake.
-    private boolean claim(ActiveJobAttempt attempt) {
-      if (!activeVariants.remove(attempt.id, attempt)) {
-        return false;
-      }
-
-      attempt.releaseUploads();
-      return true;
-    }
-
-    // Wakes the requests held on the job's variant after the attempt leaves activeVariants, so a
-    // woken request finds no running attempt.
-    private void wakeHeldRequests(VariantJob job) {
-      heldRequests.wakeVariant(
-          fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel());
-    }
-
     private synchronized int availableSlots() {
-      return Math.max(0, maximumActiveVariants - slotsInUse());
-    }
-
-    private int slotsInUse() {
-      return (int)
-          activeVariants.values().stream().filter(attempt -> !copiesVideo(attempt.job)).count();
+      return Math.max(0, maximumActiveVariants - playbackSlotsInUse());
     }
 
     private boolean canRunProbes(Uuid sourceNamespaceId, int probeVersion) {
@@ -1650,7 +1426,7 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
 
     @Override
     public int playbackSlotsInUse() {
-      return slotsInUse();
+      return jobAttempts.slotsInUse(this);
     }
 
     @Override
@@ -1697,188 +1473,15 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       }
     }
 
-    private synchronized void stopStreamSession(UUID streamSessionId) {
-      activeVariants.values().stream()
-          .filter(attempt -> fromProto(attempt.job.getStreamSessionId()).equals(streamSessionId))
-          .toList()
-          .forEach(this::tryStop);
-    }
-
-    private synchronized boolean isRunning(UUID streamSessionId, String variantLabel) {
-      return activeVariants.values().stream()
-          .map(attempt -> attempt.job)
-          .anyMatch(
-              job ->
-                  fromProto(job.getStreamSessionId()).equals(streamSessionId)
-                      && job.getVariant().getVariantLabel().equals(variantLabel));
-    }
-
-    private synchronized boolean authorizesUpload(SegmentUploadMetadata metadata) {
-      var attempt = activeVariants.get(fromProto(metadata.getJobAttemptId()));
-      return attempt != null && authorizes(attempt, metadata);
-    }
-
-    private boolean authorizes(ActiveJobAttempt attempt, SegmentUploadMetadata metadata) {
-      return isFromThisWorkerSession(metadata)
-          && jobMatchesUpload(attempt.job, metadata)
-          && namesNoStreamOrOneOfTheJobs(attempt.job, metadata);
-    }
-
-    private boolean isFromThisWorkerSession(SegmentUploadMetadata metadata) {
-      return isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker());
-    }
-
-    private boolean isThisWorkerSession(Uuid namedSessionId, WorkerIdentity namedWorker) {
-      return toProto(workerSessionId).equals(namedSessionId) && worker.equals(namedWorker);
-    }
-
-    private boolean jobMatchesUpload(VariantJob job, SegmentUploadMetadata metadata) {
-      return job.getStreamSessionId().equals(metadata.getStreamSessionId())
-          && job.getJobId().equals(metadata.getJobId())
-          && job.getVariant().getVariantLabel().equals(metadata.getVariantLabel());
-    }
-
-    // A named stream must be one of the job's audio renditions (#1025). An upload naming none is
-    // a variant's, or a rendition's that the metadata check refuses as invalid.
-    private static boolean namesNoStreamOrOneOfTheJobs(
-        VariantJob job, SegmentUploadMetadata metadata) {
-      var rendition = metadata.getAudioRenditionSegment();
-      if (!rendition.hasStreamIndex()) {
-        return true;
-      }
-
-      return job.getDecision()
-          .getAudioRenditions()
-          .containsRenditionsByStreamIndex(rendition.getStreamIndex());
-    }
-
-    private synchronized Optional<AuthorizedPublication> publishIfStillAuthorized(
-        ActiveJobAttempt attempt,
-        SegmentUploadMetadata metadata,
-        Supplier<SegmentPublication> publish) {
-      if (!authorizes(attempt, metadata)
-          || activeVariants.get(fromProto(metadata.getJobAttemptId())) != attempt) {
-        return Optional.empty();
-      }
-
-      var outcome = publish.get();
-      if (outcome == SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS) {
-        refuseDifferingInitialization(attempt, metadata);
-      }
-
-      return Optional.of(
-          new AuthorizedPublication(outcome, attempt.job.getExecution().getStartSequenceNumber()));
-    }
-
-    // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so
-    // the encoder that the attempt was dispatched for is the pin.
-    private synchronized StartReportFollowUp checkReportedEncoderBackend(
-        JobAttemptStarted started) {
-      var jobAttemptId = fromProto(started.getJobAttemptId());
-      var attempt = activeVariants.get(jobAttemptId);
-      if (attempt == null || !(attempt.dispatch instanceof VariantDispatch.Encode encode)) {
-        return new StartReportFollowUp.None();
-      }
-
-      var pinned = encode.encoder().backend();
-      var reported =
-          Optional.of(started)
-              .filter(JobAttemptStarted::hasEncoderBackend)
-              .map(JobAttemptStarted::getEncoderBackend)
-              .flatMap(RemoteEncoderBackendMapper::encoderBackend);
-      if (reported.equals(Optional.of(pinned))) {
-        attempt.confirmEncoder();
-        return new StartReportFollowUp.None();
-      }
-
-      var softwareInPlace =
-          reported.filter(backend -> encoders.isSoftwareEncoderInPlaceOf(backend, pinned));
-      if (!claim(attempt)) {
-        return new StartReportFollowUp.None();
-      }
-
-      var job = attempt.job;
-      if (softwareInPlace.isPresent()) {
-        // The variant keeps the hardware pin of its first attempt, so it continues in software in
-        // a new format attempt rather than on this attempt's output.
-        try {
-          markHardwareEncoderFailure(job);
-        } finally {
-          stopClaimed(attempt);
-        }
-
-        log.info(
-            "Worker session {} started job attempt {} on {} instead of the withdrawn {}; the"
-                + " variant continues in software",
-            workerSessionId,
-            jobAttemptId,
-            softwareInPlace.get().encoder(),
-            pinned.encoder());
-        return new StartReportFollowUp.PublishHardwareEncoderFailure(job);
-      }
-
-      stopClaimed(attempt);
-      // The worker runs another encoder than it advertised, so no later attempt may rely on the
-      // advertisement, including a replacement attempt of this variant.
-      var withdrawn = encoders.withdraw(encode.encoder());
-      encoderBackendMismatches.increment();
-      log.warn(
-          "Stopped job attempt {} for stream session {} variant {} because the worker reported"
-              + " encoder backend {} instead of the pinned {}; attempt stopped: true",
-          jobAttemptId,
-          fromProto(job.getStreamSessionId()),
-          job.getVariant().getVariantLabel(),
-          reported.map(EncoderBackend::encoder).orElse("none"),
-          pinned.encoder());
-      if (!withdrawn) {
-        return new StartReportFollowUp.None();
-      }
-
-      return new StartReportFollowUp.WarnOfMissingEncoders();
-    }
-
-    private void refuseDifferingInitialization(
-        ActiveJobAttempt attempt, SegmentUploadMetadata metadata) {
-      // Stopping under the monitor that authorized this upload fences the attempt's later uploads.
-      // Its initialization segment comes first (ADR 0037), so no media segment of it is published
-      // yet; a concurrent disconnect may have ended it.
-      var jobAttemptId = fromProto(metadata.getJobAttemptId());
-      var stopped = tryStop(attempt);
-      initializationSegmentMismatches.increment();
-      log.warn(
-          "Refused the initialization segment of job attempt {} for stream session {} because"
-              + " it differs from the one stored for {}; attempt stopped: {}",
-          jobAttemptId,
-          fromProto(metadata.getStreamSessionId()),
-          storedSegmentName(metadata),
-          stopped);
-    }
-
-    /**
-     * Takes no connection monitor: a publish holds it across file I/O (a rename, or reading and
-     * comparing an initialization segment), and a disconnect must not wait for that. This is also
-     * why {@code activeVariants} is a {@code ConcurrentHashMap}.
-     */
     private List<VariantJob> abandonAllJobsWithoutWaiting() {
       commands.detach();
-      var drained = new ArrayList<ActiveJobAttempt>();
-      for (var attempt : activeVariants.values()) {
-        if (activeVariants.remove(attempt.id, attempt)) {
-          drained.add(attempt);
-        }
-      }
-
-      try {
-        drained.forEach(attempt -> wakeHeldRequests(attempt.job));
-      } finally {
-        drained.forEach(ActiveJobAttempt::releaseUploads);
-      }
+      var drained = jobAttempts.drain(this);
 
       activeProbes
           .keySet()
           .forEach(attemptId -> failProbe(attemptId, "Worker session ended", WORKER_SESSION_ENDED));
       subtitleExtractions.disconnect(workerSessionId);
-      return drained.stream().map(attempt -> attempt.job).toList();
+      return drained;
     }
 
     // The monitor orders the replacement after any publication that the old session started.
