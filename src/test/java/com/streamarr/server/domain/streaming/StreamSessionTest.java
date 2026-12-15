@@ -15,6 +15,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Stream Session Tests")
@@ -98,6 +100,73 @@ class StreamSessionTest {
     session.setVariantHandle("720p", mintHandle(7L, TranscodeStatus.ACTIVE));
 
     assertThat(session.getVariantHandles()).containsKey("720p");
+  }
+
+  @Test
+  @DisplayName(
+      "Should update the fallback and keep the first reported encoder when a variant restarts")
+  void shouldUpdateTheFallbackAndKeepTheFirstReportedEncoderWhenAVariantRestarts() {
+    var session = abrSessionBuilder().build();
+    var handles = session.getVariantHandles();
+    var first = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 7);
+    session.installAcceptedAttempt("720p", first);
+    assertThat(handles).containsEntry("720p", first);
+    assertThat(session.getCurrentSegment()).isEqualTo(7);
+    assertThat(session.getPinnedEncoder("720p")).isEmpty();
+
+    session.installAcceptedAttempt(
+        "720p", mintHandle(8L, TranscodeStatus.ACTIVE).withEncoder(libx264()));
+    session.removeVariantHandle("720p");
+    assertThat(handles).isEmpty();
+    assertThat(session.getPinnedEncoder("720p")).contains(libx264());
+
+    var restarted =
+        TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 42)
+            .withEncoder(h264Nvenc());
+    session.installAcceptedAttempt("720p", restarted);
+
+    assertThat(handles).containsEntry("720p", restarted);
+    assertThat(session.getCurrentSegment()).isEqualTo(42);
+    assertThat(session.getPinnedEncoder("720p")).contains(libx264());
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave the session unchanged when an accepted attempt lacks a label or handle")
+  void shouldLeaveTheSessionUnchangedWhenAnAcceptedAttemptLacksALabelOrHandle() {
+    var session = abrSessionBuilder().build();
+    var handle = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 7);
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> session.installAcceptedAttempt(null, handle))
+        .withMessageContaining("variantLabel");
+    assertThatNullPointerException()
+        .isThrownBy(() -> session.installAcceptedAttempt("720p", null))
+        .withMessageContaining("handle");
+
+    assertThat(session.getVariantHandles()).isEmpty();
+    assertThat(session.getCurrentSegment()).isZero();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = TranscodeStatus.class, mode = EnumSource.Mode.EXCLUDE, names = "ACTIVE")
+  @DisplayName("Should suspend only active attempts when variant statuses differ")
+  void shouldSuspendOnlyActiveAttemptsWhenVariantStatusesDiffer(TranscodeStatus status) {
+    var session = abrSessionBuilder().build();
+    var active =
+        TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 12)
+            .withEncoder(libx264());
+    var other = mintHandle(2L, status);
+    session.installAcceptedAttempt("720p", active);
+    session.setVariantHandle("1080p", other);
+    var handles = session.getVariantHandles();
+
+    session.suspendActiveVariants();
+
+    assertThat(handles).containsEntry("720p", active.withStatus(TranscodeStatus.SUSPENDED));
+    assertThat(handles.get("1080p")).isSameAs(other);
+    assertThat(session.getCurrentSegment()).isEqualTo(12);
+    assertThat(session.getPinnedEncoder("720p")).contains(libx264());
   }
 
   @Test

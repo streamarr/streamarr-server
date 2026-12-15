@@ -830,15 +830,6 @@ public class ProducerLifecycleService {
     return prepared.request();
   }
 
-  private enum OnDemandStart {
-    STARTED,
-    NOT_STARTED,
-    NO_FREE_SLOT
-  }
-
-  // The shortage is present when the start of the newest media-segment request's variant found no
-  // free slot.
-  @Builder
   private record PreparedRequest(SegmentRequest request, Optional<SlotShortage> shortage) {}
 
   private PreparedRequest doPrepareRequestedVariant(
@@ -855,38 +846,23 @@ public class ProducerLifecycleService {
       doStopVariantsTheSwitchLeaves(request);
     }
 
-    var start = tryStartVariantOnDemand(request);
-    if (start == OnDemandStart.STARTED) {
-      rememberNewestPositioningRequest(request);
+    var initialShortage = tryStartVariantOnDemand(request);
+    if (initialShortage.isEmpty() || !isNewestMediaSegmentRequest(request)) {
+      return new PreparedRequest(request, Optional.empty());
     }
 
-    return PreparedRequest.builder()
-        .request(request)
-        .shortage(shortageOfFailedStart(request, start))
-        .build();
+    // Dispatch and local reclaim may have changed which worker can free a slot.
+    var currentShortage =
+        runtimeRegistry
+            .findById(sessionId)
+            .map(session -> slotShortage(session, variantLabel))
+            .filter(SlotShortage::any);
+    return new PreparedRequest(request, currentShortage);
   }
 
-  private Optional<SlotShortage> shortageOfFailedStart(
-      SegmentRequest request, OnDemandStart start) {
-    if (start != OnDemandStart.NO_FREE_SLOT || !isNewestMediaSegmentRequest(request)) {
-      return Optional.empty();
-    }
-
-    return runtimeRegistry
-        .findById(request.sessionId())
-        .map(session -> slotShortage(session, request.variantLabel()))
-        .filter(SlotShortage::any);
-  }
-
-  // A newer media-segment request decides which variants run, so the retry starts nothing after
-  // one.
   private void retryOnDemandStart(SegmentRequest request) {
-    if (!isNewestMediaSegmentRequest(request)) {
-      return;
-    }
-
-    if (tryStartVariantOnDemand(request) == OnDemandStart.STARTED) {
-      rememberNewestPositioningRequest(request);
+    if (isNewestMediaSegmentRequest(request)) {
+      tryStartVariantOnDemand(request);
     }
   }
 
@@ -1302,12 +1278,13 @@ public class ProducerLifecycleService {
     seekPriority.variantChanged(session, variantLabel);
   }
 
-  private OnDemandStart tryStartVariantOnDemand(SegmentRequest request) {
+  // Return the initial shortage only if the start remains refused after any local retry.
+  private Optional<SlotShortage> tryStartVariantOnDemand(SegmentRequest request) {
     var sessionId = request.sessionId();
     var variantLabel = request.variantLabel();
     var session = runtimeRegistry.findById(sessionId).orElse(null);
     if (session == null || !needsOnDemandStart(session, variantLabel, request.segmentName())) {
-      return OnDemandStart.NOT_STARTED;
+      return Optional.empty();
     }
 
     var startSequenceNumber =
@@ -1331,7 +1308,7 @@ public class ProducerLifecycleService {
           sessionId,
           startSequenceNumber,
           refusal.orElseThrow());
-      return refusedStart(shortage.any());
+      return Optional.of(shortage).filter(SlotShortage::any);
     }
 
     log.info(
@@ -1339,15 +1316,8 @@ public class ProducerLifecycleService {
         variantLabel,
         sessionId,
         startSequenceNumber);
-    return OnDemandStart.STARTED;
-  }
-
-  private static OnDemandStart refusedStart(boolean slotShortage) {
-    if (slotShortage) {
-      return OnDemandStart.NO_FREE_SLOT;
-    }
-
-    return OnDemandStart.NOT_STARTED;
+    rememberNewestPositioningRequest(request);
+    return Optional.empty();
   }
 
   // Stops the stream session's other video variants, the left variant among them, whose stop frees
@@ -1478,15 +1448,7 @@ public class ProducerLifecycleService {
 
     transcodeExecutor.stop(session.getSessionId());
     sessionsKeepingLeftVariant.remove(sessionId);
-    for (var entry : session.getVariantHandles().entrySet()) {
-      var handle = entry.getValue();
-      if (handle.status() != TranscodeStatus.ACTIVE) {
-        continue;
-      }
-
-      session.setVariantHandle(entry.getKey(), handle.withStatus(TranscodeStatus.SUSPENDED));
-    }
-
+    session.suspendActiveVariants();
     runtimeRegistry.save(session);
     session
         .getVariantHandles()
@@ -1553,8 +1515,7 @@ public class ProducerLifecycleService {
 
     if (refusal.isEmpty()) {
       var replacement = session.getVariantHandle(variantLabel).orElseThrow();
-      state.trackReplacement(target, replacement, clock.instant());
-      state.skipSegmentsStoredBefore(firstUnstored);
+      state.trackReplacement(target, replacement, firstUnstored, clock.instant());
       log.info(
           "Replaced producer for session {} variant {} on target {} at segment {} (attempt {})",
           sessionId,
@@ -1948,14 +1909,9 @@ public class ProducerLifecycleService {
     installHandle(session, variantLabel, transcodeExecutor.start(request));
   }
 
-  // The first job attempt that reports an encoder pins the variant to that encoder backend. Every
-  // started job attempt moves the session's start segment, which the current segment falls back to
-  // before the player requests a media segment, to its first media segment.
   private void installHandle(StreamSession session, String variantLabel, TranscodeHandle handle) {
     seekPriority.jobAttemptStarted(session, variantLabel, handle);
-    session.setVariantHandle(variantLabel, handle);
-    session.setCurrentSegment(handle.startSequenceNumber());
-    handle.encoder().ifPresent(encoder -> session.pinEncoder(variantLabel, encoder));
+    session.installAcceptedAttempt(variantLabel, handle);
   }
 
   private EncoderPreset presetFor(TranscodeDecision decision) {
