@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.protobuf.ByteString;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
-import com.streamarr.server.services.streaming.remote.UploadWorkerFixture;
+import com.streamarr.server.services.streaming.remote.FakeSegmentUploadSessions;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -15,9 +15,7 @@ import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VariantSpec;
-import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
-import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Clock;
@@ -45,19 +43,13 @@ class SegmentUploadReclaimTest {
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
     var job = variantJob(sourceNamespaceId);
-    var session =
-        UploadWorkerFixture.builder()
-            .workerId(workerId)
-            .registration(registration(worker, sourceNamespaceId))
-            .job(job)
-            .build();
-    assertThat(session.dispatch()).isPresent();
+    var workerSessionId = UUID.randomUUID();
 
     var error = new AtomicReference<Throwable>();
     var observer =
         SegmentUploadObserver.builder()
             .authenticatedWorkerId(workerId)
-            .workerConnections(session.uploads())
+            .workerConnections(FakeSegmentUploadSessions.authorizingEveryUpload())
             .segmentStore(new FakeSegmentStore())
             .responseObserver(errorCapturingResponseObserver(error))
             .uploadTicket(admitted(admission.tryAdmit(workerId)))
@@ -66,7 +58,7 @@ class SegmentUploadReclaimTest {
     observer.onNext(
         UploadSegmentRequest.newBuilder()
             .setMetadata(
-                metadataBuilder(session.workerSessionId(), worker, job)
+                metadataBuilder(workerSessionId, worker, job)
                     .setContentLengthBytes(partialData.size() + 1L))
             .build());
     observer.onNext(UploadSegmentRequest.newBuilder().setData(partialData).build());
@@ -94,13 +86,7 @@ class SegmentUploadReclaimTest {
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
     var job = variantJob(sourceNamespaceId);
-    var session =
-        UploadWorkerFixture.builder()
-            .workerId(workerId)
-            .registration(registration(worker, sourceNamespaceId))
-            .job(job)
-            .build();
-    assertThat(session.dispatch()).isPresent();
+    var workerSessionId = UUID.randomUUID();
     var discarded = new AtomicBoolean();
     // The ticket expires and a successor reclaims it after the upload reserved its bytes and
     // before the upload learns of the reclaim.
@@ -122,7 +108,7 @@ class SegmentUploadReclaimTest {
     var observer =
         SegmentUploadObserver.builder()
             .authenticatedWorkerId(workerId)
-            .workerConnections(session.uploads())
+            .workerConnections(FakeSegmentUploadSessions.authorizingEveryUpload())
             .segmentStore(store)
             .responseObserver(errorCapturingResponseObserver(error))
             .uploadTicket(admitted(admission.tryAdmit(workerId)))
@@ -130,8 +116,7 @@ class SegmentUploadReclaimTest {
 
     observer.onNext(
         UploadSegmentRequest.newBuilder()
-            .setMetadata(
-                metadataBuilder(session.workerSessionId(), worker, job).setContentLengthBytes(8L))
+            .setMetadata(metadataBuilder(workerSessionId, worker, job).setContentLengthBytes(8L))
             .build());
 
     assertThat(Status.fromThrowable(error.get()).getCode())
@@ -143,15 +128,6 @@ class SegmentUploadReclaimTest {
     return WorkerIdentity.newBuilder()
         .setWorkerId(toProto(workerId))
         .setBootId(toProto(UUID.randomUUID()))
-        .build();
-  }
-
-  private static WorkerRegistration registration(WorkerIdentity worker, UUID sourceNamespaceId) {
-    return WorkerRegistration.newBuilder()
-        .setWorker(worker)
-        .setCapabilities(
-            WorkerCapabilities.newBuilder().addSourceNamespaceIds(toProto(sourceNamespaceId)))
-        .setAvailableSlots(1)
         .build();
   }
 
