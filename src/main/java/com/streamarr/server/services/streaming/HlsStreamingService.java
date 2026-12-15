@@ -12,7 +12,6 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
-import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -736,7 +735,7 @@ public class HlsStreamingService implements StreamingService {
       return Optional.of(CapacityRefusal.NO_FREE_WORKER_SLOT);
     }
 
-    if (countsAgainstTranscodeLimit(decision.transcodeMode())
+    if (TranscodeLimit.countsAgainstLimit(decision)
         && producerLifecycle.freeConfiguredTranscodeSlots() <= 0) {
       return Optional.of(CapacityRefusal.NO_FREE_CONFIGURED_TRANSCODE_SLOT);
     }
@@ -761,9 +760,5 @@ public class HlsStreamingService implements StreamingService {
     NO_FREE_WORKER_SLOT,
     NO_FREE_CONFIGURED_TRANSCODE_SLOT,
     NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE
-  }
-
-  private boolean countsAgainstTranscodeLimit(TranscodeMode mode) {
-    return !mode.copiesVideo();
   }
 }

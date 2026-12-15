@@ -7606,9 +7606,12 @@ class HlsStreamingServiceTest {
     assertThat(transcodeExecutor.terminalFailure(sessionId)).isEmpty();
   }
 
-  @Test
-  @DisplayName("Should reject full transcode when at concurrency limit")
-  void shouldRejectFullTranscodeWhenAtConcurrencyLimit() {
+  @ParameterizedTest
+  @CsvSource({"0, no_free_worker_slot", "1, no_free_configured_transcode_slot"})
+  @DisplayName(
+      "Should report the first slot shortage when the configured transcode limit is reached")
+  void shouldReportTheFirstSlotShortageWhenTheConfiguredTranscodeLimitIsReached(
+      int workerSlots, String refusal) {
     probeResults.setDefaultProbe(
         defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
 
@@ -7619,6 +7622,7 @@ class HlsStreamingServiceTest {
       createSession(file.getId(), UUID.randomUUID(), options);
     }
 
+    transcodeExecutor.setAvailableSlots(workerSlots);
     var oneMore = seedMediaFile();
     var oneMoreId = oneMore.getId();
     var profileId = UUID.randomUUID();
@@ -7626,8 +7630,11 @@ class HlsStreamingServiceTest {
     assertThat(service.createSession(createStreamSessionCommand(oneMoreId, profileId, options)))
         .isEqualTo(
             Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable(3)));
-    assertThat(capacityRefusals("no_free_configured_transcode_slot")).isOne();
-    assertThat(capacityRefusals("no_free_worker_slot")).isZero();
+    assertThat(capacityRefusals(refusal)).isOne();
+    assertThat(
+            capacityRefusals("no_free_configured_transcode_slot")
+                + capacityRefusals("no_free_worker_slot"))
+        .isOne();
   }
 
   @Test

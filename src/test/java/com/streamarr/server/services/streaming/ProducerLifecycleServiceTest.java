@@ -73,6 +73,7 @@ import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -84,6 +85,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.SoftAssertions;
@@ -878,6 +880,28 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
+      "Should reclaim at most one other session's left variant when the replacement still finds no worker slot")
+  void shouldReclaimAtMostOneOtherSessionsLeftVariantWhenTheReplacementStillFindsNoWorkerSlot() {
+    lifecycle = lifecycleWith(new MutexFactory<>(), 10);
+    var firstSwitch = switchingLadderSession(lifecycle);
+    var secondSwitch = switchingLadderSession(lifecycle);
+    var recovering = startedLadderSession().getSessionId();
+    var request = lifecycle.prepareRequestedVariant(recovering, "480p", "480p/segment1.m4s");
+    transcodeExecutor.markDead(recovering, "480p");
+    transcodeExecutor.limitJobSlots(0);
+
+    assertThat(lifecycle.recover(request))
+        .isEqualTo(ProducerLifecycleService.RecoveryResult.EXHAUSTED);
+
+    assertThat(transcodeExecutor.jobSlotRefusals()).isEqualTo(2);
+    assertThat(
+            List.of(firstSwitch, secondSwitch).stream()
+                .filter(session -> session.getVariantHandle("480p").isPresent()))
+        .hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
       "Should refuse to look for another stream session's left variant when the caller holds a stream session mutex")
   void
       shouldRefuseToLookForAnotherStreamSessionsLeftVariantWhenTheCallerHoldsAStreamSessionMutex() {
@@ -1598,6 +1622,108 @@ class ProducerLifecycleServiceTest {
 
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(attempt);
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a stalled producer when its requested segment is published before replacement")
+  void shouldKeepAStalledProducerWhenItsRequestedSegmentIsPublishedBeforeReplacement() {
+    changeBeforeReplacementLookup(session -> storeDefaultSegments(session, 2, 2));
+    var session = startedSession();
+    var original = session.getHandle().orElseThrow();
+    recover(session);
+    clock.advance(Duration.ofSeconds(16));
+
+    assertThat(recover(session)).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+
+    assertThat(segmentStore.segmentExists(session.getSessionId(), "segment2.m4s")).isTrue();
+    assertThat(session.getHandle()).contains(original);
+    assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
+    assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep a newer attempt when a stale stall observation reaches replacement")
+  void shouldKeepANewerAttemptWhenAStaleStallObservationReachesReplacement() {
+    var newer = mintHandle(2L, TranscodeStatus.ACTIVE);
+    changeBeforeReplacementLookup(session -> session.setHandle(newer));
+    var session = startedSession();
+    recover(session);
+    clock.advance(Duration.ofSeconds(16));
+
+    assertThat(recover(session)).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+
+    assertThat(session.getHandle()).contains(newer);
+    assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
+    assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+  }
+
+  private void changeBeforeReplacementLookup(Consumer<StreamSession> change) {
+    var afterDiscovery = new ArrayDeque<Consumer<StreamSession>>();
+    var recoveryTime = clock.instant().plusSeconds(16);
+    runtimeRegistry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public Optional<StreamSession> findById(UUID sessionId) {
+            var found = super.findById(sessionId);
+            var pendingChange = afterDiscovery.poll();
+            if (pendingChange != null) {
+              found.ifPresent(pendingChange);
+            }
+
+            return found;
+          }
+        };
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
+            if (!clock.instant().isBefore(recoveryTime)) {
+              afterDiscovery.add(change);
+            }
+
+            return super.executionTargets(requirements);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+  }
+
+  @Test
+  @DisplayName("Should advance to another target after a refused replacement dispatch")
+  void shouldAdvanceToAnotherTargetAfterARefusedReplacementDispatch() {
+    var session = startedSession();
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
+    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(recover(session)).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(LIBX264_WORKER);
+  }
+
+  @Test
+  @DisplayName("Should propagate a save failure after a worker accepts a replacement")
+  void shouldPropagateASaveFailureAfterAWorkerAcceptsAReplacement() {
+    var saveFailure = new TranscodeException("Cannot save the accepted replacement");
+    runtimeRegistry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public void save(StreamSession session) {
+            if (!transcodeExecutor.getStartedTargets().isEmpty()) {
+              throw saveFailure;
+            }
+
+            super.save(session);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var session = startedSession();
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
+    transcodeExecutor.markDead(session.getSessionId());
+
+    assertThatThrownBy(() -> recover(session)).isSameAs(saveFailure);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
   }
 
   @Test
