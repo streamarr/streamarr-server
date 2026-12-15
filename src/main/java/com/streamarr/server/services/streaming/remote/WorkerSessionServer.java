@@ -168,7 +168,8 @@ public final class WorkerSessionServer
 
   /**
    * The probe capacity of the connected workers that run probes of the version in the namespace. A
-   * server that has not started has no connected worker. The read never waits for a dispatch.
+   * server that has not started has no connected worker. The read never waits for a dispatch or a
+   * segment publication.
    */
   public ProbeCapacity probeCapacity(UUID sourceNamespaceId, int probeVersion) {
     return probes.probeCapacity(sourceNamespaceId, probeVersion);

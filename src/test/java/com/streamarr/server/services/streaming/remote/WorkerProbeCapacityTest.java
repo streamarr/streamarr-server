@@ -30,9 +30,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -78,6 +80,21 @@ class WorkerProbeCapacityTest {
     assertThat(startProbeCount(responses)).isEqualTo(4);
     assertThat(registry.probes.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
+  }
+
+  @Test
+  @DisplayName("Should dispatch only one of two concurrent probes when one probe unit is free")
+  void shouldDispatchOnlyOneOfTwoConcurrentProbesWhenOneProbeUnitIsFree() throws Exception {
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (var trial = 0; trial < 500; trial++) {
+        register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+
+        var dispatches = dispatchTwoProbesAtOnce(executor);
+
+        assertThat(dispatches).filteredOn(ProbeDispatch.Dispatched.class::isInstance).hasSize(1);
+        assertThat(dispatches).contains(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
+      }
+    }
   }
 
   @Test
@@ -619,6 +636,19 @@ class WorkerProbeCapacityTest {
     return IntStream.range(0, count)
         .mapToObj(_ -> registry.probes.dispatchProbe(probe().build()))
         .toList();
+  }
+
+  private List<ProbeDispatch> dispatchTwoProbesAtOnce(ExecutorService executor) throws Exception {
+    var start = new CountDownLatch(1);
+    Callable<ProbeDispatch> dispatch =
+        () -> {
+          start.await();
+          return registry.probes.dispatchProbe(probe().build());
+        };
+    var first = executor.submit(dispatch);
+    var second = executor.submit(dispatch);
+    start.countDown();
+    return List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
   }
 
   private void assertDispatched(ProbeDispatch dispatch) {

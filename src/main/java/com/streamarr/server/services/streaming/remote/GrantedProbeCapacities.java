@@ -7,6 +7,7 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.NonNull;
 
 /**
@@ -19,8 +20,9 @@ final class GrantedProbeCapacities {
   private final BackgroundProbeCapacityControl backgroundProbeCapacityControl;
   private final ProbeAttempts.Session probes;
 
-  // Guard both changing grants together. Meter reads take only this monitor, so they never
-  // wait for a segment publication holding the registration monitor.
+  // Guard both changing grants together, and each fit check with its reservation. Probe dispatch
+  // and capacity reads and changes take only this monitor, never the registration monitor that
+  // a segment publication holds.
   private int backgroundProbeCapacity;
   private int keyframePacketScanCapacity;
 
@@ -35,6 +37,11 @@ final class GrantedProbeCapacities {
 
   BackgroundProbeCapacityControl backgroundProbeCapacityControl() {
     return backgroundProbeCapacityControl;
+  }
+
+  /** Runs the operation while this session's probe reservations and capacity changes wait. */
+  synchronized <T> T withReservationsWaiting(@NonNull Supplier<T> operation) {
+    return operation.get();
   }
 
   synchronized void update(@NonNull ProbeCapacityChanged changed) {
