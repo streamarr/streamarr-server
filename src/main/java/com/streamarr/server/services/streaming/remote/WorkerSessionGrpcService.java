@@ -146,19 +146,21 @@ final class WorkerSessionGrpcService
           authenticatedWorkerId,
           workerSessionId,
           throwable);
-      disconnect();
+      if (registered) {
+        workerConnections.disconnect(authenticatedWorkerId, workerSessionId);
+      }
     }
 
     @Override
     public void onCompleted() {
-      disconnect();
-      responseObserver.onCompleted();
-    }
-
-    private void disconnect() {
-      if (registered) {
-        workerConnections.disconnect(authenticatedWorkerId, workerSessionId);
+      if (!registered) {
+        responseObserver.onCompleted();
+        return;
       }
+
+      workerConnections
+          .disconnect(authenticatedWorkerId, workerSessionId)
+          .ifPresent(WorkerCommands::complete);
     }
 
     private void handleSessionEvent(EstablishWorkerSessionRequest request) {

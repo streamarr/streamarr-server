@@ -5,6 +5,8 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -25,10 +27,23 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 final class LiveWorkerConnectionRegistryFixture {
 
   private LiveWorkerConnectionRegistryFixture() {}
+
+  // Wait for contention while the test holds the gate. A future can show cancellation
+  // before the thread cancelling it has entered its callback.
+  static <T> FutureTask<T> startBlocked(FutureTask<T> task) {
+    var caller = Thread.startVirtualThread(task);
+    await()
+        .atMost(5, TimeUnit.SECONDS)
+        .untilAsserted(
+            () -> assertThat(caller.getState()).isIn(Thread.State.BLOCKED, Thread.State.WAITING));
+    return task;
+  }
 
   static LiveWorkerConnectionRegistry defaultRegistry() {
     return registryWaking(new HeldSegmentRequests(new SimpleMeterRegistry()));

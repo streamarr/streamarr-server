@@ -265,6 +265,47 @@ class ProbeAttemptEndedWithoutReportTest {
 
   @Test
   @DisplayName(
+      "Should settle an admitted report without sending a cancel when the caller stops waiting")
+  void shouldSettleAdmittedReportWithoutSendingCancelWhenCallerStopsWaiting() throws Exception {
+    var worker = workerWithOneBackgroundUnit();
+    var probe = worker.dispatch();
+    var call = worker.openReportCall();
+    var bytes = invalidMedia(probe.request()).build().toByteString();
+    call.sendMetadata(worker.metadata(probe.request()).setReportLengthBytes(bytes.size()));
+
+    assertThat(probe.outcome().cancel(true)).isTrue();
+    assertThat(worker.canceledProbeAttempts()).isEmpty();
+    assertThat(worker.tryDispatch()).isEqualTo(BUSY);
+    call.sendData(bytes);
+    call.halfClose();
+
+    assertThat(call.isAnswered()).isTrue();
+    assertThat(probe.outcome()).isCancelled();
+    assertThat(worker.tryDispatch()).isInstanceOf(ProbeDispatch.Dispatched.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the next probe running when a late cancel reply follows a settled report")
+  void shouldKeepNextProbeRunningWhenLateCancelReplyFollowsSettledReport() throws Exception {
+    var worker = workerWithOneBackgroundUnit();
+    var probe = worker.dispatch();
+    assertThat(probe.outcome().cancel(true)).isTrue();
+    assertThat(worker.canceledProbeAttempts()).containsExactly(probe.request().getProbeAttemptId());
+    var report = invalidMedia(probe.request()).build();
+    assertThat(worker.report(probe.request(), report).isAnswered()).isTrue();
+    var next = worker.dispatch();
+
+    worker.endWithoutReport(probe.request());
+
+    assertThat(probe.outcome()).isCancelled();
+    assertThat(next.outcome()).isNotDone();
+    assertThat(worker.tryDispatch()).isEqualTo(BUSY);
+    assertThat(worker.isConnected()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
       "Should keep counting the probe that took the freed unit and keep the worker session when"
           + " the worker ends one attempt without a probe report twice")
   void shouldKeepCountingProbeThatTookFreedUnitWhenWorkerEndsOneAttemptWithoutReportTwice()

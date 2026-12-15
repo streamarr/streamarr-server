@@ -96,9 +96,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -475,6 +477,45 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
+  @DisplayName("Should send seek and hold commands while the worker publishes a segment")
+  void shouldSendSeekAndHoldCommandsWhileWorkerPublishesSegment() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    var registration = registration();
+    var session = registry.register(WORKER_ID, registration, collecting(responses));
+    var job = variantJob();
+    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    var target = new ExecutionTargetId(session.toString());
+    var attempt = fromProto(job.getJobAttemptId());
+    var metadata = uploadMetadata(session, registration.getWorker(), job);
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      registry.publishIfAuthorized(
+          WORKER_ID,
+          metadata,
+          () -> {
+            CompletableFuture.runAsync(
+                    () -> {
+                      registry.yieldToSeek(target, Set.of(attempt), Duration.ofSeconds(3));
+                      registry.holdBack(target, Map.of(attempt, Duration.ofSeconds(3)));
+                    },
+                    executor)
+                .orTimeout(2, TimeUnit.SECONDS)
+                .join();
+            return SegmentPublication.PUBLISHED;
+          });
+    }
+
+    assertThat(responses)
+        .extracting(EstablishWorkerSessionResponse::getCommandCase)
+        .containsExactly(
+            EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
+            EstablishWorkerSessionResponse.CommandCase.START_VARIANT,
+            EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
+            EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
+  }
+
+  @Test
   @DisplayName("Should expose the connection when acknowledgement is in progress")
   void shouldExposeConnectionWhenAcknowledgementIsInProgress() throws Exception {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
@@ -491,6 +532,48 @@ class LiveWorkerConnectionRegistryTest {
         observer.acceptanceRelease.countDown();
       }
       registration.get(5, TimeUnit.SECONDS);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Should send a waiting hold command only when acceptance succeeds")
+  void shouldSendWaitingHoldCommandOnlyWhenAcceptanceSucceeds(boolean reject) throws Exception {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    var observer = new BlockingAcceptanceObserver();
+    observer.reject = reject;
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var registration =
+          executor.submit(() -> registry.register(WORKER_ID, registration(), observer));
+      FutureTask<Void> hold;
+      try {
+        assertThat(observer.acceptanceReached.await(5, TimeUnit.SECONDS)).isTrue();
+        var target =
+            registry
+                .eligibleWorkers(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty())
+                .iterator()
+                .next();
+        hold = new FutureTask<>(() -> registry.holdBack(target, Map.of()), null);
+        LiveWorkerConnectionRegistryFixture.startBlocked(hold);
+      } finally {
+        observer.acceptanceRelease.countDown();
+      }
+
+      hold.get(5, TimeUnit.SECONDS);
+      if (reject) {
+        assertThatThrownBy(() -> registration.get(5, TimeUnit.SECONDS))
+            .hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(observer.sent).isEmpty();
+        return;
+      }
+
+      registration.get(5, TimeUnit.SECONDS);
+      assertThat(observer.sent)
+          .extracting(EstablishWorkerSessionResponse::getCommandCase)
+          .containsExactly(
+              EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
+              EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
     }
   }
 
@@ -3519,18 +3602,27 @@ class LiveWorkerConnectionRegistryTest {
 
     private final CountDownLatch acceptanceReached = new CountDownLatch(1);
     private final CountDownLatch acceptanceRelease = new CountDownLatch(1);
+    private final List<EstablishWorkerSessionResponse> sent = new CopyOnWriteArrayList<>();
+    private boolean reject;
 
     @Override
     public void onNext(EstablishWorkerSessionResponse value) {
       if (!value.hasSessionAccepted()) {
+        sent.add(value);
         return;
       }
       acceptanceReached.countDown();
       try {
-        acceptanceRelease.await(5, TimeUnit.SECONDS);
+        assertThat(acceptanceRelease.await(10, TimeUnit.SECONDS)).isTrue();
       } catch (InterruptedException _) {
         Thread.currentThread().interrupt();
       }
+
+      if (reject) {
+        throw new IllegalStateException("Acceptance failed");
+      }
+
+      sent.add(value);
     }
 
     @Override

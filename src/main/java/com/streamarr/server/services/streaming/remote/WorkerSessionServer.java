@@ -137,9 +137,9 @@ public final class WorkerSessionServer
   }
 
   /**
-   * Returns a refusal with its reason when no worker accepts the attempt. Cancelling the future
-   * asks the worker to stop; the probe deadline counts until the report call's first message, and a
-   * worker silent through a cancel's grace period is disconnected and fenced.
+   * Use fresh attempt IDs. Reuse on one session is ambiguous even after an answered report. Returns
+   * a refusal if no worker accepts. The first report message ends the probe deadline. Cancelling
+   * requests a stop. Grace expiry fences the session even if the write stalls.
    */
   public synchronized ProbeDispatch dispatchProbe(ProbeRequest request) {
     requireStarted();

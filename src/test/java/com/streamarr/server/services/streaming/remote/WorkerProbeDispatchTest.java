@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.domain.media.ItemFailureReason;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.exceptions.ProbeContractViolationException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -36,15 +37,21 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Context;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -700,11 +707,8 @@ class WorkerProbeDispatchTest {
   }
 
   @Test
-  @DisplayName(
-      "Should end a canceled probe attempt on the worker's event, and send no cancel command for"
-          + " it afterwards, when the cancel command waits for a concurrent segment publication")
-  void shouldEndCanceledAttemptOnWorkersEventWhenCancelCommandWaitsForConcurrentPublication()
-      throws Exception {
+  @DisplayName("Should send one cancel when publication is blocked and the worker ends later")
+  void shouldSendOneCancelWhenPublicationIsBlockedAndWorkerEndsLater() throws Exception {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration().setAvailableSlots(2);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
@@ -735,9 +739,10 @@ class WorkerProbeDispatchTest {
                       WORKER_ID, metadata, () -> holdPublication(entered, release)));
       try {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-        // The cancel command needs the connection's monitor, which the publication holds.
         var canceling = executor.submit(() -> attempt.cancel(true));
-        await().atMost(5, TimeUnit.SECONDS).until(attempt::isCancelled);
+        assertThat(canceling.get(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(responses.values.getLast().getCancelProbe().getProbeAttemptId())
+            .isEqualTo(request.getProbeAttemptId());
 
         var ended =
             executor
@@ -748,8 +753,7 @@ class WorkerProbeDispatchTest {
                 .get(5, TimeUnit.SECONDS);
 
         assertThat(ended).isTrue();
-        release.countDown();
-        assertThat(canceling.get(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(publishing).isNotDone();
       } finally {
         release.countDown();
       }
@@ -757,9 +761,134 @@ class WorkerProbeDispatchTest {
       assertThat(publishing.get(5, TimeUnit.SECONDS)).contains(SegmentPublication.PUBLISHED);
     }
 
-    assertThat(responses.values).noneMatch(EstablishWorkerSessionResponse::hasCancelProbe);
+    assertThat(responses.values)
+        .filteredOn(EstablishWorkerSessionResponse::hasCancelProbe)
+        .hasSize(1);
+    assertThat(attempt).isCancelled();
     assertThat(responses.errors).isEmpty();
     assertThat(runningProbes(registry, 1)).isZero();
+  }
+
+  @Test
+  @DisplayName("Should remove the registered worker and its meters when cancellation times out")
+  void shouldRemoveRegisteredWorkerAndItsMetersWhenCancellationTimesOut() {
+    var meters = new SimpleMeterRegistry();
+    var registry = LiveWorkerConnectionRegistryFixture.registryMeteredBy(meters);
+    var registrationKey = UUID.randomUUID();
+    var registration = registration();
+    registration.getCapabilitiesBuilder().addProbeVersions(1);
+    var responses = new CapturingResponses();
+    var session = registry.register(registrationKey, registration.build(), responses);
+    var attempt = dispatched(registry.dispatchProbe(probe().build()));
+
+    assertThat(session).isNotEqualTo(registrationKey);
+    assertThat(responses.values.getFirst().getSessionAccepted().getWorkerSessionId())
+        .isEqualTo(toProto(session));
+    assertThat(meters.find("streamarr.streaming.playback_slots").gauge()).isNotNull();
+    assertThat(attempt.cancel(true)).isTrue();
+
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(() -> assertThat(responses.errors).hasSize(1));
+    assertThat(Status.fromThrowable(responses.errors.getFirst()).getCode())
+        .isEqualTo(Status.Code.DEADLINE_EXCEEDED);
+    assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
+    assertThat(meters.find("streamarr.streaming.playback_slots").gauge()).isNull();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(WhileWriting.class)
+  @DisplayName(
+      "Should discard a waiting cancel when the probe ends or grace expires before the write")
+  void shouldDiscardWaitingCancelWhenProbeEndsOrGraceExpiresBeforeWrite(WhileWriting outcome)
+      throws Exception {
+    var registry =
+        LiveWorkerConnectionRegistryFixture.registryWith(
+            WorkerSessionServerConfiguration.builder()
+                .probeCancellationTimeout(
+                    outcome == WhileWriting.TIMEOUT
+                        ? Duration.ofMillis(500)
+                        : Duration.ofSeconds(10))
+                .build());
+    var entered = new CountDownLatch(1);
+    var release = new CompletableFuture<Void>();
+    var responses =
+        new CapturingResponses(
+            response -> {
+              if (response.hasHoldBack()) {
+                entered.countDown();
+                release.orTimeout(15, TimeUnit.SECONDS).join();
+              }
+            });
+    var registration = registration();
+    registration.getCapabilitiesBuilder().addProbeVersions(1);
+    var session = registry.register(WORKER_ID, registration.build(), responses);
+    var target = new ExecutionTargetId(session.toString());
+    var request = probe().build();
+    var attempt = dispatched(registry.dispatchProbe(request));
+    var id = fromProto(request.getProbeAttemptId());
+    var cancel = new FutureTask<>(() -> attempt.cancel(true));
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var writing = executor.submit(() -> registry.holdBack(target, Map.of()));
+      try {
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        LiveWorkerConnectionRegistryFixture.startBlocked(cancel);
+        assertThat(attempt).isCancelled();
+
+        var settled =
+            switch (outcome) {
+              case ENDED -> {
+                assertThat(
+                        executor.submit(() -> runningProbes(registry, 1)).get(3, TimeUnit.SECONDS))
+                    .isOne();
+                yield registry.endProbeAttemptWithoutReport(WORKER_ID, session, id);
+              }
+              case REPORTED ->
+                  report(
+                          registry,
+                          reportingSession(session, registration.getWorker()),
+                          invalidMediaReply(request))
+                      .isAnswered();
+              case TIMEOUT ->
+                  await()
+                      .atMost(5, TimeUnit.SECONDS)
+                      .until(
+                          () -> !registry.hasConnectedWorker(SOURCE_NAMESPACE_ID),
+                          Boolean::booleanValue);
+            };
+        assertThat(settled).isTrue();
+        assertThat(writing).isNotDone();
+        assertThat(cancel).isNotDone();
+      } finally {
+        release.complete(null);
+      }
+
+      writing.get(5, TimeUnit.SECONDS);
+      assertThat(cancel.get(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    assertThat(responses.values)
+        .anyMatch(EstablishWorkerSessionResponse::hasHoldBack)
+        .noneMatch(EstablishWorkerSessionResponse::hasCancelProbe);
+    assertThat(runningProbes(registry, 1)).isZero();
+    if (outcome == WhileWriting.TIMEOUT) {
+      await()
+          .atMost(5, TimeUnit.SECONDS)
+          .untilAsserted(() -> assertThat(responses.errors).hasSize(1));
+      assertThat(Status.fromThrowable(responses.errors.getFirst()).getCode())
+          .isEqualTo(Status.Code.DEADLINE_EXCEEDED);
+      registerProbeWorker(registry, WORKER_ID, new CapturingResponses());
+    }
+
+    assertThat(registry.dispatchProbe(probe().build()))
+        .isInstanceOf(ProbeDispatch.Dispatched.class);
+  }
+
+  private enum WhileWriting {
+    ENDED,
+    REPORTED,
+    TIMEOUT
   }
 
   @Test
@@ -798,7 +927,7 @@ class WorkerProbeDispatchTest {
       CountDownLatch entered, CountDownLatch release) {
     entered.countDown();
     try {
-      release.await();
+      assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
       return SegmentPublication.PUBLISHED;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
