@@ -3,7 +3,7 @@ package com.streamarr.server.config;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
-import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacitySource;
 import com.streamarr.server.services.subtitle.SubtitleExtractor;
@@ -18,11 +18,11 @@ public class RemoteSubtitleExtractionConfiguration {
 
   @Bean
   public SubtitleExtractor subtitleExtractor(
-      WorkerSessionServer workerSessionServer,
+      WorkerSessions workerSessions,
       RemoteTranscodeProperties properties,
       SubtitleDocumentStore documentStore) {
     return RemoteSubtitleExtractor.builder()
-        .server(workerSessionServer)
+        .sessions(workerSessions)
         .sourceNamespaceId(properties.sourceNamespaceId())
         .sourceRoot(Path.of(properties.sourceRoot()))
         .documentStore(documentStore)
@@ -32,10 +32,10 @@ public class RemoteSubtitleExtractionConfiguration {
   /** The subtitle extraction capacity of the connected workers that run version 1. */
   @Bean
   public SubtitleExtractionCapacitySource subtitleExtractionCapacitySource(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
     var sourceNamespaceId = properties.sourceNamespaceId();
     return () ->
-        workerSessionServer.subtitleExtractionCapacity(
+        workerSessions.subtitleExtractionCapacity(
             sourceNamespaceId, SubtitleExtractionVersion.TEXT_SUBTITLES);
   }
 }

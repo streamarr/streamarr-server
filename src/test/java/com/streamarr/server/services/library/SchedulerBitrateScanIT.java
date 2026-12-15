@@ -72,6 +72,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.transcode.v1.BitrateScanChunkResult;
 import com.streamarr.transcode.v1.BitrateScanChunkStream;
@@ -607,16 +608,19 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
       "Should retry only the unfinished chunk on another worker when its worker disconnects")
   void shouldRetryOnlyTheUnfinishedChunkOnAnotherWorkerWhenItsWorkerDisconnects() throws Exception {
     var request = probedCopyableFile();
-    try (var server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(meterRegistry)
             .build()) {
-      server.start();
+      sessions.start();
       try (var firstWorker = scanWorker(server.port())) {
-        var scanner = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, tempDir);
+        var scanner = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, tempDir);
         startScanScheduler(scanner::scanBitrateScanChunk, Clock.systemUTC());
         try {
           replyWithMeasurement(

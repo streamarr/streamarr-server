@@ -15,6 +15,7 @@ import com.streamarr.server.fixtures.WorkerContainerFixture;
 import com.streamarr.server.fixtures.WorkerProbeReporter;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.protocol.WorkerIdentityMetadata;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -176,7 +177,7 @@ class MeshMediaHandlerIT {
       standaloneWorkerRig = Rig.builder().withoutWorker(true).build();
       standaloneWorker =
           WorkerContainerFixture.builder()
-              .workerSessions(standaloneWorkerRig.server)
+              .server(standaloneWorkerRig.server)
               .sourceNamespaceId(MeshValidationServer.SOURCE_ID)
               .sourceRoot(mediaRoot)
               .availableSlots(STANDALONE_WORKER_SLOTS)
@@ -187,7 +188,7 @@ class MeshMediaHandlerIT {
           .until(
               () ->
                   !standaloneWorkerRig
-                      .server
+                      .sessions
                       .eligibleWorkers(
                           MeshValidationServer.SOURCE_ID, streamCopyDecision(), Optional.empty())
                       .isEmpty());
@@ -237,9 +238,9 @@ class MeshMediaHandlerIT {
     }
 
     private static boolean isStandaloneWorkerIdle() {
-      var server = standaloneWorkerRig.server;
-      return server.availableSlots(MeshValidationServer.SOURCE_ID) == STANDALONE_WORKER_SLOTS
-          && server
+      var sessions = standaloneWorkerRig.sessions;
+      return sessions.availableSlots(MeshValidationServer.SOURCE_ID) == STANDALONE_WORKER_SLOTS
+          && sessions
                   .probeCapacity(MeshValidationServer.SOURCE_ID, ProbeVersion.CURRENT)
                   .runningProbes()
               == 0;
@@ -262,6 +263,7 @@ class MeshMediaHandlerIT {
   private static final class Rig implements AutoCloseable {
 
     private final WorkerSessionServer server;
+    private final WorkerSessions sessions;
     private final HttpServer http;
     private final ManagedChannel channel;
     private final HttpClient client = HttpClient.newHttpClient();
@@ -270,16 +272,19 @@ class MeshMediaHandlerIT {
 
     @Builder
     private Rig(ProbeMediaInfo media, boolean withoutWorker) throws Exception {
-      server =
-          WorkerSessionServer.builder()
+      var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
+      server = new WorkerSessionServer(configuration);
+      sessions =
+          WorkerSessions.builder()
               .eventPublisher(new CapturingEventPublisher())
-              .configuration(WorkerSessionServerConfiguration.builder().port(0).build())
+              .configuration(configuration)
+              .listener(server)
               .segmentStore(segments)
               .meterRegistry(new SimpleMeterRegistry())
               .build();
-      server.start();
+      sessions.start();
       http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      http.createContext("/media/", new MeshMediaHandler(server, segments));
+      http.createContext("/media/", new MeshMediaHandler(sessions, segments));
       http.start();
       var workerId = UUID.randomUUID();
       var headers = new Metadata();
@@ -346,7 +351,7 @@ class MeshMediaHandlerIT {
       http.stop(0);
       channel.shutdownNow();
       assertThat(channel.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
-      server.close();
+      sessions.close();
     }
   }
 

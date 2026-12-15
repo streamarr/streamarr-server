@@ -8,6 +8,7 @@ import com.streamarr.server.services.streaming.remote.ProbeReportLimits;
 import com.streamarr.server.services.streaming.remote.WorkerSessionKeepalive;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -23,36 +24,47 @@ public class WorkerSessionConfiguration {
 
   private final ApplicationEventPublisher eventPublisher;
 
+  @Bean
+  public WorkerSessionServerConfiguration workerSessionServerConfiguration(
+      WorkerSessionProperties properties, SubtitleExtractionProperties subtitleExtraction) {
+    return WorkerSessionServerConfiguration.builder()
+        .address(properties.address())
+        .port(properties.port())
+        .probeTimeout(properties.probeTimeout())
+        .keyframeScanTimeout(properties.keyframeScanTimeout())
+        .bitrateScanChunkTimeout(properties.bitrateScanChunkTimeout())
+        .probeCancellationTimeout(properties.probeCancellationTimeout())
+        .startReportTimeout(properties.startReportTimeout())
+        .keepalive(
+            new WorkerSessionKeepalive(
+                properties.keepalive().time(), properties.keepalive().timeout()))
+        .probeReportLimits(probeReportLimits(properties.probeReport()))
+        .subtitleExtractionTimeout(subtitleExtraction.timeout())
+        .subtitleReportLimits(
+            SubtitleReportLimits.builder()
+                .documentLengthLimitBytes(subtitleExtraction.documentLengthLimitBytes())
+                .assDocumentLengthLimitBytes(subtitleExtraction.assDocumentLengthLimitBytes())
+                .pgsDocumentLengthLimitBytes(subtitleExtraction.pgsDocumentLengthLimitBytes())
+                .fontLengthLimitBytes(subtitleExtraction.fontLengthLimitBytes())
+                .build())
+        .build();
+  }
+
+  // The worker sessions close the server when they close.
+  @Bean(destroyMethod = "")
+  public WorkerSessionServer workerSessionServer(WorkerSessionServerConfiguration configuration) {
+    return new WorkerSessionServer(configuration);
+  }
+
   @Bean(initMethod = "start", destroyMethod = "close")
-  public WorkerSessionServer workerSessionServer(
-      WorkerSessionProperties properties,
-      SubtitleExtractionProperties subtitleExtraction,
+  public WorkerSessions workerSessions(
+      WorkerSessionServerConfiguration configuration,
+      WorkerSessionServer workerSessionServer,
       SegmentStore segmentStore,
       MeterRegistry meterRegistry) {
-    var configuration =
-        WorkerSessionServerConfiguration.builder()
-            .address(properties.address())
-            .port(properties.port())
-            .probeTimeout(properties.probeTimeout())
-            .keyframeScanTimeout(properties.keyframeScanTimeout())
-            .bitrateScanChunkTimeout(properties.bitrateScanChunkTimeout())
-            .probeCancellationTimeout(properties.probeCancellationTimeout())
-            .startReportTimeout(properties.startReportTimeout())
-            .keepalive(
-                new WorkerSessionKeepalive(
-                    properties.keepalive().time(), properties.keepalive().timeout()))
-            .probeReportLimits(probeReportLimits(properties.probeReport()))
-            .subtitleExtractionTimeout(subtitleExtraction.timeout())
-            .subtitleReportLimits(
-                SubtitleReportLimits.builder()
-                    .documentLengthLimitBytes(subtitleExtraction.documentLengthLimitBytes())
-                    .assDocumentLengthLimitBytes(subtitleExtraction.assDocumentLengthLimitBytes())
-                    .pgsDocumentLengthLimitBytes(subtitleExtraction.pgsDocumentLengthLimitBytes())
-                    .fontLengthLimitBytes(subtitleExtraction.fontLengthLimitBytes())
-                    .build())
-            .build();
-    return WorkerSessionServer.builder()
+    return WorkerSessions.builder()
         .configuration(configuration)
+        .listener(workerSessionServer)
         .segmentStore(segmentStore)
         .meterRegistry(meterRegistry)
         .eventPublisher(eventPublisher)
@@ -71,7 +83,7 @@ public class WorkerSessionConfiguration {
   }
 
   @Bean
-  public HeldSegmentRequests heldSegmentRequests(WorkerSessionServer workerSessionServer) {
-    return workerSessionServer.heldSegmentRequests();
+  public HeldSegmentRequests heldSegmentRequests(WorkerSessions workerSessions) {
+    return workerSessions.heldSegmentRequests();
   }
 }

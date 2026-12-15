@@ -87,6 +87,7 @@ class HoldBackIT {
   private final List<BoundedTask<SegmentDelivery>> requests = new ArrayList<>();
   private final AdvanceableSystemClock clock = new AdvanceableSystemClock();
   private WorkerSessionServer server;
+  private WorkerSessions sessions;
   private volatile MediaSegmentPublicationListener publicationListener;
   private ProducerLifecycleService lifecycle;
   private HlsStreamingService streamingService;
@@ -95,28 +96,31 @@ class HoldBackIT {
 
   @BeforeEach
   void setUp() throws Exception {
-    server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    server = new WorkerSessionServer(configuration);
+    sessions =
+        WorkerSessions.builder()
             .eventPublisher(this::forwardPublication)
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(publications)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
+    sessions.start();
 
     var properties =
         StreamingProperties.builder()
             .maxConcurrentTranscodes(8)
             .targetSegmentDuration(Duration.ofSeconds(6))
             .build();
-    var transcodeExecutor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+    var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(registry)
-            .heldRequests(server.heldSegmentRequests())
+            .heldRequests(sessions.heldSegmentRequests())
             .clock(clock)
             .seekPriorityClock(clock)
             .build();
@@ -168,8 +172,8 @@ class HoldBackIT {
       channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
     }
 
-    if (server != null) {
-      server.close();
+    if (sessions != null) {
+      sessions.close();
     }
   }
 
@@ -408,7 +412,7 @@ class HoldBackIT {
     publications.awaitPausedPublication();
     var attemptId = ProtoUuid.fromProto(playing.job().getJobAttemptId());
     try (var waitingStop =
-        BoundedTask.start(() -> server.stopVariant(playing.sessionId(), "480p", attemptId))) {
+        BoundedTask.start(() -> sessions.stopVariant(playing.sessionId(), "480p", attemptId))) {
       await().atMost(REQUEST_LIMIT).until(waitingStop::isBlockedOnAMonitor);
 
       var delivery = request(playing.sessionId(), segmentName(6)).await(Duration.ofSeconds(2));

@@ -27,12 +27,15 @@ import lombok.Builder;
 import lombok.Locked;
 import lombok.NonNull;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.event.ContextClosedEvent;
 
 /**
- * The worker sessions of one server, and what the server asks of their workers. A listener serves
- * the sessions' gRPC service from start until close.
+ * The worker sessions of one server, and what the server asks of their workers. The listener serves
+ * the sessions' gRPC service from start until close; before start, the sessions refuse work.
  */
-final class WorkerSessions implements AutoCloseable {
+public final class WorkerSessions
+    implements AutoCloseable, ApplicationListener<ContextClosedEvent> {
 
   /** Serves the worker session gRPC service until it closes. */
   interface Listener {
@@ -43,6 +46,7 @@ final class WorkerSessions implements AutoCloseable {
 
   private final WorkerSessionServerConfiguration configuration;
   private final SegmentStore segmentStore;
+  private final Listener listener;
   private final HeldSegmentRequests heldSegmentRequests;
   private final LiveWorkerConnectionRegistry connections;
   private final WorkerPlacement placement;
@@ -51,7 +55,6 @@ final class WorkerSessions implements AutoCloseable {
   private final WorkerProbes probes;
   private final SubtitleExtractionAttempts subtitles;
   private final WorkerSessionGrpcService.Routes routes;
-  private Listener listener;
 
   // Start and close take this monitor first. Named dispatch takes only the read lock
   // through the membership check, so one slow worker cannot hold up another. Fairness keeps
@@ -64,12 +67,14 @@ final class WorkerSessions implements AutoCloseable {
   private volatile boolean started;
 
   @Builder
-  WorkerSessions(
+  public WorkerSessions(
       @NonNull WorkerSessionServerConfiguration configuration,
+      @NonNull Listener listener,
       @NonNull SegmentStore segmentStore,
       @NonNull MeterRegistry meterRegistry,
       @NonNull ApplicationEventPublisher eventPublisher) {
     this.configuration = configuration;
+    this.listener = listener;
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
     var services =
         WorkerServices.builder()
@@ -89,14 +94,13 @@ final class WorkerSessions implements AutoCloseable {
   }
 
   @Locked.Write("lifecycle")
-  synchronized void start(@NonNull Listener listener) throws IOException {
+  public synchronized void start() throws IOException {
     if (started) {
       throw new IllegalStateException("Worker session server is already started");
     }
 
     var service = new WorkerSessionGrpcService(routes, segmentStore);
     try {
-      this.listener = listener;
       listener.serve(service);
 
       started = true;
@@ -107,42 +111,69 @@ final class WorkerSessions implements AutoCloseable {
     }
   }
 
-  HeldSegmentRequests heldSegmentRequests() {
+  /**
+   * The segment requests held until a worker of these sessions stores their segment. A stored
+   * segment or an ended job attempt wakes the requests held on its variant.
+   */
+  public HeldSegmentRequests heldSegmentRequests() {
     return heldSegmentRequests;
   }
 
-  synchronized Optional<VariantDispatch> dispatch(
+  public synchronized Optional<VariantDispatch> dispatch(
       VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return placement.dispatch(job, pinnedEncoder);
   }
 
-  synchronized ProbeDispatch dispatchProbe(ProbeRequest request) {
+  /**
+   * Use fresh attempt IDs. Reuse on one session is ambiguous even after an answered report. Returns
+   * a refusal if no worker accepts. The first report message ends the probe deadline. Cancelling
+   * requests a stop. Grace expiry fences the session even if the write stalls.
+   */
+  public synchronized ProbeDispatch dispatchProbe(ProbeRequest request) {
     requireStarted();
     return probes.dispatchProbe(request);
   }
 
-  int measuredKeyframeIntervalLimit() {
+  /**
+   * The most keyframe intervals, summed over its measured streams, that one probe report may hold.
+   * The server states the same limit to each worker when it accepts the worker session.
+   */
+  public int measuredKeyframeIntervalLimit() {
     return configuration.probeReportLimits().measuredKeyframeIntervalLimit();
   }
 
-  ProbeCapacity probeCapacity(UUID sourceNamespaceId, int probeVersion) {
+  /**
+   * The probe capacity of the connected workers that run probes of the version in the namespace.
+   * Sessions that have not started have no connected worker. The read never waits for a dispatch or
+   * a segment publication.
+   */
+  public ProbeCapacity probeCapacity(UUID sourceNamespaceId, int probeVersion) {
     return probes.probeCapacity(sourceNamespaceId, probeVersion);
   }
 
+  /**
+   * Sends the attempt to a worker that runs its version, holds its source namespace and has a free
+   * unit, or answers empty. Its report goes to the target. The subtitle extraction timeout ends the
+   * attempt without a report and tells its worker to cancel it.
+   */
   Optional<SubtitleExtractionAttempts.Running> startSubtitleExtraction(
       SubtitleExtractionRequest request, SubtitleReportTarget target) {
     requireStarted();
     return subtitles.start(request, target);
   }
 
-  SubtitleExtractionCapacity subtitleExtractionCapacity(
+  /**
+   * The subtitle extraction capacity of the connected workers that run the version in the
+   * namespace. Sessions that have not started have no connected worker.
+   */
+  public SubtitleExtractionCapacity subtitleExtractionCapacity(
       UUID sourceNamespaceId, int subtitleExtractionVersion) {
     return subtitles.capacity(sourceNamespaceId, subtitleExtractionVersion);
   }
 
   @Locked.Read("lifecycle")
-  Optional<VariantDispatch> dispatchTo(
+  public Optional<VariantDispatch> dispatchTo(
       ExecutionTargetId target,
       VariantJob job,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
@@ -151,7 +182,7 @@ final class WorkerSessions implements AutoCloseable {
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  synchronized Set<ExecutionTargetId> eligibleWorkers(
+  public synchronized Set<ExecutionTargetId> eligibleWorkers(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
@@ -159,7 +190,8 @@ final class WorkerSessions implements AutoCloseable {
     return placement.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder);
   }
 
-  synchronized boolean stopVariant(UUID streamSessionId, String variantLabel, UUID attemptId) {
+  public synchronized boolean stopVariant(
+      UUID streamSessionId, String variantLabel, UUID attemptId) {
     requireStarted();
     return control.stopVariant(streamSessionId, variantLabel, attemptId);
   }
@@ -167,92 +199,94 @@ final class WorkerSessions implements AutoCloseable {
   // Not under this monitor: a dispatch can hold it while it waits for a worker connection whose
   // publication holds that connection's monitor through file I/O, and a pause command must not
   // wait for either. The connection serializes its own sends.
-  void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
+  public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
     requireStarted();
     control.yieldToSeek(target, jobAttemptIds, holdLimit);
   }
 
   // Not under this monitor, for the same reason as yieldToSeek.
-  void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
+  public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
     requireStarted();
     control.holdBack(target, releaseAfterByJobAttempt);
   }
 
-  synchronized void stopStreamSession(UUID streamSessionId) {
+  public synchronized void stopStreamSession(UUID streamSessionId) {
     requireStarted();
     control.stopStreamSession(streamSessionId);
   }
 
-  synchronized void destroyStreamSession(UUID streamSessionId) {
+  public synchronized void destroyStreamSession(UUID streamSessionId) {
     requireStarted();
     control.destroyStreamSession(streamSessionId);
   }
 
-  synchronized boolean isRunning(UUID streamSessionId, String variantLabel) {
+  public synchronized boolean isRunning(UUID streamSessionId, String variantLabel) {
     requireStarted();
     return control.isRunning(streamSessionId, variantLabel);
   }
 
-  synchronized Optional<ExecutionTargetId> runningExecutionTarget(
+  public synchronized Optional<ExecutionTargetId> runningExecutionTarget(
       UUID streamSessionId, String variantLabel) {
     requireStarted();
     return control.runningExecutionTarget(streamSessionId, variantLabel);
   }
 
-  synchronized Optional<TranscodeFailure> terminalFailure(UUID streamSessionId) {
+  public synchronized Optional<TranscodeFailure> terminalFailure(UUID streamSessionId) {
     requireStarted();
     return jobs.terminalFailure(streamSessionId);
   }
 
-  synchronized boolean hasHardwareEncoderFailed(UUID streamSessionId, String variantLabel) {
+  public synchronized boolean hasHardwareEncoderFailed(UUID streamSessionId, String variantLabel) {
     requireStarted();
     return jobs.hasHardwareEncoderFailed(streamSessionId, variantLabel);
   }
 
-  synchronized Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
+  public synchronized Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
     requireStarted();
     return jobs.refusedCopyStart(jobAttemptId);
   }
 
-  synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {
+  public synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {
     requireStarted();
     return placement.hasConnectedWorker(sourceNamespaceId);
   }
 
-  synchronized List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker(
+  public synchronized List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker(
       UUID sourceNamespaceId) {
     requireStarted();
     return placement.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId);
   }
 
-  synchronized List<WorkerVideoCopySupport> videoCopySupportByWorker(UUID sourceNamespaceId) {
+  public synchronized List<WorkerVideoCopySupport> videoCopySupportByWorker(
+      UUID sourceNamespaceId) {
     requireStarted();
     return placement.videoCopySupportByWorker(sourceNamespaceId);
   }
 
-  synchronized boolean deliversAudioRenditions(@NonNull UUID sourceNamespaceId) {
+  public synchronized boolean deliversAudioRenditions(@NonNull UUID sourceNamespaceId) {
     requireStarted();
     return placement.deliversAudioRenditions(sourceNamespaceId);
   }
 
-  synchronized EncoderInventory encoders(
+  public synchronized EncoderInventory encoders(
       UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
     requireStarted();
     return placement.encoders(sourceNamespaceId, scope);
   }
 
-  synchronized boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
+  /** Whether a connected worker can read the source namespace and probe at the version. */
+  public synchronized boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
     requireStarted();
     return probes.hasProbeWorker(sourceNamespaceId, probeVersion);
   }
 
-  synchronized int availableSlots(UUID sourceNamespaceId) {
+  public synchronized int availableSlots(UUID sourceNamespaceId) {
     requireStarted();
     return placement.availableSlots(sourceNamespaceId);
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  synchronized int availableSlots(
+  public synchronized int availableSlots(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
@@ -266,17 +300,20 @@ final class WorkerSessions implements AutoCloseable {
     }
   }
 
-  void beginShutdown() {
+  /**
+   * Starts the server's shutdown. Spring publishes the event before it stops the schedulers whose
+   * probe threads then stop waiting, so each probe that they cancel tells its worker that the
+   * server is shutting down. A probe that reaches its timeout still carries the timeout reason.
+   */
+  @Override
+  public void onApplicationEvent(ContextClosedEvent event) {
     probes.beginShutdown();
   }
 
   @Override
   @Locked.Write("lifecycle")
   public synchronized void close() {
-    if (listener != null) {
-      listener.close();
-    }
-
+    listener.close();
     connections.close();
     started = false;
   }

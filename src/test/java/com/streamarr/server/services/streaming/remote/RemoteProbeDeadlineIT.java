@@ -41,17 +41,19 @@ class RemoteProbeDeadlineIT {
     assertThat(source).isNotNull();
     Files.copy(Path.of(source.toURI()), mediaRoot.resolve("next.mp4"));
     var configuration = serverConfigurationBuilder().probeTimeout(Duration.ofSeconds(1)).build();
+    var server = new WorkerSessionServer(configuration);
     try (var calls = Executors.newVirtualThreadPerTaskExecutor();
-        var server =
-            WorkerSessionServer.builder()
+        var sessions =
+            WorkerSessions.builder()
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
+                .listener(server)
                 .segmentStore(new FakeSegmentStore())
                 .meterRegistry(new SimpleMeterRegistry())
                 .build();
         var worker =
             WorkerContainerFixture.builder()
-                .workerSessions(server)
+                .server(server)
                 .sourceNamespaceId(SOURCE_NAMESPACE_ID)
                 .sourceRoot(mediaRoot)
                 .ffprobeScript(
@@ -64,9 +66,9 @@ class RemoteProbeDeadlineIT {
                 done
                 """)
                 .build()) {
-      server.start();
+      sessions.start();
       worker.start();
-      var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot);
+      var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
       var heldRequest = request("held.mkv");
 
       var pending = calls.submit(() -> service.probe(heldRequest));
@@ -89,7 +91,7 @@ class RemoteProbeDeadlineIT {
                 assertThat(worker.probeRunning())
                     .as("the worker must stop the hung native probe")
                     .isFalse();
-                assertThat(server.availableSlots(SOURCE_NAMESPACE_ID))
+                assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID))
                     .as("the worker must stay connected with its free slot")
                     .isEqualTo(1);
               });

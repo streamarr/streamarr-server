@@ -114,6 +114,7 @@ class HeldSegmentRequestConcurrencyIT {
   private final CapturingEventPublisher deliveryEvents = new CapturingEventPublisher();
   private PausingSegmentStore segmentStore;
   private WorkerSessionServer server;
+  private WorkerSessions sessions;
   private LoopbackVariantWorker worker;
   private LookingTranscodeExecutor transcodeExecutor;
   private StreamingRig rig;
@@ -124,18 +125,21 @@ class HeldSegmentRequestConcurrencyIT {
   @BeforeEach
   void setUp() throws Exception {
     segmentStore = new PausingSegmentStore(new LocalSegmentStore(tempDir.resolve("segments")));
-    server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    server = new WorkerSessionServer(configuration);
+    sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(meterRegistry)
             .build();
-    server.start();
+    sessions.start();
     worker = LoopbackVariantWorker.register(server.port());
     transcodeExecutor =
         new LookingTranscodeExecutor(
-            new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT));
+            new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT));
     registry = new FakeRuntimeStreamSessionRegistry();
     rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -147,7 +151,7 @@ class HeldSegmentRequestConcurrencyIT {
                     .producerStallThreshold(UNREACHED_STALL_THRESHOLD)
                     .build())
             .runtimeRegistry(registry)
-            .heldRequests(server.heldSegmentRequests())
+            .heldRequests(sessions.heldSegmentRequests())
             .eventPublisher(deliveryEvents)
             .build();
   }
@@ -166,8 +170,8 @@ class HeldSegmentRequestConcurrencyIT {
       worker.close();
     }
 
-    if (server != null) {
-      server.close();
+    if (sessions != null) {
+      sessions.close();
     }
   }
 
@@ -310,7 +314,7 @@ class HeldSegmentRequestConcurrencyIT {
     transcodeExecutor.awaitLooks(1);
 
     var released =
-        server
+        sessions
             .heldSegmentRequests()
             .nextWake(session.getSessionId(), StreamSession.defaultVariant());
     worker.reportFailedWithoutSamples(job, named);
@@ -447,7 +451,7 @@ class HeldSegmentRequestConcurrencyIT {
   // fires the wake that the variant's held requests share.
   private void endJobAttempt(StreamSession session, VariantJob job) {
     var released =
-        server
+        sessions
             .heldSegmentRequests()
             .nextWake(session.getSessionId(), StreamSession.defaultVariant());
     worker.reportFailed(job);

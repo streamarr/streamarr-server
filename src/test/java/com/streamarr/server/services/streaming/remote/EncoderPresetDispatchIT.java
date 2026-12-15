@@ -53,6 +53,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
 
   private AuthTestSupport.TestIdentity serverAdmin;
   private WorkerSessionServer server;
+  private WorkerSessions sessions;
   private ManagedChannel channel;
   private LoopbackWorker worker;
   private FakeRuntimeStreamSessionRegistry registry;
@@ -62,14 +63,17 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
   void setUp() throws Exception {
     serverAdmin = authTestSupport.createAdminIdentity();
     var segmentStore = new FakeSegmentStore();
-    server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    server = new WorkerSessionServer(configuration);
+    sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
+    sessions.start();
     channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
     worker = LoopbackWorker.register(channel);
     assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
@@ -77,7 +81,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     lifecycle =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(
-                new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT))
+                new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT))
             .segmentStore(segmentStore)
             .properties(
                 StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build())
@@ -97,8 +101,8 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
       channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
     }
 
-    if (server != null) {
-      server.close();
+    if (sessions != null) {
+      sessions.close();
     }
 
     resetServerSettings(dsl);
@@ -122,7 +126,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     worker.reportFailed(firstJob);
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> !server.isRunning(running.getSessionId(), "1080p"));
+        .until(() -> !sessions.isRunning(running.getSessionId(), "1080p"));
     lifecycle.recover(
         earliestArrivingSegmentRequestBuilder()
             .sessionId(running.getSessionId())

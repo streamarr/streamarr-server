@@ -52,7 +52,11 @@ class WorkerProbesDuringPublicationTest {
   private static final Duration BOUND = Duration.ofSeconds(2);
   private static final Duration PROBE_CANCELLATION_GRACE = Duration.ofSeconds(1);
 
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().probeCancellationTimeout(PROBE_CANCELLATION_GRACE).build();
+
   private final PausingSegmentStore segmentStore = new PausingSegmentStore(new FakeSegmentStore());
+  private final WorkerSessionServer server = new WorkerSessionServer(CONFIGURATION);
 
   @Test
   @DisplayName(
@@ -61,12 +65,12 @@ class WorkerProbesDuringPublicationTest {
   void
       shouldApplyACapacityChangeAndTheCancelAcknowledgementAndKeepTheWorkerWhenPublicationIsPaused()
           throws Exception {
-    try (var server = startedServer();
+    try (var sessions = startedSessions();
         var worker = probeWorker(server);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var start = startVariant(server, worker);
+      var start = startVariant(sessions, worker);
       var request = probeRequest(ProbePriority.PROBE_PRIORITY_BACKGROUND);
-      var probe = dispatched(server.dispatchProbe(request));
+      var probe = dispatched(sessions.dispatchProbe(request));
       assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(request);
 
       try (var upload = pausedUpload(server, worker, start)) {
@@ -80,20 +84,21 @@ class WorkerProbesDuringPublicationTest {
         await()
             .during(PROBE_CANCELLATION_GRACE.plusMillis(250))
             .atMost(BOUND.plus(PROBE_CANCELLATION_GRACE))
-            .until(() -> server.hasConnectedWorker(SOURCE_NAMESPACE_ID));
+            .until(() -> sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID));
         assertThat(worker.terminated()).isNotDone();
         await()
             .atMost(BOUND)
             .untilAsserted(
                 () ->
-                    assertThat(server.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION))
+                    assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION))
                         .extracting(
                             ProbeCapacity::backgroundProbeCapacity, ProbeCapacity::runningProbes)
                         .containsExactly(3, 0));
         assertThat(upload.answer()).isNotDone();
       }
 
-      assertThat(server.isRunning(fromProto(start.getJob().getStreamSessionId()), "720p")).isTrue();
+      assertThat(sessions.isRunning(fromProto(start.getJob().getStreamSessionId()), "720p"))
+          .isTrue();
     }
   }
 
@@ -106,18 +111,19 @@ class WorkerProbesDuringPublicationTest {
           + " publication is paused")
   void shouldReadTheProbeCapacityAndDispatchAProbeWithoutWaitingWhenAPublicationIsPaused(
       ProbePriority priority) throws Exception {
-    try (var server = startedServer();
+    try (var sessions = startedSessions();
         var worker = probeWorker(server);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var start = startVariant(server, worker);
+      var start = startVariant(sessions, worker);
       var request = probeRequest(priority);
 
       try (var upload = pausedUpload(server, worker, start)) {
-        assertThat(executor.submit(() -> server.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)))
+        assertThat(
+                executor.submit(() -> sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)))
             .succeedsWithin(BOUND)
             .extracting(ProbeCapacity::backgroundProbeCapacity)
             .isEqualTo(1);
-        assertThat(executor.submit(() -> server.dispatchProbe(request)))
+        assertThat(executor.submit(() -> sessions.dispatchProbe(request)))
             .succeedsWithin(BOUND)
             .isInstanceOf(ProbeDispatch.Dispatched.class);
         assertThat(worker.nextResponse().getStartProbe().getRequest()).isEqualTo(request);
@@ -126,19 +132,17 @@ class WorkerProbesDuringPublicationTest {
     }
   }
 
-  private WorkerSessionServer startedServer() throws Exception {
-    var server =
-        WorkerSessionServer.builder()
+  private WorkerSessions startedSessions() throws Exception {
+    var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(
-                serverConfigurationBuilder()
-                    .probeCancellationTimeout(PROBE_CANCELLATION_GRACE)
-                    .build())
+            .configuration(CONFIGURATION)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
-    return server;
+    sessions.start();
+    return sessions;
   }
 
   private static LoopbackProbeWorker probeWorker(WorkerSessionServer server) throws Exception {
@@ -151,7 +155,7 @@ class WorkerProbesDuringPublicationTest {
   }
 
   private static StartVariantCommand startVariant(
-      WorkerSessionServer server, LoopbackProbeWorker worker) throws InterruptedException {
+      WorkerSessions sessions, LoopbackProbeWorker worker) throws InterruptedException {
     var job =
         VariantJob.newBuilder()
             .setStreamSessionId(toProto(UUID.randomUUID()))
@@ -160,7 +164,7 @@ class WorkerProbesDuringPublicationTest {
             .setSource(source())
             .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
             .build();
-    assertThat(server.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     var start = worker.nextResponse().getStartVariant();
     assertThat(start.getJob()).isEqualTo(job);
     return start;

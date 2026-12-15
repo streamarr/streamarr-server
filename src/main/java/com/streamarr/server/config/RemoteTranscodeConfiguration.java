@@ -2,7 +2,7 @@ package com.streamarr.server.config;
 
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
-import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import java.nio.file.Path;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -15,8 +15,8 @@ public class RemoteTranscodeConfiguration {
 
   @Bean
   public TranscodeExecutor remoteTranscodeExecutor(
-      WorkerSessionServer workerSessionServer, RemoteTranscodeProperties properties) {
+      WorkerSessions workerSessions, RemoteTranscodeProperties properties) {
     return new RemoteTranscodeExecutor(
-        workerSessionServer, properties.sourceNamespaceId(), Path.of(properties.sourceRoot()));
+        workerSessions, properties.sourceNamespaceId(), Path.of(properties.sourceRoot()));
   }
 }

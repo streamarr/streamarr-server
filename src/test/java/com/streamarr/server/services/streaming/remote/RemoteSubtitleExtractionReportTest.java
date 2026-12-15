@@ -1383,15 +1383,7 @@ class RemoteSubtitleExtractionReportTest {
       List<SubtitleExtractionTrack> tracks,
       SubtitleDocumentStore documents)
       throws Exception {
-    var server =
-        WorkerSessionServer.builder()
-            .eventPublisher(new CapturingEventPublisher())
-            .configuration(configuration)
-            .segmentStore(new FakeSegmentStore())
-            .meterRegistry(new SimpleMeterRegistry())
-            .build();
-    server.start();
-    return new RunningAttempt(server, tracks, documents);
+    return new RunningAttempt(configuration, tracks, documents);
   }
 
   // As the inputs reader chooses it: version 3 for a PGS track, else version 1.
@@ -1414,6 +1406,7 @@ class RemoteSubtitleExtractionReportTest {
   private final class RunningAttempt implements AutoCloseable {
 
     private final WorkerSessionServer server;
+    private final WorkerSessions sessions;
     private final LoopbackProbeWorker worker;
     private final SubtitleDocumentStore documents;
     private final RemoteSubtitleExtractor extractor;
@@ -1421,11 +1414,20 @@ class RemoteSubtitleExtractionReportTest {
     private final BoundedTask<Optional<SubtitleExtractionAttemptEnd>> extraction;
 
     private RunningAttempt(
-        WorkerSessionServer server,
+        WorkerSessionServerConfiguration configuration,
         List<SubtitleExtractionTrack> tracks,
         SubtitleDocumentStore documents)
         throws Exception {
-      this.server = server;
+      server = new WorkerSessionServer(configuration);
+      sessions =
+          WorkerSessions.builder()
+              .eventPublisher(new CapturingEventPublisher())
+              .configuration(configuration)
+              .listener(server)
+              .segmentStore(new FakeSegmentStore())
+              .meterRegistry(new SimpleMeterRegistry())
+              .build();
+      sessions.start();
       this.documents = documents;
       worker =
           LoopbackProbeWorker.builder()
@@ -1442,7 +1444,7 @@ class RemoteSubtitleExtractionReportTest {
       var sourceRoot = Files.createDirectories(tempDir.resolve("movies"));
       extractor =
           RemoteSubtitleExtractor.builder()
-              .server(server)
+              .sessions(sessions)
               .sourceNamespaceId(SOURCE_NAMESPACE_ID)
               .sourceRoot(sourceRoot)
               .documentStore(documents)
@@ -1489,7 +1491,7 @@ class RemoteSubtitleExtractionReportTest {
     }
 
     private SubtitleExtractionCapacity capacity() {
-      return server.subtitleExtractionCapacity(
+      return sessions.subtitleExtractionCapacity(
           SOURCE_NAMESPACE_ID, SubtitleExtractionVersion.TEXT_SUBTITLES);
     }
 
@@ -1517,7 +1519,7 @@ class RemoteSubtitleExtractionReportTest {
 
     @Override
     public void close() throws Exception {
-      try (server;
+      try (sessions;
           worker) {
         extraction.close();
       }

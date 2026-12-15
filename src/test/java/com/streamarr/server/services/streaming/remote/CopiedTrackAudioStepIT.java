@@ -76,23 +76,27 @@ class CopiedTrackAudioStepIT {
   private static Path mediaRoot;
   private static LocalSegmentStore segmentStore;
   private static WorkerSessionServer server;
+  private static WorkerSessions sessions;
   private static WorkerContainerFixture worker;
 
   @BeforeAll
   static void startServerAndWorker() throws Exception {
     mediaRoot = Files.createDirectory(tempDir.resolve("media"));
     segmentStore = new LocalSegmentStore(tempDir.resolve("server-segments"));
-    server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().address("127.0.0.1").build();
+    server = new WorkerSessionServer(configuration);
+    sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().address("127.0.0.1").build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
+    sessions.start();
     worker =
         WorkerContainerFixture.builder()
-            .workerSessions(server)
+            .server(server)
             .sourceNamespaceId(SOURCE_NAMESPACE_ID)
             .sourceRoot(mediaRoot)
             .build();
@@ -105,8 +109,8 @@ class CopiedTrackAudioStepIT {
       worker.close();
     }
 
-    if (server != null) {
-      server.close();
+    if (sessions != null) {
+      sessions.close();
     }
   }
 
@@ -130,7 +134,7 @@ class CopiedTrackAudioStepIT {
                     aacEntryBuilder().maxChannels(6).build(),
                     audioEntryBuilder(copied.codec()).maxChannels(6).build()))
             .build();
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var copy =
         new TranscodeDecisionService(
                 StreamingProperties.builder().targetSegmentDuration(SEGMENT_DURATION).build(),
@@ -240,7 +244,7 @@ class CopiedTrackAudioStepIT {
             .probeVersion(ProbeVersion.CURRENT)
             .priority(ProbePriority.BACKGROUND)
             .build();
-    return switch (new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot)
+    return switch (new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot)
         .probe(request)) {
       case ProbeOutcome.Success success -> success.mediaProbe();
       case ProbeOutcome.Failure failure -> throw new AssertionError(failure.toString());
@@ -250,7 +254,7 @@ class CopiedTrackAudioStepIT {
   // Runs the decision on the worker and joins its initialization segment and media segments.
   private static Path encode(MediaProbe probe, Path source, TranscodeDecision decision)
       throws Exception {
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var sessionId = UUID.randomUUID();
     var timeline = new MediaSegmentTimeline.PlainGrid(probe.duration(), SEGMENT_DURATION);
     executor.start(

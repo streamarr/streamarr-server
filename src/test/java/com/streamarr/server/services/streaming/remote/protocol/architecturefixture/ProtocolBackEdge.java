@@ -1,5 +1,5 @@
 package com.streamarr.server.services.streaming.remote.protocol.architecturefixture;
 
-import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 
-public record ProtocolBackEdge(WorkerSessionServer server) {}
+public record ProtocolBackEdge(WorkerSessions sessions) {}

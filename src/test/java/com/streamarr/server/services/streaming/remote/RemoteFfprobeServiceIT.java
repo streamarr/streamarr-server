@@ -90,6 +90,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Remote Ffprobe Service Integration Tests")
 class RemoteFfprobeServiceIT {
 
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().build();
+
+  private final WorkerSessionServer server = new WorkerSessionServer(CONFIGURATION);
+
   @TempDir Path directory;
 
   @Test
@@ -100,17 +105,19 @@ class RemoteFfprobeServiceIT {
             .probeTimeout(Duration.ofMillis(100))
             .probeCancellationTimeout(Duration.ofMillis(100))
             .build();
-    try (var server =
-            WorkerSessionServer.builder()
+    var listener = new WorkerSessionServer(configuration);
+    try (var sessions =
+            WorkerSessions.builder()
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
+                .listener(listener)
                 .segmentStore(new FakeSegmentStore())
                 .meterRegistry(new SimpleMeterRegistry())
                 .build();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
-      try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+      sessions.start();
+      try (var worker = worker(listener.port(), 1)) {
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.probe(request));
         try {
@@ -128,10 +135,10 @@ class RemoteFfprobeServiceIT {
           assertThat(worker.terminated().get(5, TimeUnit.SECONDS).getCode())
               .as("Ignoring cancellation past its grace period must end the session")
               .isEqualTo(Status.Code.DEADLINE_EXCEEDED);
-          assertThat(server.hasConnectedWorker(SOURCE_NAMESPACE_ID))
+          assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID))
               .as("The fenced session must not stay connected")
               .isFalse();
-          assertThat(server.availableSlots(SOURCE_NAMESPACE_ID))
+          assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID))
               .as("The fenced session must not offer slots")
               .isZero();
         } finally {
@@ -147,8 +154,8 @@ class RemoteFfprobeServiceIT {
           + " attempt and other probe")
   void shouldFailOnlyProbeWhoseResultIsTooLargeAndKeepWorkersSessionJobAttemptAndOtherProbe()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -156,8 +163,8 @@ class RemoteFfprobeServiceIT {
               .availableSlots(3)
               .backgroundProbeCapacity(2)
               .build()) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
-        assertThat(server.dispatch(variantJob(), Optional.empty())).isPresent();
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
+        assertThat(sessions.dispatch(variantJob(), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
 
         try (var oversized = BoundedTask.start(() -> service.probe(request().build()))) {
@@ -188,8 +195,8 @@ class RemoteFfprobeServiceIT {
         }
 
         assertThat(worker.terminated()).as("The worker must keep its session").isNotDone();
-        assertThat(server.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
-        assertThat(server.availableSlots(SOURCE_NAMESPACE_ID))
+        assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
+        assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID))
             .as("The job attempt must keep its slot")
             .isEqualTo(2);
       }
@@ -223,8 +230,8 @@ class RemoteFfprobeServiceIT {
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   void shouldSendEachProbeWithItsPriorityAndAScanAsABackgroundProbeWhenDispatched()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -232,7 +239,7 @@ class RemoteFfprobeServiceIT {
               .availableSlots(1)
               .backgroundProbeCapacity(2)
               .build()) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
 
         try (var playback =
                 BoundedTask.start(
@@ -269,10 +276,10 @@ class RemoteFfprobeServiceIT {
       "Should defer the probe without a failure when the worker reports no free capacity for it")
   void shouldDeferTheProbeWithoutAFailureWhenTheWorkerReportsNoFreeCapacityForIt()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
 
         try (var probe = BoundedTask.start(() -> service.probe(request().build()))) {
           var started = worker.nextResponse().getStartProbe().getRequest();
@@ -295,17 +302,19 @@ class RemoteFfprobeServiceIT {
             .probeTimeout(Duration.ofMinutes(10))
             .keyframeScanTimeout(Duration.ofMillis(100))
             .build();
-    try (var server =
-            WorkerSessionServer.builder()
+    var listener = new WorkerSessionServer(configuration);
+    try (var sessions =
+            WorkerSessions.builder()
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
+                .listener(listener)
                 .segmentStore(new FakeSegmentStore())
                 .meterRegistry(new SimpleMeterRegistry())
                 .build();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
-      try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+      sessions.start();
+      try (var worker = worker(listener.port(), 1)) {
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.scanKeyframePackets(request));
         try {
@@ -331,10 +340,10 @@ class RemoteFfprobeServiceIT {
           + " decode times do not increase")
   void shouldRejectTheKeyframePacketScanAsAContractViolationWhenTheWorkersDecodeTimesDoNotIncrease()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         try (var scan = BoundedTask.start(() -> service.scanKeyframePackets(request))) {
           var dispatched = worker.nextResponse().getStartProbe().getRequest();
@@ -378,10 +387,10 @@ class RemoteFfprobeServiceIT {
           + " keyframe positions")
   void shouldReturnEachStreamsMeasurementWhenTheWorkerMeasuresTheStreamsBesideTheKeyframePositions()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port(), ProbeVersion.CURRENT)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(ProbeVersion.CURRENT).build();
         try (var probe = BoundedTask.start(() -> service.probe(request))) {
           var dispatched = worker.nextResponse().getStartProbe().getRequest();
@@ -464,10 +473,10 @@ class RemoteFfprobeServiceIT {
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   void shouldSendTheChunksKeyframesAndReturnEachStreamsIntervalsWhenAWorkerMeasuresAChunk()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = chunkWorker(server.port())) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = chunkRequest().build();
         try (var scan = BoundedTask.start(() -> service.scanBitrateScanChunk(request))) {
           var dispatched = worker.nextResponse().getStartProbe().getRequest();
@@ -595,11 +604,11 @@ class RemoteFfprobeServiceIT {
   @Test
   @DisplayName("Should fail for persisted retry when the worker disconnects during probing")
   void shouldFailForPersistedRetryWhenTheWorkerDisconnectsDuringProbing() throws Exception {
-    try (var server = server();
+    try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
+      sessions.start();
       try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.probe(request));
         assertThat(worker.nextResponse().hasStartProbe()).isTrue();
@@ -621,11 +630,11 @@ class RemoteFfprobeServiceIT {
           + " attempt without a probe report")
   void shouldFailForPersistedRetryAndKeepWorkerSessionWhenWorkerEndsAttemptWithoutProbeReport()
       throws Exception {
-    try (var server = server();
+    try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
+      sessions.start();
       try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var result = calls.submit(() -> service.probe(request));
         try {
@@ -639,7 +648,7 @@ class RemoteFfprobeServiceIT {
                   ProbeExecutionException.class,
                   failure -> assertThat(failure.reason()).isEqualTo(ItemFailureReason.TEMPORARY));
           assertThat(worker.terminated()).isNotDone();
-          assertThat(server.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
+          assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isTrue();
         } finally {
           result.cancel(true);
         }
@@ -650,9 +659,9 @@ class RemoteFfprobeServiceIT {
   @Test
   @DisplayName("Should defer the probe without a failure when no worker is available")
   void shouldDeferTheProbeWithoutAFailureWhenNoWorkerIsAvailable() throws Exception {
-    try (var server = server()) {
-      server.start();
-      var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+    try (var sessions = sessions()) {
+      sessions.start();
+      var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
       var request = request().build();
 
       assertThatThrownBy(() -> service.probe(request))
@@ -667,10 +676,10 @@ class RemoteFfprobeServiceIT {
           + " version")
   void shouldDeferTheProbeWithoutAFailureWhenConnectedWorkerLacksRequestedProbeVersion()
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var _ = worker(server.port(), 7)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(1).build();
 
         assertThatThrownBy(() -> service.probe(request))
@@ -688,11 +697,11 @@ class RemoteFfprobeServiceIT {
           + " probing")
   void shouldReportBusyWorkersWhenTheOnlyUnitOfCompatibleProbeCapacityIsAlreadyProbing()
       throws Exception {
-    try (var server = server();
+    try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
+      sessions.start();
       try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var held = calls.submit(() -> service.probe(request().build()));
         try {
           assertThat(worker.nextResponse().hasStartProbe()).isTrue();
@@ -711,11 +720,11 @@ class RemoteFfprobeServiceIT {
   @Test
   @DisplayName("Should cancel the remote attempt when its waiting claim is interrupted")
   void shouldCancelTheRemoteAttemptWhenItsWaitingClaimIsInterrupted() throws Exception {
-    try (var server = server();
+    try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
+      sessions.start();
       try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         var execution = new AtomicReference<Thread>();
         var interrupted = new AtomicBoolean();
@@ -747,11 +756,11 @@ class RemoteFfprobeServiceIT {
   @Test
   @DisplayName("Should preserve the attempt and version when a worker returns a complete probe")
   void shouldPreserveTheAttemptAndVersionWhenAWorkerReturnsACompleteProbe() throws Exception {
-    try (var server = server();
+    try (var sessions = sessions();
         var calls = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
+      sessions.start();
       try (var worker = worker(server.port(), 7)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(7).build();
 
         var result = calls.submit(() -> service.probe(request));
@@ -827,10 +836,10 @@ class RemoteFfprobeServiceIT {
   @Test
   @DisplayName("Should return the chapters when a probe version 4 worker reports them")
   void shouldReturnTheChaptersWhenAProbeVersion4WorkerReportsThem() throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port(), ProbeVersion.FIRST_TO_REPORT_CHAPTERS)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(ProbeVersion.FIRST_TO_REPORT_CHAPTERS).build();
         try (var result = BoundedTask.start(() -> service.probe(request))) {
           var dispatched = worker.nextResponse().getStartProbe().getRequest();
@@ -1044,10 +1053,10 @@ class RemoteFfprobeServiceIT {
   }
 
   private ProbeOutcome replyToVersion4Probe(ProbeMediaInfo.Builder media) throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port(), ProbeVersion.FIRST_TO_REPORT_PLAYBACK_FACTS)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().probeVersion(ProbeVersion.FIRST_TO_REPORT_PLAYBACK_FACTS).build();
         try (var result = BoundedTask.start(() -> service.probe(request))) {
           var dispatched = worker.nextResponse().getStartProbe().getRequest();
@@ -1098,10 +1107,10 @@ class RemoteFfprobeServiceIT {
             .setTitle("Français")
             .setHandlerName("SubtitleHandler")
             .setIsHearingImpaired(true));
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port(), 4)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         try (var result =
             BoundedTask.start(() -> service.probe(request().probeVersion(4).build()))) {
           var dispatched = worker.nextResponse().getStartProbe().getRequest();
@@ -1163,10 +1172,10 @@ class RemoteFfprobeServiceIT {
   /** Answers the dispatched request with the reply built from it, and returns the outcome. */
   private ProbeOutcome remoteReply(Function<ProbeRequest, ProbeAttemptResult.Builder> reply)
       throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server.port(), 1)) {
-        var service = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, directory);
+        var service = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, directory);
         var request = request().build();
         try (var result = BoundedTask.start(() -> service.probe(request))) {
           var dispatched = worker.nextResponse().getStartProbe().getRequest();
@@ -1186,10 +1195,11 @@ class RemoteFfprobeServiceIT {
         .build();
   }
 
-  private WorkerSessionServer server() {
-    return WorkerSessionServer.builder()
+  private WorkerSessions sessions() {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
-        .configuration(serverConfigurationBuilder().build())
+        .configuration(CONFIGURATION)
+        .listener(server)
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())
         .build();

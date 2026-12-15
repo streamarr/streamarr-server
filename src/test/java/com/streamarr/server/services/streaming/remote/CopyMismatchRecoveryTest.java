@@ -115,8 +115,8 @@ class CopyMismatchRecoveryTest {
 
   // The server normally creates its registry privately. Forward its query and dispatch calls
   // to the one whose worker reports we can gate without a socket.
-  private WorkerSessionServer transport() {
-    var transport = mock(WorkerSessionServer.class);
+  private WorkerSessions transport() {
+    var transport = mock(WorkerSessions.class);
     when(transport.dispatch(any(), any()))
         .thenAnswer(i -> registry.placement.dispatch(i.getArgument(0), i.getArgument(1)));
     when(transport.dispatchTo(any(), any(), any()))

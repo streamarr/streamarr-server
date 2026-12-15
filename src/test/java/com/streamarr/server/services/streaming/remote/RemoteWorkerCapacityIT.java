@@ -38,16 +38,19 @@ class RemoteWorkerCapacityIT {
     var request = request("held.mkv");
     var nextRequest = request("next.mp4");
 
-    try (var server =
-            WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().address("127.0.0.1").build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+            WorkerSessions.builder()
                 .eventPublisher(new CapturingEventPublisher())
-                .configuration(serverConfigurationBuilder().address("127.0.0.1").build())
+                .configuration(configuration)
+                .listener(server)
                 .segmentStore(new FakeSegmentStore())
                 .meterRegistry(new SimpleMeterRegistry())
                 .build();
         var worker =
             WorkerContainerFixture.builder()
-                .workerSessions(server)
+                .server(server)
                 .sourceNamespaceId(SOURCE_NAMESPACE_ID)
                 .sourceRoot(mediaRoot)
                 .backgroundProbeCapacity(1)
@@ -62,15 +65,15 @@ class RemoteWorkerCapacityIT {
                 done
                 """)
                 .build()) {
-      server.start();
+      sessions.start();
       worker.start();
-      var pending = dispatched(server.dispatchProbe(request));
+      var pending = dispatched(sessions.dispatchProbe(request));
       await().atMost(5, TimeUnit.SECONDS).until(worker::probeRunning);
       // Freeze the real producer and worker before cancellation can acknowledge its termination.
       worker.pause();
       try {
         assertThat(pending.cancel(true)).isTrue();
-        assertThat(server.dispatchProbe(nextRequest))
+        assertThat(sessions.dispatchProbe(nextRequest))
             .as("The cancelled probe still runs in the frozen worker, so it keeps the only unit")
             .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
       } finally {
@@ -82,7 +85,7 @@ class RemoteWorkerCapacityIT {
               await()
                   .atMost(10, TimeUnit.SECONDS)
                   .until(
-                      () -> server.dispatchProbe(nextRequest),
+                      () -> sessions.dispatchProbe(nextRequest),
                       ProbeDispatch.Dispatched.class::isInstance));
       var result = next.get(10, TimeUnit.SECONDS).getResult();
 

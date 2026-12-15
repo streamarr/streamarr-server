@@ -6,6 +6,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.sun.net.httpserver.HttpExchange;
@@ -29,20 +30,21 @@ public final class MeshValidationServer {
     var configuration =
         WorkerSessionServerConfiguration.builder().address("0.0.0.0").port(9090).build();
     var segments = new MeshSegmentStore();
-    try (var server =
-            WorkerSessionServer.builder()
+    try (var sessions =
+            WorkerSessions.builder()
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
+                .listener(new WorkerSessionServer(configuration))
                 .segmentStore(segments)
                 .meterRegistry(new SimpleMeterRegistry())
                 .build();
         var httpThreads = Executors.newVirtualThreadPerTaskExecutor()) {
-      server.start();
+      sessions.start();
       var http = HttpServer.create(new InetSocketAddress("0.0.0.0", 8080), 0);
       http.setExecutor(httpThreads);
       http.createContext("/health", exchange -> respond(exchange, "HTTP_ACCESS_OK"));
-      http.createContext("/probe", exchange -> probe(server, exchange));
-      http.createContext("/media/", new MeshMediaHandler(server, segments));
+      http.createContext("/probe", exchange -> probe(sessions, exchange));
+      http.createContext("/media/", new MeshMediaHandler(sessions, segments));
       http.start();
       try {
         new CountDownLatch(1).await();
@@ -52,7 +54,7 @@ public final class MeshValidationServer {
     }
   }
 
-  private static void probe(WorkerSessionServer server, HttpExchange exchange) throws IOException {
+  private static void probe(WorkerSessions sessions, HttpExchange exchange) throws IOException {
     var request =
         ProbeRequest.newBuilder()
             .setProbeAttemptId(toProto(UUID.randomUUID()))
@@ -63,7 +65,8 @@ public final class MeshValidationServer {
                     .setRelativeKey("mesh-fixture.mkv"))
             .build();
     try {
-      var result = dispatched(server.dispatchProbe(request)).get(10, TimeUnit.SECONDS).getResult();
+      var result =
+          dispatched(sessions.dispatchProbe(request)).get(10, TimeUnit.SECONDS).getResult();
       if (!result.getProbeAttemptId().equals(request.getProbeAttemptId())
           || result.getProbeVersion() != request.getProbeVersion()
           || !result.getMedia().getContainer().getFormat().equals("mesh-fixture")) {

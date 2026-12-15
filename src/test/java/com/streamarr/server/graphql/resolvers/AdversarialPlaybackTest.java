@@ -53,6 +53,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.streamarr.server.services.watchprogress.WatchStatusService;
@@ -421,24 +422,26 @@ class AdversarialPlaybackTest {
     }
 
     @Bean(initMethod = "start", destroyMethod = "close")
-    WorkerSessionServer sessions() {
-      return WorkerSessionServer.builder()
+    WorkerSessions sessions() {
+      var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
+      return WorkerSessions.builder()
           .eventPublisher(new CapturingEventPublisher())
-          .configuration(WorkerSessionServerConfiguration.builder().port(0).build())
+          .configuration(configuration)
+          .listener(new WorkerSessionServer(configuration))
           .segmentStore(segments)
           .meterRegistry(new SimpleMeterRegistry())
           .build();
     }
 
     @Bean
-    RemoteTranscodeExecutor executor(WorkerSessionServer sessions, FileSystem sourceFileSystem) {
+    RemoteTranscodeExecutor executor(WorkerSessions sessions, FileSystem sourceFileSystem) {
       return new RemoteTranscodeExecutor(
           sessions, UUID.randomUUID(), sourceFileSystem.getPath("/media"));
     }
 
     @Bean
     HlsStreamingService streaming(
-        WorkerSessionServer sessions,
+        WorkerSessions sessions,
         RemoteTranscodeExecutor executor,
         PersistedProbeReader reader,
         ApplicationEventPublisher events) {

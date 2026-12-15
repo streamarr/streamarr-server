@@ -100,6 +100,8 @@ class RemotePlaybackIT {
 
   private static final UUID SOURCE_NAMESPACE_ID =
       UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().address("127.0.0.1").build();
   // The committed 10 s clip, and the first 8 s of it that each recording holds, both span two 6 s
   // media segments.
   private static final MediaSegmentTimeline.PlainGrid CLIP_TIMELINE =
@@ -141,13 +143,13 @@ class RemotePlaybackIT {
         sharedWorker(WorkerContainerFixture.emitRecordedStream(RecordedStream.START_AT_ZERO));
     var mediaRoot = shared.mediaRoot();
     var segmentStore = shared.segmentStore();
-    var server = shared.server();
+    var sessions = shared.sessions();
     var worker = shared.worker();
     var mediaFile = copyTestClip(mediaRoot.resolve("movie.mkv"));
     var streamSessionId = shared.newStreamSessionId();
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var probe =
-        new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot)
+        new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot)
             .probe(probeRequest(mediaFile));
 
     assertThat(probe)
@@ -168,7 +170,7 @@ class RemotePlaybackIT {
                 .sourcePath(mediaFile)
                 .segmentStore(segmentStore)
                 .executor(executor)
-                .heldRequests(server.heldSegmentRequests())
+                .heldRequests(sessions.heldSegmentRequests())
                 .build());
     playback.session().setHandle(handle);
     var streamController = playback.controller();
@@ -215,7 +217,7 @@ class RemotePlaybackIT {
     var segmentStore = shared.segmentStore();
     var mediaFile = copyTestClip(mediaRoot.resolve("movie.mkv"));
     var streamSessionId = shared.newStreamSessionId();
-    var executor = new RemoteTranscodeExecutor(shared.server(), SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(shared.sessions(), SOURCE_NAMESPACE_ID, mediaRoot);
 
     executor.start(transcodeRequest(streamSessionId, mediaFile));
     await()
@@ -236,12 +238,12 @@ class RemotePlaybackIT {
         sharedWorker(WorkerContainerFixture.emitRecordedStream(RecordedStream.START_AT_ZERO));
     var mediaRoot = shared.mediaRoot();
     var segmentStore = shared.segmentStore();
-    var server = shared.server();
+    var sessions = shared.sessions();
     var worker = shared.worker();
     var mediaFile = copyTestClip(mediaRoot.resolve("movie.mkv"));
     var streamSessionId = shared.newStreamSessionId();
     segmentStore.holdPublicationUntilASegmentIsFoundMissing(streamSessionId);
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var playback =
         rig(
             PlaybackRigConfiguration.builder()
@@ -249,7 +251,7 @@ class RemotePlaybackIT {
                 .sourcePath(mediaFile)
                 .segmentStore(segmentStore)
                 .executor(executor)
-                .heldRequests(server.heldSegmentRequests())
+                .heldRequests(sessions.heldSegmentRequests())
                 .build());
 
     var handle = executor.start(transcodeRequest(streamSessionId, mediaFile));
@@ -310,9 +312,9 @@ class RemotePlaybackIT {
 
   private Map<TranscodeRequest, List<String>> launchedCommands(
       SharedWorker shared, List<TranscodeRequest> requests) throws Exception {
-    var server = shared.server();
+    var sessions = shared.sessions();
     var worker = shared.worker();
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, shared.mediaRoot());
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, shared.mediaRoot());
     var commands = new LinkedHashMap<TranscodeRequest, List<String>>();
 
     for (var request : requests) {
@@ -324,7 +326,7 @@ class RemotePlaybackIT {
       executor.stop(request.sessionId());
       await()
           .atMost(5, TimeUnit.SECONDS)
-          .until(() -> server.availableSlots(SOURCE_NAMESPACE_ID) == 1);
+          .until(() -> sessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
     }
 
     return commands;
@@ -339,7 +341,7 @@ class RemotePlaybackIT {
     var mediaRoot = shared.mediaRoot();
     var mediaFile = copyTestClip(mediaRoot.resolve(UNICODE_KEY));
     var probe =
-        new RemoteFfprobeService(shared.server(), SOURCE_NAMESPACE_ID, mediaRoot)
+        new RemoteFfprobeService(shared.sessions(), SOURCE_NAMESPACE_ID, mediaRoot)
             .probe(probeRequest(mediaFile));
 
     assertThat(probe)
@@ -358,7 +360,7 @@ class RemotePlaybackIT {
     var segmentStore = shared.segmentStore();
     var mediaFile = copyTestClip(mediaRoot.resolve(UNICODE_KEY));
     var streamSessionId = shared.newStreamSessionId();
-    var executor = new RemoteTranscodeExecutor(shared.server(), SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(shared.sessions(), SOURCE_NAMESPACE_ID, mediaRoot);
     executor.start(transcodeRequest(streamSessionId, mediaFile));
 
     assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
@@ -375,7 +377,7 @@ class RemotePlaybackIT {
     var shared = sharedWorker();
     var mediaRoot = shared.mediaRoot();
     var segmentStore = shared.segmentStore();
-    var server = shared.server();
+    var sessions = shared.sessions();
     var worker = shared.worker();
     var streamSessionId = shared.newStreamSessionId();
     var encoderBackendMismatches =
@@ -394,12 +396,12 @@ class RemotePlaybackIT {
                 "-g",
                 "24"));
     var mediaProbe =
-        switch (new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot)
+        switch (new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot)
             .probe(probeRequest(mediaFile))) {
           case ProbeOutcome.Success success -> success.mediaProbe();
           case ProbeOutcome.Failure failure -> throw new AssertionError(failure.toString());
         };
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var free = executor.encoders(FREE_NOW);
     var decision =
         new TranscodeDecisionService(
@@ -466,7 +468,7 @@ class RemotePlaybackIT {
     var shared = sharedWorker();
     var mediaRoot = shared.mediaRoot();
     var segmentStore = shared.segmentStore();
-    var server = shared.server();
+    var sessions = shared.sessions();
     var worker = shared.worker();
     var streamSessionId = shared.newStreamSessionId();
     var mediaFile =
@@ -490,13 +492,13 @@ class RemotePlaybackIT {
                 "-c:a",
                 "libmp3lame"));
     var mediaProbe =
-        switch (new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, mediaRoot)
+        switch (new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, mediaRoot)
             .probe(probeRequest(mediaFile))) {
           case ProbeOutcome.Success success -> success.mediaProbe();
           case ProbeOutcome.Failure failure -> throw new AssertionError(failure.toString());
         };
     assertThat(mediaProbe.audioCodec()).isEqualTo("mp3");
-    var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
     var decision =
         new TranscodeDecisionService(
                 StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build(),
@@ -547,9 +549,9 @@ class RemotePlaybackIT {
     var mediaFile = Files.writeString(mediaRoot.resolve("movie.mkv"), "test media");
     var segmentStore = new LocalSegmentStore(tempDir.resolve("server-segments"));
 
-    try (var server = server(segmentStore)) {
-      server.start();
-      var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    try (var sessions = sessions(segmentStore)) {
+      sessions.start();
+      var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
       var request = transcodeRequest(UUID.randomUUID(), mediaFile);
 
       assertThat(executor.isHealthy()).isFalse();
@@ -567,9 +569,9 @@ class RemotePlaybackIT {
     var outsideFile = Files.writeString(tempDir.resolve("outside.mkv"), "test media");
     var segmentStore = new LocalSegmentStore(tempDir.resolve("server-segments"));
 
-    try (var server = server(segmentStore)) {
-      server.start();
-      var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    try (var sessions = sessions(segmentStore)) {
+      sessions.start();
+      var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
       var request = transcodeRequest(UUID.randomUUID(), outsideFile);
 
       assertThatThrownBy(() -> executor.start(request))
@@ -597,13 +599,13 @@ class RemotePlaybackIT {
     var mediaRoot = Files.createDirectory(directory.resolve("media"));
     var segmentStore = new PublishingSegmentStore(directory.resolve("server-segments"));
     var meterRegistry = new SimpleMeterRegistry();
-    var server = server(segmentStore, meterRegistry);
+    var server = new WorkerSessionServer(CONFIGURATION);
     var shared =
         SharedWorker.builder()
             .mediaRoot(mediaRoot)
             .segmentStore(segmentStore)
             .meterRegistry(meterRegistry)
-            .server(server)
+            .sessions(sessions(server, segmentStore, meterRegistry))
             .worker(
                 workerBuilder(server, mediaRoot)
                     .ffmpegScript(configuration.ffmpegScript())
@@ -616,15 +618,19 @@ class RemotePlaybackIT {
     return shared;
   }
 
-  private static WorkerSessionServer server(LocalSegmentStore segmentStore) {
-    return server(segmentStore, new SimpleMeterRegistry());
+  private static WorkerSessions sessions(LocalSegmentStore segmentStore) {
+    return sessions(
+        new WorkerSessionServer(CONFIGURATION), segmentStore, new SimpleMeterRegistry());
   }
 
-  private static WorkerSessionServer server(
-      LocalSegmentStore segmentStore, SimpleMeterRegistry meterRegistry) {
-    return WorkerSessionServer.builder()
+  private static WorkerSessions sessions(
+      WorkerSessionServer server,
+      LocalSegmentStore segmentStore,
+      SimpleMeterRegistry meterRegistry) {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
-        .configuration(serverConfigurationBuilder().address("127.0.0.1").build())
+        .configuration(CONFIGURATION)
+        .listener(server)
         .segmentStore(segmentStore)
         .meterRegistry(meterRegistry)
         .build();
@@ -633,7 +639,7 @@ class RemotePlaybackIT {
   private static WorkerContainerFixture.WorkerContainerFixtureBuilder workerBuilder(
       WorkerSessionServer server, Path mediaRoot) {
     return WorkerContainerFixture.builder()
-        .workerSessions(server)
+        .server(server)
         .sourceNamespaceId(SOURCE_NAMESPACE_ID)
         .sourceRoot(mediaRoot);
   }
@@ -661,9 +667,9 @@ class RemotePlaybackIT {
     Files.writeString(mediaRoot.resolve("movie.mkv"), "test media");
     var segmentStore = new LocalSegmentStore(tempDir.resolve("server-segments"));
 
-    try (var server = server(segmentStore)) {
-      server.start();
-      var executor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, mediaRoot);
+    try (var sessions = sessions(segmentStore)) {
+      sessions.start();
+      var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
       var request = transcodeRequest(UUID.randomUUID(), mediaRoot.resolve("movie.mkv"));
 
       // Recovery can advance to another execution target after a dispatch refusal.
@@ -909,7 +915,7 @@ class RemotePlaybackIT {
       Path mediaRoot,
       PublishingSegmentStore segmentStore,
       SimpleMeterRegistry meterRegistry,
-      WorkerSessionServer server,
+      WorkerSessions sessions,
       WorkerContainerFixture worker,
       Set<UUID> streamSessionIds)
       implements Closeable {
@@ -918,7 +924,7 @@ class RemotePlaybackIT {
     private void start() throws IOException {
       var started = false;
       try {
-        server.start();
+        sessions.start();
         worker.start();
         started = true;
       } finally {
@@ -938,19 +944,19 @@ class RemotePlaybackIT {
     // Once stopped, a job attempt of an earlier test can neither upload nor hold the worker's one
     // slot in the next test. A copy holds no slot, so the slot wait cannot see a running one.
     private void reset() throws IOException {
-      streamSessionIds.forEach(server::destroyStreamSession);
+      streamSessionIds.forEach(sessions::destroyStreamSession);
       streamSessionIds.clear();
       await()
           .pollDelay(Duration.ZERO)
           .atMost(Duration.ofSeconds(30))
-          .until(() -> server.availableSlots(SOURCE_NAMESPACE_ID) == 1);
+          .until(() -> sessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
       FileUtils.cleanDirectory(mediaRoot.toFile());
     }
 
     @Override
     public void close() throws IOException {
       try (var closer = Closer.create()) {
-        closer.register(server::close);
+        closer.register(sessions::close);
         closer.register(worker::close);
       }
     }

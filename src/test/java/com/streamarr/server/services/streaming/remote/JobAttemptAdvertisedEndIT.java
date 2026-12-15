@@ -62,6 +62,7 @@ class JobAttemptAdvertisedEndIT {
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
   private WorkerSessionServer server;
+  private WorkerSessions sessions;
   private ManagedChannel channel;
   private LoopbackWorker worker;
   private HlsStreamingService streamingService;
@@ -69,14 +70,17 @@ class JobAttemptAdvertisedEndIT {
   @BeforeEach
   void setUp() throws Exception {
     var segmentStore = new FakeSegmentStore();
-    server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    server = new WorkerSessionServer(configuration);
+    sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(segmentStore)
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
+    sessions.start();
     channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
 
     var properties =
@@ -84,7 +88,7 @@ class JobAttemptAdvertisedEndIT {
             .maxConcurrentTranscodes(1)
             .targetSegmentDuration(Duration.ofSeconds(6))
             .build();
-    var transcodeExecutor = new RemoteTranscodeExecutor(server, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
+    var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
     var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -92,7 +96,7 @@ class JobAttemptAdvertisedEndIT {
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(registry)
-            .heldRequests(server.heldSegmentRequests())
+            .heldRequests(sessions.heldSegmentRequests())
             .build();
     streamingService =
         hlsStreamingServiceBuilder()
@@ -126,8 +130,8 @@ class JobAttemptAdvertisedEndIT {
       channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
     }
 
-    if (server != null) {
-      server.close();
+    if (sessions != null) {
+      sessions.close();
     }
   }
 

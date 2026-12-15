@@ -44,6 +44,7 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.KeyframePacketScanner;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeFailure;
@@ -364,14 +365,17 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
       throws Exception {
     var request = requestUnchangedFiles(1).getFirst();
     packetScanRequiredProbe().execute(request, ProbePriority.BACKGROUND);
-    try (var server =
-        WorkerSessionServer.builder()
+    var configuration = serverConfigurationBuilder().build();
+    var server = new WorkerSessionServer(configuration);
+    try (var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
+            .configuration(configuration)
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build()) {
-      server.start();
+      sessions.start();
       try (var worker =
           LoopbackProbeWorker.builder()
               .port(server.port())
@@ -379,7 +383,7 @@ class SchedulerKeyframePacketScanIT extends AbstractProbeSchedulerIntegrationTes
               .availableSlots(1)
               .backgroundProbeCapacity(1)
               .build()) {
-        var remote = new RemoteFfprobeService(server, SOURCE_NAMESPACE_ID, tempDir);
+        var remote = new RemoteFfprobeService(sessions, SOURCE_NAMESPACE_ID, tempDir);
         startScanScheduler(remote::scanKeyframePackets, Clock.systemUTC());
 
         for (var attempt = 1; attempt <= 3; attempt++) {

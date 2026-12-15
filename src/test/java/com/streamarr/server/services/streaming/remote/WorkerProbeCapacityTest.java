@@ -87,7 +87,8 @@ class WorkerProbeCapacityTest {
   @Test
   @DisplayName("Should dispatch only one of two concurrent probes when one probe unit is free")
   void shouldDispatchOnlyOneOfTwoConcurrentProbesWhenOneProbeUnitIsFree() throws Exception {
-    try (var server = startedServer();
+    var server = new WorkerSessionServer(serverConfigurationBuilder().build());
+    try (var sessions = startedSessions(server);
         var _ =
             LoopbackProbeWorker.builder()
                 .port(server.port())
@@ -96,8 +97,8 @@ class WorkerProbeCapacityTest {
                 .backgroundProbeCapacity(1)
                 .build();
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var first = executor.submit(() -> server.dispatchProbe(probe().build()));
-      var second = executor.submit(() -> server.dispatchProbe(probe().build()));
+      var first = executor.submit(() -> sessions.dispatchProbe(probe().build()));
+      var second = executor.submit(() -> sessions.dispatchProbe(probe().build()));
 
       var dispatches = List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
 
@@ -679,16 +680,17 @@ class WorkerProbeCapacityTest {
         .toList();
   }
 
-  private static WorkerSessionServer startedServer() throws IOException {
-    var server =
-        WorkerSessionServer.builder()
+  private static WorkerSessions startedSessions(WorkerSessionServer server) throws IOException {
+    var sessions =
+        WorkerSessions.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(serverConfigurationBuilder().build())
+            .listener(server)
             .segmentStore(new FakeSegmentStore())
             .meterRegistry(new SimpleMeterRegistry())
             .build();
-    server.start();
-    return server;
+    sessions.start();
+    return sessions;
   }
 
   private void assertDispatched(ProbeDispatch dispatch) {

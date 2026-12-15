@@ -13,6 +13,7 @@ import com.streamarr.server.exceptions.ProbeWorkersBusyException;
 import com.streamarr.server.services.streaming.FfprobeService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import java.nio.file.Path;
@@ -38,7 +39,8 @@ class WorkerSessionStartupIT extends AbstractIntegrationTest {
   @Autowired private ApplicationContext context;
   @Autowired private MockMvc mockMvc;
   @Autowired private FfprobeService probe;
-  @Autowired private WorkerSessionServer workerSessions;
+  @Autowired private WorkerSessionServer workerSessionServer;
+  @Autowired private WorkerSessions workerSessions;
   @Autowired private HealthEndpoint healthEndpoint;
   @Autowired private HealthEndpointGroups healthGroups;
 
@@ -51,7 +53,7 @@ class WorkerSessionStartupIT extends AbstractIntegrationTest {
     assertThat(context.getBeansOfType(FfprobeService.class).values())
         .singleElement()
         .isInstanceOf(RemoteFfprobeService.class);
-    assertThat(workerSessions.port()).isPositive();
+    assertThat(workerSessionServer.port()).isPositive();
     assertThat(workerSessions.availableSlots(UUID.randomUUID())).isZero();
     var request =
         ProbeExecutionRequest.builder()

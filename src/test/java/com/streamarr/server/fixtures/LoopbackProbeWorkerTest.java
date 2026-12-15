@@ -9,6 +9,8 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -24,11 +26,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Loopback Probe Worker Tests")
 class LoopbackProbeWorkerTest {
 
+  private static final WorkerSessionServerConfiguration CONFIGURATION =
+      serverConfigurationBuilder().build();
+
+  private final WorkerSessionServer server = new WorkerSessionServer(CONFIGURATION);
+
   @Test
   @DisplayName("Should end the worker session when closing is interrupted")
   void shouldEndTheWorkerSessionWhenClosingIsInterrupted() throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       var worker = worker(server);
       try {
         Thread.currentThread().interrupt();
@@ -45,8 +52,8 @@ class LoopbackProbeWorkerTest {
   @ValueSource(ints = {0, -1, Integer.MIN_VALUE})
   @DisplayName("Should reject an invalid message size when sending a report")
   void shouldRejectAnInvalidMessageSizeWhenSendingAReport(int messageBytes) throws Exception {
-    try (var server = server()) {
-      server.start();
+    try (var sessions = sessions()) {
+      sessions.start();
       try (var worker = worker(server)) {
         var report =
             ProbeAttemptReport.newBuilder()
@@ -61,10 +68,11 @@ class LoopbackProbeWorkerTest {
     }
   }
 
-  private static WorkerSessionServer server() {
-    return WorkerSessionServer.builder()
+  private WorkerSessions sessions() {
+    return WorkerSessions.builder()
         .eventPublisher(new CapturingEventPublisher())
-        .configuration(serverConfigurationBuilder().build())
+        .configuration(CONFIGURATION)
+        .listener(server)
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())
         .build();

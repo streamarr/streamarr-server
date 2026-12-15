@@ -35,6 +35,7 @@ import com.streamarr.server.services.streaming.ProbeCapacitySource;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
+import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.support.LibraryOperationDriver;
@@ -77,6 +78,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
   private static final Path STREAMING_SOURCE_ROOT = Path.of("/media");
 
   @Autowired private WorkerSessionServer workerSessionServer;
+  @Autowired private WorkerSessions workerSessions;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private LibraryOperationService libraryOperationService;
   @Autowired private LibraryOperationDriver libraryOperationDriver;
@@ -127,7 +129,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
           .isInstanceOf(Outcome.Accepted.class);
 
       var firstProbes = startedProbes(worker, PROBE_CAPACITY);
-      assertThat(workerSessionServer.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT))
+      assertThat(workerSessions.probeCapacity(SOURCE_NAMESPACE_ID, ProbeVersion.CURRENT))
           .satisfies(
               capacity -> {
                 assertThat(capacity.backgroundProbeCapacity()).isEqualTo(PROBE_CAPACITY);
@@ -155,8 +157,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
 
   @Override
   protected void startProbeScheduler() {
-    var producer =
-        new RemoteFfprobeService(workerSessionServer, SOURCE_NAMESPACE_ID, libraryRoot());
+    var producer = new RemoteFfprobeService(workerSessions, SOURCE_NAMESPACE_ID, libraryRoot());
     probeScheduler =
         ProbeSchedulerStarter.fromContext(applicationContext).toBuilder()
             .threads(PROBE_SCHEDULER_THREADS)
@@ -185,8 +186,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
             .targetSegmentDuration(Duration.ofSeconds(6))
             .build();
     var transcodeExecutor =
-        new RemoteTranscodeExecutor(
-            workerSessionServer, SOURCE_NAMESPACE_ID, STREAMING_SOURCE_ROOT);
+        new RemoteTranscodeExecutor(workerSessions, SOURCE_NAMESPACE_ID, STREAMING_SOURCE_ROOT);
     var segmentStore = new FakeSegmentStore();
     var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     var rig =
@@ -195,7 +195,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
-            .heldRequests(workerSessionServer.heldSegmentRequests())
+            .heldRequests(workerSessions.heldSegmentRequests())
             .build();
     var mediaFiles = new FakeMediaFileRepository();
     var probed =
