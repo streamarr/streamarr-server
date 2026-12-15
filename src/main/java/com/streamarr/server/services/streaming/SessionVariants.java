@@ -236,20 +236,21 @@ final class SessionVariants {
     return Optional.of(shortage).filter(SlotShortage::any);
   }
 
-  RecoveryResult recover(VariantMedia media, SegmentRequest request, LeftVariantReclaim reclaim) {
+  VariantLifecycle.Settled recover(
+      VariantMedia media, SegmentRequest request, LeftVariantReclaim reclaim) {
     var variant = lifecycle(media);
     var step = variant.recover(media, new RecoveryRequest(request, switches, reclaim));
     do {
       step = settleRefusal(variant, step);
-    } while (!(step instanceof VariantLifecycle.Finished(var result)));
+    } while (!(step instanceof VariantLifecycle.Settled settled));
 
-    return result;
+    return settled;
   }
 
   private VariantLifecycle.Step settleRefusal(
       VariantLifecycle variant, VariantLifecycle.Step step) {
     return switch (step) {
-      case VariantLifecycle.Finished(_) -> step;
+      case VariantLifecycle.Settled _ -> step;
       case VariantLifecycle.Refused refused when makeRoom(refused) -> variant.retry(refused);
       case VariantLifecycle.Refused refused -> variant.afterRefusal(refused);
     };

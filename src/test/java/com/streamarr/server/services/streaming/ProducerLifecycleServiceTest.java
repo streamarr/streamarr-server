@@ -1455,12 +1455,10 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should reject a missing shortage without recording a reclaim")
-  void shouldRejectAMissingShortageWithoutRecordingAReclaim() {
-    var reclaim = LeftVariantReclaim.allowed();
-
-    assertThatThrownBy(() -> reclaim.tryRequest(null)).isInstanceOf(NullPointerException.class);
-    assertThat(reclaim.requested()).isEmpty();
+  @DisplayName("Should reject a missing shortage when recovery needs room")
+  void shouldRejectAMissingShortageWhenRecoveryNeedsRoom() {
+    assertThatThrownBy(() -> new VariantLifecycle.NeedsRoom(null, Optional.empty()))
+        .isInstanceOf(NullPointerException.class);
   }
 
   private ArrayDeque<Runnable> onTargetDiscovery() {
