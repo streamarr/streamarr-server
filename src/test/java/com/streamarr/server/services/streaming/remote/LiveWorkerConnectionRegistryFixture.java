@@ -145,6 +145,28 @@ final class LiveWorkerConnectionRegistryFixture {
         .report(session.clone().setProbeAttemptId(report.getResult().getProbeAttemptId()), report);
   }
 
+  /** Sends a probe report that holds the result alone, as the other overload sends a report. */
+  static ReportCall report(
+      InProcessListener listener,
+      ProbeAttemptReportMetadata.Builder session,
+      ProbeAttemptResult result)
+      throws Exception {
+    return report(listener, session, ProbeAttemptReport.newBuilder().setResult(result).build());
+  }
+
+  /**
+   * Sends the probe report to the listener's service as its worker does: in a report call of the
+   * worker that the metadata names, for the probe attempt that the report's result names.
+   */
+  static ReportCall report(
+      InProcessListener listener,
+      ProbeAttemptReportMetadata.Builder session,
+      ProbeAttemptReport report)
+      throws Exception {
+    return ReportCall.open(listener.service(), fromProto(session.getWorker().getWorkerId()))
+        .report(session.clone().setProbeAttemptId(report.getResult().getProbeAttemptId()), report);
+  }
+
   static WorkerServices registryMeteredBy(MeterRegistry meterRegistry) {
     return WorkerServices.builder()
         .eventPublisher(new CapturingEventPublisher())
