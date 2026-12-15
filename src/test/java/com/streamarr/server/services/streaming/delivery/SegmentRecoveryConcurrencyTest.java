@@ -22,6 +22,7 @@ import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.RecoveryResult;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Set;
@@ -94,7 +95,7 @@ class SegmentRecoveryConcurrencyTest {
                     .segmentName("init.mp4")
                     .build());
 
-    assertThat(result).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+    assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(replacementAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
     assertThat(executor.getStoppedVariants()).isEmpty();
@@ -130,7 +131,7 @@ class SegmentRecoveryConcurrencyTest {
                     .segmentName("init.mp4")
                     .build());
 
-    assertThat(result).isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+    assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(originalAttempt);
     assertThat(executor.getStoppedVariants()).isEmpty();
   }
@@ -189,7 +190,7 @@ class SegmentRecoveryConcurrencyTest {
                             .sessionId(sessionId)
                             .segmentName("segment50.m4s")
                             .build()))
-            .isEqualTo(ProducerLifecycleService.RecoveryResult.WAITING);
+            .isEqualTo(RecoveryResult.WAITING);
         assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
         store.addSegment(sessionId, "segment50.m4s", new byte[] {0x47});
         assertThat(

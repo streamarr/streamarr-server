@@ -17,6 +17,7 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
@@ -219,6 +220,7 @@ class HlsStreamingServiceTest {
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private HlsStreamingService service;
   private SegmentDeliveryCoordinator coordinator;
+  private ProducerLifecycleService producerLifecycle;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
@@ -3724,6 +3726,7 @@ class HlsStreamingServiceTest {
             .sessionMutex(sessionMutex)
             .build();
     coordinator = rig.coordinator();
+    producerLifecycle = rig.lifecycle();
     return hlsStreamingServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
@@ -3738,7 +3741,7 @@ class HlsStreamingServiceTest {
         .properties(properties)
         .authorityGate(authorityGate)
         .runtimeRegistry(registry)
-        .producerLifecycle(rig.lifecycle())
+        .producerLifecycle(producerLifecycle)
         .deliveryCoordinator(rig.coordinator())
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
@@ -7088,6 +7091,35 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should resolve a finished resume's audio against its own variants before late cleanup")
+  void shouldResolveFinishedResumeAudioAgainstItsOwnVariantsBeforeLateCleanup() {
+    probeResults.setDefaultProbe(probeWithAudioEnd(Optional.empty()).build());
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .startPosition(Optional.of(Duration.ofSeconds(40)))
+            .build();
+    var id = command.streamSessionId();
+    var old = defaultLadderSessionBuilder().sessionId(id).build();
+    runtimeRegistry.save(old);
+    producerLifecycle.startFirstListedVariant(old);
+    producerLifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+    assertThat(producerLifecycle.removeSession(id)).isTrue();
+    producerLifecycle.stopForDestroy(id);
+    assertThat(producerLifecycle.isRequestedVariant(id, "480p")).isFalse();
+
+    var finished = accepted(service.createSession(command));
+    assertThat(finished.isFinishedResume()).isTrue();
+    assertThat(finished.offersVariant("1080p")).isFalse();
+    var audio = producerLifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4");
+    coordinator.forgetSession(id);
+
+    assertThat(producerLifecycle.recover(audio)).isEqualTo(RecoveryResult.PAST_THE_NORMAL_END);
+    assertThat(finished.offersVariant(audio.variantLabel())).isTrue();
+    assertThat(finished.getVariantHandles()).isEmpty();
+  }
+
   // No stream states its end, so the session has no copied-audio boundary and its media ends at
   // the container's 26 s.
   @ParameterizedTest
@@ -8091,13 +8123,7 @@ class HlsStreamingServiceTest {
   @Test
   @DisplayName("Should retain the started producer when the registry returns detached sessions")
   void shouldRetainTheStartedProducerWhenTheRegistryReturnsDetachedSessions() {
-    var detachedRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public Optional<StreamSession> findById(UUID sessionId) {
-            return super.findById(sessionId).map(HlsStreamingServiceTest::detachedSession);
-          }
-        };
+    var detachedRegistry = detachedRegistry();
     service = serviceWith(transcodeExecutor, detachedRegistry);
     probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
     transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(libx264()));
@@ -8111,6 +8137,49 @@ class HlsStreamingServiceTest {
     assertThat(created.getHandle()).isEqualTo(stored.getHandle());
     assertThat(stored.getCurrentSegment()).isEqualTo(created.getCurrentSegment());
     assertThat(stored.getPinnedEncoder(StreamSession.defaultVariant())).contains(libx264());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a newer seek and its selected variant when each lookup returns a detached session")
+  void shouldKeepANewerSeekAndItsSelectedVariantWhenEachLookupReturnsADetachedSession() {
+    var registry = detachedRegistry();
+    var lifecycle =
+        StreamingRigFixture.streamingRigBuilder()
+            .runtimeRegistry(registry)
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .properties(streamingProperties())
+            .build()
+            .lifecycle();
+    var session = defaultLadderSessionBuilder().build();
+    var id = session.getSessionId();
+    registry.save(session);
+    lifecycle.startFirstListedVariant(session);
+    var older = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
+    var seek = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment40.m4s");
+
+    assertThat(lifecycle.recover(seek)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(lifecycle.recover(older)).isEqualTo(RecoveryResult.SUPERSEDED);
+    assertThat(lifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4").variantLabel())
+        .isEqualTo("1080p");
+    assertThat(
+            registry
+                .findById(id)
+                .orElseThrow()
+                .getVariantHandle("1080p")
+                .orElseThrow()
+                .startSequenceNumber())
+        .isEqualTo(40);
+  }
+
+  private static FakeRuntimeStreamSessionRegistry detachedRegistry() {
+    return new FakeRuntimeStreamSessionRegistry() {
+      @Override
+      public Optional<StreamSession> findById(UUID id) {
+        return super.findById(id).map(HlsStreamingServiceTest::detachedSession);
+      }
+    };
   }
 
   private static StreamSession detachedSession(StreamSession source) {

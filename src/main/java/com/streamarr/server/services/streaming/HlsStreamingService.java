@@ -233,7 +233,7 @@ public class HlsStreamingService implements StreamingService {
     var sessionId = session.getSessionId();
     var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
-      runtimeRegistry.save(session);
+      producerLifecycle.registerHls(session);
       return Outcome.accepted(session);
     }
 
@@ -241,12 +241,12 @@ public class HlsStreamingService implements StreamingService {
 
     unservedSegments.streamSessionStarts(sessionId);
     try {
-      runtimeRegistry.save(session);
+      producerLifecycle.registerHls(session);
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (TranscodeLimitReachedException _) {
       // Another start took the last place under the transcode limit after this admission, so no
       // job attempt of this stream session was dispatched.
-      runtimeRegistry.removeById(sessionId);
+      producerLifecycle.discardFailedStartup(sessionId);
       unservedSegments.countAfterSessionStartFailed(sessionId);
       return Outcome.rejected(
           refuseForLackOfCapacity(CapacityRefusal.NO_FREE_CONFIGURED_TRANSCODE_SLOT));
@@ -600,7 +600,7 @@ public class HlsStreamingService implements StreamingService {
     suppressCleanupFailure(startupFailure, () -> segmentStore.deleteSession(sessionId));
     suppressCleanupFailure(
         startupFailure, () -> unservedSegments.countAfterSessionStartFailed(sessionId));
-    suppressCleanupFailure(startupFailure, () -> runtimeRegistry.removeById(sessionId));
+    suppressCleanupFailure(startupFailure, () -> producerLifecycle.discardFailedStartup(sessionId));
   }
 
   private static void suppressCleanupFailure(RuntimeException startupFailure, Runnable cleanup) {

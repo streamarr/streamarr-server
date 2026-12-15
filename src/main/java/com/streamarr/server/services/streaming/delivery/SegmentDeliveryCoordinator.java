@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.RecoveryResult;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -146,7 +147,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   }
 
   private Optional<SegmentDelivery> terminalDelivery(
-      ProducerLifecycleService.RecoveryResult result, SegmentRequest examined) {
+      RecoveryResult result, SegmentRequest examined) {
     return switch (result) {
       case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
           passedOverDelivery(examined)
