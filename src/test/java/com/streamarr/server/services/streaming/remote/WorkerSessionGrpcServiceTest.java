@@ -25,6 +25,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
@@ -287,8 +288,9 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var workerId = UUID.randomUUID();
     var namespace = UUID.randomUUID();
-    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
+    var listener = InProcessListener.withDefaults();
+    var sessions = listener.sessions();
+    var service = listener.service();
     var sending = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     var target = new AtomicReference<ExecutionTargetId>();
@@ -326,17 +328,16 @@ class WorkerSessionGrpcServiceTest {
           }
         };
     var session = workerSession(service, workerId, observer);
+    var registration = registration(worker(workerId), namespace).toBuilder();
+    registration.setBackgroundProbeCapacity(1).getCapabilitiesBuilder().addProbeVersions(1);
     session.onNext(
-        EstablishWorkerSessionRequest.newBuilder()
-            .setRegistration(registration(worker(workerId), namespace))
-            .build());
+        EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
+    assertThat(sessions.probeCapacity(namespace, 1)).isNotEqualTo(ProbeCapacity.NONE);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var dispatch =
-          executor.submit(
-              () -> registry.placement.dispatch(variantJob(namespace), Optional.empty()));
-      var hold =
-          new FutureTask<Void>(() -> registry.control.holdBack(target.get(), Map.of()), null);
+          executor.submit(() -> sessions.dispatch(variantJob(namespace), Optional.empty()));
+      var hold = new FutureTask<Void>(() -> sessions.holdBack(target.get(), Map.of()), null);
       var completion = new FutureTask<Void>(session::onCompleted, null);
       try {
         assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
@@ -349,9 +350,11 @@ class WorkerSessionGrpcServiceTest {
               .get(3, TimeUnit.SECONDS);
         }
 
+        // The dispatch parked in its send holds the sessions' monitor; the capacity read takes
+        // none.
         await()
             .atMost(3, TimeUnit.SECONDS)
-            .until(() -> !registry.placement.hasConnectedWorker(namespace));
+            .until(() -> sessions.probeCapacity(namespace, 1).equals(ProbeCapacity.NONE));
       } finally {
         release.countDown();
       }

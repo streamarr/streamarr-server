@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -124,9 +123,8 @@ class WorkerSessionAcceptedLimitsTest {
       throws Exception {
     var workerId = UUID.randomUUID();
     var service =
-        new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.registryWith(configuration).routes(),
-            new FakeSegmentStore());
+        InProcessListener.serving(InProcessListener.defaultSessions().configuration(configuration))
+            .service();
     var responses = new ArrayList<EstablishWorkerSessionResponse>();
     var session =
         Context.current()
