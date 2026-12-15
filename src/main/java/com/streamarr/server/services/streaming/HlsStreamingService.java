@@ -596,11 +596,13 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private void rollbackFailedStartup(UUID sessionId, RuntimeException startupFailure) {
-    suppressCleanupFailure(startupFailure, () -> transcodeExecutor.destroySession(sessionId));
-    suppressCleanupFailure(startupFailure, () -> segmentStore.deleteSession(sessionId));
     suppressCleanupFailure(
-        startupFailure, () -> unservedSegments.countAfterSessionStartFailed(sessionId));
-    suppressCleanupFailure(startupFailure, () -> producerLifecycle.discardFailedStartup(sessionId));
+        startupFailure,
+        () -> {
+          if (producerLifecycle.removeSession(sessionId)) {
+            cleanUpDestroyed(sessionId, unservedSegments::countAfterSessionStartFailed);
+          }
+        });
   }
 
   private static void suppressCleanupFailure(RuntimeException startupFailure, Runnable cleanup) {
