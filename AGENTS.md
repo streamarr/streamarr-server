@@ -60,8 +60,10 @@
     1. STRUCTURAL: Rearranging code without changing behavior (renaming, extracting methods, moving code)
     2. BEHAVIORAL: Adding or modifying actual functionality
 - Never mix structural and behavioral changes in the same commit
+- A pull request that will be squash-merged holds one kind of change, structural or behavioral, and its title takes the matching prefix
 - Always make structural changes first when both are needed
 - Validate structural changes don't alter behavior by running tests before and after
+- Characterization tests for the behavior an extraction touches land before the extraction
 
 ### Commit Discipline
 - Only commit when ALL tests pass and ALL warnings are resolved
