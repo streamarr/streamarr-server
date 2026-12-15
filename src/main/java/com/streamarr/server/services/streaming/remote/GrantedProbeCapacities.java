@@ -5,6 +5,8 @@ import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import java.util.Collection;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.NonNull;
 
 /**
@@ -15,17 +17,20 @@ import lombok.NonNull;
 final class GrantedProbeCapacities {
   private final int playbackProbeCapacity;
   private final BackgroundProbeCapacityControl backgroundProbeCapacityControl;
+  private final ProbeAttempts.Session probes;
 
   // Guard both changing grants together. Meter reads take only this monitor, so they never
   // wait for a segment publication holding the registration monitor.
   private int backgroundProbeCapacity;
   private int keyframePacketScanCapacity;
 
-  GrantedProbeCapacities(@NonNull WorkerRegistration registration) {
+  GrantedProbeCapacities(
+      @NonNull WorkerRegistration registration, @NonNull ProbeAttempts.Session probes) {
     playbackProbeCapacity = registration.getPlaybackProbeCapacity();
     backgroundProbeCapacityControl = registration.getBackgroundProbeCapacityControl();
     backgroundProbeCapacity = registration.getBackgroundProbeCapacity();
     keyframePacketScanCapacity = registration.getKeyframePacketScanCapacity();
+    this.probes = probes;
   }
 
   BackgroundProbeCapacityControl backgroundProbeCapacityControl() {
@@ -37,7 +42,23 @@ final class GrantedProbeCapacities {
     keyframePacketScanCapacity = changed.getKeyframePacketScanCapacity();
   }
 
-  synchronized boolean fits(ProbeKind kind, Collection<ProbeKind> running) {
+  /**
+   * Reserves a unit of the probe's kind for the attempt. Answers why not when no unit of the kind
+   * is free or the attempt already runs, and is empty when the attempt holds its unit.
+   */
+  synchronized Optional<ProbeRefusal> tryReserve(UUID attemptId, PendingProbe pending) {
+    if (!fits(ProbeKind.of(pending.request()), probes.runningKinds())) {
+      return Optional.of(ProbeRefusal.WORKERS_BUSY);
+    }
+
+    if (!probes.reserve(attemptId, pending)) {
+      return Optional.of(ProbeRefusal.ATTEMPT_IN_PROGRESS);
+    }
+
+    return Optional.empty();
+  }
+
+  private boolean fits(ProbeKind kind, Collection<ProbeKind> running) {
     var inUse = InUse.of(running);
     return switch (kind) {
       case PLAYBACK -> inUse.playback() < playbackProbeCapacity || freeBackgroundUnits(inUse) > 0;
@@ -55,12 +76,12 @@ final class GrantedProbeCapacities {
   }
 
   /** Whether the worker has a unit that only a playback probe may take free. */
-  boolean hasFreePlaybackUnit(Collection<ProbeKind> running) {
-    return InUse.of(running).playback() < playbackProbeCapacity;
+  boolean hasFreePlaybackUnit() {
+    return InUse.of(probes.runningKinds()).playback() < playbackProbeCapacity;
   }
 
-  synchronized ProbeCapacity capacity(Collection<ProbeKind> running) {
-    var inUse = InUse.of(running);
+  synchronized ProbeCapacity capacity() {
+    var inUse = InUse.of(probes.runningKinds());
     return ProbeCapacity.builder()
         .playbackProbeCapacity(playbackProbeCapacity)
         .backgroundProbeCapacity(backgroundProbeCapacity)
