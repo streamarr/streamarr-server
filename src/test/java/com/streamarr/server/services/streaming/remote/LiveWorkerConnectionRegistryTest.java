@@ -301,11 +301,97 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
+  @DisplayName("Should leave the replacement's slot and waiters alone when a stop arrives twice")
+  void shouldLeaveTheReplacementsSlotAndWaitersAloneWhenAStopArrivesTwice() throws Exception {
+    var held = new HeldSegmentRequests(new SimpleMeterRegistry());
+    var registry = LiveWorkerConnectionRegistryFixture.registryWaking(held);
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    registry.register(WORKER_ID, registration(WORKER_ID, libx264Encoder()), collecting(responses));
+    var first = encodeJob("h264");
+    var sessionId = fromProto(first.getStreamSessionId());
+    var label = first.getVariant().getVariantLabel();
+    assertThat(registry.dispatch(first, Optional.empty())).isPresent();
+    var firstId = fromProto(first.getJobAttemptId());
+    assertThat(registry.stopVariant(sessionId, label, firstId)).isTrue();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    var replacement = first.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+    assertThat(registry.dispatch(replacement, Optional.empty())).isPresent();
+
+    try (var wake = held.nextWake(sessionId, label)) {
+      assertThat(registry.stopVariant(sessionId, label, firstId)).isFalse();
+      var replacementId = fromProto(replacement.getJobAttemptId());
+      assertThat(registry.stopVariant(UUID.randomUUID(), label, replacementId)).isFalse();
+      assertThat(registry.stopVariant(sessionId, "480p", replacementId)).isFalse();
+
+      assertThat(wake.await(Duration.ZERO)).isFalse();
+      assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
+      assertThat(registry.isRunning(sessionId, label)).isTrue();
+      assertThat(responses.stream().filter(EstablishWorkerSessionResponse::hasStopVariant))
+          .extracting(response -> response.getStopVariant().getJobAttemptId())
+          .containsExactly(first.getJobAttemptId());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep checking the pending encoder when a stop names the wrong owner or attempt")
+  void shouldKeepCheckingThePendingEncoderWhenAStopNamesTheWrongOwnerOrAttempt() {
+    var encode = RunningEncode.dispatch();
+    var registry = encode.registry();
+    var job = encode.job();
+    var sessionId = fromProto(job.getStreamSessionId());
+    var label = job.getVariant().getVariantLabel();
+    var attemptId = fromProto(job.getJobAttemptId());
+
+    assertThat(registry.stopVariant(UUID.randomUUID(), label, attemptId)).isFalse();
+    assertThat(registry.stopVariant(sessionId, "480p", attemptId)).isFalse();
+    assertThat(registry.stopVariant(sessionId, label, UUID.randomUUID())).isFalse();
+
+    assertThat(encode.isRunning()).isTrue();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
+    registry.checkReportedEncoderBackend(
+        WORKER_ID, encode.workerSessionId(), nvencStarted(job.getJobAttemptId()));
+    assertThat(encode.isRunning()).isFalse();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+  }
+
+  @Test
+  @DisplayName("Should keep the new copy running when a late stop follows a worker reconnect")
+  void shouldKeepTheNewCopyRunningWhenALateStopFollowsAWorkerReconnect() {
+    var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    registry.register(WORKER_ID, registration(), new CancellableObserver());
+    var first = remuxJob();
+    var sessionId = fromProto(first.getStreamSessionId());
+    var label = first.getVariant().getVariantLabel();
+    assertThat(registry.dispatch(first, Optional.empty())).isPresent();
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+    registry.register(WORKER_ID, registration(), collecting(responses));
+    var replacement = first.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+    assertThat(registry.dispatch(replacement, Optional.empty())).isPresent();
+
+    assertThat(registry.stopVariant(sessionId, label, fromProto(first.getJobAttemptId())))
+        .isFalse();
+
+    assertThat(registry.isRunning(sessionId, label)).isTrue();
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+    assertThat(registry.stopVariant(sessionId, label, fromProto(replacement.getJobAttemptId())))
+        .isTrue();
+    assertThat(responses.getLast().getStopVariant().getJobAttemptId())
+        .isEqualTo(replacement.getJobAttemptId());
+    assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+  }
+
+  @Test
   @DisplayName("Should wake the requests held on a variant when the server stops its job attempt")
   void shouldWakeRequestsHeldOnVariantWhenServerStopsItsJobAttempt() throws Exception {
     var held = HeldVariant.dispatch();
 
-    held.registry().stopVariant(held.sessionId(), held.job().getVariant().getVariantLabel());
+    held.registry()
+        .stopVariant(
+            held.sessionId(),
+            held.job().getVariant().getVariantLabel(),
+            fromProto(held.job().getJobAttemptId()));
 
     assertThat(held.wake().await(Duration.ZERO)).isTrue();
     assertThat(held.isRunning()).isFalse();
@@ -330,7 +416,8 @@ class LiveWorkerConnectionRegistryTest {
     var variantLabel = held.job().getVariant().getVariantLabel();
     var runningTarget = held.registry().runningExecutionTarget(held.sessionId(), variantLabel);
 
-    held.registry().stopVariant(held.sessionId(), variantLabel);
+    held.registry()
+        .stopVariant(held.sessionId(), variantLabel, fromProto(held.job().getJobAttemptId()));
 
     assertThat(runningTarget).contains(new ExecutionTargetId(held.workerSessionId().toString()));
     assertThat(held.registry().runningExecutionTarget(held.sessionId(), variantLabel)).isEmpty();
@@ -2876,7 +2963,8 @@ class LiveWorkerConnectionRegistryTest {
           .registry()
           .stopVariant(
               fromProto(encode.job().getStreamSessionId()),
-              encode.job().getVariant().getVariantLabel());
+              encode.job().getVariant().getVariantLabel(),
+              fromProto(encode.job().getJobAttemptId()));
 
       assertThat(publication.get(5, TimeUnit.SECONDS)).isEmpty();
     }

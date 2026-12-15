@@ -47,7 +47,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   private record RefusedCopyStart(UUID sessionId, ExecutionTargetId target) {}
 
-  private final Set<ProcessKey> running = ConcurrentHashMap.newKeySet();
+  private final Map<ProcessKey, UUID> running = new ConcurrentHashMap<>();
   private final Map<ProcessKey, ExecutionTargetId> runningTargets = new ConcurrentHashMap<>();
   // The running job attempts that copy the video, which take no job slot.
   private final Set<ProcessKey> runningCopies = ConcurrentHashMap.newKeySet();
@@ -153,7 +153,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
     var handle = doStart(request, Optional.of(target));
     // A recorded start names a job that already runs, so a test that awaits it can end the job.
-    if (running.contains(new ProcessKey(request.sessionId(), request.variantLabel()))) {
+    if (request
+        .attemptId()
+        .equals(running.get(new ProcessKey(request.sessionId(), request.variantLabel())))) {
       startedTargets.add(target);
     }
 
@@ -185,7 +187,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
 
     var key = new ProcessKey(request.sessionId(), request.variantLabel());
-    if (!tryTakeJobSlot(key, runningTarget, !encodesVideo(request.transcodeDecision()))) {
+    if (!tryTakeJobSlot(key, runningTarget, request)) {
       jobSlotRefusals.incrementAndGet();
       signalObservation();
       throw new TranscodeException("No connected transcode worker has a free job slot");
@@ -267,12 +269,17 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void stopVariant(UUID sessionId, String variantLabel) {
+  public synchronized void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
+    var key = new ProcessKey(sessionId, variantLabel);
+    if (!attemptId.equals(running.get(key))) {
+      return;
+    }
+
     if (failingOnStopVariant.contains(sessionId)) {
       throw new IllegalStateException("Simulated variant stop failure for session: " + sessionId);
     }
 
-    end(new ProcessKey(sessionId, variantLabel));
+    end(key);
     stoppedVariants.add(sessionId + "/" + variantLabel);
   }
 
@@ -323,13 +330,16 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   private void endAll(UUID sessionId) {
-    running.stream().filter(key -> key.sessionId().equals(sessionId)).toList().forEach(this::end);
+    running.keySet().stream()
+        .filter(key -> key.sessionId().equals(sessionId))
+        .toList()
+        .forEach(this::end);
   }
 
-  private void end(ProcessKey key) {
+  private synchronized void end(ProcessKey key) {
     runningTargets.remove(key);
     runningCopies.remove(key);
-    if (running.remove(key)) {
+    if (running.remove(key) != null) {
       heldRequests.wakeVariant(key.sessionId(), key.variantLabel());
     }
   }
@@ -352,7 +362,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     var key = new ProcessKey(sessionId, variantLabel);
     livenessChecks.incrementAndGet();
     livenessChecksByVariant.computeIfAbsent(key, _ -> new AtomicLong()).incrementAndGet();
-    var result = running.contains(key);
+    var result = running.containsKey(key);
     if (endingAfterNextLivenessCheck.remove(key)) {
       end(key);
     }
@@ -377,7 +387,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
 
     var key = new ProcessKey(sessionId, variantLabel);
-    if (!running.contains(key)) {
+    if (!running.containsKey(key)) {
       return Optional.empty();
     }
 
@@ -550,7 +560,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       return UNBOUNDED_SLOTS;
     }
 
-    var taken = running.stream().filter(key -> !runningCopies.contains(key)).count();
+    var taken = running.keySet().stream().filter(key -> !runningCopies.contains(key)).count();
     return (int) Math.max(0, jobSlots - taken);
   }
 
@@ -579,7 +589,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   // A copy takes no job slot, so it starts whatever the encodes hold.
   private synchronized boolean tryTakeJobSlot(
-      ProcessKey key, Optional<ExecutionTargetId> runningTarget, boolean copiesVideo) {
+      ProcessKey key, Optional<ExecutionTargetId> runningTarget, TranscodeRequest request) {
+    var copiesVideo = !encodesVideo(request.transcodeDecision());
     if (!copiesVideo
         && (freeJobSlots() <= 0 || runningTarget.filter(t -> freeJobSlotsOn(t) <= 0).isPresent())) {
       return false;
@@ -591,7 +602,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       runningCopies.remove(key);
     }
 
-    running.add(key);
+    running.put(key, request.attemptId());
     runningTarget.ifPresentOrElse(
         target -> runningTargets.put(key, target), () -> runningTargets.remove(key));
     return true;

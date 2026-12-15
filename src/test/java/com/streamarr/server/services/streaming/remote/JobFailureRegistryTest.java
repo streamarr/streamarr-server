@@ -155,7 +155,7 @@ class JobFailureRegistryTest {
       "Should acknowledge only once and leave the replacement alone when a stopped job fails")
   void shouldAcknowledgeOnlyOnceAndLeaveTheReplacementAloneWhenAStoppedJobFails() {
     var job = start(streamCopyDecision());
-    registry.stopVariant(session, VARIANT);
+    assertThat(registry.stopVariant(session, VARIANT, fromProto(job.getJobAttemptId()))).isTrue();
     start(streamCopyDecision());
 
     assertThat(fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH))

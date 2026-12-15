@@ -571,9 +571,9 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     return Stream.concat(byPreference.get(true).stream(), byPreference.get(false).stream());
   }
 
-  boolean stopVariant(UUID streamSessionId, String variantLabel) {
+  boolean stopVariant(UUID streamSessionId, String variantLabel, UUID attemptId) {
     for (var connection : connections.values()) {
-      if (connection.stopVariant(streamSessionId, variantLabel)) {
+      if (connection.stopVariant(streamSessionId, variantLabel, attemptId)) {
         return true;
       }
     }
@@ -1548,16 +1548,13 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       return true;
     }
 
-    private synchronized boolean stopVariant(UUID streamSessionId, String variantLabel) {
-      return activeVariants.entrySet().stream()
-          .filter(
-              entry ->
-                  fromProto(entry.getValue().getStreamSessionId()).equals(streamSessionId)
-                      && entry.getValue().getVariant().getVariantLabel().equals(variantLabel))
-          .map(Map.Entry::getKey)
-          .findFirst()
-          .map(this::tryStop)
-          .orElse(false);
+    private synchronized boolean stopVariant(
+        UUID streamSessionId, String variantLabel, UUID attemptId) {
+      var job = activeVariants.get(attemptId);
+      return job != null
+          && fromProto(job.getStreamSessionId()).equals(streamSessionId)
+          && job.getVariant().getVariantLabel().equals(variantLabel)
+          && tryStop(attemptId);
     }
 
     /** A send can fail when the worker call died but its disconnect has not been reaped yet. */

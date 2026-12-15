@@ -544,7 +544,11 @@ class AudioRenditionUploadTest {
     }
 
     private VariantJob replaceAt(VariantJob first, int segment) {
-      assertThat(registry.stopVariant(streamSessionId, first.getVariant().getVariantLabel()))
+      assertThat(
+              registry.stopVariant(
+                  streamSessionId,
+                  first.getVariant().getVariantLabel(),
+                  fromProto(first.getJobAttemptId())))
           .isTrue();
       session.onNext(
           EstablishWorkerSessionRequest.newBuilder()

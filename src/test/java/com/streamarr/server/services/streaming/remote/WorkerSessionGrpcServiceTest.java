@@ -374,7 +374,10 @@ class WorkerSessionGrpcServiceTest {
                   if (event instanceof JobAttemptCompletedEvent completion) {
                     registryHolder
                         .get()
-                        .stopVariant(completion.streamSessionId(), completion.variantLabel());
+                        .stopVariant(
+                            completion.streamSessionId(),
+                            completion.variantLabel(),
+                            completion.jobAttemptId());
                     heldAfterTheSeek.set(
                         heldRequests.nextAudioRenditionWake(completion.streamSessionId(), 2));
                   }
@@ -540,7 +543,9 @@ class WorkerSessionGrpcServiceTest {
     assertThat(registry.dispatch(job, Optional.empty())).isPresent();
     assertThat(
             registry.stopVariant(
-                fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                fromProto(job.getStreamSessionId()),
+                job.getVariant().getVariantLabel(),
+                fromProto(job.getJobAttemptId())))
         .isTrue();
 
     session.onNext(
@@ -565,7 +570,9 @@ class WorkerSessionGrpcServiceTest {
             started
                 .registry()
                 .stopVariant(
-                    fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                    fromProto(job.getStreamSessionId()),
+                    job.getVariant().getVariantLabel(),
+                    fromProto(job.getJobAttemptId())))
         .isTrue();
 
     started
@@ -591,7 +598,10 @@ class WorkerSessionGrpcServiceTest {
     var job = started.job();
     started
         .registry()
-        .stopVariant(fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel());
+        .stopVariant(
+            fromProto(job.getStreamSessionId()),
+            job.getVariant().getVariantLabel(),
+            fromProto(job.getJobAttemptId()));
     var stopReport =
         EstablishWorkerSessionRequest.newBuilder()
             .setJobAttemptStopped(
@@ -625,7 +635,9 @@ class WorkerSessionGrpcServiceTest {
             started
                 .registry()
                 .stopVariant(
-                    fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                    fromProto(job.getStreamSessionId()),
+                    job.getVariant().getVariantLabel(),
+                    fromProto(job.getJobAttemptId())))
         .isTrue();
 
     started.session().onNext(failureReport(job.getJobAttemptId()));
@@ -645,7 +657,10 @@ class WorkerSessionGrpcServiceTest {
     var job = started.job();
     started
         .registry()
-        .stopVariant(fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel());
+        .stopVariant(
+            fromProto(job.getStreamSessionId()),
+            job.getVariant().getVariantLabel(),
+            fromProto(job.getJobAttemptId()));
     var failureReport = failureReport(job.getJobAttemptId());
     started.session().onNext(failureReport);
 
@@ -666,7 +681,10 @@ class WorkerSessionGrpcServiceTest {
     var started = startedEncode(new SimpleMeterRegistry());
     var job = started.job();
     var streamSessionId = fromProto(job.getStreamSessionId());
-    started.registry().stopVariant(streamSessionId, job.getVariant().getVariantLabel());
+    started
+        .registry()
+        .stopVariant(
+            streamSessionId, job.getVariant().getVariantLabel(), fromProto(job.getJobAttemptId()));
     var replacement = job.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
     assertThat(started.registry().dispatch(replacement, Optional.empty())).isPresent();
 

@@ -78,8 +78,8 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void stopVariant(UUID sessionId, String variantLabel) {
-    workerServer.stopVariant(sessionId, variantLabel);
+  public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
+    workerServer.stopVariant(sessionId, variantLabel, attemptId);
   }
 
   @Override

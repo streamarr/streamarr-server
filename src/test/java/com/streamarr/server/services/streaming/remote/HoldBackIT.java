@@ -407,7 +407,7 @@ class HoldBackIT {
     var publishing = playing.worker().uploadMediaSegment(playing.job(), 12);
     publications.awaitPausedPublication();
     try (var waitingDispatch =
-        BoundedTask.start(() -> server.stopVariant(UUID.randomUUID(), "480p"))) {
+        BoundedTask.start(() -> server.stopVariant(UUID.randomUUID(), "480p", UUID.randomUUID()))) {
       await().atMost(REQUEST_LIMIT).until(waitingDispatch::isBlockedOnAMonitor);
 
       var delivery = request(playing.sessionId(), segmentName(6)).await(Duration.ofSeconds(2));
