@@ -9,7 +9,7 @@ record RecoveryRequest(
     @NonNull SegmentRequest segment,
     @NonNull VariantSwitches switches,
     @NonNull LeftVariantReclaim reclaim) {
-  // Discovery can publish another visit before this request decides whether to reclaim.
+  // Discovery can publish another switch before this request decides whether to reclaim.
   Optional<SegmentRequest> latest() {
     return switches.latest(segment.sessionId());
   }

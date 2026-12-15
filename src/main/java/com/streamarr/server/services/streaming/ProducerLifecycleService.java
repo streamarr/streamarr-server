@@ -206,8 +206,8 @@ public class ProducerLifecycleService {
         });
   }
 
-  // A finished resume never creates a producer. Retire the previous visit's selection before
-  // publishing either kind of HLS session, even if delivery cleanup has yet to run.
+  // A finished resume never creates a producer. Retire the previous registration's selection
+  // before publishing either kind of HLS session, even if delivery cleanup has yet to run.
   void registerHls(@NonNull StreamSession session) {
     var id = session.getSessionId();
     withSessionLock(
@@ -594,7 +594,8 @@ public class ProducerLifecycleService {
           try {
             dispatch.getExecutor().destroySession(sessionId);
           } finally {
-            // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this visit.
+            // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
+            // registration.
             seekPriority.forgetSession(sessionId);
           }
         });

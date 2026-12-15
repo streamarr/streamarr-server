@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Publishes immutable visits for readers outside the session mutex. */
+/** Publishes immutable switch states for readers outside the session mutex. */
 final class VariantSwitches {
   private final ConcurrentHashMap<UUID, VariantSwitchState> states = new ConcurrentHashMap<>();
   private final Set<UUID> keepingLeft = ConcurrentHashMap.newKeySet();
@@ -48,7 +48,7 @@ final class VariantSwitches {
             .map(state -> state.requested(request))
             .orElseGet(() -> VariantSwitchState.firstRequest(request));
     states.put(request.sessionId(), next);
-    return next.startsVisit();
+    return next.startsSwitch();
   }
 
   Optional<SegmentRequest> latest(UUID id) {

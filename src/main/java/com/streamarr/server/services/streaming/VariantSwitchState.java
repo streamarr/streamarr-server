@@ -5,7 +5,7 @@ import lombok.NonNull;
 
 record VariantSwitchState(
     @NonNull SegmentRequest latestRequest,
-    long visitArrival,
+    long switchArrival,
     @NonNull Optional<String> playingLabel) {
 
   static VariantSwitchState firstRequest(SegmentRequest request) {
@@ -16,23 +16,23 @@ record VariantSwitchState(
     return latestRequest.variantLabel();
   }
 
-  boolean startsVisit() {
-    return latestRequest.arrival() == visitArrival;
+  boolean startsSwitch() {
+    return latestRequest.arrival() == switchArrival;
   }
 
   VariantSwitchState requested(SegmentRequest request) {
     var sameVariant = requestedLabel().equals(request.variantLabel());
     return new VariantSwitchState(
-        request, sameVariant ? visitArrival : request.arrival(), playingLabel);
+        request, sameVariant ? switchArrival : request.arrival(), playingLabel);
   }
 
   Optional<VariantSwitchState> delivered(SegmentRequest delivery) {
-    // A held request from an abandoned visit can deliver after a switch back to its label.
-    if (!requestedLabel().equals(delivery.variantLabel()) || delivery.arrival() < visitArrival) {
+    // A held request from an abandoned switch can deliver after a switch back to its label.
+    if (!requestedLabel().equals(delivery.variantLabel()) || delivery.arrival() < switchArrival) {
       return Optional.empty();
     }
 
     return Optional.of(
-        new VariantSwitchState(latestRequest, visitArrival, Optional.of(delivery.variantLabel())));
+        new VariantSwitchState(latestRequest, switchArrival, Optional.of(delivery.variantLabel())));
   }
 }

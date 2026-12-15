@@ -1670,8 +1670,9 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should measure producer lead from the new visit before delayed delivery cleanup")
-  void shouldMeasureProducerLeadFromTheNewVisitBeforeDelayedCleanup() {
+  @DisplayName(
+      "Should measure producer lead from the new registration before delayed delivery cleanup")
+  void shouldMeasureProducerLeadFromTheNewRegistrationBeforeDelayedCleanup() {
     var id = startedSession().getSessionId();
     var label = StreamSession.defaultVariant();
     lifecycle.prepareRequestedVariant(id, label, "segment100.m4s");
@@ -1691,8 +1692,9 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should preserve the next visit when cleanup of the removed session arrives late")
-  void shouldPreserveTheNextVisitWhenCleanupOfTheRemovedSessionArrivesLate() {
+  @DisplayName(
+      "Should preserve the next registration's switch when cleanup of the removed session arrives late")
+  void shouldPreserveTheNextRegistrationsSwitchWhenCleanupOfTheRemovedSessionArrivesLate() {
     var id = startedLadderSession().getSessionId();
     var old = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
     assertThat(lifecycle.removeSession(id)).isTrue();
@@ -1719,8 +1721,8 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should discard prior visits and progress but keep numbering when a stream ID is reused")
-  void shouldDiscardPriorVisitsAndProgressButKeepNumberingWhenAStreamIdIsReused() {
+      "Should discard prior switches and progress but keep numbering when a stream ID is reused")
+  void shouldDiscardPriorSwitchesAndProgressButKeepNumberingWhenAStreamIdIsReused() {
     var first = startedLadderSession();
     var id = first.getSessionId();
     var old = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s");
@@ -1737,12 +1739,12 @@ class ProducerLifecycleServiceTest {
     lifecycle.restartStallClock(id, "480p", attempt);
     assertThat(lifecycle.timeUntilStall(id, "480p")).isEqualTo(Duration.ofSeconds(16));
     assertThat(lifecycle.isRequestedVariant(id, "1080p")).isTrue();
-    var visit = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment1.m4s");
-    assertThat(visit.arrival()).isGreaterThan(old.arrival());
+    var fresh = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment1.m4s");
+    assertThat(fresh.arrival()).isGreaterThan(old.arrival());
     lifecycle.prepareRequestedVariant(id, "1080p", "1080p/init.mp4");
     lifecycle.completeVariantSwitch(old);
     assertThat(next.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    lifecycle.completeVariantSwitch(visit);
+    lifecycle.completeVariantSwitch(fresh);
     assertThat(next.getVariantHandles()).containsOnlyKeys("480p");
   }
 
@@ -2149,8 +2151,8 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should retain the visit and its deadline when a request prevents eviction")
-  void shouldRetainTheVisitAndItsDeadlineWhenARequestPreventsEviction() {
+  @DisplayName("Should retain the switch and its deadline when a request prevents eviction")
+  void shouldRetainTheSwitchAndItsDeadlineWhenARequestPreventsEviction() {
     var session = startedLadderSession();
     var id = session.getSessionId();
     var request = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment2.m4s");
