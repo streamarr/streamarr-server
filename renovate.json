@@ -1,23 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "semanticCommits": "enabled",
   "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests",
-    "schedule:earlyMondays"
+    "github>streamarr/streamarr-workflows:renovate-preset"
   ],
-  "labels": [
-    "dependencies"
-  ],
-  "vulnerabilityAlerts": {
-    "labels": [
-      "dependencies",
-      "security"
-    ],
-    "schedule": [
-      "at any time"
-    ]
-  },
   "customManagers": [
     {
       "customType": "regex",
@@ -58,22 +43,6 @@
   ],
   "packageRules": [
     {
-      "description": "Group patch updates and automerge when CI passes",
-      "matchUpdateTypes": [
-        "patch",
-        "digest"
-      ],
-      "groupName": "patch dependencies",
-      "automerge": true
-    },
-    {
-      "description": "Group minor updates into a single PR",
-      "matchUpdateTypes": [
-        "minor"
-      ],
-      "groupName": "minor dependencies"
-    },
-    {
       "description": "Cedar bundles a native engine: every upgrade is a deliberate PR that re-runs the multi-arch image self-check, never an automerge",
       "matchPackageNames": [
         "com.cedarpolicy:cedar-java"
@@ -95,6 +64,5 @@
       "groupName": "transcode worker",
       "automerge": false
     }
-  ],
-  "prConcurrentLimit": 10
+  ]
 }

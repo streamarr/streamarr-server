@@ -55,7 +55,7 @@ While retaining those subjects, a commit can include an additional `feat: ...` p
 Separate those paragraphs from preceding prose by a blank line and preserve them when merging.
 This follows [Release Please's guidance for multiple changes in one commit](https://github.com/googleapis/release-please#what-if-my-pr-contains-multiple-fixes-or-features).
 PR labels do not calculate a second release version.
-Renovate explicitly uses semantic commits. Production Maven dependency updates use `fix(deps):`; ordinary `chore(deps):` updates do not initiate a release or appear in the notes.
+The shared Renovate preset enables semantic commits. Production Maven dependency updates use `fix(deps):`; ordinary `chore(deps):` updates do not initiate a release or appear in the notes.
 
 ## Verification and recovery
 
@@ -65,7 +65,7 @@ python3 -m unittest discover -s .github/actions/pack-build/test -p 'test_*.py'
 ```
 
 Local tests cover workflow inputs and gates, build-before-push behavior, and native digest receipts. The shared repository tests snapshot-only auto-merge, pending-release recovery, release validation, and final image publication safeguards.
-Reusable workflows are pinned to a reviewed commit and maintained by Renovate. Merge the shared workflow change before adopting its commit here. The shared repository pins the official Release Please action; upstream owns the Maven engine and its tests.
+Reusable workflows and shared actions are pinned to a reviewed commit followed by `# main`, so Renovate proposes each new commit on the shared `main` in one PR that a person merges. Merge the shared workflow change before adopting its commit here. The shared repository pins the official Release Please action; upstream owns the Maven engine and its tests.
 The action's documented `skip-github-pull-request` and `skip-github-release` inputs separate publication from PR preparation. Between those phases, **Verify merged releases were processed** checks for merged PRs still labeled `autorelease: pending` and fails with recovery instructions.
 
 Re-run **Release Please** with `workflow_dispatch` after an API failure; it reconciles already merged PRs and pending releases.
