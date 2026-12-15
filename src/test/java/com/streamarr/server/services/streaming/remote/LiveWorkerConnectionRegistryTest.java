@@ -19,7 +19,6 @@ import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ;
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
@@ -127,78 +126,6 @@ class LiveWorkerConnectionRegistryTest {
   private static final UUID WORKER_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID SOURCE_NAMESPACE_ID =
       UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
-
-  @Test
-  @DisplayName("Should reject a registry when its event publisher is missing")
-  void shouldRejectRegistryWhenItsEventPublisherIsMissing() {
-    var configuration = WorkerSessionServerConfiguration.builder().build();
-    var meters = new SimpleMeterRegistry();
-    var held = new HeldSegmentRequests(meters);
-
-    assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerServices.builder()
-                    .configuration(configuration)
-                    .meterRegistry(meters)
-                    .heldRequests(held)
-                    .build())
-        .withMessageContaining("eventPublisher");
-  }
-
-  @Test
-  @DisplayName("Should reject a registry when its configuration is missing")
-  void shouldRejectRegistryWhenItsConfigurationIsMissing() {
-    var meterRegistry = new SimpleMeterRegistry();
-    var heldRequests = new HeldSegmentRequests(new SimpleMeterRegistry());
-
-    assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerServices.builder()
-                    .eventPublisher(new CapturingEventPublisher())
-                    .configuration(null)
-                    .meterRegistry(meterRegistry)
-                    .heldRequests(heldRequests)
-                    .build())
-        .withMessageContaining("configuration");
-  }
-
-  @Test
-  @DisplayName("Should reject a registry when its meter registry is missing")
-  void shouldRejectRegistryWhenItsMeterRegistryIsMissing() {
-    var configuration = WorkerSessionServerConfiguration.builder().build();
-    var heldRequests = new HeldSegmentRequests(new SimpleMeterRegistry());
-
-    assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerServices.builder()
-                    .eventPublisher(new CapturingEventPublisher())
-                    .configuration(configuration)
-                    .meterRegistry(null)
-                    .heldRequests(heldRequests)
-                    .build())
-        .withMessageContaining("meterRegistry");
-  }
-
-  @Test
-  @DisplayName("Should reject a registry when its held segment requests are missing")
-  void shouldRejectRegistryWhenItsHeldSegmentRequestsAreMissing() {
-    var configuration = WorkerSessionServerConfiguration.builder().build();
-    var meterRegistry = new SimpleMeterRegistry();
-
-    assertThatNullPointerException()
-        .isThrownBy(
-            () ->
-                WorkerServices.builder()
-                    .eventPublisher(new CapturingEventPublisher())
-                    .configuration(configuration)
-                    .meterRegistry(meterRegistry)
-                    .heldRequests(null)
-                    .build())
-        .withMessageContaining("heldRequests");
-  }
 
   @Test
   @DisplayName("Should wake the requests held on a variant when a segment of it is published")

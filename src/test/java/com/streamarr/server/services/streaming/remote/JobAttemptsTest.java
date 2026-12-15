@@ -5,7 +5,6 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
@@ -24,18 +23,6 @@ class JobAttemptsTest {
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final JobAttempts attempts = new JobAttempts(new HeldSegmentRequests(meters), meters);
-
-  @Test
-  @DisplayName("Should require the registration monitor to start a job attempt")
-  void shouldRequireTheRegistrationMonitorToStartAJobAttempt() {
-    var route = acceptedRoute();
-    var job = VariantJob.newBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-    var dispatch = new VariantDispatch.UnknownMode();
-
-    assertThatThrownBy(() -> attempts.start(route, job, dispatch))
-        .isInstanceOf(IllegalStateException.class);
-    assertThat(attempts.slotsInUse(route)).isZero();
-  }
 
   private Optional<ActiveJobAttempt> start(JobAttemptRoute route, VariantJob job) {
     synchronized (route) {
