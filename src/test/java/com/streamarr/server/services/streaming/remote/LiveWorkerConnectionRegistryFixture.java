@@ -8,9 +8,6 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.fakes.FakeSegmentStore;
-import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeAttemptReportMetadata;
@@ -23,8 +20,6 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.stub.StreamObserver;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
@@ -43,18 +38,6 @@ final class LiveWorkerConnectionRegistryFixture {
         .untilAsserted(
             () -> assertThat(caller.getState()).isIn(Thread.State.BLOCKED, Thread.State.WAITING));
     return task;
-  }
-
-  static WorkerServices defaultRegistry() {
-    return registryWaking(new HeldSegmentRequests(new SimpleMeterRegistry()));
-  }
-
-  static WorkerServices registryWaking(HeldSegmentRequests heldRequests) {
-    return registry(WorkerSessionServerConfiguration.builder().build(), heldRequests);
-  }
-
-  static WorkerServices registryWith(WorkerSessionServerConfiguration configuration) {
-    return registry(configuration, new HeldSegmentRequests(new SimpleMeterRegistry()));
   }
 
   static WorkerRegistration registration() {
@@ -124,29 +107,6 @@ final class LiveWorkerConnectionRegistryFixture {
 
   /** Sends a probe report that holds the result alone, as the other overload sends a report. */
   static ReportCall report(
-      WorkerServices registry,
-      ProbeAttemptReportMetadata.Builder session,
-      ProbeAttemptResult result)
-      throws Exception {
-    return report(registry, session, ProbeAttemptReport.newBuilder().setResult(result).build());
-  }
-
-  /**
-   * Sends the probe report to the registry as its worker does: in a report call of the worker that
-   * the metadata names, for the probe attempt that the report's result names.
-   */
-  static ReportCall report(
-      WorkerServices registry,
-      ProbeAttemptReportMetadata.Builder session,
-      ProbeAttemptReport report)
-      throws Exception {
-    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
-    return ReportCall.open(service, fromProto(session.getWorker().getWorkerId()))
-        .report(session.clone().setProbeAttemptId(report.getResult().getProbeAttemptId()), report);
-  }
-
-  /** Sends a probe report that holds the result alone, as the other overload sends a report. */
-  static ReportCall report(
       InProcessListener listener,
       ProbeAttemptReportMetadata.Builder session,
       ProbeAttemptResult result)
@@ -165,24 +125,5 @@ final class LiveWorkerConnectionRegistryFixture {
       throws Exception {
     return ReportCall.open(listener.service(), fromProto(session.getWorker().getWorkerId()))
         .report(session.clone().setProbeAttemptId(report.getResult().getProbeAttemptId()), report);
-  }
-
-  static WorkerServices registryMeteredBy(MeterRegistry meterRegistry) {
-    return WorkerServices.builder()
-        .eventPublisher(new CapturingEventPublisher())
-        .configuration(WorkerSessionServerConfiguration.builder().build())
-        .meterRegistry(meterRegistry)
-        .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
-        .build();
-  }
-
-  private static WorkerServices registry(
-      WorkerSessionServerConfiguration configuration, HeldSegmentRequests heldRequests) {
-    return WorkerServices.builder()
-        .eventPublisher(new CapturingEventPublisher())
-        .configuration(configuration)
-        .meterRegistry(new SimpleMeterRegistry())
-        .heldRequests(heldRequests)
-        .build();
   }
 }
