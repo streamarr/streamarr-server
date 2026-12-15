@@ -26,7 +26,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import lombok.Builder;
+import lombok.Locked;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -45,6 +48,13 @@ public final class WorkerSessionServer
   private final HeldSegmentRequests heldSegmentRequests;
   private final LiveWorkerConnectionRegistry workerConnections;
   private final WorkerSessionServerRuntime runtime = new WorkerSessionServerRuntime(log);
+
+  // Start and close take the server monitor first. Named dispatch takes only the read lock
+  // through the membership check, so one slow worker cannot hold up another. Fairness keeps
+  // new dispatches behind a queued close.
+  @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
+  private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
+
   // Read without this monitor by the commands that must not wait for a dispatch that waits on a
   // worker connection.
   private volatile boolean started;
@@ -67,6 +77,7 @@ public final class WorkerSessionServer
     this.segmentStore = segmentStore;
   }
 
+  @Locked.Write("lifecycle")
   public synchronized void start() throws IOException {
     if (started) {
       throw new IllegalStateException("Worker session server is already started");
@@ -173,7 +184,8 @@ public final class WorkerSessionServer
         .capacity(sourceNamespaceId, subtitleExtractionVersion);
   }
 
-  public synchronized Optional<VariantDispatch> dispatchTo(
+  @Locked.Read("lifecycle")
+  public Optional<VariantDispatch> dispatchTo(
       ExecutionTargetId target,
       VariantJob job,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
@@ -311,6 +323,7 @@ public final class WorkerSessionServer
   }
 
   @Override
+  @Locked.Write("lifecycle")
   public synchronized void close() {
     runtime.close();
     workerConnections.close();

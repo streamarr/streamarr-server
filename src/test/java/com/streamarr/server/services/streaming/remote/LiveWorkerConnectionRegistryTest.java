@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -553,6 +554,45 @@ class LiveWorkerConnectionRegistryTest {
         .containsExactly(
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
             EstablishWorkerSessionResponse.CommandCase.START_VARIANT);
+  }
+
+  @Test
+  @DisplayName("Should release only the old attempt when a replacement overtakes a named send")
+  void shouldReleaseOnlyTheOldAttemptWhenAReplacementOvertakesANamedSend() throws Exception {
+    var held = new HeldSegmentRequests(new SimpleMeterRegistry());
+    var registry = LiveWorkerConnectionRegistryFixture.registryWaking(held);
+    var observer = new GatedDispatchObserver();
+    var session = registry.register(WORKER_ID, registration(), observer);
+    var old = new ExecutionTargetId(session.toString());
+    var job = variantJob();
+    var successor = variantJob();
+    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor();
+        var wake = held.nextWake(fromProto(job.getStreamSessionId()), "720p")) {
+      var pending = executor.submit(() -> registry.dispatchTo(old, job, Optional.empty()));
+      assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
+      var reconnect =
+          executor.submit(
+              () -> registry.register(WORKER_ID, registration(), collecting(responses)));
+      try {
+        await().atMost(3, TimeUnit.SECONDS).until(() -> !responses.isEmpty());
+        var accepted = responses.getFirst().getSessionAccepted();
+        var target = new ExecutionTargetId(fromProto(accepted.getWorkerSessionId()).toString());
+        assertThat(registry.dispatchTo(target, successor, Optional.empty())).isPresent();
+        assertThat(responses.getLast().getStartVariant().getJob()).isEqualTo(successor);
+        assertThat(pending).isNotDone();
+        assertThat(wake.await(Duration.ZERO)).isFalse();
+      } finally {
+        observer.dispatchRelease.countDown();
+      }
+
+      assertThat(pending.get(5, TimeUnit.SECONDS)).isEmpty();
+      reconnect.get(5, TimeUnit.SECONDS);
+      assertThat(wake.await(Duration.ZERO)).isTrue();
+      assertThat(registry.isRunning(fromProto(successor.getStreamSessionId()), "720p")).isTrue();
+      assertThat(registry.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
+    }
   }
 
   @Test
