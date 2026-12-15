@@ -1328,8 +1328,11 @@ class WorkerSessionServerIT {
               .map(pin -> pin.backend().encoder())
               .contains("libx264");
 
-          lifecycle.ensurePositioned(
-              session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+          lifecycle.recover(
+              earliestArrivingSegmentRequestBuilder()
+                  .sessionId(session.getSessionId())
+                  .segmentName("segment100.m4s")
+                  .build());
 
           assertThat(libx264Worker.nextResponse().hasStopVariant()).isTrue();
           assertThat(

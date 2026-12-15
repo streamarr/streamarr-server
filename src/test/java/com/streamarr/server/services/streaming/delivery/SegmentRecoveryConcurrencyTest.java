@@ -171,7 +171,11 @@ class SegmentRecoveryConcurrencyTest {
                 () -> {
                   seeking.countDown();
                   rig.lifecycle()
-                      .ensurePositioned(sessionId, StreamSession.defaultVariant(), "segment50.m4s");
+                      .recover(
+                          earliestArrivingSegmentRequestBuilder()
+                              .sessionId(sessionId)
+                              .segmentName("segment50.m4s")
+                              .build());
                 });
         await(seeking);
         executor.proceed.countDown();

@@ -536,35 +536,6 @@ public class ProducerLifecycleService {
     return dispatch.freeSlots();
   }
 
-  public void ensurePositioned(UUID sessionId, String variantLabel, String segmentName) {
-    var move =
-        runtimeRegistry
-            .findById(sessionId)
-            .filter(session -> session.offersVariant(variantLabel))
-            .map(session -> media.of(session, variantLabel).moveFor(segmentName))
-            .orElse(VariantMedia.Move.NONE);
-    if (move == VariantMedia.Move.NONE) {
-      return;
-    }
-
-    withSessionLock(
-        sessionId,
-        () -> {
-          var current =
-              runtimeRegistry
-                  .findById(sessionId)
-                  .filter(session -> session.offersVariant(variantLabel));
-          if (current.isEmpty()) {
-            return;
-          }
-
-          var variant = media.of(current.get(), variantLabel);
-          var position = new VariantMedia.Position(segmentName, move, switches.latest(sessionId));
-          sessionVariants(sessionId)
-              .ifPresent(owner -> owner.lifecycle(variant).position(variant, position));
-        });
-  }
-
   public void suspend(UUID sessionId) {
     withSessionLock(sessionId, () -> doSuspend(sessionId));
   }
