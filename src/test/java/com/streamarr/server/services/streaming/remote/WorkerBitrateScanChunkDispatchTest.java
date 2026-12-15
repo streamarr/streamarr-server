@@ -3,8 +3,6 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.report;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.reportingSession;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,7 +39,8 @@ class WorkerBitrateScanChunkDispatchTest {
   private static final int PROBE_VERSION = 1;
   private static final int MEASUREMENT_VERSION = 2;
 
-  private final WorkerServices registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
+  private final InProcessListener listener = InProcessListener.withDefaults();
+  private final WorkerSessions sessions = listener.sessions();
   private final CapturingResponses responses = new CapturingResponses();
   private final WorkerIdentity worker =
       WorkerIdentity.newBuilder()
@@ -63,10 +62,10 @@ class WorkerBitrateScanChunkDispatchTest {
 
     register(capabilities);
 
-    assertThat(registry.probes.dispatchProbe(chunk().build()))
+    assertThat(sessions.dispatchProbe(chunk().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.NO_COMPATIBLE_WORKER));
     assertThat(startProbeCount()).isZero();
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .as("The worker still takes probes")
         .isInstanceOf(ProbeDispatch.Dispatched.class);
   }
@@ -78,13 +77,13 @@ class WorkerBitrateScanChunkDispatchTest {
   void shouldSendAChunkOnTheKeyframePacketScanCapacityWhenTheWorkerListsItsMeasurementVersion() {
     register(WorkerCapabilities.newBuilder().addMeasurementVersions(MEASUREMENT_VERSION));
 
-    assertThat(registry.probes.dispatchProbe(chunk().build()))
+    assertThat(sessions.dispatchProbe(chunk().build()))
         .isInstanceOf(ProbeDispatch.Dispatched.class);
 
-    assertThat(registry.probes.dispatchProbe(probe().setScanKeyframePackets(true).build()))
+    assertThat(sessions.dispatchProbe(probe().setScanKeyframePackets(true).build()))
         .as("The chunk holds the worker's only keyframe packet scan unit")
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .as("The chunk leaves the background probe unit free")
         .isInstanceOf(ProbeDispatch.Dispatched.class);
   }
@@ -97,7 +96,7 @@ class WorkerBitrateScanChunkDispatchTest {
     var session =
         register(WorkerCapabilities.newBuilder().addMeasurementVersions(MEASUREMENT_VERSION));
     var request = chunk().build();
-    var pending = dispatched(registry.probes.dispatchProbe(request));
+    var pending = dispatched(sessions.dispatchProbe(request));
     var measured =
         ProbeAttemptReport.newBuilder()
             .setResult(measured(request))
@@ -108,7 +107,7 @@ class WorkerBitrateScanChunkDispatchTest {
                     .addAllKeyframeIntervalPacketCounts(List.of(1, 1)))
             .build();
 
-    assertThat(report(registry, reportingSession(session, worker), measured).isAnswered()).isTrue();
+    assertThat(session.report(request, measured).isAnswered()).isTrue();
     assertThat(pending.get(1, TimeUnit.SECONDS)).isEqualTo(measured);
   }
 
@@ -121,7 +120,7 @@ class WorkerBitrateScanChunkDispatchTest {
     var session =
         register(WorkerCapabilities.newBuilder().addMeasurementVersions(MEASUREMENT_VERSION));
     var request = chunk().build();
-    var pending = dispatched(registry.probes.dispatchProbe(request));
+    var pending = dispatched(sessions.dispatchProbe(request));
     var broken =
         ProbeAttemptReport.newBuilder()
             .setResult(measured(request))
@@ -131,15 +130,15 @@ class WorkerBitrateScanChunkDispatchTest {
                     .addKeyframeIntervalBytes(700))
             .build();
 
-    assertThat(report(registry, reportingSession(session, worker), broken).isAnswered()).isFalse();
+    assertThat(session.report(request, broken).isAnswered()).isFalse();
     assertThatThrownBy(() -> pending.get(1, TimeUnit.SECONDS))
         .isInstanceOf(ExecutionException.class)
         .hasCauseInstanceOf(ProbeContractViolationException.class);
   }
 
-  private UUID register(WorkerCapabilities.Builder capabilities) {
-    return registry.connections.register(
-        WORKER_ID,
+  private ReportingWorker register(WorkerCapabilities.Builder capabilities) {
+    return ReportingWorker.connect(
+        listener,
         WorkerRegistration.newBuilder()
             .setWorker(worker)
             .setCapabilities(
@@ -204,12 +203,12 @@ class WorkerBitrateScanChunkDispatchTest {
 
     @Override
     public void onError(Throwable error) {
-      // The tests read only the commands that the registry sends.
+      // The tests read only the commands that the server sends.
     }
 
     @Override
     public void onCompleted() {
-      // The tests read only the commands that the registry sends.
+      // The tests read only the commands that the server sends.
     }
   }
 }
