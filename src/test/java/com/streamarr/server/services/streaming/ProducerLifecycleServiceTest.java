@@ -185,7 +185,7 @@ class ProducerLifecycleServiceTest {
                         .frameRate(rate)
                         .build()))
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     var playlists = new HlsPlaylistService(StreamingProperties.builder().build());
 
     lifecycle.startFirstListedVariant(session);
@@ -216,7 +216,7 @@ class ProducerLifecycleServiceTest {
 
   private StreamSession startedSession() {
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -254,14 +254,14 @@ class ProducerLifecycleServiceTest {
 
   private StreamSession startedLadderSession() {
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
 
   private StreamSession midTimelineSession() {
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     session.setCurrentSegment(900);
     lifecycle.startFirstListedVariant(session);
     return session;
@@ -567,7 +567,7 @@ class ProducerLifecycleServiceTest {
         defaultLadderSessionBuilder()
             .mediaProbe(defaultProbeBuilder().duration(Duration.ofSeconds(60)).build())
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -585,7 +585,7 @@ class ProducerLifecycleServiceTest {
     startedLadderSession();
     startedLadderSession();
     var remuxSession = defaultSessionBuilder().build();
-    runtimeRegistry.save(remuxSession);
+    lifecycle.registerHls(remuxSession);
 
     lifecycle.prepareRequestedVariant(
         remuxSession.getSessionId(), StreamSession.defaultVariant(), "segment4.m4s");
@@ -674,7 +674,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.limitJobSlots(NVENC_WORKER, 1);
     var session = defaultLadderSessionBuilder().build();
     var sessionId = session.getSessionId();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var played = lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s");
     lifecycle.completeVariantSwitch(played);
@@ -696,7 +696,7 @@ class ProducerLifecycleServiceTest {
     var limited = lifecycleWith(new MutexFactory<>(), 1);
     var session = defaultLadderSessionBuilder().build();
     var sessionId = session.getSessionId();
-    runtimeRegistry.save(session);
+    limited.registerHls(session);
     limited.startFirstListedVariant(session);
     limited.completeVariantSwitch(
         limited.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s"));
@@ -714,10 +714,10 @@ class ProducerLifecycleServiceTest {
   void shouldStartNothingWhenTheTranscodeLimitLeavesNoPlaceForAStreamSessionsFirstListedVariant() {
     var limited = lifecycleWith(new MutexFactory<>(), 1);
     var running = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(running);
+    limited.registerHls(running);
     limited.startFirstListedVariant(running);
     var refused = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(refused);
+    limited.registerHls(refused);
 
     assertThatThrownBy(() -> limited.startFirstListedVariant(refused))
         .isInstanceOf(TranscodeLimitReachedException.class);
@@ -752,7 +752,7 @@ class ProducerLifecycleServiceTest {
   private StreamSession switchingLadderSession(ProducerLifecycleService lifecycle) {
     var session = defaultLadderSessionBuilder().build();
     var sessionId = session.getSessionId();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var played = lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s");
     lifecycle.completeVariantSwitch(played);
@@ -811,7 +811,7 @@ class ProducerLifecycleServiceTest {
     var switching = switchingLadderSession(lifecycle);
     transcodeExecutor.limitJobSlots(2);
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
 
     lifecycle.startFirstListedVariant(session);
 
@@ -828,7 +828,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.limitJobSlots(2);
     transcodeExecutor.setExecutionTargets(List.of());
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    limited.registerHls(session);
 
     assertThatThrownBy(() -> limited.startFirstListedVariant(session))
         .isInstanceOf(TranscodeLimitReachedException.class);
@@ -879,7 +879,7 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(new MutexFactory<>(), 3);
     var donor = switchingLadderSession(lifecycle);
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     transcodeExecutor.setExecutionTargets(List.of(DEPARTED_WORKER));
     transcodeExecutor.limitJobSlots(2);
 
@@ -924,7 +924,7 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(new MutexFactory<>(), 3);
     var donor = switchingLadderSession(lifecycle);
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
 
     lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment100.m4s");
 
@@ -942,7 +942,7 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(mutexes, 3);
     var donor = switchingLadderSession(lifecycle);
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     var id = session.getSessionId();
     segmentStore.addSegment(id, "480p/segment2.m4s", new byte[] {2});
     transcodeExecutor.limitJobSlots(2);
@@ -976,7 +976,7 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(new MutexFactory<>(), 10);
     var donors = List.of(switchingLadderSession(lifecycle), switchingLadderSession(lifecycle));
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     transcodeExecutor.limitJobSlots(0);
 
     lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment1.m4s");
@@ -1472,7 +1472,7 @@ class ProducerLifecycleServiceTest {
           assertThat(lifecycle.removeSession(id)).isTrue();
           lifecycle.stopForDestroy(id);
           suspendHandle(next);
-          runtimeRegistry.save(next);
+          lifecycle.registerHls(next);
         });
 
     if (recovery) {
@@ -1547,14 +1547,14 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(new MutexFactory<>(), 3);
     var encode = defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build();
     var id = encode.getSessionId();
-    runtimeRegistry.save(encode);
+    lifecycle.registerHls(encode);
     pending.add(point);
     recover(encode);
     assertThat(runtimeRegistry.findById(id)).isEmpty();
 
     var copy = defaultSessionBuilder().sessionId(id).build();
     copy.setCurrentSegment(2);
-    runtimeRegistry.save(copy);
+    lifecycle.registerHls(copy);
     lifecycle.startFirstListedVariant(copy);
     assertThat(recover(copy)).isEqualTo(RecoveryResult.WAITING);
 
@@ -1607,7 +1607,7 @@ class ProducerLifecycleServiceTest {
     var changes = onTargetDiscovery();
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var donor = defaultLadderSessionBuilder().transcodeDecision(remuxDecision()).build();
-    runtimeRegistry.save(donor);
+    lifecycle.registerHls(donor);
     lifecycle.startFirstListedVariant(donor);
     var donorId = donor.getSessionId();
     lifecycle.completeVariantSwitch(
@@ -1640,7 +1640,7 @@ class ProducerLifecycleServiceTest {
             .build();
     var session = defaultSessionBuilder().transcodeDecision(decision).build();
     var label = StreamSession.defaultVariant();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var early = completionEndingEarly(session, label, 30);
     storeDefaultSegments(session, 0, 1);
@@ -1694,7 +1694,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.stopForDestroy(id);
 
     var next = defaultSessionBuilder().sessionId(id).build();
-    runtimeRegistry.save(next);
+    lifecycle.registerHls(next);
     lifecycle.startFirstListedVariant(next);
     lifecycle.prepareRequestedVariant(id, label, "segment0.m4s");
     lifecycle.forgetRecovery(id);
@@ -1715,7 +1715,7 @@ class ProducerLifecycleServiceTest {
     assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
 
     var next = defaultLadderSessionBuilder().sessionId(id).build();
-    runtimeRegistry.save(next);
+    lifecycle.registerHls(next);
     lifecycle.startFirstListedVariant(next);
     var earlier = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment2.m4s");
     var seek = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment40.m4s");
@@ -1747,7 +1747,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofMinutes(1));
 
     var next = defaultLadderSessionBuilder().sessionId(id).build();
-    runtimeRegistry.save(next);
+    lifecycle.registerHls(next);
     lifecycle.startFirstListedVariant(next);
     lifecycle.restartStallClock(id, "480p", attempt);
     assertThat(lifecycle.timeUntilStall(id, "480p")).isEqualTo(Duration.ofSeconds(16));
@@ -1921,7 +1921,7 @@ class ProducerLifecycleServiceTest {
       "Should advertise the whole timeline's media segment count when installing a replacement attempt")
   void shouldAdvertiseTheWholeTimelineMediaSegmentCountWhenInstallingReplacementAttempt() {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
-    runtimeRegistry.save(sixtySecondSession);
+    lifecycle.registerHls(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
     transcodeExecutor.markDead(sixtySecondSession.getSessionId());
 
@@ -1943,7 +1943,7 @@ class ProducerLifecycleServiceTest {
             .mediaProbe(defaultProbeBuilder().duration(Duration.ofMillis(60_018)).build())
             .transcodeDecision(fullTranscodeDecision("h264"))
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var first = transcodeExecutor.getStartedRequests().getFirst();
 
@@ -1990,7 +1990,7 @@ class ProducerLifecycleServiceTest {
                     .build())
             .transcodeDecision(fullTranscodeDecision("h264"))
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     transcodeExecutor.markDead(session.getSessionId());
 
@@ -2013,7 +2013,7 @@ class ProducerLifecycleServiceTest {
             .mediaProbe(defaultProbeBuilder().duration(Duration.ofMillis(60_018)).build())
             .transcodeDecision(fullTranscodeDecision("h264"))
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     transcodeExecutor.markDead(session.getSessionId());
 
@@ -2030,7 +2030,7 @@ class ProducerLifecycleServiceTest {
       "Should leave the running producer in place when a request names a media segment past the advertised timeline")
   void shouldLeaveRunningProducerInPlaceWhenRequestNamesMediaSegmentPastTheAdvertisedTimeline() {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
-    runtimeRegistry.save(sixtySecondSession);
+    lifecycle.registerHls(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -2051,7 +2051,7 @@ class ProducerLifecycleServiceTest {
       "Should install no replacement attempt when a request names a media segment past the advertised timeline")
   void shouldInstallNoReplacementAttemptWhenRequestNamesMediaSegmentPastTheAdvertisedTimeline() {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
-    runtimeRegistry.save(sixtySecondSession);
+    lifecycle.registerHls(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
     transcodeExecutor.markDead(sixtySecondSession.getSessionId());
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -2495,7 +2495,7 @@ class ProducerLifecycleServiceTest {
                                 .build()))
                     .build())
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
 
     lifecycle.startFirstListedVariant(session);
 
@@ -2765,7 +2765,7 @@ class ProducerLifecycleServiceTest {
         defaultLadderSessionBuilder()
             .mediaProbe(defaultProbeBuilder().duration(Duration.ofSeconds(60)).build())
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var sessionId = session.getSessionId();
     segmentStore.addSegment(sessionId, "480p/segment9.m4s", new byte[] {1});
@@ -2866,7 +2866,7 @@ class ProducerLifecycleServiceTest {
       "Should keep an exhausted encode exhausted when the only new target cannot encode its codec family")
   void shouldKeepAnExhaustedEncodeExhaustedWhenTheOnlyNewTargetCannotEncodeItsCodecFamily() {
     var session = defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("av1")).build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     recover(session);
     clock.advance(Duration.ofSeconds(16));
@@ -2917,7 +2917,7 @@ class ProducerLifecycleServiceTest {
   private StreamSession startedTranscodeSession(String videoCodecFamily) {
     var session =
         abrSessionBuilder().transcodeDecision(fullTranscodeDecision(videoCodecFamily)).build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -3155,7 +3155,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.setTargetEncoders(LIBX264_WORKER, List.of(libx264()));
     transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
     transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER));
-    runtimeRegistry.save(started);
+    lifecycle.registerHls(started);
     lifecycle.startFirstListedVariant(started);
     return started;
   }
@@ -3178,7 +3178,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should keep the first preset when a worker refuses the first dispatch")
   void shouldKeepTheFirstPresetWhenAWorkerRefusesTheFirstDispatch() {
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     transcodeExecutor.limitJobSlots(0);
 
     assertThatThrownBy(() -> lifecycle.startFirstListedVariant(session))
@@ -3244,7 +3244,7 @@ class ProducerLifecycleServiceTest {
     var session = defaultLadderSessionBuilder().build();
     var sessionId = session.getSessionId();
     var handles = session.getVariantHandles();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var firstAttempt = handles.get("480p").attemptId();
     serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
@@ -3312,7 +3312,7 @@ class ProducerLifecycleServiceTest {
 
   private StreamSession startedCopySession(MediaProbe.MediaProbeBuilder probe) {
     var session = defaultSessionBuilder().mediaProbe(probe.build()).build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -3624,7 +3624,7 @@ class ProducerLifecycleServiceTest {
                     .videoSource(probe.videoPlaybackFacts())
                     .build())
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
 
     var request = relocatedRequest(session, 100);
@@ -3819,7 +3819,7 @@ class ProducerLifecycleServiceTest {
       TranscodeDecision decision, MediaProbe.MediaProbeBuilder probe) {
     var session =
         defaultSessionBuilder().transcodeDecision(decision).mediaProbe(probe.build()).build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -3896,7 +3896,7 @@ class ProducerLifecycleServiceTest {
             .transcodeDecision(fullTranscodeDecision("h264"))
             .mediaProbe(probe.build())
             .build();
-    runtimeRegistry.save(session);
+    lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
