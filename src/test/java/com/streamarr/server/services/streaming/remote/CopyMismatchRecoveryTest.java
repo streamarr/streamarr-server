@@ -12,9 +12,6 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
@@ -33,7 +30,6 @@ import com.streamarr.server.services.streaming.PlaybackFormatChange;
 import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
-import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.remote.ProbeTimeoutRace.Pause;
@@ -71,28 +67,27 @@ class CopyMismatchRecoveryTest {
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams).maximumFormatAttempts(4).executor(scheduled::add).build();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-  private final HeldSegmentRequests held = new HeldSegmentRequests(meters);
   private final CapturingEventPublisher events = new CapturingEventPublisher();
 
-  private final WorkerServices registry =
-      WorkerServices.builder()
-          .configuration(
-              WorkerSessionServerConfiguration.builder()
-                  .probeCancellationTimeout(Duration.ofMillis(50))
-                  .build())
-          .meterRegistry(meters)
-          .heldRequests(held)
-          .eventPublisher(this::publish)
-          .build();
+  private final InProcessListener listener =
+      InProcessListener.serving(
+          InProcessListener.defaultSessions()
+              .configuration(
+                  WorkerSessionServerConfiguration.builder()
+                      .probeCancellationTimeout(Duration.ofMillis(50))
+                      .build())
+              .meterRegistry(meters)
+              .eventPublisher(this::publish));
+  private final WorkerSessions workerSessions = listener.sessions();
   private final StreamingRigFixture.StreamingRig rig =
       StreamingRigFixture.streamingRigBuilder()
           .transcodeExecutor(
-              new RemoteTranscodeExecutor(transport(), SOURCE_NAMESPACE_ID, Path.of("/media")))
+              new RemoteTranscodeExecutor(workerSessions, SOURCE_NAMESPACE_ID, Path.of("/media")))
           .eventPublisher(this::publish)
           .segmentStore(new FakeSegmentStore())
           .runtimeRegistry(sessions)
           .properties(StreamingProperties.builder().build())
-          .heldRequests(held)
+          .heldRequests(workerSessions.heldSegmentRequests())
           .build();
   private final StartPlaybackSessionCommand start =
       startPlaybackBuilder()
@@ -101,62 +96,15 @@ class CopyMismatchRecoveryTest {
   private final PlaybackSessionSnapshot first = acceptedPlayback(playback.start(start));
   private final UUID stream = first.currentFormatAttempt().streamSessionId();
 
-  private final ProbeTimeoutRace primary = new ProbeTimeoutRace(registry);
-  private final UUID spare = UUID.randomUUID();
+  private final ProbeTimeoutRace primary = new ProbeTimeoutRace(listener);
   private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
-  private UUID spareSession;
+  private ReportingWorker spare;
 
   private void publish(Object event) {
     events.publishEvent(event);
     if (event instanceof VideoCopyOutputMismatchEvent failure) {
       playback.onVideoCopyOutputMismatch(failure);
     }
-  }
-
-  // The server normally creates its registry privately. Forward its query and dispatch calls
-  // to the one whose worker reports we can gate without a socket.
-  private WorkerSessions transport() {
-    var transport = mock(WorkerSessions.class);
-    when(transport.dispatch(any(), any()))
-        .thenAnswer(i -> registry.placement.dispatch(i.getArgument(0), i.getArgument(1)));
-    when(transport.dispatchTo(any(), any(), any()))
-        .thenAnswer(
-            i ->
-                registry.placement.dispatchTo(
-                    i.getArgument(0), i.getArgument(1), i.getArgument(2)));
-    when(transport.eligibleWorkers(any(), any(), any()))
-        .thenAnswer(
-            i ->
-                registry.placement.eligibleWorkers(
-                    i.getArgument(0), i.getArgument(1), i.getArgument(2)));
-    when(transport.availableSlots(any(), any(), any()))
-        .thenAnswer(
-            i ->
-                registry.placement.availableSlots(
-                    i.getArgument(0), i.getArgument(1), i.getArgument(2)));
-    when(transport.availableSlots(any()))
-        .thenAnswer(i -> registry.placement.availableSlots(i.getArgument(0)));
-    when(transport.runningExecutionTarget(any(), any()))
-        .thenAnswer(
-            i -> registry.control.runningExecutionTarget(i.getArgument(0), i.getArgument(1)));
-    when(transport.isRunning(any(), any()))
-        .thenAnswer(i -> registry.control.isRunning(i.getArgument(0), i.getArgument(1)));
-    when(transport.stopVariant(any(), any(), any()))
-        .thenAnswer(
-            i ->
-                registry.control.stopVariant(i.getArgument(0), i.getArgument(1), i.getArgument(2)));
-    when(transport.terminalFailure(any()))
-        .thenAnswer(i -> registry.jobs.terminalFailure(i.getArgument(0)));
-    when(transport.hasHardwareEncoderFailed(any(), any()))
-        .thenAnswer(
-            i -> registry.jobs.hasHardwareEncoderFailed(i.getArgument(0), i.getArgument(1)));
-    when(transport.refusedCopyStart(any()))
-        .thenAnswer(i -> registry.jobs.refusedCopyStart(i.getArgument(0)));
-    when(transport.hasConnectedWorker(any()))
-        .thenAnswer(i -> registry.placement.hasConnectedWorker(i.getArgument(0)));
-    when(transport.encoders(any(), any()))
-        .thenAnswer(i -> registry.placement.encoders(i.getArgument(0), i.getArgument(1)));
-    return transport;
   }
 
   @BeforeEach
@@ -166,15 +114,17 @@ class CopyMismatchRecoveryTest {
     assertThat(first.playbackChoice()).isEqualTo(VideoQuality.ORIGINAL);
     assertThat(primary.job().getDecision().getMode()).isEqualTo(TranscodeMode.TRANSCODE_MODE_REMUX);
     var worker =
-        registration(spare, softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264"));
-    spareSession = registry.connections.register(spare, worker, collecting(commands));
-    streams.beforeNextDestroy(() -> registry.control.destroyStreamSession(stream));
+        registration(
+            UUID.randomUUID(),
+            softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264"));
+    spare = ReportingWorker.connect(listener, worker, collecting(commands));
+    streams.beforeNextDestroy(() -> workerSessions.destroyStreamSession(stream));
   }
 
   @AfterEach
   void close() {
     playback.close();
-    registry.connections.close();
+    workerSessions.close();
   }
 
   @Test
@@ -185,7 +135,8 @@ class CopyMismatchRecoveryTest {
       try (var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
         report.awaitDrain();
         assertThat(request.isDone()).isFalse();
-        assertThat(report.finish()).isEqualTo(new ReportedJobAttemptEnd.Released(primary.job()));
+        report.finish();
+        assertThat(unknownReports()).isZero();
       }
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
@@ -202,10 +153,11 @@ class CopyMismatchRecoveryTest {
       throws Exception {
     try (var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
-      assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
+      assertThat(workerSessions.terminalFailure(stream)).isEmpty();
       try (var independent = delivery("segment1.m4s")) {
         var copy = awaitReplacement(independent);
-        assertThat(report.finish()).isEqualTo(new ReportedJobAttemptEnd.Released(primary.job()));
+        report.finish();
+        assertThat(unknownReports()).isZero();
         assertThat(independent.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
         assertThat(handle().attemptId()).isEqualTo(fromProto(copy.getJobAttemptId()));
         assertThat(
@@ -228,23 +180,29 @@ class CopyMismatchRecoveryTest {
       try (var report = primary.pauseMismatch(Pause.READING_ID)) {
         report.awaitDrain();
         var copy = awaitReplacement(request);
-        assertThat(report.finish()).isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
-        assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
+        report.finish();
+        assertThat(unknownReports()).isOne();
+        assertThat(workerSessions.terminalFailure(stream)).isEmpty();
         assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
         assertThat(scheduled).isEmpty();
-        assertThat(registry.control.isRunning(stream, LABEL)).isTrue();
+        assertThat(workerSessions.isRunning(stream, LABEL)).isTrue();
 
         var mismatch =
             JobAttemptFailed.newBuilder()
                 .setJobAttemptId(copy.getJobAttemptId())
                 .setFailure(JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH)
                 .build();
-        assertThat(registry.reports.failJobAttempt(spare, spareSession, mismatch))
-            .isEqualTo(new ReportedJobAttemptEnd.Released(copy));
+        spare.reportFailed(mismatch);
+        assertThat(unknownReports()).isOne();
         assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
         assertAutoRecovery(copy);
       }
     }
+  }
+
+  // A report of a job attempt that the worker no longer runs only counts here and in the logs.
+  private double unknownReports() {
+    return meters.get("streamarr.streaming.unknown_job_attempt_reports").counter().count();
   }
 
   private BoundedTask<SegmentDelivery> delivery(String segment) {
@@ -278,8 +236,8 @@ class CopyMismatchRecoveryTest {
 
   private void assertAutoRecovery(VariantJob failed) {
     assertThat(handle().status()).isEqualTo(TranscodeStatus.FAILED);
-    assertThat(registry.control.isRunning(stream, LABEL)).isFalse();
-    assertThat(registry.jobs.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+    assertThat(workerSessions.isRunning(stream, LABEL)).isFalse();
+    assertThat(workerSessions.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
         .containsExactly(
             new VideoCopyOutputMismatchEvent(stream, fromProto(failed.getJobAttemptId()), LABEL));
@@ -294,7 +252,7 @@ class CopyMismatchRecoveryTest {
     var changed = next.currentFormatAttempt().streamSessionId();
     assertThat(changed).isNotEqualTo(stream);
     assertThat(sessions.findById(stream)).isEmpty();
-    assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
+    assertThat(workerSessions.terminalFailure(stream)).isEmpty();
     assertEncodeOnSpare(changed);
   }
 

@@ -32,25 +32,25 @@ class ProbeTimeoutRaceTest {
   private static final String LABEL = "720p";
   private final UUID stream = UUID.randomUUID();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-  private final HeldSegmentRequests held = new HeldSegmentRequests(meters);
   private final CapturingEventPublisher events = new CapturingEventPublisher();
-  private final WorkerServices registry =
-      WorkerServices.builder()
-          .configuration(
-              WorkerSessionServerConfiguration.builder()
-                  .probeCancellationTimeout(Duration.ofMillis(50))
-                  .build())
-          .meterRegistry(meters)
-          .heldRequests(held)
-          .eventPublisher(events)
-          .build();
-  private final ProbeTimeoutRace primary = new ProbeTimeoutRace(registry);
+  private final InProcessListener listener =
+      InProcessListener.serving(
+          InProcessListener.defaultSessions()
+              .configuration(
+                  WorkerSessionServerConfiguration.builder()
+                      .probeCancellationTimeout(Duration.ofMillis(50))
+                      .build())
+              .meterRegistry(meters)
+              .eventPublisher(events));
+  private final WorkerSessions sessions = listener.sessions();
+  private final HeldSegmentRequests held = sessions.heldSegmentRequests();
+  private final ProbeTimeoutRace primary = new ProbeTimeoutRace(listener);
 
   @BeforeEach
   void startCopy() {
-    assertThat(registry.placement.dispatch(copy(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(copy(), Optional.empty())).isPresent();
     var spare = UUID.randomUUID();
-    registry.connections.register(spare, registration(spare, 1), collecting(new ArrayList<>()));
+    ReportingWorker.connect(listener, registration(spare, 1), collecting(new ArrayList<>()));
   }
 
   private VariantJob copy() {
@@ -65,7 +65,7 @@ class ProbeTimeoutRaceTest {
 
   @AfterEach
   void close() {
-    registry.connections.close();
+    sessions.close();
   }
 
   @Test
@@ -77,15 +77,16 @@ class ProbeTimeoutRaceTest {
         var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
       assertThat(wake.await(Duration.ZERO)).isFalse();
-      assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
-      assertThat(report.finish()).isEqualTo(new ReportedJobAttemptEnd.Released(primary.job()));
+      assertThat(sessions.terminalFailure(stream)).isEmpty();
+      report.finish();
+      assertThat(unknownReports()).isZero();
       assertThat(wake.await(Duration.ZERO)).isTrue();
-      assertThat(registry.jobs.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+      assertThat(sessions.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
           .containsExactly(
               new VideoCopyOutputMismatchEvent(
                   stream, fromProto(primary.job().getJobAttemptId()), LABEL));
-      assertThat(registry.placement.dispatch(copy(), Optional.empty())).isEmpty();
+      assertThat(sessions.dispatch(copy(), Optional.empty())).isEmpty();
     }
   }
 
@@ -97,13 +98,19 @@ class ProbeTimeoutRaceTest {
       report.awaitDrain();
       assertThat(wake.await(Duration.ZERO)).isTrue();
       try (var next = held.nextWake(stream, LABEL)) {
-        assertThat(report.finish()).isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
+        report.finish();
+        assertThat(unknownReports()).isOne();
         assertThat(next.await(Duration.ZERO)).isFalse();
       }
 
-      assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
+      assertThat(sessions.terminalFailure(stream)).isEmpty();
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
-      assertThat(registry.placement.dispatch(copy(), Optional.empty())).isPresent();
+      assertThat(sessions.dispatch(copy(), Optional.empty())).isPresent();
     }
+  }
+
+  // A report of a job attempt that the worker no longer runs only counts here and in the logs.
+  private double unknownReports() {
+    return meters.get("streamarr.streaming.unknown_job_attempt_reports").counter().count();
   }
 }

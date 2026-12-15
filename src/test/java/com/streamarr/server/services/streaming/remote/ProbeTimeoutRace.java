@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -33,16 +32,16 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
   }
 
   private static final Duration BOUND = Duration.ofSeconds(5);
-  private final WorkerServices registry;
-  private final UUID session;
+  private final InProcessListener listener;
+  private final ReportingWorker worker;
   private final CompletableFuture<VariantJob> start = new CompletableFuture<>();
   private final CompletableFuture<Status.Code> error = new CompletableFuture<>();
 
-  ProbeTimeoutRace(@NonNull WorkerServices registry) {
-    this.registry = registry;
-    var worker = registration().toBuilder().setBackgroundProbeCapacity(2);
-    worker.getCapabilitiesBuilder().addProbeVersions(1);
-    session = registry.connections.register(WORKER_ID, worker.build(), this);
+  ProbeTimeoutRace(@NonNull InProcessListener listener) {
+    this.listener = listener;
+    var registration = registration().toBuilder().setBackgroundProbeCapacity(2);
+    registration.getCapabilitiesBuilder().addProbeVersions(1);
+    worker = ReportingWorker.connect(listener, registration.build(), this);
   }
 
   @Override
@@ -68,12 +67,14 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
 
   private Future<ProbeAttemptReport> probe() throws Exception {
     return dispatched(
-        registry.probes.dispatchProbe(
-            ProbeRequest.newBuilder()
-                .setProbeAttemptId(toProto(UUID.randomUUID()))
-                .setSource(job().getSource())
-                .setProbeVersion(1)
-                .build()));
+        listener
+            .sessions()
+            .dispatchProbe(
+                ProbeRequest.newBuilder()
+                    .setProbeAttemptId(toProto(UUID.randomUUID()))
+                    .setSource(job().getSource())
+                    .setProbeVersion(1)
+                    .build()));
   }
 
   PausedReport pauseMismatch(@NonNull Pause pause) throws Exception {
@@ -84,7 +85,7 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
     private final CountDownLatch paused = new CountDownLatch(1);
     private final CountDownLatch resume = new CountDownLatch(1);
     private final Future<ProbeAttemptReport> witness;
-    private final BoundedTask<ReportedJobAttemptEnd> report;
+    private final BoundedTask<Void> report;
     private final BoundedTask<Boolean> cancel;
 
     private PausedReport(Pause pause) throws Exception {
@@ -110,7 +111,7 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
               });
       var cancelled = probe();
       witness = probe();
-      report = BoundedTask.start(() -> registry.reports.failJobAttempt(WORKER_ID, session, failed));
+      report = BoundedTask.start(() -> worker.reportFailed(failed));
       cancel =
           BoundedTask.start(
               () -> {
@@ -129,12 +130,11 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
       await().atMost(BOUND).until(witness::isDone);
     }
 
-    ReportedJobAttemptEnd finish() throws Exception {
+    void finish() throws Exception {
       resume.countDown();
-      var end = report.await(BOUND);
+      report.await(BOUND);
       assertThat(cancel.await(BOUND)).isTrue();
       assertThat(error.get(5, TimeUnit.SECONDS)).isEqualTo(Status.Code.DEADLINE_EXCEEDED);
-      return end;
     }
 
     @Override
