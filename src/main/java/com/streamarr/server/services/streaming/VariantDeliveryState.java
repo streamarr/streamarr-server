@@ -106,8 +106,10 @@ final class VariantDeliveryState {
       return false;
     }
 
-    attemptedSinceProgress.clear();
-    trackAttempt(handle, now);
+    // Keep the failed attempt's frontier: rescanning from its start would count segments stored
+    // before it as progress and give every worker that already failed another try (ADR 0019).
+    followAttempt(handle, now);
+    lastProgressAt = now;
     return true;
   }
 
