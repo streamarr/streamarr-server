@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -44,6 +45,7 @@ public class ProducerLifecycleService {
   private final VariantMedia.Source media;
   private final AtomicLong requestArrivals = new AtomicLong();
   private final ConcurrentHashMap<UUID, SessionVariants> sessions = new ConcurrentHashMap<>();
+  private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
   private final VariantSwitches switches = new VariantSwitches();
 
   @Builder
@@ -91,8 +93,6 @@ public class ProducerLifecycleService {
       return Optional.empty();
     }
 
-    // A session can also start from an existing registry entry.
-    switches.forget(id);
     return Optional.of(owner);
   }
 
@@ -197,31 +197,30 @@ public class ProducerLifecycleService {
         });
   }
 
-  // A finished resume never creates a producer. Retire the previous registration's selection
-  // before publishing either kind of HLS session, even if delivery cleanup has yet to run.
+  // Refuses a stream ID until its earlier stream session's delivery cleanup has run, so no
+  // lifecycle state of one registration reaches the next.
   void registerHls(@NonNull StreamSession session) {
     var id = session.getSessionId();
     withSessionLock(
         id,
         () -> {
-          switches.forget(id);
+          if (awaitingCleanup.contains(id) || runtimeRegistry.findById(id).isPresent()) {
+            throw new IllegalStateException(
+                "Stream session " + id + " is still registered or awaiting cleanup");
+          }
+
           runtimeRegistry.save(session);
         });
   }
 
   public void forgetRecovery(UUID sessionId) {
-    withSessionLock(
-        sessionId,
-        () -> {
-          if (runtimeRegistry.findById(sessionId).isEmpty()) {
-            forget(sessionId);
-          }
-        });
+    withSessionLock(sessionId, () -> forget(sessionId));
   }
 
   private void forget(UUID id) {
     sessions.remove(id);
     switches.forget(id);
+    awaitingCleanup.remove(id);
   }
 
   void discardFailedStartup(UUID id) {
@@ -569,6 +568,7 @@ public class ProducerLifecycleService {
     if (removed) {
       sessions.remove(id);
       switches.dropCandidate(id);
+      awaitingCleanup.add(id);
     }
 
     return removed;

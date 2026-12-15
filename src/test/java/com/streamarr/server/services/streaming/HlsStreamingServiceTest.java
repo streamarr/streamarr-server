@@ -7091,34 +7091,33 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
 
-  @Test
-  @DisplayName(
-      "Should resolve a finished resume's audio against its own variants before late cleanup")
-  void shouldResolveFinishedResumeAudioAgainstItsOwnVariantsBeforeLateCleanup() {
-    probeResults.setDefaultProbe(probeWithAudioEnd(Optional.empty()).build());
+  enum EarlierStreamSession {
+    REGISTERED,
+    AWAITING_CLEANUP
+  }
+
+  @ParameterizedTest
+  @EnumSource(EarlierStreamSession.class)
+  @DisplayName("Should refuse a stream ID whose earlier stream session is registered or uncleaned")
+  void shouldRefuseAStreamIdWhoseEarlierStreamSessionIsRegisteredOrUncleaned(
+      EarlierStreamSession earlier) {
     var command =
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-            .startPosition(Optional.of(Duration.ofSeconds(40)))
-            .build();
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var first = accepted(service.createSession(command));
     var id = command.streamSessionId();
-    var old = defaultLadderSessionBuilder().sessionId(id).build();
-    runtimeRegistry.save(old);
-    producerLifecycle.startFirstListedVariant(old);
-    producerLifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
-    assertThat(producerLifecycle.removeSession(id)).isTrue();
-    producerLifecycle.stopForDestroy(id);
-    assertThat(producerLifecycle.isRequestedVariant(id, "480p")).isFalse();
+    if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
+      assertThat(producerLifecycle.removeSession(id)).isTrue();
+    }
 
-    var finished = accepted(service.createSession(command));
-    assertThat(finished.isFinishedResume()).isTrue();
-    assertThat(finished.offersVariant("1080p")).isFalse();
-    var audio = producerLifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4");
-    coordinator.forgetSession(id);
+    var started = transcodeExecutor.getStartedRequests().size();
 
-    assertThat(producerLifecycle.recoverResolved(audio).result())
-        .isEqualTo(RecoveryResult.PAST_THE_NORMAL_END);
-    assertThat(finished.offersVariant(audio.variantLabel())).isTrue();
-    assertThat(finished.getVariantHandles()).isEmpty();
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(started);
+    assertThat(transcodeExecutor.getRunningCount()).isOne();
+    assertThat(runtimeRegistry.findById(id))
+        .isEqualTo(
+            earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
   }
 
   // No stream states its end, so the session has no copied-audio boundary and its media ends at

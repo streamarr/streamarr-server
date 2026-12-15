@@ -238,10 +238,10 @@ public class HlsStreamingService implements StreamingService {
     }
 
     startAtTheStartSegment(session);
-
+    // A refused stream ID must leave its earlier stream session's state and producers alone.
+    producerLifecycle.registerHls(session);
     unservedSegments.streamSessionStarts(sessionId);
     try {
-      producerLifecycle.registerHls(session);
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (TranscodeLimitReachedException _) {
       // Another start took the last place under the transcode limit after this admission, so no
