@@ -33,16 +33,16 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
   }
 
   private static final Duration BOUND = Duration.ofSeconds(5);
-  private final LiveWorkerConnectionRegistry registry;
+  private final WorkerServices registry;
   private final UUID session;
   private final CompletableFuture<VariantJob> start = new CompletableFuture<>();
   private final CompletableFuture<Status.Code> error = new CompletableFuture<>();
 
-  ProbeTimeoutRace(@NonNull LiveWorkerConnectionRegistry registry) {
+  ProbeTimeoutRace(@NonNull WorkerServices registry) {
     this.registry = registry;
     var worker = registration().toBuilder().setBackgroundProbeCapacity(2);
     worker.getCapabilitiesBuilder().addProbeVersions(1);
-    session = registry.register(WORKER_ID, worker.build(), this);
+    session = registry.connections.register(WORKER_ID, worker.build(), this);
   }
 
   @Override
@@ -68,7 +68,7 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
 
   private Future<ProbeAttemptReport> probe() throws Exception {
     return dispatched(
-        registry.dispatchProbe(
+        registry.probes.dispatchProbe(
             ProbeRequest.newBuilder()
                 .setProbeAttemptId(toProto(UUID.randomUUID()))
                 .setSource(job().getSource())
@@ -110,7 +110,7 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
               });
       var cancelled = probe();
       witness = probe();
-      report = BoundedTask.start(() -> registry.failJobAttempt(WORKER_ID, session, failed));
+      report = BoundedTask.start(() -> registry.reports.failJobAttempt(WORKER_ID, session, failed));
       cancel =
           BoundedTask.start(
               () -> {

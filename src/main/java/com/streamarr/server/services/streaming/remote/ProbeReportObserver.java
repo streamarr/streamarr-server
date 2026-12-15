@@ -33,7 +33,7 @@ final class ProbeReportObserver implements StreamObserver<ReportProbeAttemptRequ
       DiscardUnknownFieldsParser.wrap(ProbeAttemptReport.parser());
 
   private final UUID authenticatedWorkerId;
-  private final LiveWorkerConnectionRegistry workerConnections;
+  private final WorkerProbes probes;
   private final ProbeReportLimits limits;
   private final ProbeReportMemoryBudget memoryBudget;
   private final ServerCallStreamObserver<ReportProbeAttemptResponse> call;
@@ -54,13 +54,13 @@ final class ProbeReportObserver implements StreamObserver<ReportProbeAttemptRequ
   @Builder
   private ProbeReportObserver(
       @NonNull UUID authenticatedWorkerId,
-      @NonNull LiveWorkerConnectionRegistry workerConnections,
+      @NonNull WorkerProbes probes,
       @NonNull ProbeReportLimits limits,
       @NonNull ProbeReportMemoryBudget memoryBudget,
       @NonNull ServerCallStreamObserver<ReportProbeAttemptResponse> call,
       @NonNull Runnable whenClosed) {
     this.authenticatedWorkerId = authenticatedWorkerId;
-    this.workerConnections = workerConnections;
+    this.probes = probes;
     this.limits = limits;
     this.memoryBudget = memoryBudget;
     this.call = call;
@@ -132,8 +132,7 @@ final class ProbeReportObserver implements StreamObserver<ReportProbeAttemptRequ
 
     var metadata = request.getMetadata();
     var admission =
-        workerConnections.admitProbeReport(
-            authenticatedWorkerId, metadata, this::endForEndedAttempt);
+        probes.admitProbeReport(authenticatedWorkerId, metadata, this::endForEndedAttempt);
     switch (admission) {
       case ProbeReportAdmission.NotOwned _ ->
           end(

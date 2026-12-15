@@ -57,13 +57,13 @@ class SegmentCapFailureRegistryTest {
           .setSegmentStartTimeBase(Fraction.newBuilder().setNumerator(1).setDenominator(1))
           .build();
 
-  private final LiveWorkerConnectionRegistry registry =
-      LiveWorkerConnectionRegistryFixture.defaultRegistry();
+  private final WorkerServices registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
   private UUID workerSessionId;
 
   @BeforeEach
   void connectH264Worker() {
-    workerSessionId = registry.register(WORKER_ID, h264Worker(), new DiscardingObserver());
+    workerSessionId =
+        registry.connections.register(WORKER_ID, h264Worker(), new DiscardingObserver());
   }
 
   static Stream<Arguments> encodesOnAMergedPlainGrid() {
@@ -82,7 +82,7 @@ class SegmentCapFailureRegistryTest {
 
     failOverTheCap(job);
 
-    assertThat(registry.terminalFailure(fromProto(job.getStreamSessionId())))
+    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId())))
         .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
   }
 
@@ -97,7 +97,7 @@ class SegmentCapFailureRegistryTest {
 
     failOverTheCap(job);
 
-    assertThat(registry.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
   }
 
   private VariantJob jobRunning(
@@ -121,12 +121,12 @@ class SegmentCapFailureRegistryTest {
                             .setCodecFamily(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264)))
             .setExecution(execution)
             .build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     return job;
   }
 
   private void failOverTheCap(VariantJob job) {
-    registry.failJobAttempt(
+    registry.reports.failJobAttempt(
         WORKER_ID,
         workerSessionId,
         JobAttemptFailed.newBuilder()

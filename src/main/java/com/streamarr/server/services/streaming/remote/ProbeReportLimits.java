@@ -21,7 +21,7 @@ public record ProbeReportLimits(
 
   // One connection's calls, less the worker session and the worker's segment uploads.
   static final int REPORT_CALLS_PER_WORKER =
-      WorkerSessionServer.MAXIMUM_CONCURRENT_CALLS_PER_CONNECTION
+      WorkerSessionServerRuntime.MAXIMUM_CONCURRENT_CALLS_PER_CONNECTION
           - 1
           - SegmentUploadLimits.MAXIMUM_SEGMENT_UPLOADS_PER_WORKER;
 
@@ -49,10 +49,10 @@ public record ProbeReportLimits(
     }
 
     // A probe report that one message of a report call can hold must not exceed the length limit.
-    if (lengthLimitBytes < WorkerSessionServer.MAXIMUM_INBOUND_MESSAGE_BYTES) {
+    if (lengthLimitBytes < WorkerSessionServerRuntime.MAXIMUM_INBOUND_MESSAGE_BYTES) {
       throw new IllegalArgumentException(
           "Worker probe report length limit must be at least %d bytes"
-              .formatted(WorkerSessionServer.MAXIMUM_INBOUND_MESSAGE_BYTES));
+              .formatted(WorkerSessionServerRuntime.MAXIMUM_INBOUND_MESSAGE_BYTES));
     }
 
     if (lengthLimitBytes > LONGEST_LENGTH_LIMIT_BYTES) {

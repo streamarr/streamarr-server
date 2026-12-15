@@ -2,7 +2,9 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportObserver;
+import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadCalls;
+import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.ReportProbeAttemptRequest;
@@ -13,21 +15,29 @@ import com.streamarr.transcode.v1.TranscodeWorkerServiceGrpc;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
 import io.grpc.stub.StreamObserver;
+import lombok.Builder;
+import lombok.NonNull;
 
 final class WorkerSessionGrpcService
     extends TranscodeWorkerServiceGrpc.TranscodeWorkerServiceImplBase {
+  // The handlers share server lifetime. Each listener starts with fresh call budgets.
+  @Builder
+  record Routes(
+      @NonNull WorkerSessionEvents events,
+      @NonNull SegmentUploadSessions uploads,
+      @NonNull WorkerProbes probes,
+      @NonNull SubtitleReportSessions subtitles) {}
 
-  private final LiveWorkerConnectionRegistry workerConnections;
   private final WorkerSessionEvents events;
   private final SegmentUploadCalls segmentUploadCalls;
   private final ProbeReportCalls probeReportCalls;
+  private final SubtitleReportSessions subtitleReports;
 
-  WorkerSessionGrpcService(
-      LiveWorkerConnectionRegistry workerConnections, SegmentStore segmentStore) {
-    this.workerConnections = workerConnections;
-    events = new WorkerSessionEvents(workerConnections);
-    segmentUploadCalls = new SegmentUploadCalls(workerConnections, segmentStore);
-    probeReportCalls = new ProbeReportCalls(workerConnections);
+  WorkerSessionGrpcService(@NonNull Routes routes, @NonNull SegmentStore segmentStore) {
+    events = routes.events();
+    segmentUploadCalls = new SegmentUploadCalls(routes.uploads(), segmentStore);
+    probeReportCalls = new ProbeReportCalls(routes.probes());
+    subtitleReports = routes.subtitles();
   }
 
   @Override
@@ -56,7 +66,7 @@ final class WorkerSessionGrpcService
       StreamObserver<ReportSubtitleExtractionAttemptResponse> responseObserver) {
     return new SubtitleReportObserver(
         WorkerIdentityServerInterceptor.AUTHENTICATED_WORKER_ID.get(),
-        workerConnections,
+        subtitleReports,
         responseObserver);
   }
 }

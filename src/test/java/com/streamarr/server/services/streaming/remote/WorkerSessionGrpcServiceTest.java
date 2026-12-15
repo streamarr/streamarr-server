@@ -150,7 +150,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
     var registration = registration(worker(workerId), sourceNamespaceId).toBuilder();
     registration
@@ -169,7 +169,8 @@ class WorkerSessionGrpcServiceTest {
                     .setKeyframePacketScanCapacity(1))
             .build());
 
-    assertThat(registry.probeCapacity(sourceNamespaceId, 1).backgroundProbeCapacity()).isEqualTo(3);
+    assertThat(registry.probes.probeCapacity(sourceNamespaceId, 1).backgroundProbeCapacity())
+        .isEqualTo(3);
   }
 
   // ADR 0044: a worker stops offering a failed hardware encoder and offers it again once it passes
@@ -183,7 +184,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
     var nvenc =
         keyframeVerifiedHardwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc");
@@ -199,7 +200,7 @@ class WorkerSessionGrpcServiceTest {
                 VideoEncodersChanged.newBuilder().addVideoEncoders(nvenc).addVideoEncoders(libx264))
             .build());
 
-    assertThat(registry.encoders(sourceNamespaceId, FREE_NOW).hardwareCodecFamilies())
+    assertThat(registry.placement.encoders(sourceNamespaceId, FREE_NOW).hardwareCodecFamilies())
         .containsExactly("h264");
 
     session.onNext(
@@ -207,7 +208,7 @@ class WorkerSessionGrpcServiceTest {
             .setVideoEncodersChanged(VideoEncodersChanged.newBuilder().addVideoEncoders(libx264))
             .build());
 
-    var changed = registry.encoders(sourceNamespaceId, FREE_NOW);
+    var changed = registry.placement.encoders(sourceNamespaceId, FREE_NOW);
     assertThat(changed.hardwareCodecFamilies()).isEmpty();
     assertThat(changed.codecFamilies()).containsExactly("h264");
   }
@@ -221,9 +222,9 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var namespace = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    registry.register(
+    registry.connections.register(
         workerId, registration(worker(workerId), namespace), new IgnoringResponseObserver());
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var responses =
         new StreamObserver<EstablishWorkerSessionResponse>() {
           private int completions;
@@ -252,7 +253,7 @@ class WorkerSessionGrpcServiceTest {
     }
 
     assertThat(responses.completions).isEqualTo(halfClose ? 1 : 0);
-    assertThat(registry.hasConnectedWorker(namespace)).isTrue();
+    assertThat(registry.placement.hasConnectedWorker(namespace)).isTrue();
   }
 
   @Test
@@ -261,7 +262,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var namespace = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var responses = new TerminalErrorObserver();
     var old = workerSession(service, workerId, responses);
     var registration =
@@ -273,7 +274,7 @@ class WorkerSessionGrpcServiceTest {
 
     assertThat(Status.fromThrowable(responses.error).getCode()).isEqualTo(Status.Code.ABORTED);
     old.onCompleted();
-    assertThat(registry.hasConnectedWorker(namespace)).isTrue();
+    assertThat(registry.placement.hasConnectedWorker(namespace)).isTrue();
   }
 
   @ParameterizedTest(name = "half-close={0}")
@@ -284,7 +285,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var namespace = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var sending = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     var target = new AtomicReference<ExecutionTargetId>();
@@ -329,8 +330,10 @@ class WorkerSessionGrpcServiceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var dispatch =
-          executor.submit(() -> registry.dispatch(variantJob(namespace), Optional.empty()));
-      var hold = new FutureTask<Void>(() -> registry.holdBack(target.get(), Map.of()), null);
+          executor.submit(
+              () -> registry.placement.dispatch(variantJob(namespace), Optional.empty()));
+      var hold =
+          new FutureTask<Void>(() -> registry.control.holdBack(target.get(), Map.of()), null);
       var completion = new FutureTask<Void>(session::onCompleted, null);
       try {
         assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
@@ -343,7 +346,9 @@ class WorkerSessionGrpcServiceTest {
               .get(3, TimeUnit.SECONDS);
         }
 
-        await().atMost(3, TimeUnit.SECONDS).until(() -> !registry.hasConnectedWorker(namespace));
+        await()
+            .atMost(3, TimeUnit.SECONDS)
+            .until(() -> !registry.placement.hasConnectedWorker(namespace));
       } finally {
         release.countDown();
       }
@@ -370,7 +375,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var session = workerSession(service, workerId, new FailingOnceResponseObserver());
     var registration =
         EstablishWorkerSessionRequest.newBuilder()
@@ -382,7 +387,7 @@ class WorkerSessionGrpcServiceTest {
         .hasMessage("Simulated response delivery failure");
     session.onNext(registration);
 
-    assertThat(registry.hasConnectedWorker(sourceNamespaceId)).isTrue();
+    assertThat(registry.placement.hasConnectedWorker(sourceNamespaceId)).isTrue();
   }
 
   @Test
@@ -391,17 +396,17 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var streamSessionId = fromProto(job.getStreamSessionId());
     var variantLabel = job.getVariant().getVariantLabel();
-    assertThat(registry.isRunning(streamSessionId, variantLabel)).isTrue();
+    assertThat(registry.control.isRunning(streamSessionId, variantLabel)).isTrue();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -411,7 +416,7 @@ class WorkerSessionGrpcServiceTest {
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED))
             .build());
 
-    assertThat(registry.isRunning(streamSessionId, variantLabel)).isFalse();
+    assertThat(registry.control.isRunning(streamSessionId, variantLabel)).isFalse();
   }
 
   @Test
@@ -423,14 +428,14 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var streamSessionId = fromProto(job.getStreamSessionId());
 
     session.onNext(
@@ -444,9 +449,10 @@ class WorkerSessionGrpcServiceTest {
                 JobAttemptStopped.newBuilder().setJobAttemptId(toProto(UUID.randomUUID())))
             .build());
 
-    assertThat(registry.hasConnectedWorker(sourceNamespaceId)).isTrue();
-    assertThat(registry.isRunning(streamSessionId, job.getVariant().getVariantLabel())).isTrue();
-    assertThat(registry.availableSlots(sourceNamespaceId)).isZero();
+    assertThat(registry.placement.hasConnectedWorker(sourceNamespaceId)).isTrue();
+    assertThat(registry.control.isRunning(streamSessionId, job.getVariant().getVariantLabel()))
+        .isTrue();
+    assertThat(registry.placement.availableSlots(sourceNamespaceId)).isZero();
   }
 
   // ADR 0052: a request that the completion wakes must find the short copy that it showed.
@@ -458,9 +464,9 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var runningAtCompletion = new ArrayList<Boolean>();
     var completions = new ArrayList<JobAttemptCompletedEvent>();
-    var registryHolder = new AtomicReference<LiveWorkerConnectionRegistry>();
+    var registryHolder = new AtomicReference<WorkerServices>();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
@@ -471,12 +477,13 @@ class WorkerSessionGrpcServiceTest {
                     runningAtCompletion.add(
                         registryHolder
                             .get()
+                            .control
                             .isRunning(completion.streamSessionId(), completion.variantLabel()));
                   }
                 })
             .build();
     registryHolder.set(registry);
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -488,7 +495,7 @@ class WorkerSessionGrpcServiceTest {
         variantJob(sourceNamespaceId).toBuilder()
             .setExecution(TranscodeExecution.newBuilder().setStartSequenceNumber(7))
             .build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -506,7 +513,7 @@ class WorkerSessionGrpcServiceTest {
                 .build());
     assertThat(runningAtCompletion).containsExactly(true);
     assertThat(
-            registry.isRunning(
+            registry.control.isRunning(
                 fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
         .isFalse();
   }
@@ -519,9 +526,9 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var heldRequests = new HeldSegmentRequests(new SimpleMeterRegistry());
     var heldAfterTheSeek = new AtomicReference<HeldSegmentRequests.Wake>();
-    var registryHolder = new AtomicReference<LiveWorkerConnectionRegistry>();
+    var registryHolder = new AtomicReference<WorkerServices>();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(heldRequests)
@@ -530,6 +537,7 @@ class WorkerSessionGrpcServiceTest {
                   if (event instanceof JobAttemptCompletedEvent completion) {
                     registryHolder
                         .get()
+                        .control
                         .stopVariant(
                             completion.streamSessionId(),
                             completion.variantLabel(),
@@ -540,7 +548,7 @@ class WorkerSessionGrpcServiceTest {
                 })
             .build();
     registryHolder.set(registry);
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var session =
@@ -550,7 +558,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -571,13 +579,13 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .eventPublisher(events)
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -586,7 +594,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -614,13 +622,13 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .eventPublisher(events)
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -629,7 +637,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -679,13 +687,13 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .eventPublisher(events)
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var session =
@@ -696,9 +704,9 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     assertThat(
-            registry.stopVariant(
+            registry.control.stopVariant(
                 fromProto(job.getStreamSessionId()),
                 job.getVariant().getVariantLabel(),
                 fromProto(job.getJobAttemptId())))
@@ -725,6 +733,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(
             started
                 .registry()
+                .control
                 .stopVariant(
                     fromProto(job.getStreamSessionId()),
                     job.getVariant().getVariantLabel(),
@@ -754,6 +763,7 @@ class WorkerSessionGrpcServiceTest {
     var job = started.job();
     started
         .registry()
+        .control
         .stopVariant(
             fromProto(job.getStreamSessionId()),
             job.getVariant().getVariantLabel(),
@@ -790,6 +800,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(
             started
                 .registry()
+                .control
                 .stopVariant(
                     fromProto(job.getStreamSessionId()),
                     job.getVariant().getVariantLabel(),
@@ -813,6 +824,7 @@ class WorkerSessionGrpcServiceTest {
     var job = started.job();
     started
         .registry()
+        .control
         .stopVariant(
             fromProto(job.getStreamSessionId()),
             job.getVariant().getVariantLabel(),
@@ -839,10 +851,11 @@ class WorkerSessionGrpcServiceTest {
     var streamSessionId = fromProto(job.getStreamSessionId());
     started
         .registry()
+        .control
         .stopVariant(
             streamSessionId, job.getVariant().getVariantLabel(), fromProto(job.getJobAttemptId()));
     var replacement = job.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-    assertThat(started.registry().dispatch(replacement, Optional.empty())).isPresent();
+    assertThat(started.registry().placement.dispatch(replacement, Optional.empty())).isPresent();
 
     started
         .session()
@@ -855,7 +868,7 @@ class WorkerSessionGrpcServiceTest {
                 .build());
 
     assertThat(started.isRunning()).isTrue();
-    assertThat(started.registry().terminalFailure(streamSessionId)).isEmpty();
+    assertThat(started.registry().jobs.terminalFailure(streamSessionId)).isEmpty();
   }
 
   @Test
@@ -869,7 +882,7 @@ class WorkerSessionGrpcServiceTest {
 
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
-    assertThat(started.registry().refusedCopyStart(fromProto(attemptId)))
+    assertThat(started.registry().jobs.refusedCopyStart(fromProto(attemptId)))
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
   }
 
@@ -882,7 +895,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_STARTUP_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.registry().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.registry().jobs.refusedCopyStart(fromProto(attemptId))).isEmpty();
   }
 
   @Test
@@ -894,7 +907,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.registry().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.registry().jobs.refusedCopyStart(fromProto(attemptId))).isEmpty();
   }
 
   @Test
@@ -906,7 +919,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.registry().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.registry().jobs.refusedCopyStart(fromProto(attemptId))).isEmpty();
   }
 
   @Test
@@ -929,8 +942,10 @@ class WorkerSessionGrpcServiceTest {
                 .build());
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.registry().terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
-    assertThat(started.registry().refusedCopyStart(fromProto(job.getJobAttemptId()))).isEmpty();
+    assertThat(started.registry().jobs.terminalFailure(fromProto(job.getStreamSessionId())))
+        .isEmpty();
+    assertThat(started.registry().jobs.refusedCopyStart(fromProto(job.getJobAttemptId())))
+        .isEmpty();
   }
 
   @Test
@@ -939,11 +954,11 @@ class WorkerSessionGrpcServiceTest {
     var started = startedJob(streamCopyDecision());
     var attemptId = started.job().getJobAttemptId();
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
-    assertThat(started.registry().refusedCopyStart(fromProto(attemptId))).isPresent();
+    assertThat(started.registry().jobs.refusedCopyStart(fromProto(attemptId))).isPresent();
 
-    started.registry().destroyStreamSession(fromProto(started.job().getStreamSessionId()));
+    started.registry().control.destroyStreamSession(fromProto(started.job().getStreamSessionId()));
 
-    assertThat(started.registry().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.registry().jobs.refusedCopyStart(fromProto(attemptId))).isEmpty();
   }
 
   @Test
@@ -954,7 +969,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
     var registration =
         EstablishWorkerSessionRequest.newBuilder()
@@ -962,17 +977,21 @@ class WorkerSessionGrpcServiceTest {
             .build();
     session.onNext(registration);
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var streamSessionId = fromProto(job.getStreamSessionId());
     var establishedWorkers =
-        registry.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), Optional.empty());
+        registry.placement.eligibleWorkers(
+            sourceNamespaceId, streamCopyDecision(), Optional.empty());
 
     session.onNext(registration);
 
     // A re-registration would mint a new worker session and abandon the job it was running.
-    assertThat(registry.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), Optional.empty()))
+    assertThat(
+            registry.placement.eligibleWorkers(
+                sourceNamespaceId, streamCopyDecision(), Optional.empty()))
         .isEqualTo(establishedWorkers);
-    assertThat(registry.isRunning(streamSessionId, job.getVariant().getVariantLabel())).isTrue();
+    assertThat(registry.control.isRunning(streamSessionId, job.getVariant().getVariantLabel()))
+        .isTrue();
   }
 
   @Test
@@ -981,7 +1000,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var responses = new TerminalErrorObserver();
     var session = workerSession(service, workerId, responses);
     var registration = registration(worker(workerId), sourceNamespaceId).toBuilder();
@@ -996,7 +1015,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(responses.error).isNotNull();
     assertThat(Status.fromThrowable(responses.error).getCode())
         .isEqualTo(Status.Code.INVALID_ARGUMENT);
-    assertThat(registry.hasConnectedWorker(sourceNamespaceId)).isFalse();
+    assertThat(registry.placement.hasConnectedWorker(sourceNamespaceId)).isFalse();
   }
 
   @Test
@@ -1006,7 +1025,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var responses = new TerminalErrorObserver();
     var session = workerSession(service, workerId, responses);
     var registration = registration(worker(workerId), sourceNamespaceId).toBuilder();
@@ -1021,7 +1040,7 @@ class WorkerSessionGrpcServiceTest {
 
     assertThat(Status.fromThrowable(responses.error).getCode())
         .isEqualTo(Status.Code.INVALID_ARGUMENT);
-    assertThat(registry.hasConnectedWorker(sourceNamespaceId)).isFalse();
+    assertThat(registry.placement.hasConnectedWorker(sourceNamespaceId)).isFalse();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -1060,7 +1079,7 @@ class WorkerSessionGrpcServiceTest {
         .session()
         .onNext(jobAttemptStarted(started.job(), ReportedEncoderBackend.DIFFERENT.backend()));
 
-    assertThat(started.registry().dispatch(nextEncode, Optional.empty())).isEmpty();
+    assertThat(started.registry().placement.dispatch(nextEncode, Optional.empty())).isEmpty();
     assertThat(started.responses()).noneMatch(response -> isStartOf(response, nextEncode));
   }
 
@@ -1098,13 +1117,13 @@ class WorkerSessionGrpcServiceTest {
           throws Exception {
     var meterRegistry = new SimpleMeterRegistry();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(meterRegistry)
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var registration = registration(worker(workerId), UUID.randomUUID()).toBuilder();
     registration.getCapabilitiesBuilder().addVideoEncoders(LIBX264);
@@ -1173,13 +1192,13 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var meterRegistry = new SimpleMeterRegistry();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(meterRegistry)
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var registration = registration(worker(workerId), UUID.randomUUID()).toBuilder();
     registration
@@ -1201,7 +1220,10 @@ class WorkerSessionGrpcServiceTest {
     var workerId = fromProto(started.worker().getWorkerId());
 
     var workers =
-        started.registry().verifiedVideoCodecFamiliesByWorker(started.sourceNamespaceId());
+        started
+            .registry()
+            .placement
+            .verifiedVideoCodecFamiliesByWorker(started.sourceNamespaceId());
 
     assertThat(started.isRunning()).isTrue();
     assertThat(workers).containsExactly(new WorkerVerifiedCodecFamilies(workerId, Set.of("h264")));
@@ -1236,19 +1258,19 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var session = workerSession(service, workerId, new IgnoringResponseObserver());
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
 
     session.onNext(jobAttemptStarted(job, Optional.empty()));
 
     assertThat(
-            registry.isRunning(
+            registry.control.isRunning(
                 fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
         .isTrue();
   }
@@ -1258,7 +1280,7 @@ class WorkerSessionGrpcServiceTest {
   void shouldRejectUploadWhenNoAuthenticatedWorkerIdentityIsPresent() {
     var service =
         new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.defaultRegistry(), new FakeSegmentStore());
+            LiveWorkerConnectionRegistryFixture.defaultRegistry().routes(), new FakeSegmentStore());
     var response = new RecordingUploadResponseObserver();
 
     var rejectedUpload = service.uploadSegment(response);
@@ -1281,7 +1303,7 @@ class WorkerSessionGrpcServiceTest {
           throws Exception {
     var service =
         new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.defaultRegistry(), new FakeSegmentStore());
+            LiveWorkerConnectionRegistryFixture.defaultRegistry().routes(), new FakeSegmentStore());
     var uploads = new ArrayList<StreamObserver<UploadSegmentRequest>>();
     // A distinct worker per upload, so the global ceiling is what rejects rather than any single
     // worker's allowance.
@@ -1321,7 +1343,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var service =
         new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.defaultRegistry(), new FakeSegmentStore());
+            LiveWorkerConnectionRegistryFixture.defaultRegistry().routes(), new FakeSegmentStore());
     var responses = new ArrayList<EstablishWorkerSessionResponse>();
     var session = workerSession(service, workerId, new CollectingResponseObserver(responses));
     session.onNext(
@@ -1359,7 +1381,7 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var service =
         new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.defaultRegistry(), new FakeSegmentStore());
+            LiveWorkerConnectionRegistryFixture.defaultRegistry().routes(), new FakeSegmentStore());
     var uploads = new ArrayList<StreamObserver<UploadSegmentRequest>>();
     for (var index = 0; index < SegmentUploadLimits.MAXIMUM_SEGMENT_UPLOADS_PER_WORKER; index++) {
       uploads.add(upload(service, workerId, new RecordingUploadResponseObserver()));
@@ -1390,11 +1412,11 @@ class WorkerSessionGrpcServiceTest {
     var worker = worker(workerId);
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var workerSessionId =
-        registry.register(
+        registry.connections.register(
             workerId, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var metadata =
         metadataBuilder(workerSessionId, worker, job)
             .setContentLengthBytes(128L * 1024 * 1024)
@@ -1438,12 +1460,12 @@ class WorkerSessionGrpcServiceTest {
     var worker = worker(workerId);
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var workerSessionId =
-        registry.register(
+        registry.connections.register(
             workerId, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var segmentStore = new FakeSegmentStore();
-    var service = new WorkerSessionGrpcService(registry, segmentStore);
+    var service = new WorkerSessionGrpcService(registry.routes(), segmentStore);
     var response = new SuccessfulUploadResponseObserver();
     var segmentData = new byte[segmentBytes];
     Arrays.fill(segmentData, (byte) 1);
@@ -1576,11 +1598,12 @@ class WorkerSessionGrpcServiceTest {
     var meterRegistry = new SimpleMeterRegistry();
     var registry = LiveWorkerConnectionRegistryFixture.registryMeteredBy(meterRegistry);
     var workerSessionId =
-        registry.register(
+        registry.connections.register(
             workerId, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
-    var upload = upload(new WorkerSessionGrpcService(registry, segmentStore), workerId, response);
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    var upload =
+        upload(new WorkerSessionGrpcService(registry.routes(), segmentStore), workerId, response);
     upload.onNext(
         UploadSegmentRequest.newBuilder()
             .setMetadata(
@@ -1679,11 +1702,11 @@ class WorkerSessionGrpcServiceTest {
     var meterRegistry = new SimpleMeterRegistry();
     var registry = LiveWorkerConnectionRegistryFixture.registryMeteredBy(meterRegistry);
     var workerSessionId =
-        registry.register(
+        registry.connections.register(
             workerId, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
-    var service = new WorkerSessionGrpcService(registry, segmentStore);
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    var service = new WorkerSessionGrpcService(registry.routes(), segmentStore);
     var response = new RecordingUploadResponseObserver();
     var segmentData = ByteString.copyFromUtf8("segment");
     var upload = upload(service, workerId, response);
@@ -1704,7 +1727,7 @@ class WorkerSessionGrpcServiceTest {
               });
       try {
         assertThat(segmentStore.awaitPreparation(Duration.ofSeconds(5))).isTrue();
-        registry.disconnect(workerId, workerSessionId);
+        registry.connections.disconnect(workerId, workerSessionId);
         segmentStore.continuePreparation();
         publication.get(5, TimeUnit.SECONDS);
       } finally {
@@ -1777,14 +1800,14 @@ class WorkerSessionGrpcServiceTest {
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .meterRegistry(meterRegistry)
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .build();
     var segmentStore = new FakeSegmentStore();
-    var service = new WorkerSessionGrpcService(registry, segmentStore);
+    var service = new WorkerSessionGrpcService(registry.routes(), segmentStore);
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var session = workerSession(service, workerId, new CollectingResponseObserver(responses));
     var registration = registration(worker(workerId), sourceNamespaceId).toBuilder();
@@ -1792,7 +1815,7 @@ class WorkerSessionGrpcServiceTest {
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(decision).build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     return StartedJob.builder()
         .registry(registry)
         .service(service)
@@ -1808,7 +1831,7 @@ class WorkerSessionGrpcServiceTest {
 
   @Builder
   private record StartedJob(
-      LiveWorkerConnectionRegistry registry,
+      WorkerServices registry,
       WorkerSessionGrpcService service,
       FakeSegmentStore segmentStore,
       WorkerIdentity worker,
@@ -1819,7 +1842,7 @@ class WorkerSessionGrpcServiceTest {
       List<EstablishWorkerSessionResponse> responses) {
 
     private boolean isRunning() {
-      return registry.isRunning(
+      return registry.control.isRunning(
           fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel());
     }
 
@@ -1852,13 +1875,13 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .eventPublisher(events)
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var oldConnection = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -1867,7 +1890,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     oldConnection.onError(Status.CANCELLED.asRuntimeException());
     if (reconnected) {
       var current = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -1875,7 +1898,7 @@ class WorkerSessionGrpcServiceTest {
           EstablishWorkerSessionRequest.newBuilder()
               .setRegistration(registration(worker(workerId), sourceNamespaceId))
               .build());
-      assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+      assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     }
 
     oldConnection.onNext(
@@ -1886,10 +1909,10 @@ class WorkerSessionGrpcServiceTest {
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH))
             .build());
 
-    assertThat(registry.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
     assertThat(
-            registry.isRunning(
+            registry.control.isRunning(
                 fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
         .isEqualTo(reconnected);
   }
@@ -1911,13 +1934,13 @@ class WorkerSessionGrpcServiceTest {
       boolean running, BytesRead bytesRead) throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .eventPublisher(events)
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var connection = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -1927,7 +1950,7 @@ class WorkerSessionGrpcServiceTest {
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
     if (running) {
-      assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+      assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     }
 
     connection.onNext(
@@ -1973,7 +1996,7 @@ class WorkerSessionGrpcServiceTest {
       throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
@@ -1983,12 +2006,12 @@ class WorkerSessionGrpcServiceTest {
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
     var workerSessionId =
-        registry.register(
+        registry.connections.register(
             workerId, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var segmentStore = new FakeSegmentStore();
-    var service = new WorkerSessionGrpcService(registry, segmentStore);
+    var service = new WorkerSessionGrpcService(registry.routes(), segmentStore);
 
     for (var segmentName : List.of("init.mp4", "segment0.m4s", "segment1.m4s")) {
       var response = new SuccessfulUploadResponseObserver();
@@ -2028,7 +2051,7 @@ class WorkerSessionGrpcServiceTest {
       @TempDir Path segmentFolder) throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
@@ -2038,12 +2061,12 @@ class WorkerSessionGrpcServiceTest {
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
     var workerSessionId =
-        registry.register(
+        registry.connections.register(
             workerId, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var segmentStore = new LocalSegmentStore(segmentFolder);
-    var service = new WorkerSessionGrpcService(registry, segmentStore);
+    var service = new WorkerSessionGrpcService(registry.routes(), segmentStore);
 
     for (var segmentBytes : List.of(new byte[] {1}, new byte[] {2})) {
       var response = new SuccessfulUploadResponseObserver();
@@ -2077,7 +2100,7 @@ class WorkerSessionGrpcServiceTest {
   void shouldPublishNoFurtherChunkProgressWhenTheWorkerDisconnects() throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
@@ -2087,11 +2110,11 @@ class WorkerSessionGrpcServiceTest {
     var sourceNamespaceId = UUID.randomUUID();
     var worker = worker(workerId);
     var workerSessionId =
-        registry.register(
+        registry.connections.register(
             workerId, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var job = variantJob(sourceNamespaceId);
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var upload = upload(service, workerId, new RecordingUploadResponseObserver());
     upload.onNext(
         UploadSegmentRequest.newBuilder()
@@ -2116,7 +2139,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(events.getEventsOfType(JobAttemptProgressedEvent.class))
         .containsExactly(progressed, progressed, progressed);
 
-    registry.disconnect(workerId, workerSessionId);
+    registry.connections.disconnect(workerId, workerSessionId);
     events.clear();
     upload.onNext(chunk);
 
@@ -2131,13 +2154,13 @@ class WorkerSessionGrpcServiceTest {
   void shouldIgnoreDelayedOutputMismatchWhenWorkerRegistryIsClosed() throws Exception {
     var events = new CapturingEventPublisher();
     var registry =
-        LiveWorkerConnectionRegistry.builder()
+        WorkerServices.builder()
             .configuration(WorkerSessionServerConfiguration.builder().build())
             .meterRegistry(new SimpleMeterRegistry())
             .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
             .eventPublisher(events)
             .build();
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var workerId = UUID.randomUUID();
     var sourceNamespaceId = UUID.randomUUID();
     var connection = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -2146,9 +2169,9 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
 
-    registry.close();
+    registry.connections.close();
     connection.onNext(
         EstablishWorkerSessionRequest.newBuilder()
             .setJobAttemptFailed(
@@ -2157,9 +2180,9 @@ class WorkerSessionGrpcServiceTest {
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH))
             .build());
 
-    assertThat(registry.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(registry.jobs.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
-    assertThat(registry.hasConnectedWorker(sourceNamespaceId)).isFalse();
+    assertThat(registry.placement.hasConnectedWorker(sourceNamespaceId)).isFalse();
   }
 
   private static EstablishWorkerSessionRequest failureReport(Uuid jobAttemptId) {

@@ -12,16 +12,17 @@ public record UploadWorkerFixture(
     UUID workerSessionId, SegmentUploadSessions uploads, Optional<VariantDispatch> dispatch) {
 
   public static SegmentUploadSessions disconnected() {
-    return LiveWorkerConnectionRegistryFixture.defaultRegistry();
+    return LiveWorkerConnectionRegistryFixture.defaultRegistry().uploads;
   }
 
   @Builder
   private static UploadWorkerFixture dispatchToWorker(
       UUID workerId, WorkerRegistration registration, VariantJob job) {
     var connections = LiveWorkerConnectionRegistryFixture.defaultRegistry();
-    var sessionId = connections.register(workerId, registration, noOpResponseObserver());
+    var sessionId =
+        connections.connections.register(workerId, registration, noOpResponseObserver());
     return new UploadWorkerFixture(
-        sessionId, connections, connections.dispatch(job, Optional.empty()));
+        sessionId, connections.uploads, connections.placement.dispatch(job, Optional.empty()));
   }
 
   private static <T> StreamObserver<T> noOpResponseObserver() {

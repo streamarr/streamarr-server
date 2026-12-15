@@ -240,11 +240,6 @@ final class JobAttempts {
     return new ReportedJobAttemptEnd.Unknown();
   }
 
-  Optional<VariantJob> releaseJobAttempt(JobAttemptRoute route, UUID id) {
-    return route.withRegistrationLock(
-        () -> activeAttempt(route, id).flatMap(this::releaseJobAttempt));
-  }
-
   Optional<VariantJob> releaseJobAttempt(ActiveJobAttempt attempt) {
     synchronized (attempt.route) {
       if (!claim(attempt)) {

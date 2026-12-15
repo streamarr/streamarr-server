@@ -36,14 +36,14 @@ final class ProbeReportCalls {
         }
       };
 
-  private final LiveWorkerConnectionRegistry workerConnections;
+  private final WorkerProbes probes;
   private final ProbeReportLimits limits;
   private final ProbeReportMemoryBudget memoryBudget;
   private final Map<UUID, Integer> openCallsByWorker = new HashMap<>();
 
-  ProbeReportCalls(LiveWorkerConnectionRegistry workerConnections) {
-    this.workerConnections = workerConnections;
-    limits = workerConnections.probeReportLimits();
+  ProbeReportCalls(WorkerProbes probes) {
+    this.probes = probes;
+    limits = probes.probeReportLimits();
     memoryBudget = new ProbeReportMemoryBudget(limits.memoryBudgetBytes());
   }
 
@@ -75,7 +75,7 @@ final class ProbeReportCalls {
     var observer =
         ProbeReportObserver.builder()
             .authenticatedWorkerId(authenticatedWorkerId)
-            .workerConnections(workerConnections)
+            .probes(probes)
             .limits(limits)
             .memoryBudget(memoryBudget)
             // gRPC hands a service the response observer of a server call.

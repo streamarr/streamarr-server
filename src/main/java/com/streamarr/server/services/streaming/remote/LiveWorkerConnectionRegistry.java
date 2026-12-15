@@ -1,200 +1,91 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.services.streaming.remote.WorkerEncoders.encodesVideo;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
-import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
-import com.streamarr.server.domain.media.ProbeVersion;
-import com.streamarr.server.domain.streaming.EncoderBackend;
-import com.streamarr.server.domain.streaming.EncoderInventory;
-import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.SourceEndedEarly;
-import com.streamarr.server.domain.streaming.SourceStreamEnd;
-import com.streamarr.server.domain.streaming.TranscodeFailure;
-import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
-import com.streamarr.server.services.streaming.ContainedFailureMetrics;
-import com.streamarr.server.services.streaming.ProbeCapacity;
-import com.streamarr.server.services.streaming.SegmentPublication;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
-import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
-import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
-import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
-import com.streamarr.server.services.streaming.events.AudioRenditionSegmentStoredEvent;
-import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
-import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
-import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
-import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
-import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
-import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
-import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
-import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
-import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
-import com.streamarr.server.services.streaming.remote.JobAttempts.AuthorizedPublication;
-import com.streamarr.server.services.streaming.remote.JobAttempts.FailureReport;
-import com.streamarr.server.services.streaming.remote.JobAttempts.StartReportFollowUp;
-import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
-import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportAdmission;
-import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
-import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportSessions;
-import com.streamarr.server.services.streaming.remote.upload.SegmentUploadSessions;
-import com.streamarr.transcode.v1.AudioFeature;
-import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.JobAttemptCompleted;
-import com.streamarr.transcode.v1.JobAttemptFailed;
-import com.streamarr.transcode.v1.JobAttemptProgress;
-import com.streamarr.transcode.v1.JobAttemptStarted;
-import com.streamarr.transcode.v1.ProbeAttemptReport;
-import com.streamarr.transcode.v1.ProbeAttemptReportMetadata;
-import com.streamarr.transcode.v1.ProbeAttemptResult;
-import com.streamarr.transcode.v1.ProbeCancelReason;
-import com.streamarr.transcode.v1.ProbeCapacityChanged;
-import com.streamarr.transcode.v1.ProbeFailure;
-import com.streamarr.transcode.v1.ProbeRequest;
-import com.streamarr.transcode.v1.SegmentUploadMetadata;
-import com.streamarr.transcode.v1.SubtitleExtractionAttemptReportMetadata;
-import com.streamarr.transcode.v1.TranscodeDecision;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
-import com.streamarr.transcode.v1.VideoCopyFeature;
-import com.streamarr.transcode.v1.VideoDecision;
-import com.streamarr.transcode.v1.VideoEncodersChanged;
+import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
-import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
-import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.LinkedHashSet;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
-final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, SegmentUploadSessions {
+@Builder
+final class LiveWorkerConnectionRegistry {
+  private final ConcurrentHashMap<UUID, WorkerConnection> connections = new ConcurrentHashMap<>();
+  @NonNull private final WorkerSessionServerConfiguration configuration;
+  @NonNull private final JobAttempts jobAttempts;
+  @NonNull private final ProbeAttempts probeAttempts;
+  @NonNull private final SubtitleExtractionAttempts subtitleExtractions;
+  @NonNull private final WorkerCapacityMeters capacityMeters;
 
-  private static final String DEFERRED_PROBES_METRIC = "streamarr.probes.deferred";
-  private static final String UNKNOWN_JOB_ATTEMPT_REPORTS_METRIC =
-      "streamarr.streaming.unknown_job_attempt_reports";
-  private static final String YIELD_COMMANDS_METRIC = "streamarr.streaming.seek_yield_commands";
-  private static final String HOLD_BACK_COMMANDS_METRIC = "streamarr.streaming.hold_back_commands";
-  private static final String TERMINAL_JOB_ATTEMPT_FAILURES_METRIC =
-      "streamarr.streaming.terminal_job_attempt_failures";
-  // A probe refused for one of these reasons runs again later, when a worker can take it.
-  private static final Set<ProbeRefusal> WAITING_FOR_WORKER =
-      EnumSet.of(
-          ProbeRefusal.WORKERS_BUSY,
-          ProbeRefusal.NO_COMPATIBLE_WORKER,
-          ProbeRefusal.NO_CONNECTED_WORKER);
-  private static final Duration DEFERRAL_WARNING_INTERVAL = Duration.ofMinutes(1);
-  private static final Executor PROBE_DEADLINE_CALLBACKS =
-      command -> Thread.ofVirtual().name("worker-probe-deadline").start(command);
-  // Ends the open report call of a probe attempt that ended with its worker session.
-  private static final Status WORKER_SESSION_ENDED =
-      Status.PERMISSION_DENIED.withDescription("Worker session ended");
-  // Ends the open report call of a probe attempt that its worker ended without a probe report. A
-  // report call whose first message arrives after that end gets the same code.
-  private static final Status ENDED_WITHOUT_REPORT =
-      Status.PERMISSION_DENIED.withDescription(
-          "Worker ended the probe attempt without a probe report");
-  private final long probeTimeoutNanos;
-  private final long keyframeScanTimeoutNanos;
-  private final long bitrateScanChunkTimeoutNanos;
-  private final long probeCancellationTimeoutNanos;
-  private final long startReportTimeoutNanos;
-  private final ProbeReportLimits probeReportLimits;
-  private final SubtitleReportLimits subtitleReportLimits;
-  private final SubtitleExtractionAttempts subtitleExtractions;
-  private final JobAttempts jobAttempts;
-  private final Counter unknownJobAttemptReports;
-  private final Counter yieldCommands;
-  private final Counter holdBackCommands;
-  private final ContainedFailureMetrics containedFailures;
-  private final HeldSegmentRequests heldRequests;
-  private final ApplicationEventPublisher eventPublisher;
-  private final MeterRegistry meterRegistry;
-  private final WorkerCapacityMeters capacityMeters;
-  private final ProbeDeferralWarnings deferralWarnings =
-      new ProbeDeferralWarnings(DEFERRAL_WARNING_INTERVAL);
-  private volatile boolean shuttingDown;
+  private final Collection<WorkerConnection> live =
+      Collections.unmodifiableCollection(connections.values());
 
-  @Builder
-  LiveWorkerConnectionRegistry(
-      @NonNull WorkerSessionServerConfiguration configuration,
-      @NonNull MeterRegistry meterRegistry,
-      @NonNull HeldSegmentRequests heldRequests,
-      @NonNull ApplicationEventPublisher eventPublisher) {
-    this.eventPublisher = eventPublisher;
-    this.heldRequests = heldRequests;
-    this.meterRegistry = meterRegistry;
-    probeTimeoutNanos = configuration.probeTimeout().toNanos();
-    keyframeScanTimeoutNanos = configuration.keyframeScanTimeout().toNanos();
-    bitrateScanChunkTimeoutNanos = configuration.bitrateScanChunkTimeout().toNanos();
-    probeCancellationTimeoutNanos = configuration.probeCancellationTimeout().toNanos();
-    startReportTimeoutNanos = configuration.startReportTimeout().toNanos();
-    probeReportLimits = configuration.probeReportLimits();
-    subtitleReportLimits = configuration.subtitleReportLimits();
-    subtitleExtractions = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
-    jobAttempts = new JobAttempts(heldRequests, meterRegistry);
-    unknownJobAttemptReports =
-        Counter.builder(UNKNOWN_JOB_ATTEMPT_REPORTS_METRIC)
-            .description(
-                "Reports that a job attempt completed, stopped or failed, for a job attempt that"
-                    + " the worker's current session neither runs nor was told to stop")
-            .register(meterRegistry);
-    yieldCommands =
-        Counter.builder(YIELD_COMMANDS_METRIC)
-            .description("Yield-to-seek commands that reached a worker's session stream")
-            .register(meterRegistry);
-    holdBackCommands =
-        Counter.builder(HOLD_BACK_COMMANDS_METRIC)
-            .description("Hold-back commands that reached a worker's session stream")
-            .register(meterRegistry);
-    containedFailures = new ContainedFailureMetrics(meterRegistry);
-    capacityMeters = new WorkerCapacityMeters(meterRegistry);
+  Collection<WorkerConnection> all() {
+    return live;
   }
 
-  private final ConcurrentHashMap<UUID, WorkerConnection> connections = new ConcurrentHashMap<>();
-  private final Map<UUID, CompletableFuture<ProbeAttemptReport>> pendingProbes =
-      new ConcurrentHashMap<>();
+  Optional<WorkerConnection> find(UUID workerId) {
+    return Optional.ofNullable(connections.get(workerId));
+  }
+
+  Optional<WorkerConnection> currentConnection(
+      UUID workerId, Uuid session, WorkerIdentity identity) {
+    return find(workerId).filter(connection -> connection.isThisWorkerSession(session, identity));
+  }
+
+  boolean isCurrent(JobAttemptRoute route) {
+    return connections.get(route.registeredWorkerId) == route;
+  }
+
+  Optional<WorkerConnection> currentConnection(UUID workerId, UUID workerSessionId) {
+    return find(workerId)
+        .filter(connection -> connection.workerSessionId().equals(workerSessionId));
+  }
+
+  // Failure recording and stream destruction must be ordered with registration and
+  // disconnect. Timeout eviction can still detach without waiting on this monitor.
+  synchronized <T> T withRegistryLock(@NonNull Supplier<T> operation) {
+    return operation.get();
+  }
+
+  synchronized void withRegistryLock(@NonNull Runnable operation) {
+    operation.run();
+  }
 
   synchronized UUID register(
       UUID workerId,
       WorkerRegistration registration,
       StreamObserver<EstablishWorkerSessionResponse> responseObserver) {
-    var connection = new WorkerConnection(workerId, registration, responseObserver);
+    var connection =
+        WorkerConnection.builder()
+            .registeredWorkerId(workerId)
+            .registration(registration)
+            .responseObserver(responseObserver)
+            .jobAttempts(jobAttempts)
+            .probes(probeAttempts.openSession())
+            .build();
     Optional<WorkerConnection> replaced;
     List<VariantJob> abandonedJobs;
     synchronized (connection) {
       replaced = install(workerId, registration, connection);
-      abandonedJobs =
-          replaced.map(WorkerConnection::abandonAllJobsWithoutWaiting).orElseGet(List::of);
+      abandonedJobs = replaced.map(this::abandonAllJobsWithoutWaiting).orElseGet(List::of);
     }
+
     warnIfNoBackgroundProbeCapacity(workerId, registration.getBackgroundProbeCapacity());
     capacityMeters.connected(workerId, connection);
-    warnIfMissingEncoders(workerId, connection);
+    connection.warnIfMissingEncoders();
     if (replaced.isEmpty()) {
       log.info(
           "Worker {} connected with {} playback slots, {} playback probes, {} background probes"
@@ -229,7 +120,8 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
       try {
         subtitleExtractions.connect(
             connection.workerSessionId(), registration, connection.commands::trySend);
-        connection.commands.accept(probeReportLimits, subtitleReportLimits);
+        connection.commands.accept(
+            configuration.probeReportLimits(), configuration.subtitleReportLimits());
         return Optional.ofNullable(replaced);
       } catch (RuntimeException failure) {
         rollbackRegistration(workerId, connection, replaced);
@@ -238,50 +130,12 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
     }
   }
 
-  private static void warnIfMissingEncoders(UUID workerId, WorkerConnection connection) {
-    var missing =
-        new WorkerVerifiedCodecFamilies(workerId, connection.verifiedVideoCodecFamilies())
-            .missingCodecFamilies();
-    if (missing.isEmpty()) {
-      return;
-    }
-
-    log.warn(
-        "Worker {} has no worker-verified encoder for codec families {}, which the server encodes;"
-            + " run the pinned worker image or rebuild its FFmpeg with them, then restart the"
-            + " worker",
-        workerId,
-        missing);
-  }
-
   private static void warnIfNoBackgroundProbeCapacity(UUID workerId, int backgroundProbeCapacity) {
     if (backgroundProbeCapacity == 0) {
       log.warn(
           "Worker {} grants a background probe capacity of 0, so it receives no background probes",
           workerId);
     }
-  }
-
-  /**
-   * Replaces the background probe capacity and keyframe packet scan capacity of the worker's
-   * current session. Probes that already run keep running. Returns false, and changes nothing, when
-   * the report comes from a session that is no longer current.
-   */
-  boolean tryChangeProbeCapacity(
-      UUID workerId, UUID workerSessionId, ProbeCapacityChanged changed) {
-    var connection = currentConnection(workerId, workerSessionId);
-    if (connection.isEmpty()) {
-      return false;
-    }
-
-    connection.get().changeProbeCapacity(changed);
-    log.debug(
-        "Worker {} changed its background probe capacity to {} and its keyframe packet scan"
-            + " capacity to {}",
-        workerId,
-        changed.getBackgroundProbeCapacity(),
-        changed.getKeyframePacketScanCapacity());
-    return true;
   }
 
   private void rollbackRegistration(
@@ -302,292 +156,12 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         && connection.workerSessionId().equals(workerSessionId)
         && connections.remove(workerId, connection)) {
       capacityMeters.disconnected(workerId, connection);
-      connection
-          .abandonAllJobsWithoutWaiting()
-          .forEach(job -> logAbandonedJob(job, "disconnected"));
+      abandonAllJobsWithoutWaiting(connection).forEach(job -> logAbandonedJob(job, "disconnected"));
       log.info("Worker {} disconnected", workerId);
       return Optional.of(connection.commands);
     }
 
     return Optional.empty();
-  }
-
-  Optional<VariantDispatch> dispatch(
-      VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    var candidates =
-        preferredWorkersFirst(
-                connections.values().stream()
-                    .filter(connection -> connection.encoders.matchesPin(pinnedEncoder)),
-                job.getDecision())
-            .toList();
-    for (var connection : candidates) {
-      var dispatched = tryDispatchUnlessDisconnected(connection, job, pinnedEncoder);
-      if (dispatched.isPresent()) {
-        return dispatched;
-      }
-    }
-    return Optional.empty();
-  }
-
-  ProbeDispatch dispatchProbe(ProbeRequest request) {
-    var attemptId = request.getProbeAttemptId();
-    if (request.getProbeVersion() == 0
-        || !request.hasSource()
-        || (attemptId.getMostSignificantBits() == 0 && attemptId.getLeastSignificantBits() == 0)) {
-      return new ProbeDispatch.Refused(ProbeRefusal.INVALID_REQUEST);
-    }
-
-    var refusal = ProbeRefusal.NO_CONNECTED_WORKER;
-    for (var connection : candidatesFor(ProbeKind.of(request))) {
-      switch (connection.tryDispatchProbe(request)) {
-        case ProbeDispatch.Dispatched dispatched when connections.containsValue(connection) -> {
-          return dispatched;
-        }
-        case ProbeDispatch.Dispatched _ -> {
-          connection.abandonProbe(fromProto(attemptId));
-          refusal = refusal.mostSpecific(ProbeRefusal.WORKER_UNREACHABLE);
-        }
-        case ProbeDispatch.Refused(var reason) -> refusal = refusal.mostSpecific(reason);
-      }
-    }
-
-    countIfWaitingForWorker(refusal);
-    return new ProbeDispatch.Refused(refusal);
-  }
-
-  // A playback probe goes first to a worker with a free playback unit, leaving background units to
-  // background probes. Each worker's free unit is read once, as probes start and finish
-  // concurrently and a sort whose keys change mid-sort may throw.
-  private List<WorkerConnection> candidatesFor(ProbeKind kind) {
-    var candidates = List.copyOf(connections.values());
-    if (kind != ProbeKind.PLAYBACK) {
-      return candidates;
-    }
-
-    var byFreePlaybackUnit =
-        candidates.stream()
-            .collect(Collectors.partitioningBy(WorkerConnection::hasFreePlaybackProbeUnit));
-    return Stream.concat(
-            byFreePlaybackUnit.get(true).stream(), byFreePlaybackUnit.get(false).stream())
-        .toList();
-  }
-
-  private void countIfWaitingForWorker(ProbeRefusal refusal) {
-    if (!WAITING_FOR_WORKER.contains(refusal)) {
-      return;
-    }
-
-    countDeferredProbe(refusal.name().toLowerCase(Locale.ROOT), refusal.description());
-  }
-
-  private void countDeferredProbe(String reason, String description) {
-    meterRegistry.counter(DEFERRED_PROBES_METRIC, "reason", reason).increment();
-    deferralWarnings
-        .tryTakeDeferredCount(reason, System.nanoTime())
-        .ifPresent(
-            deferred ->
-                log.warn(
-                    "{} ({}), so probes wait. Probes deferred since the previous warning: {}",
-                    description,
-                    reason,
-                    deferred));
-  }
-
-  /**
-   * The probe capacity of the connected workers that run probes of the version in the namespace.
-   */
-  ProbeCapacity probeCapacity(UUID sourceNamespaceId, int probeVersion) {
-    var sourceNamespace = toProto(sourceNamespaceId);
-    var capacities =
-        connections.values().stream()
-            .filter(connection -> connection.canRunProbes(sourceNamespace, probeVersion))
-            .map(WorkerConnection::probeCapacity)
-            .toList();
-    return capacities.stream().reduce(ProbeCapacity.NONE, ProbeCapacity::plus);
-  }
-
-  private void countIfNoFreeCapacity(ProbeAttemptResult result) {
-    if (result.getFailure() == ProbeFailure.PROBE_FAILURE_NO_FREE_CAPACITY) {
-      countDeferredProbe(
-          "no_free_capacity", "A worker had no free unit of the probe's capacity when it arrived");
-    }
-  }
-
-  ProbeReportLimits probeReportLimits() {
-    return probeReportLimits;
-  }
-
-  /** The subtitle extraction attempts of the worker sessions that this registry connects. */
-  SubtitleExtractionAttempts subtitleExtractions() {
-    return subtitleExtractions;
-  }
-
-  @Override
-  public SubtitleReportLimits subtitleReportLimits() {
-    return subtitleReportLimits;
-  }
-
-  /**
-   * Decides whether a report call may report the subtitle extraction attempt that its metadata
-   * names: an attempt of the authenticated worker's live session that no other call reports.
-   */
-  @Override
-  public SubtitleReportAdmission admitSubtitleReport(
-      UUID authenticatedWorkerId,
-      SubtitleExtractionAttemptReportMetadata metadata,
-      ReportCall reportCall) {
-    var connection = connections.get(authenticatedWorkerId);
-    if (connection == null
-        || !connection.isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker())) {
-      return new SubtitleReportAdmission.NotOwned();
-    }
-
-    return subtitleExtractions.admitReport(
-        connection.workerSessionId(),
-        fromProto(metadata.getSubtitleExtractionAttemptId()),
-        reportCall);
-  }
-
-  /**
-   * Decides whether a report call may report the probe attempt its first message names: one the
-   * worker's live session runs and no other call reports. Takes no monitor, so a report call never
-   * waits for a publication or a dispatch.
-   */
-  ProbeReportAdmission admitProbeReport(
-      UUID authenticatedWorkerId,
-      ProbeAttemptReportMetadata metadata,
-      Consumer<Status> endReportCall) {
-    var connection = connections.get(authenticatedWorkerId);
-    if (connection == null
-        || !connection.isThisWorkerSession(metadata.getWorkerSessionId(), metadata.getWorker())) {
-      return new ProbeReportAdmission.NotOwned();
-    }
-
-    return connection.admitProbeReport(fromProto(metadata.getProbeAttemptId()), endReportCall);
-  }
-
-  /**
-   * Ends a probe attempt a worker reports ended without a probe report, as a lost worker's would: a
-   * probe still awaiting its report fails for a retry. Returns false and changes nothing when the
-   * reporting session did not start the attempt or it already ended.
-   */
-  boolean endProbeAttemptWithoutReport(UUID workerId, UUID workerSessionId, UUID probeAttemptId) {
-    var connection = currentConnection(workerId, workerSessionId);
-    return connection.isPresent() && connection.get().endProbeWithoutReport(probeAttemptId);
-  }
-
-  Optional<VariantDispatch> dispatchTo(
-      ExecutionTargetId target,
-      VariantJob job,
-      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    return connections.values().stream()
-        .filter(connection -> connection.executionTargetId().equals(target))
-        .filter(connection -> connection.encoders.matchesPin(pinnedEncoder))
-        .findFirst()
-        .flatMap(connection -> tryDispatchUnlessDisconnected(connection, job, pinnedEncoder));
-  }
-
-  // The drain takes no registration monitor and can miss a start still inside its send.
-  // Recheck this exact registration and release only its attempt if it lost membership.
-  private Optional<VariantDispatch> tryDispatchUnlessDisconnected(
-      WorkerConnection connection, VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    var dispatched = connection.tryDispatch(job, pinnedEncoder);
-    if (dispatched.isEmpty()) {
-      return Optional.empty();
-    }
-
-    var attempt = dispatched.get();
-    if (connections.get(connection.registeredWorkerId) != connection) {
-      jobAttempts.releaseJobAttempt(attempt);
-      return Optional.empty();
-    }
-
-    return Optional.of(attempt.dispatch);
-  }
-
-  Set<ExecutionTargetId> eligibleWorkers(
-      UUID sourceNamespaceId,
-      TranscodeDecision decision,
-      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    var eligible = eligibleConnections(sourceNamespaceId, decision, pinnedEncoder);
-    return executionTargets(
-        pinnedEncoder.isPresent() ? eligible : preferredWorkersFirst(eligible, decision));
-  }
-
-  private Stream<WorkerConnection> eligibleConnections(
-      UUID sourceNamespaceId,
-      TranscodeDecision decision,
-      Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    var candidates = connectionsFor(sourceNamespaceId);
-    // Legacy queries check the full pin even for a non-encode. Dispatch only prefilters those
-    // jobs by pin identity and sends them without an encoder.
-    if (pinnedEncoder.isPresent() && !encodesVideo(decision)) {
-      candidates =
-          candidates.filter(
-              connection -> connection.encoders.choose(decision, pinnedEncoder).isPresent());
-    }
-
-    return candidates.filter(connection -> connection.match(decision, pinnedEncoder).isPresent());
-  }
-
-  private Stream<WorkerConnection> connectionsFor(UUID sourceNamespaceId) {
-    var sourceNamespace = toProto(sourceNamespaceId);
-    return connections.values().stream()
-        .filter(connection -> connection.canAccessSourceNamespace(sourceNamespace));
-  }
-
-  private static Set<ExecutionTargetId> executionTargets(
-      Stream<WorkerConnection> eligibleConnections) {
-    return eligibleConnections
-        .map(WorkerConnection::executionTargetId)
-        .collect(Collectors.toCollection(LinkedHashSet::new));
-  }
-
-  // A hardware encoder's worker takes each variant first, a software one only when no such worker
-  // has a free slot (ADR 0009), and after a hardware failure the failed worker goes first (ADR
-  // 0100). Each encoder is read once, as a start report can withdraw it mid-sort.
-  private static Stream<WorkerConnection> preferredWorkersFirst(
-      Stream<WorkerConnection> connections, TranscodeDecision decision) {
-    var byPreference =
-        connections.collect(
-            Collectors.partitioningBy(connection -> connection.encoders.comesFirstFor(decision)));
-    return Stream.concat(byPreference.get(true).stream(), byPreference.get(false).stream());
-  }
-
-  boolean stopVariant(UUID streamSessionId, String variantLabel, UUID attemptId) {
-    // A stop can find the attempt from reservation through send. Before reservation it returns
-    // false, even during placement checks. Playback receives its handle only after dispatch.
-    return jobAttempts
-        .assignment(streamSessionId, variantLabel, attemptId)
-        .filter(attempt -> connections.get(attempt.route.registeredWorkerId) == attempt.route)
-        .map(jobAttempts::tryStop)
-        .orElse(false);
-  }
-
-  void stopStreamSession(UUID streamSessionId) {
-    connections
-        .values()
-        .forEach(connection -> jobAttempts.stopStreamSession(connection, streamSessionId));
-  }
-
-  void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
-    connections.values().stream()
-        .filter(connection -> connection.executionTargetId().equals(target))
-        .forEach(connection -> connection.yieldToSeek(jobAttemptIds, holdLimit));
-  }
-
-  void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
-    connections.values().stream()
-        .filter(connection -> connection.executionTargetId().equals(target))
-        .forEach(connection -> connection.holdBack(releaseAfterByJobAttempt));
-  }
-
-  synchronized void destroyStreamSession(UUID streamSessionId) {
-    try {
-      stopStreamSession(streamSessionId);
-    } finally {
-      jobAttempts.forgetFailures(streamSessionId);
-    }
   }
 
   /** This warn is the only record an abandoned job leaves — nothing else persists it. */
@@ -600,897 +174,34 @@ final class LiveWorkerConnectionRegistry implements SubtitleReportSessions, Segm
         reason);
   }
 
-  boolean isRunning(UUID streamSessionId, String variantLabel) {
-    return runningExecutionTarget(streamSessionId, variantLabel).isPresent();
-  }
-
-  Optional<ExecutionTargetId> runningExecutionTarget(UUID streamSessionId, String variantLabel) {
-    return connections.values().stream()
-        .filter(connection -> jobAttempts.isRunning(connection, streamSessionId, variantLabel))
-        .map(WorkerConnection::executionTargetId)
-        .findFirst();
-  }
-
-  boolean hasConnectedWorker(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).findAny().isPresent();
-  }
-
-  List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker(UUID sourceNamespaceId) {
-    var sourceNamespace = toProto(sourceNamespaceId);
-    return connections.entrySet().stream()
-        .filter(entry -> entry.getValue().canAccessSourceNamespace(sourceNamespace))
-        .map(
-            entry ->
-                new WorkerVerifiedCodecFamilies(
-                    entry.getKey(), entry.getValue().verifiedVideoCodecFamilies()))
-        .toList();
-  }
-
-  List<WorkerVideoCopySupport> videoCopySupportByWorker(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).map(WorkerConnection::videoCopySupport).toList();
-  }
-
-  // A session delivers audio renditions when any connected worker of its source lists them, busy or
-  // not (ADR 0043).
-  boolean deliversAudioRenditions(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).anyMatch(WorkerConnection::deliversAudioRenditions);
-  }
-
-  EncoderInventory encoders(UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
-    var advertised = new ArrayList<WorkerVerifiedEncoder>();
-    var software = new ArrayList<WorkerVerifiedEncoder>();
-    connectionsFor(sourceNamespaceId)
-        .filter(
-            connection ->
-                scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
-        .forEach(connection -> connection.encoders.addToInventory(advertised, software));
-    return new EncoderInventory(advertised, software);
-  }
-
-  boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
-    return connectionsFor(sourceNamespaceId)
-        .anyMatch(connection -> connection.probeVersions.contains(probeVersion));
-  }
-
-  int availableSlots(UUID sourceNamespaceId) {
-    return connectionsFor(sourceNamespaceId).mapToInt(WorkerConnection::availableSlots).sum();
-  }
-
-  int availableSlots(
-      UUID sourceNamespaceId,
-      TranscodeDecision decision,
-      @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    var eligible = eligibleConnections(sourceNamespaceId, decision, pinnedEncoder);
-    if (pinnedEncoder.isEmpty() && RemoteVideoCopyRequirements.copiesVideo(decision)) {
-      return eligible.findAny().isPresent() ? TranscodeExecutor.UNBOUNDED_SLOTS : 0;
-    }
-
-    return eligible.mapToInt(WorkerConnection::availableSlots).sum();
-  }
-
-  Optional<TranscodeFailure> terminalFailure(UUID streamSessionId) {
-    return jobAttempts.terminalFailure(streamSessionId);
-  }
-
-  boolean hasHardwareEncoderFailed(UUID streamSessionId, String variantLabel) {
-    return jobAttempts.hasHardwareEncoderFailed(streamSessionId, variantLabel);
-  }
-
-  Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return jobAttempts.refusedCopyStart(jobAttemptId);
-  }
-
-  /** From this call on, a probe cancelled before its timeout tells its worker of the shutdown. */
-  void beginShutdown() {
-    shuttingDown = true;
-  }
-
   synchronized void close() {
     var closed = List.copyOf(connections.values());
     connections.clear();
-    closed.forEach(WorkerConnection::abandonAllJobsWithoutWaiting);
+    closed.forEach(this::abandonAllJobsWithoutWaiting);
     jobAttempts.clearFailures();
   }
 
-  ReportedJobAttemptEnd failJobAttempt(
-      UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
-    var report = acceptJobAttemptFailure(workerId, workerSessionId, failed);
-    countIfUnknown(report.end());
-    if (report instanceof FailureReport.Released(var end, var failure)) {
-      publishFailure(end.job(), failure);
+  // Eviction must detach before waiting on a publication that holds the registration monitor.
+  void evictAfterProbeTimeout(WorkerConnection connection, UUID attemptId) {
+    if (!connections.remove(connection.registeredWorkerId, connection)) {
+      return;
     }
 
-    return report.end();
-  }
-
-  private void publishFailure(VariantJob job, JobFailure failure) {
-    switch (failure) {
-      case JobFailure.Terminal terminal -> publishTerminalFailure(job, terminal);
-      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> publishHardwareEncoderFailedEvent(job);
-      case JobFailure.Recovery.RETRY, JobFailure.Recovery.COPY_CAP_REACHED -> {
-        // The request that wakes handles recovery without an event.
-      }
-    }
-  }
-
-  private void publishHardwareEncoderFailedEvent(VariantJob job) {
-    eventPublisher.publishEvent(
-        HardwareEncoderFailedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
-            .jobAttemptId(fromProto(job.getJobAttemptId()))
-            .variantLabel(job.getVariant().getVariantLabel())
-            .build());
-  }
-
-  /**
-   * Replaces the encoders that a worker offers, as the worker reports when a hardware encoder fails
-   * or passes its check again. A change that lists one codec family twice, or that names an ended
-   * worker session, changes nothing.
-   */
-  boolean changeVideoEncoders(UUID workerId, UUID workerSessionId, VideoEncodersChanged changed) {
-    var encoders = changed.getVideoEncodersList();
-    if (listsOneCodecFamilyTwice(encoders)) {
-      return false;
-    }
-
-    return currentConnection(workerId, workerSessionId)
-        .map(connection -> connection.replaceVideoEncoders(encoders))
-        .isPresent();
-  }
-
-  static boolean listsOneCodecFamilyTwice(List<WorkerVerifiedVideoEncoder> encoders) {
-    return encoders.stream()
-            .map(encoder -> encoder.getBackend().getCodecFamilyValue())
-            .distinct()
-            .count()
-        < encoders.size();
-  }
-
-  private void publishTerminalFailure(VariantJob job, JobFailure.Terminal failure) {
-    meterRegistry
-        .counter(
-            TERMINAL_JOB_ATTEMPT_FAILURES_METRIC,
-            "reason",
-            failure.reason().name().toLowerCase(Locale.ROOT))
-        .increment();
-    var streamSessionId = fromProto(job.getStreamSessionId());
-    var jobAttemptId = fromProto(job.getJobAttemptId());
-    var variantLabel = job.getVariant().getVariantLabel();
+    capacityMeters.disconnected(connection.registeredWorkerId, connection);
     log.warn(
-        "Job attempt {} of variant {} of stream session {} failed with {}, which a replacement"
-            + " attempt would repeat",
-        jobAttemptId,
-        variantLabel,
-        streamSessionId,
-        failure.reason());
-    switch (failure) {
-      case JobFailure.Copy.OUTPUT_MISMATCH ->
-          eventPublisher.publishEvent(
-              new VideoCopyOutputMismatchEvent(streamSessionId, jobAttemptId, variantLabel));
-      case JobFailure.Copy.DOLBY_VISION_CONVERSION_FAILED ->
-          eventPublisher.publishEvent(
-              new DolbyVisionConversionFailedEvent(streamSessionId, jobAttemptId, variantLabel));
-      case JobFailure.MissingSamples(var indexes, var videoOrMultiplexed) ->
-          eventPublisher.publishEvent(
-              CopiedStreamsWithoutSamplesEvent.builder()
-                  .streamSessionId(streamSessionId)
-                  .jobAttemptId(jobAttemptId)
-                  .variantLabel(variantLabel)
-                  .streamIndexes(indexes)
-                  .namesCopiedVideoOrMultiplexedTrack(videoOrMultiplexed)
-                  .build());
-      case JobFailure.General(var reason) ->
-          eventPublisher.publishEvent(
-              TerminalTranscodeFailureEvent.builder()
-                  .streamSessionId(streamSessionId)
-                  .jobAttemptId(jobAttemptId)
-                  .variantLabel(variantLabel)
-                  .failure(reason)
-                  .build());
-    }
+        "Cancellation on worker session {} timed out for probe {}",
+        connection.workerSessionId,
+        attemptId);
+    abandonAllJobsWithoutWaiting(connection)
+        .forEach(job -> logAbandonedJob(job, "probe cancellation timed out"));
+    connection.abortAfterProbeTimeout();
   }
 
-  private synchronized FailureReport acceptJobAttemptFailure(
-      UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
-    return currentConnection(workerId, workerSessionId)
-        .map(connection -> jobAttempts.failJobAttempt(connection, failed))
-        .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
-  }
-
-  Optional<VariantJob> releaseJobAttempt(UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
-    return currentConnection(workerId, workerSessionId)
-        .flatMap(connection -> jobAttempts.releaseJobAttempt(connection, jobAttemptId));
-  }
-
-  /**
-   * Ends the job attempt a worker reports completed or stopped. A report for an attempt the server
-   * told to stop is expected, and a failure report can stand in for it ({@link #failJobAttempt});
-   * any other report for an attempt the session does not run counts as unknown.
-   */
-  ReportedJobAttemptEnd endReportedJobAttempt(
-      UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
-    var end =
-        currentConnection(workerId, workerSessionId)
-            .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId))
-            .orElseGet(ReportedJobAttemptEnd.Unknown::new);
-    countIfUnknown(end);
-    return end;
-  }
-
-  /**
-   * Ends the job attempt that a worker reports completed, after publishing its completion. A held
-   * request that the end wakes therefore finds what the completion showed, such as a copy that ran
-   * short (ADR 0052).
-   */
-  ReportedJobAttemptEnd completeReportedJobAttempt(
-      UUID workerId, UUID workerSessionId, JobAttemptCompleted completed) {
-    var jobAttemptId = fromProto(completed.getJobAttemptId());
-    var attempt =
-        currentConnection(workerId, workerSessionId)
-            .flatMap(connection -> jobAttempts.activeAttempt(connection, jobAttemptId));
-    attempt.ifPresent(active -> publishCompletion(active.job, completed));
-    var end =
-        currentConnection(workerId, workerSessionId)
-            .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId, attempt))
-            .orElseGet(ReportedJobAttemptEnd.Unknown::new);
-    countIfUnknown(end);
-    // A seek can stop the job attempt while its completion is published, so its end wakes no
-    // request; the completion still answers held audio rendition requests (ADR 0043).
-    attempt.ifPresent(
-        active -> heldRequests.wakeAudioRenditions(fromProto(active.job.getStreamSessionId())));
-    return end;
-  }
-
-  /**
-   * Publishes a running job attempt's progress, which the worker sends only when a value of the
-   * report has grown: the output's end, or the bytes read where the output cannot grow. A report
-   * for an attempt that the current session does not run is ignored.
-   */
-  void reportProgress(UUID workerId, UUID workerSessionId, JobAttemptProgress progress) {
-    currentConnection(workerId, workerSessionId)
-        .flatMap(
-            connection ->
-                jobAttempts.activeAttempt(connection, fromProto(progress.getJobAttemptId())))
-        .map(attempt -> attempt.job)
-        .ifPresent(
-            job ->
-                publishProgress(
-                    job.getStreamSessionId(),
-                    job.getJobAttemptId(),
-                    job.getVariant().getVariantLabel()));
-  }
-
-  /** ADR 0037: data accepted for an authorized media segment upload is job attempt progress. */
-  @Override
-  public void reportUploadProgress(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
-    if (!authorizesUpload(authenticatedWorkerId, metadata)) {
-      return;
-    }
-
-    // A rendition's segment is no output of the variant, so it reports no progress of the
-    // variant and wakes no request held on the variant (#1025).
-    if (metadata.hasAudioRenditionSegment()) {
-      return;
-    }
-
-    publishProgress(
-        metadata.getStreamSessionId(), metadata.getJobAttemptId(), metadata.getVariantLabel());
-  }
-
-  /** An ended upload's temporary file could not be deleted, so it stays in the segment folder. */
-  @Override
-  public void countUploadDiscardFailure() {
-    containedFailures.countSegmentUploadDiscardFailure();
-  }
-
-  // A held request's pass re-measures its stall deadline and counts as an access of the stream
-  // session, so progress on a long merged segment wakes the requests held on the variant. The
-  // synchronous event restarts the stall clock first, so a woken pass never sees the old deadline.
-  private void publishProgress(Uuid streamSessionId, Uuid jobAttemptId, String variantLabel) {
-    eventPublisher.publishEvent(
-        JobAttemptProgressedEvent.builder()
-            .streamSessionId(fromProto(streamSessionId))
-            .jobAttemptId(fromProto(jobAttemptId))
-            .variantLabel(variantLabel)
-            .build());
-    heldRequests.wakeVariant(fromProto(streamSessionId), variantLabel);
-  }
-
-  private void publishMediaSegment(WorkerConnection connection, SegmentUploadMetadata metadata) {
-    var index = SegmentNames.indexOf(metadata.getSegmentName());
-    if (index.isEmpty()) {
-      return;
-    }
-
-    eventPublisher.publishEvent(
-        MediaSegmentPublishedEvent.builder()
-            .streamSessionId(fromProto(metadata.getStreamSessionId()))
-            .jobAttemptId(fromProto(metadata.getJobAttemptId()))
-            .variantLabel(metadata.getVariantLabel())
-            .segmentIndex(index.getAsInt())
-            .executionTarget(connection.executionTargetId())
-            .build());
-  }
-
-  private void publishCompletion(VariantJob job, JobAttemptCompleted completed) {
-    eventPublisher.publishEvent(
-        JobAttemptCompletedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
-            .jobAttemptId(fromProto(job.getJobAttemptId()))
-            .variantLabel(job.getVariant().getVariantLabel())
-            .startSequenceNumber(job.getExecution().getStartSequenceNumber())
-            .sourceEndedEarly(sourceEndedEarly(completed))
-            .streamEnds(streamEnds(completed))
-            .build());
-  }
-
-  // A stream end is a well-formed, non-negative protobuf duration; the server ignores any other.
-  private static List<SourceStreamEnd> streamEnds(JobAttemptCompleted completed) {
-    return completed.getStreamEndsList().stream()
-        .filter(end -> end.hasStreamIndex() && end.hasEndTime())
-        .filter(end -> end.getEndTime().getSeconds() >= 0)
-        .filter(
-            end -> end.getEndTime().getNanos() >= 0 && end.getEndTime().getNanos() < 1_000_000_000)
-        .map(
-            end ->
-                new SourceStreamEnd(
-                    end.getStreamIndex(),
-                    Duration.ofSeconds(end.getEndTime().getSeconds(), end.getEndTime().getNanos())))
-        .toList();
-  }
-
-  // The worker always names the last segment with source media in its report.
-  private static Optional<SourceEndedEarly> sourceEndedEarly(JobAttemptCompleted completed) {
-    if (!completed.hasSourceEndedEarly()) {
-      return Optional.empty();
-    }
-
-    var report = completed.getSourceEndedEarly();
-    return Optional.of(
-        new SourceEndedEarly(
-            report.getLastSegmentWithSourceMedia(),
-            report.getStreamIndexesWithMediaAfterLastSegmentList()));
-  }
-
-  private void countIfUnknown(ReportedJobAttemptEnd end) {
-    if (end instanceof ReportedJobAttemptEnd.Unknown) {
-      unknownJobAttemptReports.increment();
-    }
-  }
-
-  void checkReportedEncoderBackend(UUID workerId, UUID workerSessionId, JobAttemptStarted started) {
-    currentConnection(workerId, workerSessionId)
-        .ifPresent(connection -> followUpStartReport(workerId, connection, started));
-  }
-
-  private void followUpStartReport(
-      UUID workerId, WorkerConnection connection, JobAttemptStarted started) {
-    switch (jobAttempts.checkReportedEncoderBackend(connection, started)) {
-      case StartReportFollowUp.None _ -> {
-        // The attempt runs its pinned encoder, or no encoder was withdrawn.
-      }
-      case StartReportFollowUp.WarnOfMissingEncoders _ ->
-          warnIfMissingEncoders(workerId, connection);
-      case StartReportFollowUp.PublishHardwareEncoderFailure(var job) ->
-          publishHardwareEncoderFailedEvent(job);
-    }
-  }
-
-  private Optional<WorkerConnection> currentConnection(UUID workerId, UUID workerSessionId) {
-    return Optional.ofNullable(connections.get(workerId))
-        .filter(connection -> connection.workerSessionId().equals(workerSessionId));
-  }
-
-  @Override
-  public boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
-    var connection = connections.get(authenticatedWorkerId);
-    return connection != null && jobAttempts.authorizesUpload(connection, metadata);
-  }
-
-  /** Empty when the upload no longer belongs to an active job attempt of this connection. */
-  @Override
-  public Optional<SegmentPublication> publishIfAuthorized(
-      UUID authenticatedWorkerId,
-      SegmentUploadMetadata metadata,
-      Supplier<SegmentPublication> publish) {
-    var connection = connections.get(authenticatedWorkerId);
-    if (connection == null) {
-      return Optional.empty();
-    }
-
-    // The start report needs the connection monitor. Wait outside it, then check the same attempt.
-    var attempt = jobAttempts.activeAttempt(connection, fromProto(metadata.getJobAttemptId()));
-    if (attempt.isEmpty() || !attempt.get().awaitEncoder(startReportTimeoutNanos)) {
-      return Optional.empty();
-    }
-
-    var outcome = jobAttempts.publishIfStillAuthorized(attempt.get(), metadata, publish);
-    if (metadata.hasAudioRenditionSegment()) {
-      announceRenditionSegmentStored(outcome, metadata);
-      return outcome.map(AuthorizedPublication::publication);
-    }
-
-    // Credited before the wake, so that a woken request finds the segment counted as the job
-    // attempt's output.
-    var published = outcome.filter(AuthorizedPublication::isPublished);
-    published.ifPresent(_ -> publishMediaSegment(connection, metadata));
-    outcome.ifPresent(
-        _ ->
-            heldRequests.wakeVariant(
-                fromProto(metadata.getStreamSessionId()), metadata.getVariantLabel()));
-    published.ifPresent(
-        _ -> capacityMeters.segmentPublished(authenticatedWorkerId, connection, metadata));
-    published
-        .filter(_ -> SegmentNames.indexOf(metadata.getSegmentName()).isPresent())
-        .ifPresent(
-            _ ->
-                eventPublisher.publishEvent(
-                    new MediaSegmentStoredEvent(
-                        fromProto(metadata.getStreamSessionId()),
-                        SegmentNames.storedSegmentName(
-                            metadata.getVariantLabel(), metadata.getSegmentName()))));
-    return outcome.map(AuthorizedPublication::publication);
-  }
-
-  // A rendition's segment is no output of the variant, so it wakes no request held on the
-  // variant and credits no production speed; it announces the store and wakes the rendition's
-  // holders (#1025).
-  private void announceRenditionSegmentStored(
-      Optional<AuthorizedPublication> outcome, SegmentUploadMetadata metadata) {
-    var published = outcome.filter(AuthorizedPublication::isPublished);
-    if (published.isEmpty()) {
-      return;
-    }
-
-    var streamSessionId = fromProto(metadata.getStreamSessionId());
-    var streamIndex = metadata.getAudioRenditionSegment().getStreamIndex();
-    eventPublisher.publishEvent(
-        AudioRenditionSegmentStoredEvent.builder()
-            .streamSessionId(streamSessionId)
-            .jobAttemptId(fromProto(metadata.getJobAttemptId()))
-            .startSequenceNumber(published.get().startSequenceNumber())
-            .streamIndex(streamIndex)
-            .segmentName(metadata.getSegmentName())
-            .build());
-    heldRequests.wakeAudioRendition(streamSessionId, streamIndex);
-  }
-
-  private final class WorkerConnection extends JobAttemptRoute
-      implements WorkerCapacityMeters.Session {
-    private final Set<Uuid> sourceNamespaceIds;
-    private final Set<Integer> probeVersions;
-    private final Set<Integer> measurementVersions;
-    private final Set<Integer> bitstreamRewrites;
-    private final Set<Integer> videoCopyFeatures;
-    private final Set<Integer> audioFeatures;
-    private final int maximumActiveVariants;
-    // A worker may report new background and keyframe packet scan capacities at any time during
-    // its session.
-    private final AtomicReference<GrantedProbeCapacities> grantedProbeCapacities;
-    private final Map<UUID, PendingProbe> activeProbes = new ConcurrentHashMap<>();
-
-    private WorkerConnection(
-        @NonNull UUID registeredWorkerId,
-        WorkerRegistration registration,
-        StreamObserver<EstablishWorkerSessionResponse> responseObserver) {
-      super(registeredWorkerId, registration, responseObserver);
-      sourceNamespaceIds = Set.copyOf(registration.getCapabilities().getSourceNamespaceIdsList());
-      probeVersions = Set.copyOf(registration.getCapabilities().getProbeVersionsList());
-      measurementVersions = Set.copyOf(registration.getCapabilities().getMeasurementVersionsList());
-      bitstreamRewrites =
-          Set.copyOf(registration.getCapabilities().getBitstreamRewritesValueList());
-      videoCopyFeatures =
-          Set.copyOf(registration.getCapabilities().getVideoCopyFeaturesValueList());
-      audioFeatures = Set.copyOf(registration.getCapabilities().getAudioFeaturesValueList());
-      maximumActiveVariants = registration.getAvailableSlots();
-      grantedProbeCapacities = new AtomicReference<>(GrantedProbeCapacities.of(registration));
-    }
-
-    private synchronized boolean replaceVideoEncoders(
-        List<WorkerVerifiedVideoEncoder> replacements) {
-      encoders.replaceCounted(replacements);
-      return true;
-    }
-
-    // The encoder is chosen under this monitor, so an encoder change cannot come between the
-    // choice and the start command.
-    private synchronized Optional<ActiveJobAttempt> tryDispatch(
-        VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      var dispatch = match(job.getDecision(), pinnedEncoder);
-      if (dispatch.isEmpty()
-          || jobAttempts.terminalFailure(fromProto(job.getStreamSessionId())).isPresent()
-          || !canAccessSource(job)
-          || (!RemoteVideoCopyRequirements.copiesVideo(job.getDecision())
-              && availableSlots() == 0)) {
-        return Optional.empty();
-      }
-
-      var sent = withSoftwareEncoderFlag(job, dispatch.get());
-      return jobAttempts.start(this, sent, dispatch.get());
-    }
-
-    // A job on a software encoder asks for it even where the worker counts it: the worker may offer
-    // its hardware encoder again before it reads the job, and would then run that instead.
-    private static VariantJob withSoftwareEncoderFlag(VariantJob job, VariantDispatch dispatch) {
-      if (!(dispatch instanceof VariantDispatch.Encode(var encoder))
-          || encoder.backend().kind() != EncoderBackend.Kind.SOFTWARE
-          || job.getDecision().getVideo().getSoftwareEncoder()) {
-        return job;
-      }
-
-      var flagged = job.toBuilder();
-      flagged.getDecisionBuilder().getVideoBuilder().setSoftwareEncoder(true);
-      return flagged.build();
-    }
-
-    private synchronized ProbeDispatch tryDispatchProbe(ProbeRequest request) {
-      if (!canRunProbes(request.getSource().getSourceNamespaceId(), request.getProbeVersion())
-          || !canRunBitrateScanChunk(request)) {
-        return new ProbeDispatch.Refused(ProbeRefusal.NO_COMPATIBLE_WORKER);
-      }
-
-      if (!grantedProbeCapacities.get().fits(ProbeKind.of(request), runningProbeKinds())) {
-        return new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY);
-      }
-
-      var attemptId = fromProto(request.getProbeAttemptId());
-      var pending = new PendingProbe(request);
-      if (pendingProbes.putIfAbsent(attemptId, pending.result()) != null) {
-        return new ProbeDispatch.Refused(ProbeRefusal.ATTEMPT_IN_PROGRESS);
-      }
-
-      activeProbes.put(attemptId, pending);
-      pending
-          .result()
-          .whenComplete(
-              (_, failure) -> {
-                if (pending.result().isCancelled()) {
-                  cancelProbeIfRequested(pending, reasonForCancelledProbe());
-                  return;
-                }
-
-                if (failure instanceof TimeoutException) {
-                  // Never run transport callbacks on CompletableFuture's shared timeout thread.
-                  PROBE_DEADLINE_CALLBACKS.execute(
-                      () ->
-                          cancelProbeIfRequested(
-                              pending, ProbeCancelReason.PROBE_CANCEL_REASON_TIMEOUT));
-                }
-              });
-      if (!commands.startProbe(request)) {
-        activeProbes.remove(attemptId, pending);
-        pendingProbes.remove(attemptId, pending.result());
-        return new ProbeDispatch.Refused(ProbeRefusal.WORKER_UNREACHABLE);
-      }
-
-      pending.timeOutUnlessEndedOnWorkerWithin(timeoutNanos(request));
-      return new ProbeDispatch.Dispatched(pending.result());
-    }
-
-    private long timeoutNanos(ProbeRequest request) {
-      if (request.getScanKeyframePackets()) {
-        return keyframeScanTimeoutNanos;
-      }
-
-      if (request.hasBitrateScanChunk()) {
-        return bitrateScanChunkTimeoutNanos;
-      }
-
-      return probeTimeoutNanos;
-    }
-
-    private ProbeCancelReason reasonForCancelledProbe() {
-      if (shuttingDown) {
-        return ProbeCancelReason.PROBE_CANCEL_REASON_SERVER_SHUTDOWN;
-      }
-
-      return ProbeCancelReason.PROBE_CANCEL_REASON_OTHER;
-    }
-
-    private void cancelProbeIfRequested(PendingProbe pending, ProbeCancelReason reason) {
-      // Grace includes time waiting for the writer. Publication can hold the connection
-      // monitor throughout, so neither the deadline nor the cancel takes that monitor.
-      pending
-          .terminated()
-          .orTimeout(probeCancellationTimeoutNanos, TimeUnit.NANOSECONDS)
-          .exceptionally(
-              failure -> {
-                PROBE_DEADLINE_CALLBACKS.execute(() -> fenceUnresponsiveProbe(pending));
-                return null;
-              });
-
-      synchronized (commands) {
-        var attemptId = fromProto(pending.request().getProbeAttemptId());
-        // An admitted report still holds its unit but has ended execution on the worker.
-        if (activeProbes.get(attemptId) != pending || pending.terminated().isDone()) {
-          return;
-        }
-
-        commands.cancelProbe(pending.request().getProbeAttemptId(), reason);
-      }
-    }
-
-    private void fenceUnresponsiveProbe(PendingProbe pending) {
-      var attemptId = fromProto(pending.request().getProbeAttemptId());
-      if (!activeProbes.remove(attemptId, pending)) {
-        return;
-      }
-
-      pendingProbes.remove(attemptId, pending.result());
-      pending.endReportCall(WORKER_SESSION_ENDED);
-      if (!connections.remove(registeredWorkerId, this)) {
-        return;
-      }
-
-      capacityMeters.disconnected(registeredWorkerId, this);
-
-      log.warn(
-          "Cancellation on worker session {} timed out for probe {}", workerSessionId, attemptId);
-      abandonAllJobsWithoutWaiting()
-          .forEach(job -> logAbandonedJob(job, "probe cancellation timed out"));
-      synchronized (this) {
-        try {
-          commands.abort(Status.DEADLINE_EXCEEDED.withDescription("Probe cancellation timed out"));
-        } catch (RuntimeException failure) {
-          log.debug(
-              "Worker session {} already closed after probe timeout", workerSessionId, failure);
-        }
-      }
-    }
-
-    private void abandonProbe(UUID attemptId) {
-      failProbe(attemptId, "Worker disconnected during probe dispatch", WORKER_SESSION_ENDED);
-    }
-
-    // Removing the attempt decides that it has not ended and claims its end in one step, as every
-    // other end of a probe attempt does. Takes no monitor: a publication holds the monitor through
-    // its file I/O, and the wait that follows a cancel command must not outlast the publication.
-    private boolean endProbeWithoutReport(UUID attemptId) {
-      return failProbe(
-          attemptId, "Worker ended the probe attempt without a probe report", ENDED_WITHOUT_REPORT);
-    }
-
-    private boolean failProbe(UUID attemptId, String reason, Status reportCallEnd) {
-      var pending = activeProbes.remove(attemptId);
-      if (pending == null) {
-        return false;
-      }
-
-      pending.failForRetry(reason);
-      pendingProbes.remove(attemptId, pending.result());
-      pending.endReportCall(reportCallEnd);
-      return true;
-    }
-
-    private ProbeReportAdmission admitProbeReport(UUID attemptId, Consumer<Status> endReportCall) {
-      var pending = activeProbes.get(attemptId);
-      if (pending == null) {
-        return new ProbeReportAdmission.NotOwned();
-      }
-
-      if (!pending.tryStartReportCall(endReportCall)) {
-        return new ProbeReportAdmission.AlreadyReported();
-      }
-
-      // A worker session that ended since the lookup has failed the attempt and found no report
-      // call to end.
-      if (activeProbes.get(attemptId) != pending) {
-        return new ProbeReportAdmission.NotOwned();
-      }
-
-      // Stops the probe's timeout and the wait that follows a cancel command.
-      pending.endOnWorker();
-      return new ProbeReportAdmission.Admitted(new ReportedAttempt(attemptId, pending));
-    }
-
-    /** The probe attempt of this worker session that a report call reports. */
-    @RequiredArgsConstructor
-    private final class ReportedAttempt implements ReportedProbeAttempt {
-
-      private final UUID attemptId;
-      private final PendingProbe pending;
-
-      @Override
-      public ProbeRequest request() {
-        return pending.request();
-      }
-
-      @Override
-      public boolean complete(ProbeAttemptReport report) {
-        return end(
-            () -> {
-              pending.complete(report);
-              countIfNoFreeCapacity(report.getResult());
-            });
-      }
-
-      @Override
-      public void failForAnotherVersion(ProbeAttemptResult reported) {
-        end(() -> pending.failForAnotherVersion(reported));
-      }
-
-      @Override
-      public void failForContractViolation(String message) {
-        end(() -> pending.failForContractViolation(message));
-      }
-
-      @Override
-      public void failForRetry(String reason) {
-        end(() -> pending.failForRetry(reason));
-      }
-
-      private boolean end(Runnable ending) {
-        if (!activeProbes.remove(attemptId, pending)) {
-          return false;
-        }
-
-        try {
-          ending.run();
-        } finally {
-          pendingProbes.remove(attemptId, pending.result());
-        }
-
-        return true;
-      }
-    }
-
-    private boolean canAccessSource(VariantJob job) {
-      return job.hasSource() && canAccessSourceNamespace(job.getSource().getSourceNamespaceId());
-    }
-
-    private Optional<VariantDispatch> match(
-        TranscodeDecision decision, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-      if (!canDeliverAudio(decision) || !canDeliverVideoAsPlanned(decision.getVideo())) {
-        return Optional.empty();
-      }
-
-      if (!encodesVideo(decision)) {
-        return Optional.of(
-            RemoteVideoCopyRequirements.copiesVideo(decision)
-                ? new VariantDispatch.Copy()
-                : new VariantDispatch.UnknownMode());
-      }
-
-      return encoders.choose(decision, pinnedEncoder).map(VariantDispatch.Encode::new);
-    }
-
-    // A rewrite or copy feature that the server's domain does not name yet, such as the profile 7
-    // conversion, is one that no decision needs.
-    private WorkerVideoCopySupport videoCopySupport() {
-      return WorkerVideoCopySupport.builder()
-          .plannedOutput(
-              videoCopyFeatures.contains(VideoCopyFeature.VIDEO_COPY_FEATURE_PLANNED_OUTPUT_VALUE))
-          .bitstreamRewrites(
-              bitstreamRewrites.stream()
-                  .map(RemoteBitstreamRewriteMapper::fromProto)
-                  .flatMap(Optional::stream)
-                  .collect(Collectors.toUnmodifiableSet()))
-          .dolbyVisionSampleEntries(
-              videoCopyFeatures.stream()
-                  .map(RemoteVideoCopyRequirements::dolbyVisionSampleEntry)
-                  .flatMap(Optional::stream)
-                  .collect(Collectors.toUnmodifiableSet()))
-          .build();
-    }
-
-    private boolean canDeliverVideoAsPlanned(VideoDecision video) {
-      return bitstreamRewrites.containsAll(video.getBitstreamRewritesValueList())
-          && videoCopyFeatures.containsAll(RemoteVideoCopyRequirements.features(video));
-    }
-
-    // A worker that knows no audio renditions reads a job with renditions as one without an audio
-    // mode and refuses it (#1025).
-    private boolean canDeliverAudio(TranscodeDecision decision) {
-      return (!decision.hasAudioRenditions() || deliversAudioRenditions())
-          && canEncodeAudioLayout(decision);
-    }
-
-    private boolean deliversAudioRenditions() {
-      return audioFeatures.contains(AudioFeature.AUDIO_FEATURE_RENDITIONS_VALUE);
-    }
-
-    private boolean canEncodeAudioLayout(TranscodeDecision decision) {
-      return !RemoteAudioChannelLayouts.needsLayoutEncodingWorker(decision)
-          || probeVersions.stream()
-              .anyMatch(
-                  version ->
-                      Integer.compareUnsigned(version, ProbeVersion.FIRST_TO_ENCODE_NAMED_LAYOUTS)
-                          >= 0);
-    }
-
-    private boolean canAccessSourceNamespace(Uuid sourceNamespaceId) {
-      return sourceNamespaceIds.contains(sourceNamespaceId);
-    }
-
-    private synchronized int availableSlots() {
-      return Math.max(0, maximumActiveVariants - playbackSlotsInUse());
-    }
-
-    private boolean canRunProbes(Uuid sourceNamespaceId, int probeVersion) {
-      return probeVersions.contains(probeVersion) && canAccessSourceNamespace(sourceNamespaceId);
-    }
-
-    private boolean canRunBitrateScanChunk(ProbeRequest request) {
-      return !request.hasBitrateScanChunk()
-          || measurementVersions.contains(request.getBitrateScanChunk().getMeasurementVersion());
-    }
-
-    private List<ProbeKind> runningProbeKinds() {
-      return activeProbes.values().stream().map(probe -> ProbeKind.of(probe.request())).toList();
-    }
-
-    @Override
-    public int playbackSlots() {
-      return maximumActiveVariants;
-    }
-
-    @Override
-    public int playbackSlotsInUse() {
-      return jobAttempts.slotsInUse(this);
-    }
-
-    @Override
-    public int grantedUnits(ProbeKind kind) {
-      return grantedProbeCapacities.get().units(kind);
-    }
-
-    @Override
-    public int runningProbes(ProbeKind kind) {
-      return kind.countIn(runningProbeKinds());
-    }
-
-    @Override
-    public BackgroundProbeCapacityControl backgroundProbeCapacityControl() {
-      return grantedProbeCapacities.get().backgroundProbeCapacityControl();
-    }
-
-    @Override
-    public Set<String> verifiedVideoCodecFamilies() {
-      return encoders.verifiedCodecFamilies();
-    }
-
-    private synchronized void changeProbeCapacity(ProbeCapacityChanged changed) {
-      grantedProbeCapacities.updateAndGet(capacities -> capacities.changedTo(changed));
-    }
-
-    private synchronized boolean hasFreePlaybackProbeUnit() {
-      return grantedProbeCapacities.get().hasFreePlaybackUnit(runningProbeKinds());
-    }
-
-    private synchronized ProbeCapacity probeCapacity() {
-      return grantedProbeCapacities.get().capacity(runningProbeKinds());
-    }
-
-    private void yieldToSeek(Set<UUID> jobAttemptIds, Duration holdLimit) {
-      if (commands.yieldToSeek(jobAttemptIds, holdLimit)) {
-        yieldCommands.increment();
-      }
-    }
-
-    private void holdBack(Map<UUID, Duration> releaseAfterByJobAttempt) {
-      if (commands.holdBack(releaseAfterByJobAttempt)) {
-        holdBackCommands.increment();
-      }
-    }
-
-    private List<VariantJob> abandonAllJobsWithoutWaiting() {
-      commands.detach();
-      var drained = jobAttempts.drain(this);
-
-      activeProbes
-          .keySet()
-          .forEach(attemptId -> failProbe(attemptId, "Worker session ended", WORKER_SESSION_ENDED));
-      subtitleExtractions.disconnect(workerSessionId);
-      return drained;
-    }
-
-    // The monitor orders the replacement after any publication that the old session started.
-    private synchronized void closeAsReplaced() {
-      try {
-        commands.abort(Status.ABORTED.withDescription("Worker connection replaced"));
-      } catch (RuntimeException _) {
-        // The previous call is already dead; the replacement proceeds regardless.
-      }
-    }
+  private List<VariantJob> abandonAllJobsWithoutWaiting(WorkerConnection connection) {
+    connection.commands.detach();
+    var drained = jobAttempts.drain(connection);
+    connection.probes.drain();
+    subtitleExtractions.disconnect(connection.workerSessionId);
+    return drained;
   }
 }

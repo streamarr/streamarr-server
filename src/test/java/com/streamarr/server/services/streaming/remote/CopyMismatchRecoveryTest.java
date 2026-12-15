@@ -74,8 +74,8 @@ class CopyMismatchRecoveryTest {
   private final HeldSegmentRequests held = new HeldSegmentRequests(meters);
   private final CapturingEventPublisher events = new CapturingEventPublisher();
 
-  private final LiveWorkerConnectionRegistry registry =
-      LiveWorkerConnectionRegistry.builder()
+  private final WorkerServices registry =
+      WorkerServices.builder()
           .configuration(
               WorkerSessionServerConfiguration.builder()
                   .probeCancellationTimeout(Duration.ofMillis(50))
@@ -118,34 +118,44 @@ class CopyMismatchRecoveryTest {
   private WorkerSessionServer transport() {
     var transport = mock(WorkerSessionServer.class);
     when(transport.dispatch(any(), any()))
-        .thenAnswer(i -> registry.dispatch(i.getArgument(0), i.getArgument(1)));
+        .thenAnswer(i -> registry.placement.dispatch(i.getArgument(0), i.getArgument(1)));
     when(transport.dispatchTo(any(), any(), any()))
-        .thenAnswer(i -> registry.dispatchTo(i.getArgument(0), i.getArgument(1), i.getArgument(2)));
+        .thenAnswer(
+            i ->
+                registry.placement.dispatchTo(
+                    i.getArgument(0), i.getArgument(1), i.getArgument(2)));
     when(transport.eligibleWorkers(any(), any(), any()))
         .thenAnswer(
-            i -> registry.eligibleWorkers(i.getArgument(0), i.getArgument(1), i.getArgument(2)));
+            i ->
+                registry.placement.eligibleWorkers(
+                    i.getArgument(0), i.getArgument(1), i.getArgument(2)));
     when(transport.availableSlots(any(), any(), any()))
         .thenAnswer(
-            i -> registry.availableSlots(i.getArgument(0), i.getArgument(1), i.getArgument(2)));
+            i ->
+                registry.placement.availableSlots(
+                    i.getArgument(0), i.getArgument(1), i.getArgument(2)));
     when(transport.availableSlots(any()))
-        .thenAnswer(i -> registry.availableSlots(i.getArgument(0)));
+        .thenAnswer(i -> registry.placement.availableSlots(i.getArgument(0)));
     when(transport.runningExecutionTarget(any(), any()))
-        .thenAnswer(i -> registry.runningExecutionTarget(i.getArgument(0), i.getArgument(1)));
+        .thenAnswer(
+            i -> registry.control.runningExecutionTarget(i.getArgument(0), i.getArgument(1)));
     when(transport.isRunning(any(), any()))
-        .thenAnswer(i -> registry.isRunning(i.getArgument(0), i.getArgument(1)));
+        .thenAnswer(i -> registry.control.isRunning(i.getArgument(0), i.getArgument(1)));
     when(transport.stopVariant(any(), any(), any()))
         .thenAnswer(
-            i -> registry.stopVariant(i.getArgument(0), i.getArgument(1), i.getArgument(2)));
+            i ->
+                registry.control.stopVariant(i.getArgument(0), i.getArgument(1), i.getArgument(2)));
     when(transport.terminalFailure(any()))
-        .thenAnswer(i -> registry.terminalFailure(i.getArgument(0)));
+        .thenAnswer(i -> registry.jobs.terminalFailure(i.getArgument(0)));
     when(transport.hasHardwareEncoderFailed(any(), any()))
-        .thenAnswer(i -> registry.hasHardwareEncoderFailed(i.getArgument(0), i.getArgument(1)));
+        .thenAnswer(
+            i -> registry.jobs.hasHardwareEncoderFailed(i.getArgument(0), i.getArgument(1)));
     when(transport.refusedCopyStart(any()))
-        .thenAnswer(i -> registry.refusedCopyStart(i.getArgument(0)));
+        .thenAnswer(i -> registry.jobs.refusedCopyStart(i.getArgument(0)));
     when(transport.hasConnectedWorker(any()))
-        .thenAnswer(i -> registry.hasConnectedWorker(i.getArgument(0)));
+        .thenAnswer(i -> registry.placement.hasConnectedWorker(i.getArgument(0)));
     when(transport.encoders(any(), any()))
-        .thenAnswer(i -> registry.encoders(i.getArgument(0), i.getArgument(1)));
+        .thenAnswer(i -> registry.placement.encoders(i.getArgument(0), i.getArgument(1)));
     return transport;
   }
 
@@ -157,14 +167,14 @@ class CopyMismatchRecoveryTest {
     assertThat(primary.job().getDecision().getMode()).isEqualTo(TranscodeMode.TRANSCODE_MODE_REMUX);
     var worker =
         registration(spare, softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264"));
-    spareSession = registry.register(spare, worker, collecting(commands));
-    streams.beforeNextDestroy(() -> registry.destroyStreamSession(stream));
+    spareSession = registry.connections.register(spare, worker, collecting(commands));
+    streams.beforeNextDestroy(() -> registry.control.destroyStreamSession(stream));
   }
 
   @AfterEach
   void close() {
     playback.close();
-    registry.close();
+    registry.connections.close();
   }
 
   @Test
@@ -192,7 +202,7 @@ class CopyMismatchRecoveryTest {
       throws Exception {
     try (var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
-      assertThat(registry.terminalFailure(stream)).isEmpty();
+      assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
       try (var independent = delivery("segment1.m4s")) {
         var copy = awaitReplacement(independent);
         assertThat(report.finish()).isEqualTo(new ReportedJobAttemptEnd.Released(primary.job()));
@@ -219,17 +229,17 @@ class CopyMismatchRecoveryTest {
         report.awaitDrain();
         var copy = awaitReplacement(request);
         assertThat(report.finish()).isInstanceOf(ReportedJobAttemptEnd.Unknown.class);
-        assertThat(registry.terminalFailure(stream)).isEmpty();
+        assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
         assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
         assertThat(scheduled).isEmpty();
-        assertThat(registry.isRunning(stream, LABEL)).isTrue();
+        assertThat(registry.control.isRunning(stream, LABEL)).isTrue();
 
         var mismatch =
             JobAttemptFailed.newBuilder()
                 .setJobAttemptId(copy.getJobAttemptId())
                 .setFailure(JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH)
                 .build();
-        assertThat(registry.failJobAttempt(spare, spareSession, mismatch))
+        assertThat(registry.reports.failJobAttempt(spare, spareSession, mismatch))
             .isEqualTo(new ReportedJobAttemptEnd.Released(copy));
         assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
         assertAutoRecovery(copy);
@@ -268,8 +278,8 @@ class CopyMismatchRecoveryTest {
 
   private void assertAutoRecovery(VariantJob failed) {
     assertThat(handle().status()).isEqualTo(TranscodeStatus.FAILED);
-    assertThat(registry.isRunning(stream, LABEL)).isFalse();
-    assertThat(registry.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+    assertThat(registry.control.isRunning(stream, LABEL)).isFalse();
+    assertThat(registry.jobs.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
         .containsExactly(
             new VideoCopyOutputMismatchEvent(stream, fromProto(failed.getJobAttemptId()), LABEL));
@@ -284,7 +294,7 @@ class CopyMismatchRecoveryTest {
     var changed = next.currentFormatAttempt().streamSessionId();
     assertThat(changed).isNotEqualTo(stream);
     assertThat(sessions.findById(stream)).isEmpty();
-    assertThat(registry.terminalFailure(stream)).isEmpty();
+    assertThat(registry.jobs.terminalFailure(stream)).isEmpty();
     assertEncodeOnSpare(changed);
   }
 

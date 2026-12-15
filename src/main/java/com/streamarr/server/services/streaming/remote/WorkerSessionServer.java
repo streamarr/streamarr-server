@@ -40,13 +40,17 @@ import org.springframework.context.event.ContextClosedEvent;
 public final class WorkerSessionServer
     implements AutoCloseable, ApplicationListener<ContextClosedEvent> {
 
-  static final int MAXIMUM_CONCURRENT_CALLS_PER_CONNECTION = 33;
-  static final int MAXIMUM_INBOUND_MESSAGE_BYTES = 128 * 1024;
   private static final int PERMITTED_CLIENT_KEEPALIVE_SECONDS = 10;
   private final WorkerSessionServerConfiguration configuration;
   private final SegmentStore segmentStore;
   private final HeldSegmentRequests heldSegmentRequests;
-  private final LiveWorkerConnectionRegistry workerConnections;
+  private final LiveWorkerConnectionRegistry connections;
+  private final WorkerPlacement placement;
+  private final PlaybackControl control;
+  private final JobAttempts jobs;
+  private final WorkerProbes probes;
+  private final SubtitleExtractionAttempts subtitles;
+  private final WorkerSessionGrpcService.Routes routes;
   private final WorkerSessionServerRuntime runtime = new WorkerSessionServerRuntime(log);
 
   // Start and close take the server monitor first. Named dispatch takes only the read lock
@@ -67,13 +71,20 @@ public final class WorkerSessionServer
       @NonNull ApplicationEventPublisher eventPublisher) {
     this.configuration = configuration;
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
-    workerConnections =
-        LiveWorkerConnectionRegistry.builder()
+    var services =
+        WorkerServices.builder()
             .configuration(configuration)
             .meterRegistry(meterRegistry)
             .heldRequests(heldSegmentRequests)
             .eventPublisher(eventPublisher)
             .build();
+    connections = services.connections;
+    placement = services.placement;
+    control = services.control;
+    jobs = services.jobs;
+    probes = services.probes;
+    subtitles = services.subtitles;
+    routes = services.routes();
     this.segmentStore = segmentStore;
   }
 
@@ -83,7 +94,7 @@ public final class WorkerSessionServer
       throw new IllegalStateException("Worker session server is already started");
     }
 
-    var service = new WorkerSessionGrpcService(workerConnections, segmentStore);
+    var service = new WorkerSessionGrpcService(routes, segmentStore);
     try {
       startListener(
           NettyServerBuilder.forAddress(
@@ -108,8 +119,9 @@ public final class WorkerSessionServer
         startingExecutor ->
             builder
                 .executor(startingExecutor)
-                .maxConcurrentCallsPerConnection(MAXIMUM_CONCURRENT_CALLS_PER_CONNECTION)
-                .maxInboundMessageSize(MAXIMUM_INBOUND_MESSAGE_BYTES)
+                .maxConcurrentCallsPerConnection(
+                    WorkerSessionServerRuntime.MAXIMUM_CONCURRENT_CALLS_PER_CONNECTION)
+                .maxInboundMessageSize(WorkerSessionServerRuntime.MAXIMUM_INBOUND_MESSAGE_BYTES)
                 .keepAliveTime(keepalive.time().toMillis(), TimeUnit.MILLISECONDS)
                 .keepAliveTimeout(keepalive.timeout().toMillis(), TimeUnit.MILLISECONDS)
                 .permitKeepAliveTime(PERMITTED_CLIENT_KEEPALIVE_SECONDS, TimeUnit.SECONDS)
@@ -133,7 +145,7 @@ public final class WorkerSessionServer
   public synchronized Optional<VariantDispatch> dispatch(
       VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
-    return workerConnections.dispatch(job, pinnedEncoder);
+    return placement.dispatch(job, pinnedEncoder);
   }
 
   /**
@@ -143,7 +155,7 @@ public final class WorkerSessionServer
    */
   public synchronized ProbeDispatch dispatchProbe(ProbeRequest request) {
     requireStarted();
-    return workerConnections.dispatchProbe(request);
+    return probes.dispatchProbe(request);
   }
 
   /**
@@ -159,7 +171,7 @@ public final class WorkerSessionServer
    * server that has not started has no connected worker. The read never waits for a dispatch.
    */
   public ProbeCapacity probeCapacity(UUID sourceNamespaceId, int probeVersion) {
-    return workerConnections.probeCapacity(sourceNamespaceId, probeVersion);
+    return probes.probeCapacity(sourceNamespaceId, probeVersion);
   }
 
   /**
@@ -170,7 +182,7 @@ public final class WorkerSessionServer
   Optional<SubtitleExtractionAttempts.Running> startSubtitleExtraction(
       SubtitleExtractionRequest request, SubtitleReportTarget target) {
     requireStarted();
-    return workerConnections.subtitleExtractions().start(request, target);
+    return subtitles.start(request, target);
   }
 
   /**
@@ -179,9 +191,7 @@ public final class WorkerSessionServer
    */
   public SubtitleExtractionCapacity subtitleExtractionCapacity(
       UUID sourceNamespaceId, int subtitleExtractionVersion) {
-    return workerConnections
-        .subtitleExtractions()
-        .capacity(sourceNamespaceId, subtitleExtractionVersion);
+    return subtitles.capacity(sourceNamespaceId, subtitleExtractionVersion);
   }
 
   @Locked.Read("lifecycle")
@@ -190,7 +200,7 @@ public final class WorkerSessionServer
       VariantJob job,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
-    return workerConnections.dispatchTo(target, job, pinnedEncoder);
+    return placement.dispatchTo(target, job, pinnedEncoder);
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
@@ -199,13 +209,13 @@ public final class WorkerSessionServer
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
-    return workerConnections.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder);
+    return placement.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder);
   }
 
   public synchronized boolean stopVariant(
       UUID streamSessionId, String variantLabel, UUID attemptId) {
     requireStarted();
-    return workerConnections.stopVariant(streamSessionId, variantLabel, attemptId);
+    return control.stopVariant(streamSessionId, variantLabel, attemptId);
   }
 
   // Not under this monitor: a dispatch can hold it while it waits for a worker connection whose
@@ -213,88 +223,88 @@ public final class WorkerSessionServer
   // wait for either. The connection serializes its own sends.
   public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
     requireStarted();
-    workerConnections.yieldToSeek(target, jobAttemptIds, holdLimit);
+    control.yieldToSeek(target, jobAttemptIds, holdLimit);
   }
 
   // Not under this monitor, for the same reason as yieldToSeek.
   public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
     requireStarted();
-    workerConnections.holdBack(target, releaseAfterByJobAttempt);
+    control.holdBack(target, releaseAfterByJobAttempt);
   }
 
   public synchronized void stopStreamSession(UUID streamSessionId) {
     requireStarted();
-    workerConnections.stopStreamSession(streamSessionId);
+    control.stopStreamSession(streamSessionId);
   }
 
   public synchronized void destroyStreamSession(UUID streamSessionId) {
     requireStarted();
-    workerConnections.destroyStreamSession(streamSessionId);
+    control.destroyStreamSession(streamSessionId);
   }
 
   public synchronized boolean isRunning(UUID streamSessionId, String variantLabel) {
     requireStarted();
-    return workerConnections.isRunning(streamSessionId, variantLabel);
+    return control.isRunning(streamSessionId, variantLabel);
   }
 
   public synchronized Optional<ExecutionTargetId> runningExecutionTarget(
       UUID streamSessionId, String variantLabel) {
     requireStarted();
-    return workerConnections.runningExecutionTarget(streamSessionId, variantLabel);
+    return control.runningExecutionTarget(streamSessionId, variantLabel);
   }
 
   public synchronized Optional<TranscodeFailure> terminalFailure(UUID streamSessionId) {
     requireStarted();
-    return workerConnections.terminalFailure(streamSessionId);
+    return jobs.terminalFailure(streamSessionId);
   }
 
   public synchronized boolean hasHardwareEncoderFailed(UUID streamSessionId, String variantLabel) {
     requireStarted();
-    return workerConnections.hasHardwareEncoderFailed(streamSessionId, variantLabel);
+    return jobs.hasHardwareEncoderFailed(streamSessionId, variantLabel);
   }
 
   public synchronized Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
     requireStarted();
-    return workerConnections.refusedCopyStart(jobAttemptId);
+    return jobs.refusedCopyStart(jobAttemptId);
   }
 
   public synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {
     requireStarted();
-    return workerConnections.hasConnectedWorker(sourceNamespaceId);
+    return placement.hasConnectedWorker(sourceNamespaceId);
   }
 
   public synchronized List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker(
       UUID sourceNamespaceId) {
     requireStarted();
-    return workerConnections.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId);
+    return placement.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId);
   }
 
   public synchronized List<WorkerVideoCopySupport> videoCopySupportByWorker(
       UUID sourceNamespaceId) {
     requireStarted();
-    return workerConnections.videoCopySupportByWorker(sourceNamespaceId);
+    return placement.videoCopySupportByWorker(sourceNamespaceId);
   }
 
   public synchronized boolean deliversAudioRenditions(@NonNull UUID sourceNamespaceId) {
     requireStarted();
-    return workerConnections.deliversAudioRenditions(sourceNamespaceId);
+    return placement.deliversAudioRenditions(sourceNamespaceId);
   }
 
   public synchronized EncoderInventory encoders(
       UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
     requireStarted();
-    return workerConnections.encoders(sourceNamespaceId, scope);
+    return placement.encoders(sourceNamespaceId, scope);
   }
 
   /** Whether a connected worker can read the source namespace and probe at the version. */
   public synchronized boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
     requireStarted();
-    return workerConnections.hasProbeWorker(sourceNamespaceId, probeVersion);
+    return probes.hasProbeWorker(sourceNamespaceId, probeVersion);
   }
 
   public synchronized int availableSlots(UUID sourceNamespaceId) {
     requireStarted();
-    return workerConnections.availableSlots(sourceNamespaceId);
+    return placement.availableSlots(sourceNamespaceId);
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
@@ -303,7 +313,7 @@ public final class WorkerSessionServer
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
-    return workerConnections.availableSlots(sourceNamespaceId, decision, pinnedEncoder);
+    return placement.availableSlots(sourceNamespaceId, decision, pinnedEncoder);
   }
 
   private void requireStarted() {
@@ -319,14 +329,14 @@ public final class WorkerSessionServer
    */
   @Override
   public void onApplicationEvent(ContextClosedEvent event) {
-    workerConnections.beginShutdown();
+    probes.beginShutdown();
   }
 
   @Override
   @Locked.Write("lifecycle")
   public synchronized void close() {
     runtime.close();
-    workerConnections.close();
+    connections.close();
     started = false;
   }
 }

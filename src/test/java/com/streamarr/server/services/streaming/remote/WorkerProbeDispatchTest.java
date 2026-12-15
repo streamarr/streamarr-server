@@ -82,7 +82,7 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().clearProbeAttemptId();
     if (explicitNil) {
       request.setProbeAttemptId(toProto(new UUID(0, 0)));
@@ -90,7 +90,7 @@ class WorkerProbeDispatchTest {
 
     var decoded = ProbeRequest.parseFrom(request.build().toByteArray());
 
-    assertThat(registry.dispatchProbe(decoded))
+    assertThat(registry.probes.dispatchProbe(decoded))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.INVALID_REQUEST));
     assertThat(runningProbes(registry, 1)).isZero();
   }
@@ -102,7 +102,8 @@ class WorkerProbeDispatchTest {
       throws Exception {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var oldRegistration = registration().build();
-    var oldSession = registry.register(WORKER_ID, oldRegistration, new CapturingResponses());
+    var oldSession =
+        registry.connections.register(WORKER_ID, oldRegistration, new CapturingResponses());
     var job =
         VariantJob.newBuilder()
             .setStreamSessionId(toProto(UUID.randomUUID()))
@@ -110,12 +111,12 @@ class WorkerProbeDispatchTest {
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var secondWorker = UUID.randomUUID();
     var secondRegistration = registration();
     secondRegistration.getWorkerBuilder().setWorkerId(toProto(secondWorker));
     secondRegistration.getCapabilitiesBuilder().addProbeVersions(1);
-    var service = new WorkerSessionGrpcService(registry, new FakeSegmentStore());
+    var service = new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore());
     var secondResponses = new CapturingResponses();
     var secondSession =
         Context.current()
@@ -124,7 +125,7 @@ class WorkerProbeDispatchTest {
     secondSession.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(secondRegistration).build());
     var request = probe().build();
-    var pending = dispatched(registry.dispatchProbe(request));
+    var pending = dispatched(registry.probes.dispatchProbe(request));
     var result =
         ProbeAttemptResult.newBuilder()
             .setProbeAttemptId(request.getProbeAttemptId())
@@ -160,7 +161,7 @@ class WorkerProbeDispatchTest {
       var publishing =
           executor.submit(
               () ->
-                  registry.publishIfAuthorized(
+                  registry.uploads.publishIfAuthorized(
                       WORKER_ID,
                       metadata,
                       () -> holdPublication(publicationEntered, releasePublication)));
@@ -168,7 +169,9 @@ class WorkerProbeDispatchTest {
         assertThat(publicationEntered.await(5, TimeUnit.SECONDS)).isTrue();
         var replacing =
             executor.submit(
-                () -> registry.register(WORKER_ID, oldRegistration, replacementResponses));
+                () ->
+                    registry.connections.register(
+                        WORKER_ID, oldRegistration, replacementResponses));
         assertThat(replacementAccepted.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(replacing)
             .as("The replacement must still wait for the old session's segment publication")
@@ -200,14 +203,14 @@ class WorkerProbeDispatchTest {
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(advertisedVersion);
     var responses = new CapturingResponses();
-    registry.register(WORKER_ID, registration.build(), responses);
+    registry.connections.register(WORKER_ID, registration.build(), responses);
     var request = probe().clearProbeVersion();
     if (explicitZero) {
       request.setProbeVersion(0);
     }
 
     var decodedRequest = ProbeRequest.parseFrom(request.build().toByteArray());
-    var dispatched = registry.dispatchProbe(decodedRequest);
+    var dispatched = registry.probes.dispatchProbe(decodedRequest);
 
     assertSoftly(
         softly -> {
@@ -231,9 +234,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    var pending = dispatched(registry.dispatchProbe(request));
+    var pending = dispatched(registry.probes.dispatchProbe(request));
     var reply =
         ProbeAttemptResult.newBuilder()
             .setProbeAttemptId(request.getProbeAttemptId())
@@ -259,9 +263,9 @@ class WorkerProbeDispatchTest {
   void shouldKeepWorkerAvailableForTranscodesWhenItAdvertisesNoProbeSupport() {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var responses = new CapturingResponses();
-    registry.register(WORKER_ID, registration().build(), responses);
+    registry.connections.register(WORKER_ID, registration().build(), responses);
 
-    assertThat(registry.dispatchProbe(probe().build()))
+    assertThat(registry.probes.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.NO_COMPATIBLE_WORKER));
 
     var job =
@@ -269,7 +273,7 @@ class WorkerProbeDispatchTest {
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     assertThat(responses.values)
         .extracting(EstablishWorkerSessionResponse::getCommandCase)
         .containsExactly(
@@ -284,10 +288,10 @@ class WorkerProbeDispatchTest {
     var responses = new CapturingResponses();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), responses);
+    registry.connections.register(WORKER_ID, registration.build(), responses);
     var request = probe().build();
 
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
 
     assertThat(attempt).isNotDone();
     assertThat(startCommands(responses))
@@ -308,9 +312,9 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
 
-    assertThat(registry.hasProbeWorker(SOURCE_NAMESPACE_ID, 1)).isTrue();
+    assertThat(registry.probes.hasProbeWorker(SOURCE_NAMESPACE_ID, 1)).isTrue();
   }
 
   @ParameterizedTest
@@ -323,12 +327,12 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
 
     var compatible =
         switch (incompatibility) {
-          case PROBE_VERSION -> registry.hasProbeWorker(SOURCE_NAMESPACE_ID, 2);
-          case SOURCE_NAMESPACE -> registry.hasProbeWorker(UUID.randomUUID(), 1);
+          case PROBE_VERSION -> registry.probes.hasProbeWorker(SOURCE_NAMESPACE_ID, 2);
+          case SOURCE_NAMESPACE -> registry.probes.hasProbeWorker(UUID.randomUUID(), 1);
         };
 
     assertThat(compatible).isFalse();
@@ -339,7 +343,7 @@ class WorkerProbeDispatchTest {
   void shouldReportNoCompatibleProbeWorkerWhenNoWorkerIsConnected() {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
 
-    assertThat(registry.hasProbeWorker(SOURCE_NAMESPACE_ID, 1)).isFalse();
+    assertThat(registry.probes.hasProbeWorker(SOURCE_NAMESPACE_ID, 1)).isFalse();
   }
 
   @ParameterizedTest
@@ -353,9 +357,9 @@ class WorkerProbeDispatchTest {
     var responses = new CapturingResponses();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), responses);
+    registry.connections.register(WORKER_ID, registration.build(), responses);
 
-    var attempt = registry.dispatchProbe(incompatibleProbe(incompatibility));
+    var attempt = registry.probes.dispatchProbe(incompatibleProbe(incompatibility));
 
     assertThat(attempt).isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.NO_COMPATIBLE_WORKER));
     assertThat(startCommands(responses)).isEmpty();
@@ -372,10 +376,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
-    assertThat(registry.dispatch(stream(), Optional.empty())).isPresent();
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
+    assertThat(registry.placement.dispatch(stream(), Optional.empty())).isPresent();
 
-    var attempt = registry.dispatchProbe(incompatibleProbe(incompatibility));
+    var attempt = registry.probes.dispatchProbe(incompatibleProbe(incompatibility));
 
     assertThat(attempt)
         .as("A worker that can never run the probe must not make it wait as busy")
@@ -388,9 +392,9 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
 
-    assertThat(registry.dispatchProbe(probe().clearSource().build()))
+    assertThat(registry.probes.dispatchProbe(probe().clearSource().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.INVALID_REQUEST));
   }
 
@@ -404,17 +408,18 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var compatible = registration(compatibleWorker);
     compatible.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(compatibleWorker, compatible.build(), new CapturingResponses());
+    registry.connections.register(compatibleWorker, compatible.build(), new CapturingResponses());
     var incompatible =
         registration(incompatibleWorker)
             .setBackgroundProbeCapacity(2)
             .setKeyframePacketScanCapacity(1);
     incompatible.getCapabilitiesBuilder().addProbeVersions(2);
-    registry.register(incompatibleWorker, incompatible.build(), new CapturingResponses());
-    assertThat(registry.dispatchProbe(probe().build()))
+    registry.connections.register(
+        incompatibleWorker, incompatible.build(), new CapturingResponses());
+    assertThat(registry.probes.dispatchProbe(probe().build()))
         .isInstanceOf(ProbeDispatch.Dispatched.class);
 
-    var attempt = registry.dispatchProbe(probe().build());
+    var attempt = registry.probes.dispatchProbe(probe().build());
 
     assertThat(attempt).isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
   }
@@ -431,10 +436,10 @@ class WorkerProbeDispatchTest {
     var freeResponses = new CapturingResponses();
     var free = registration(freeWorker);
     free.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(freeWorker, free.build(), freeResponses);
+    registry.connections.register(freeWorker, free.build(), freeResponses);
     var request = probe().build();
 
-    var attempt = registry.dispatchProbe(request);
+    var attempt = registry.probes.dispatchProbe(request);
 
     assertThat(attempt).isInstanceOf(ProbeDispatch.Dispatched.class);
     assertThat(startCommands(freeResponses))
@@ -453,7 +458,7 @@ class WorkerProbeDispatchTest {
     registerFullProbeWorker(registry, fullWorker);
     registerProbeWorker(registry, unreachableWorker, rejectingStartProbes());
 
-    var attempt = registry.dispatchProbe(probe().build());
+    var attempt = registry.probes.dispatchProbe(probe().build());
 
     assertThat(attempt)
         .as("Busy capacity must not hide a compatible worker that failed to receive the probe")
@@ -473,7 +478,7 @@ class WorkerProbeDispatchTest {
     registerProbeWorker(registry, freeWorker, freeResponses);
     var request = probe().build();
 
-    var attempt = registry.dispatchProbe(request);
+    var attempt = registry.probes.dispatchProbe(request);
 
     assertThat(attempt).isInstanceOf(ProbeDispatch.Dispatched.class);
     assertThat(startCommands(freeResponses))
@@ -514,9 +519,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(2);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().setProbeVersion(2).build();
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
     var result =
         ProbeAttemptResult.newBuilder()
             .setProbeAttemptId(request.getProbeAttemptId())
@@ -531,7 +537,7 @@ class WorkerProbeDispatchTest {
 
     assertThat(attempt.get(1, TimeUnit.SECONDS).getResult()).isEqualTo(result);
     assertThat(runningProbes(registry, 2)).isZero();
-    assertThat(registry.dispatchProbe(probe().setProbeVersion(2).build()))
+    assertThat(registry.probes.dispatchProbe(probe().setProbeVersion(2).build()))
         .isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
@@ -551,9 +557,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(requestedVersion);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().setProbeVersion(requestedVersion).build();
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
     var result =
         ProbeAttemptResult.newBuilder()
             .setProbeAttemptId(request.getProbeAttemptId())
@@ -583,11 +590,12 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
 
-    registry.disconnect(WORKER_ID, sessionId);
+    registry.connections.disconnect(WORKER_ID, sessionId);
 
     assertThatThrownBy(() -> attempt.get(1, TimeUnit.SECONDS))
         .isInstanceOf(ExecutionException.class)
@@ -601,11 +609,12 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
 
-    registry.disconnect(WORKER_ID, sessionId);
+    registry.connections.disconnect(WORKER_ID, sessionId);
 
-    assertThat(registry.dispatchProbe(probe().build()))
+    assertThat(registry.probes.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.NO_CONNECTED_WORKER));
   }
 
@@ -615,14 +624,15 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    dispatched(registry.dispatchProbe(request));
-    registry.disconnect(WORKER_ID, sessionId);
+    dispatched(registry.probes.dispatchProbe(request));
+    registry.connections.disconnect(WORKER_ID, sessionId);
 
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
 
-    assertThat(registry.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
+    assertThat(registry.probes.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
   @Test
@@ -634,9 +644,9 @@ class WorkerProbeDispatchTest {
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var responses = new CapturingResponses();
-    var sessionId = registry.register(WORKER_ID, registration.build(), responses);
+    var sessionId = registry.connections.register(WORKER_ID, registration.build(), responses);
     var request = probe().build();
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
 
     assertThat(attempt.cancel(true)).isTrue();
 
@@ -648,11 +658,11 @@ class WorkerProbeDispatchTest {
             .build();
     assertThat(responses.values.getLast().getCancelProbe()).isEqualTo(expected);
     assertThat(runningProbes(registry, 1)).isEqualTo(1);
-    assertThat(registry.dispatchProbe(probe().build()))
+    assertThat(registry.probes.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
 
     assertThat(
-            registry.endProbeAttemptWithoutReport(
+            registry.probes.endProbeAttemptWithoutReport(
                 WORKER_ID, sessionId, fromProto(request.getProbeAttemptId())))
         .isTrue();
 
@@ -667,14 +677,15 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration().setAvailableSlots(2);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
-    var attempt = dispatched(registry.dispatchProbe(probe().build()));
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var attempt = dispatched(registry.probes.dispatchProbe(probe().build()));
     var job =
         VariantJob.newBuilder()
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var metadata =
         SegmentUploadMetadata.newBuilder()
             .setWorker(registration.getWorker())
@@ -688,12 +699,14 @@ class WorkerProbeDispatchTest {
       var publishing =
           executor.submit(
               () ->
-                  registry.publishIfAuthorized(
+                  registry.uploads.publishIfAuthorized(
                       WORKER_ID, metadata, () -> holdPublication(entered, release)));
       try {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
-        executor.submit(() -> registry.disconnect(WORKER_ID, sessionId)).get(5, TimeUnit.SECONDS);
+        executor
+            .submit(() -> registry.connections.disconnect(WORKER_ID, sessionId))
+            .get(5, TimeUnit.SECONDS);
 
         assertThatThrownBy(() -> attempt.get(1, TimeUnit.SECONDS))
             .isInstanceOf(ExecutionException.class)
@@ -713,15 +726,15 @@ class WorkerProbeDispatchTest {
     var registration = registration().setAvailableSlots(2);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var responses = new CapturingResponses();
-    var sessionId = registry.register(WORKER_ID, registration.build(), responses);
+    var sessionId = registry.connections.register(WORKER_ID, registration.build(), responses);
     var request = probe().build();
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
     var job =
         VariantJob.newBuilder()
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(registry.dispatch(job, Optional.empty())).isPresent();
+    assertThat(registry.placement.dispatch(job, Optional.empty())).isPresent();
     var metadata =
         SegmentUploadMetadata.newBuilder()
             .setWorker(registration.getWorker())
@@ -735,7 +748,7 @@ class WorkerProbeDispatchTest {
       var publishing =
           executor.submit(
               () ->
-                  registry.publishIfAuthorized(
+                  registry.uploads.publishIfAuthorized(
                       WORKER_ID, metadata, () -> holdPublication(entered, release)));
       try {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
@@ -748,7 +761,7 @@ class WorkerProbeDispatchTest {
             executor
                 .submit(
                     () ->
-                        registry.endProbeAttemptWithoutReport(
+                        registry.probes.endProbeAttemptWithoutReport(
                             WORKER_ID, sessionId, fromProto(request.getProbeAttemptId())))
                 .get(5, TimeUnit.SECONDS);
 
@@ -778,8 +791,8 @@ class WorkerProbeDispatchTest {
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var responses = new CapturingResponses();
-    var session = registry.register(registrationKey, registration.build(), responses);
-    var attempt = dispatched(registry.dispatchProbe(probe().build()));
+    var session = registry.connections.register(registrationKey, registration.build(), responses);
+    var attempt = dispatched(registry.probes.dispatchProbe(probe().build()));
 
     assertThat(session).isNotEqualTo(registrationKey);
     assertThat(responses.values.getFirst().getSessionAccepted().getWorkerSessionId())
@@ -792,7 +805,7 @@ class WorkerProbeDispatchTest {
         .untilAsserted(() -> assertThat(responses.errors).hasSize(1));
     assertThat(Status.fromThrowable(responses.errors.getFirst()).getCode())
         .isEqualTo(Status.Code.DEADLINE_EXCEEDED);
-    assertThat(registry.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
+    assertThat(registry.placement.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
     assertThat(meters.find("streamarr.streaming.playback_slots").gauge()).isNull();
   }
 
@@ -822,15 +835,15 @@ class WorkerProbeDispatchTest {
             });
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var session = registry.register(WORKER_ID, registration.build(), responses);
+    var session = registry.connections.register(WORKER_ID, registration.build(), responses);
     var target = new ExecutionTargetId(session.toString());
     var request = probe().build();
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
     var id = fromProto(request.getProbeAttemptId());
     var cancel = new FutureTask<>(() -> attempt.cancel(true));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var writing = executor.submit(() -> registry.holdBack(target, Map.of()));
+      var writing = executor.submit(() -> registry.control.holdBack(target, Map.of()));
       try {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         LiveWorkerConnectionRegistryFixture.startBlocked(cancel);
@@ -842,7 +855,7 @@ class WorkerProbeDispatchTest {
                 assertThat(
                         executor.submit(() -> runningProbes(registry, 1)).get(3, TimeUnit.SECONDS))
                     .isOne();
-                yield registry.endProbeAttemptWithoutReport(WORKER_ID, session, id);
+                yield registry.probes.endProbeAttemptWithoutReport(WORKER_ID, session, id);
               }
               case REPORTED ->
                   report(
@@ -854,7 +867,7 @@ class WorkerProbeDispatchTest {
                   await()
                       .atMost(5, TimeUnit.SECONDS)
                       .until(
-                          () -> !registry.hasConnectedWorker(SOURCE_NAMESPACE_ID),
+                          () -> !registry.placement.hasConnectedWorker(SOURCE_NAMESPACE_ID),
                           Boolean::booleanValue);
             };
         assertThat(settled).isTrue();
@@ -881,7 +894,7 @@ class WorkerProbeDispatchTest {
       registerProbeWorker(registry, WORKER_ID, new CapturingResponses());
     }
 
-    assertThat(registry.dispatchProbe(probe().build()))
+    assertThat(registry.probes.dispatchProbe(probe().build()))
         .isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
@@ -900,11 +913,11 @@ class WorkerProbeDispatchTest {
         registration().setBackgroundProbeCapacity(2).setKeyframePacketScanCapacity(1);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var responses = new CapturingResponses();
-    var sessionId = registry.register(WORKER_ID, registration.build(), responses);
+    var sessionId = registry.connections.register(WORKER_ID, registration.build(), responses);
     var request = probe().build();
-    var original = dispatched(registry.dispatchProbe(request));
+    var original = dispatched(registry.probes.dispatchProbe(request));
 
-    assertThat(registry.dispatchProbe(request))
+    assertThat(registry.probes.dispatchProbe(request))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.ATTEMPT_IN_PROGRESS));
 
     var reply =
@@ -948,13 +961,13 @@ class WorkerProbeDispatchTest {
           registration().setBackgroundProbeCapacity(2).setKeyframePacketScanCapacity(1);
       registration.getWorkerBuilder().setWorkerId(toProto(workerId));
       registration.getCapabilitiesBuilder().addProbeVersions(1);
-      registry.register(workerId, registration.build(), responses);
+      registry.connections.register(workerId, registration.build(), responses);
     }
 
     var request = probe().build();
-    var original = dispatched(registry.dispatchProbe(request));
+    var original = dispatched(registry.probes.dispatchProbe(request));
 
-    var duplicate = registry.dispatchProbe(request);
+    var duplicate = registry.probes.dispatchProbe(request);
 
     assertThat(
             responses.values.stream()
@@ -978,9 +991,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    var pending = dispatched(registry.dispatchProbe(request));
+    var pending = dispatched(registry.probes.dispatchProbe(request));
     var reply = invalidMediaReply(request);
     var session = reportingSession(sessionId, registration.getWorker());
 
@@ -1014,9 +1028,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    dispatched(registry.dispatchProbe(request));
+    dispatched(registry.probes.dispatchProbe(request));
     var reply = invalidMediaReply(request);
     var session = reportingSession(sessionId, registration.getWorker());
     assertThat(report(registry, session, reply).isAnswered()).isTrue();
@@ -1041,15 +1056,15 @@ class WorkerProbeDispatchTest {
                 release.acquireUninterruptibly();
               }
             });
-    var sessionId = registry.register(WORKER_ID, registration.build(), responses);
+    var sessionId = registry.connections.register(WORKER_ID, registration.build(), responses);
     var request = probe().build();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var dispatch = executor.submit(() -> registry.dispatchProbe(request));
+      var dispatch = executor.submit(() -> registry.probes.dispatchProbe(request));
       try {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
-        registry.disconnect(WORKER_ID, sessionId);
+        registry.connections.disconnect(WORKER_ID, sessionId);
       } finally {
         release.release();
       }
@@ -1058,8 +1073,8 @@ class WorkerProbeDispatchTest {
           .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKER_UNREACHABLE));
     }
 
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
-    assertThat(registry.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
+    assertThat(registry.probes.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
   @Test
@@ -1069,23 +1084,24 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    var attempt = dispatched(registry.dispatchProbe(request));
+    var attempt = dispatched(registry.probes.dispatchProbe(request));
     var otherWorker = UUID.randomUUID();
     registration.getWorkerBuilder().setWorkerId(toProto(otherWorker));
-    registry.register(otherWorker, registration.build(), new CapturingResponses());
+    registry.connections.register(otherWorker, registration.build(), new CapturingResponses());
 
     assertThat(attempt.cancel(true)).isTrue();
 
-    assertThat(registry.dispatchProbe(request))
+    assertThat(registry.probes.dispatchProbe(request))
         .as("A free worker must not start an attempt another worker is still cancelling")
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.ATTEMPT_IN_PROGRESS));
     assertThat(
-            registry.endProbeAttemptWithoutReport(
+            registry.probes.endProbeAttemptWithoutReport(
                 WORKER_ID, sessionId, fromProto(request.getProbeAttemptId())))
         .isTrue();
-    assertThat(registry.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
+    assertThat(registry.probes.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
   @ParameterizedTest
@@ -1096,9 +1112,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var sessionId = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var sessionId =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    assertThat(registry.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
+    assertThat(registry.probes.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
     var reply =
         ProbeAttemptResult.newBuilder()
             .setProbeAttemptId(request.getProbeAttemptId())
@@ -1111,7 +1128,7 @@ class WorkerProbeDispatchTest {
                 .isAnswered())
         .isEqualTo(replyVersion == 1);
 
-    assertThat(registry.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
+    assertThat(registry.probes.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
   @Test
@@ -1128,13 +1145,13 @@ class WorkerProbeDispatchTest {
                 throw new IllegalStateException("Simulated command delivery failure");
               }
             });
-    registry.register(WORKER_ID, registration.build(), responses);
+    registry.connections.register(WORKER_ID, registration.build(), responses);
     var request = probe().build();
 
-    assertThat(registry.dispatchProbe(request))
+    assertThat(registry.probes.dispatchProbe(request))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKER_UNREACHABLE));
 
-    assertThat(registry.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
+    assertThat(registry.probes.dispatchProbe(request)).isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
   private WorkerRegistration.Builder registration() {
@@ -1156,10 +1173,10 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
-    var abandoned = dispatched(registry.dispatchProbe(probe().build()));
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var abandoned = dispatched(registry.probes.dispatchProbe(probe().build()));
 
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
 
     assertThatThrownBy(() -> abandoned.get(1, TimeUnit.SECONDS))
         .isInstanceOf(ExecutionException.class)
@@ -1172,12 +1189,13 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    var oldSession = registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var oldSession =
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    dispatched(registry.dispatchProbe(request));
+    dispatched(registry.probes.dispatchProbe(request));
     var replacementSession =
-        registry.register(WORKER_ID, registration.build(), new CapturingResponses());
-    var replacement = dispatched(registry.dispatchProbe(request));
+        registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
+    var replacement = dispatched(registry.probes.dispatchProbe(request));
     var reply = invalidMediaReply(request);
 
     assertThat(
@@ -1200,22 +1218,22 @@ class WorkerProbeDispatchTest {
   }
 
   private UUID registerProbeWorker(
-      LiveWorkerConnectionRegistry registry, UUID workerId, CapturingResponses responses) {
+      WorkerServices registry, UUID workerId, CapturingResponses responses) {
     var registration = registration(workerId);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    return registry.register(workerId, registration.build(), responses);
+    return registry.connections.register(workerId, registration.build(), responses);
   }
 
   // The worker registers alone, so the probe that fills its only unit of probe capacity reaches it
   // whatever order the registry visits workers in later.
-  private void registerFullProbeWorker(LiveWorkerConnectionRegistry registry, UUID workerId) {
+  private void registerFullProbeWorker(WorkerServices registry, UUID workerId) {
     registerProbeWorker(registry, workerId, new CapturingResponses());
-    assertThat(registry.dispatchProbe(probe().build()))
+    assertThat(registry.probes.dispatchProbe(probe().build()))
         .isInstanceOf(ProbeDispatch.Dispatched.class);
   }
 
-  private static int runningProbes(LiveWorkerConnectionRegistry registry, int probeVersion) {
-    return registry.probeCapacity(SOURCE_NAMESPACE_ID, probeVersion).runningProbes();
+  private static int runningProbes(WorkerServices registry, int probeVersion) {
+    return registry.probes.probeCapacity(SOURCE_NAMESPACE_ID, probeVersion).runningProbes();
   }
 
   private static CapturingResponses rejectingStartProbes() {
@@ -1260,9 +1278,9 @@ class WorkerProbeDispatchTest {
     var registry = LiveWorkerConnectionRegistryFixture.defaultRegistry();
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
-    registry.register(WORKER_ID, registration.build(), new CapturingResponses());
+    registry.connections.register(WORKER_ID, registration.build(), new CapturingResponses());
     var request = probe().build();
-    var superseded = dispatched(registry.dispatchProbe(request));
+    var superseded = dispatched(registry.probes.dispatchProbe(request));
     var acceptanceEntered = new CountDownLatch(1);
     var releaseAcceptance = new Semaphore(0);
     var dispatchStarted = new CountDownLatch(1);
@@ -1280,14 +1298,15 @@ class WorkerProbeDispatchTest {
               }
             });
     var replacing =
-        executor.submit(() -> registry.register(WORKER_ID, registration.build(), responses));
+        executor.submit(
+            () -> registry.connections.register(WORKER_ID, registration.build(), responses));
     try {
       assertThat(acceptanceEntered.await(5, TimeUnit.SECONDS)).isTrue();
       var dispatching =
           executor.submit(
               () -> {
                 dispatchStarted.countDown();
-                return registry.dispatchProbe(request);
+                return registry.probes.dispatchProbe(request);
               });
       assertThat(dispatchStarted.await(5, TimeUnit.SECONDS)).isTrue();
       releaseAcceptance.release();
@@ -1296,7 +1315,7 @@ class WorkerProbeDispatchTest {
       assertThatThrownBy(() -> superseded.get(1, TimeUnit.SECONDS))
           .isInstanceOf(ExecutionException.class)
           .hasCauseInstanceOf(ProbeExecutionException.class);
-      registry.disconnect(WORKER_ID, replacementSession);
+      registry.connections.disconnect(WORKER_ID, replacementSession);
       return startedBeforeFailure.get();
     } finally {
       releaseAcceptance.release();
@@ -1316,9 +1335,9 @@ class WorkerProbeDispatchTest {
                 throw new IllegalStateException("Simulated command delivery failure");
               }
             });
-    registry.register(WORKER_ID, registration.build(), responses);
+    registry.connections.register(WORKER_ID, registration.build(), responses);
 
-    assertThat(registry.dispatchProbe(probe().build()))
+    assertThat(registry.probes.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKER_UNREACHABLE));
 
     assertThat(runningProbes(registry, 1)).isZero();

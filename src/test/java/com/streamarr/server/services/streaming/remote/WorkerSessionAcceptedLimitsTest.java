@@ -125,7 +125,7 @@ class WorkerSessionAcceptedLimitsTest {
     var workerId = UUID.randomUUID();
     var service =
         new WorkerSessionGrpcService(
-            LiveWorkerConnectionRegistryFixture.registryWith(configuration),
+            LiveWorkerConnectionRegistryFixture.registryWith(configuration).routes(),
             new FakeSegmentStore());
     var responses = new ArrayList<EstablishWorkerSessionResponse>();
     var session =

@@ -5,7 +5,6 @@ import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import java.util.Collection;
-import lombok.Builder;
 import lombok.NonNull;
 
 /**
@@ -13,31 +12,32 @@ import lombok.NonNull;
  * background units in use are the background probes plus the playback probes beyond the playback
  * probe capacity, the formula that the worker also uses.
  */
-@Builder(toBuilder = true)
-record GrantedProbeCapacities(
-    int playbackProbeCapacity,
-    int backgroundProbeCapacity,
-    int keyframePacketScanCapacity,
-    @NonNull BackgroundProbeCapacityControl backgroundProbeCapacityControl) {
+final class GrantedProbeCapacities {
+  private final int playbackProbeCapacity;
+  private final BackgroundProbeCapacityControl backgroundProbeCapacityControl;
 
-  static GrantedProbeCapacities of(WorkerRegistration registration) {
-    return builder()
-        .playbackProbeCapacity(registration.getPlaybackProbeCapacity())
-        .backgroundProbeCapacity(registration.getBackgroundProbeCapacity())
-        .keyframePacketScanCapacity(registration.getKeyframePacketScanCapacity())
-        .backgroundProbeCapacityControl(registration.getBackgroundProbeCapacityControl())
-        .build();
+  // Guard both changing grants together. Meter reads take only this monitor, so they never
+  // wait for a segment publication holding the registration monitor.
+  private int backgroundProbeCapacity;
+  private int keyframePacketScanCapacity;
+
+  GrantedProbeCapacities(@NonNull WorkerRegistration registration) {
+    playbackProbeCapacity = registration.getPlaybackProbeCapacity();
+    backgroundProbeCapacityControl = registration.getBackgroundProbeCapacityControl();
+    backgroundProbeCapacity = registration.getBackgroundProbeCapacity();
+    keyframePacketScanCapacity = registration.getKeyframePacketScanCapacity();
   }
 
-  // The playback probe capacity and the control stay as the worker registered them.
-  GrantedProbeCapacities changedTo(ProbeCapacityChanged changed) {
-    return toBuilder()
-        .backgroundProbeCapacity(changed.getBackgroundProbeCapacity())
-        .keyframePacketScanCapacity(changed.getKeyframePacketScanCapacity())
-        .build();
+  BackgroundProbeCapacityControl backgroundProbeCapacityControl() {
+    return backgroundProbeCapacityControl;
   }
 
-  boolean fits(ProbeKind kind, Collection<ProbeKind> running) {
+  synchronized void update(@NonNull ProbeCapacityChanged changed) {
+    backgroundProbeCapacity = changed.getBackgroundProbeCapacity();
+    keyframePacketScanCapacity = changed.getKeyframePacketScanCapacity();
+  }
+
+  synchronized boolean fits(ProbeKind kind, Collection<ProbeKind> running) {
     var inUse = InUse.of(running);
     return switch (kind) {
       case PLAYBACK -> inUse.playback() < playbackProbeCapacity || freeBackgroundUnits(inUse) > 0;
@@ -46,7 +46,7 @@ record GrantedProbeCapacities(
     };
   }
 
-  int units(ProbeKind kind) {
+  synchronized int units(ProbeKind kind) {
     return switch (kind) {
       case PLAYBACK -> playbackProbeCapacity;
       case BACKGROUND -> backgroundProbeCapacity;
@@ -59,7 +59,7 @@ record GrantedProbeCapacities(
     return InUse.of(running).playback() < playbackProbeCapacity;
   }
 
-  ProbeCapacity capacity(Collection<ProbeKind> running) {
+  synchronized ProbeCapacity capacity(Collection<ProbeKind> running) {
     var inUse = InUse.of(running);
     return ProbeCapacity.builder()
         .playbackProbeCapacity(playbackProbeCapacity)
