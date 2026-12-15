@@ -23,9 +23,12 @@ import com.streamarr.transcode.v1.ProbeContainerInfo;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeMediaInfo;
 import com.streamarr.transcode.v1.ProbeRequest;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptRequest;
+import com.streamarr.transcode.v1.ReportSubtitleExtractionAttemptResponse;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.StreamMeasurementIntervals;
+import com.streamarr.transcode.v1.SubtitleExtractionAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
 import com.streamarr.transcode.v1.Uuid;
@@ -377,6 +380,22 @@ final class ReportingWorker {
         .setProbeAttemptEndedWithoutReport(
             ProbeAttemptEndedWithoutReport.newBuilder().setProbeAttemptId(probeAttemptId))
         .build();
+  }
+
+  /** Tells the server that the subtitle extraction attempt has ended without a report. */
+  void endSubtitleExtractionWithoutReport(UUID attemptId) {
+    send(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setSubtitleExtractionAttemptEndedWithoutReport(
+                SubtitleExtractionAttemptEndedWithoutReport.newBuilder()
+                    .setSubtitleExtractionAttemptId(toProto(attemptId)))
+            .build());
+  }
+
+  /** Opens a subtitle extraction report call of this worker; the answer reaches the observer. */
+  StreamObserver<ReportSubtitleExtractionAttemptRequest> openSubtitleReportCall(
+      StreamObserver<ReportSubtitleExtractionAttemptResponse> answer) {
+    return asThisWorker(() -> listener.service().reportSubtitleExtractionAttempt(answer));
   }
 
   /** Ends the worker session as gRPC does when the worker's connection is lost. */
