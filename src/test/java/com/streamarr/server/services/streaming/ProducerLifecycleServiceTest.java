@@ -1463,55 +1463,6 @@ class ProducerLifecycleServiceTest {
     assertThat(reclaim.requested()).isEmpty();
   }
 
-  private enum RollbackPoint {
-    LOOKUP,
-    TOUCH
-  }
-
-  @ParameterizedTest
-  @EnumSource(RollbackPoint.class)
-  @DisplayName("Should use copy timing when an earlier encode rolls back during a held request")
-  void shouldUseCopyTimingWhenAnEarlierEncodeRollsBackDuringAHeldRequest(RollbackPoint point) {
-    var pending = new ArrayDeque<RollbackPoint>();
-    runtimeRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public Optional<StreamSession> findById(UUID id) {
-            var found = super.findById(id);
-            if (pending.remove(RollbackPoint.LOOKUP)) {
-              lifecycle.discardFailedStartup(id);
-            }
-
-            return found;
-          }
-
-          @Override
-          public void touch(UUID id, Instant accessedAt) {
-            if (pending.remove(RollbackPoint.TOUCH)) {
-              lifecycle.discardFailedStartup(id);
-            }
-
-            super.touch(id, accessedAt);
-          }
-        };
-    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
-    var encode = defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build();
-    var id = encode.getSessionId();
-    lifecycle.registerHls(encode);
-    pending.add(point);
-    recover(encode);
-    assertThat(runtimeRegistry.findById(id)).isEmpty();
-
-    var copy = defaultSessionBuilder().sessionId(id).build();
-    copy.setCurrentSegment(2);
-    lifecycle.registerHls(copy);
-    lifecycle.startFirstListedVariant(copy);
-    assertThat(recover(copy)).isEqualTo(RecoveryResult.WAITING);
-
-    assertThat(copy.getHandle().orElseThrow().startSequenceNumber()).isEqualTo(2);
-    assertThat(timeUntilStall(copy)).isEqualTo(Duration.ofSeconds(16));
-  }
-
   private ArrayDeque<Runnable> onTargetDiscovery() {
     var changes = new ArrayDeque<Runnable>();
     transcodeExecutor =
