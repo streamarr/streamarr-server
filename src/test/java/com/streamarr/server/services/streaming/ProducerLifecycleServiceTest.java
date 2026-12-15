@@ -43,6 +43,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -816,6 +817,63 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(transcodeExecutor.isRunning(session.getSessionId(), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
+  }
+
+  @Test
+  @DisplayName("Should free both slots when a worker becomes eligible under the transcode limit")
+  void shouldFreeBothSlotsWhenAWorkerBecomesEligibleUnderTheTranscodeLimit() {
+    var limited = lifecycleWith(new MutexFactory<>(), 2);
+    var switching = switchingLadderSession(limited);
+    transcodeExecutor.limitJobSlots(2);
+    transcodeExecutor.setExecutionTargets(List.of());
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.save(session);
+
+    assertThatThrownBy(() -> limited.startFirstListedVariant(session))
+        .isInstanceOf(TranscodeLimitReachedException.class);
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
+    limited.startFirstListedVariant(session);
+
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
+    assertThat(transcodeExecutor.isRunning(session.getSessionId(), "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should use current workers for reclaim and retry when a replacement target leaves")
+  void shouldUseCurrentWorkersForReclaimAndRetryWhenAReplacementTargetLeaves() {
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+            if (target.equals(DEPARTED_WORKER)) {
+              setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
+              throw new TranscodeException("Worker left during dispatch");
+            }
+
+            return super.start(request, target);
+          }
+
+          @Override
+          public void stopVariant(UUID sessionId, String label) {
+            super.stopVariant(sessionId, label);
+            setExecutionTargets(List.of(LIBX264_WORKER, ExecutionTargetId.LOCAL));
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>(), 3);
+    var switching = switchingLadderSession(lifecycle);
+    var recovering = startedLadderSession().getSessionId();
+    var request = lifecycle.prepareRequestedVariant(recovering, "480p", "480p/segment1.m4s");
+    transcodeExecutor.markDead(recovering, "480p");
+    transcodeExecutor.limitJobSlots(2);
+    transcodeExecutor.setExecutionTargets(List.of(DEPARTED_WORKER));
+
+    lifecycle.recover(request);
+
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
+    assertThat(transcodeExecutor.runningExecutionTarget(recovering, "480p"))
+        .contains(LIBX264_WORKER);
   }
 
   @Test
@@ -2283,6 +2341,25 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
+  @DisplayName("Should keep the first preset when a worker refuses the first dispatch")
+  void shouldKeepTheFirstPresetWhenAWorkerRefusesTheFirstDispatch() {
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.save(session);
+    transcodeExecutor.limitJobSlots(0);
+
+    assertThatThrownBy(() -> lifecycle.startFirstListedVariant(session))
+        .isInstanceOf(TranscodeException.class);
+    serverSettings.changeEncoderPreset(serverAdmin, "SLOWER");
+    transcodeExecutor.limitJobSlots(1);
+    lifecycle.startFirstListedVariant(session);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .singleElement()
+        .extracting(TranscodeRequest::encoderPreset)
+        .isEqualTo(EncoderPreset.FASTER);
+  }
+
+  @Test
   @DisplayName("Should keep the first preset when a replacement attempt starts after a change")
   void shouldKeepFirstPresetWhenReplacementAttemptStartsAfterChange() {
     var session = startedTranscodeSession("h264");
@@ -2302,6 +2379,9 @@ class ProducerLifecycleServiceTest {
         .hasSize(2)
         .extracting(TranscodeRequest::encoderPreset)
         .containsOnly(EncoderPreset.FASTER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::attemptId)
+        .doesNotHaveDuplicates();
   }
 
   @Test

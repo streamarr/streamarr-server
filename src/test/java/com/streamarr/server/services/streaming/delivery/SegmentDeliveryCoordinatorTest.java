@@ -2104,18 +2104,36 @@ class SegmentDeliveryCoordinatorTest {
 
       var switchBack = heldDelivery(sessionId, "480p", "480p/segment3.m4s");
       var switchAwayAgain = heldDelivery(sessionId, "1080p", "1080p/segment4.m4s");
+      var next = heldDelivery(sessionId, "1080p", "1080p/segment5.m4s");
       gate.releaseAndAwaitHeldStep();
 
-      assertThat(olderSwitch.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(StoredSegments.bytes(olderSwitch.get(2, TimeUnit.SECONDS))).containsExactly(3);
       assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
       upload(sessionId, "480p/segment3.m4s", new byte[] {3});
-      assertThat(switchBack.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(StoredSegments.bytes(switchBack.get(2, TimeUnit.SECONDS))).containsExactly(3);
+      assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
       upload(sessionId, "1080p/segment4.m4s", new byte[] {4});
-      assertThat(switchAwayAgain.get(2, TimeUnit.SECONDS))
-          .isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(StoredSegments.bytes(switchAwayAgain.get(2, TimeUnit.SECONDS))).containsExactly(4);
+      assertThat(runningVariants(session)).containsExactly("1080p");
+      upload(sessionId, "1080p/segment5.m4s", new byte[] {5});
+      assertThat(StoredSegments.bytes(next.get(2, TimeUnit.SECONDS))).containsExactly(5);
     }
 
     assertThat(runningVariants(session)).containsExactly("1080p");
+  }
+
+  @Test
+  @DisplayName("Should forget the requested variant when a switch completes after destroy")
+  void shouldForgetTheRequestedVariantWhenASwitchCompletesAfterDestroy() {
+    var sessionId = ladderSessionPlayingFirstListedVariant(3).getSessionId();
+    var switched = lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment3.m4s");
+    assertThat(lifecycle.isRequestedVariant(sessionId, "480p")).isFalse();
+
+    destroy(sessionId);
+    lifecycle.completeVariantSwitch(switched);
+
+    assertThat(lifecycle.isRequestedVariant(sessionId, "480p")).isTrue();
+    assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
   }
 
   @Test
@@ -2858,7 +2876,7 @@ class SegmentDeliveryCoordinatorTest {
 
     upload(sessionId, "1080p/segment3.m4s", new byte[] {3});
 
-    assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(StoredSegments.bytes(switched.get(2, TimeUnit.SECONDS))).containsExactly(3);
   }
 
   @Test
