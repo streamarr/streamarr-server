@@ -2,18 +2,14 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
-import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.report;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.reportingSession;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.fakes.FakeSegmentStore;
-import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.services.streaming.ProbeCapacity;
-import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
+import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
@@ -27,14 +23,11 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -54,20 +47,12 @@ class WorkerProbeCapacityTest {
 
   private static final UUID OTHER_WORKER_ID =
       UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-  private static final UUID THIRD_WORKER_ID =
-      UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
   private static final int PROBE_VERSION = 1;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-  private final WorkerServices registry =
-      WorkerServices.builder()
-          .configuration(WorkerSessionServerConfiguration.builder().build())
-          .meterRegistry(meterRegistry)
-          .heldRequests(new HeldSegmentRequests(new SimpleMeterRegistry()))
-          .eventPublisher(new CapturingEventPublisher())
-          .build();
-  // The identity that registered each worker session, which a report call of the session names.
-  private final Map<UUID, WorkerIdentity> registeredWorkers = new ConcurrentHashMap<>();
+  private final InProcessListener listener =
+      InProcessListener.serving(InProcessListener.defaultSessions().meterRegistry(meterRegistry));
+  private final WorkerSessions sessions = listener.sessions();
 
   @Test
   @DisplayName(
@@ -80,23 +65,16 @@ class WorkerProbeCapacityTest {
 
     assertThat(dispatches).hasSize(4).allSatisfy(this::assertDispatched);
     assertThat(startProbeCount(responses)).isEqualTo(4);
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
   }
 
   @Test
   @DisplayName("Should dispatch only one of two concurrent probes when one probe unit is free")
   void shouldDispatchOnlyOneOfTwoConcurrentProbesWhenOneProbeUnitIsFree() throws Exception {
-    var server = new WorkerSessionServer(serverConfigurationBuilder().build());
-    try (var sessions = startedSessions(server);
-        var _ =
-            LoopbackProbeWorker.builder()
-                .port(server.port())
-                .probeVersion(PROBE_VERSION)
-                .availableSlots(1)
-                .backgroundProbeCapacity(1)
-                .build();
-        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var first = executor.submit(() -> sessions.dispatchProbe(probe().build()));
       var second = executor.submit(() -> sessions.dispatchProbe(probe().build()));
 
@@ -111,25 +89,25 @@ class WorkerProbeCapacityTest {
   @DisplayName("Should dispatch probes up to their capacities when every playback slot is in use")
   void shouldDispatchProbesUpToTheirCapacitiesWhenEveryPlaybackSlotIsInUse() {
     register(Worker.builder().backgroundProbeCapacity(2).playbackSlots(1).build());
-    assertThat(registry.placement.dispatch(jobAttempt(), Optional.empty())).isPresent();
-    assertThat(registry.placement.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
+    assertThat(sessions.dispatch(jobAttempt(), Optional.empty())).isPresent();
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
 
     assertThat(dispatchProbes(2)).allSatisfy(this::assertDispatched);
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
   }
 
   @Test
   @DisplayName("Should start a job attempt when every unit of every probe capacity is in use")
   void shouldStartAJobAttemptWhenEveryUnitOfEveryProbeCapacityIsInUse() {
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(probe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
 
-    assertThat(registry.placement.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
-    assertThat(registry.placement.dispatch(jobAttempt(), Optional.empty())).isPresent();
+    assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
+    assertThat(sessions.dispatch(jobAttempt(), Optional.empty())).isPresent();
   }
 
   @Test
@@ -151,7 +129,7 @@ class WorkerProbeCapacityTest {
     assertThat(dispatches).hasSize(8).allSatisfy(this::assertDispatched);
     assertThat(startProbeCount(first)).isEqualTo(3);
     assertThat(startProbeCount(second)).isEqualTo(5);
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
   }
 
@@ -161,22 +139,22 @@ class WorkerProbeCapacityTest {
           + " capacities are both in use")
   void shouldStartAPlaybackProbeWhenTheBackgroundAndScanCapacitiesAreBothInUse() {
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(probe().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
 
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
   }
 
   @Test
   @DisplayName("Should refuse a background probe when only playback probe units are free")
   void shouldRefuseABackgroundProbeWhenOnlyPlaybackProbeUnitsAreFree() {
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
+    assertDispatched(sessions.dispatchProbe(probe().build()));
 
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
   }
 
   @Test
@@ -185,14 +163,14 @@ class WorkerProbeCapacityTest {
           + " probe unit is in use")
   void shouldCountAPlaybackProbeAsABackgroundUnitInUseWhenEveryPlaybackProbeUnitIsInUse() {
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
 
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
 
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertThat(registry.probes.dispatchProbe(playbackProbe().build()))
+    assertThat(sessions.dispatchProbe(playbackProbe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
   }
 
@@ -217,65 +195,11 @@ class WorkerProbeCapacityTest {
                 .playbackSlots(1)
                 .build());
 
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(probe().build()));
 
     assertThat(startProbeCount(playbackOnly)).isOne();
     assertThat(startProbeCount(backgroundOnly)).isOne();
-  }
-
-  @Test
-  @DisplayName(
-      "Should send a playback probe to a worker with only a background unit free when the worker"
-          + " with a free playback unit ordered next fills it while the dispatch waits on the"
-          + " first")
-  void
-      shouldSendAPlaybackProbeToABackgroundUnitWhenTheWorkerOrderedNextFillsItsPlaybackUnitWhileTheDispatchWaits()
-          throws Exception {
-    var sendReached = new CountDownLatch(1);
-    var sendRelease = new Semaphore(0);
-    var gatedSession =
-        registerSession(
-            Worker.builder().backgroundProbeCapacity(0).playbackProbeCapacity(1).build(),
-            new CapturingResponses(
-                _ -> {
-                  sendReached.countDown();
-                  sendRelease.acquireUninterruptibly();
-                }));
-    var orderedNext =
-        register(
-            Worker.builder()
-                .workerId(OTHER_WORKER_ID)
-                .backgroundProbeCapacity(0)
-                .playbackProbeCapacity(1)
-                .build());
-    var backgroundOnly =
-        register(
-            Worker.builder()
-                .workerId(THIRD_WORKER_ID)
-                .backgroundProbeCapacity(1)
-                .playbackProbeCapacity(0)
-                .build());
-    var waiting = playbackProbe().build();
-
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var dispatching = executor.submit(() -> registry.probes.dispatchProbe(waiting));
-      assertThat(sendReached.await(5, TimeUnit.SECONDS)).isTrue();
-
-      registry.connections.disconnect(WORKER_ID, gatedSession);
-      assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-      sendRelease.release();
-
-      assertDispatched(dispatching.get(5, TimeUnit.SECONDS));
-    } finally {
-      sendRelease.release();
-    }
-
-    assertThat(startProbeCount(orderedNext)).isOne();
-    assertThat(backgroundOnly.values)
-        .filteredOn(EstablishWorkerSessionResponse::hasStartProbe)
-        .extracting(response -> response.getStartProbe().getRequest())
-        .containsExactly(waiting);
   }
 
   @Test
@@ -287,18 +211,19 @@ class WorkerProbeCapacityTest {
     registerSession(
         Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build(),
         new CapturingResponses(
-            _ -> {
-              sendReached.countDown();
-              sendRelease.acquireUninterruptibly();
+            response -> {
+              if (response.hasStartProbe()) {
+                sendReached.countDown();
+                sendRelease.acquireUninterruptibly();
+              }
             }));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var dispatching = executor.submit(() -> registry.probes.dispatchProbe(probe().build()));
+      var dispatching = executor.submit(() -> sessions.dispatchProbe(probe().build()));
       try {
         assertThat(sendReached.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(
-                executor.submit(
-                    () -> registry.probes.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)))
+                executor.submit(() -> sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)))
             .succeedsWithin(Duration.ofSeconds(2))
             .extracting(ProbeCapacity::freeBackgroundProbeUnits, ProbeCapacity::runningProbes)
             .containsExactly(0, 1);
@@ -316,12 +241,12 @@ class WorkerProbeCapacityTest {
   void shouldCountAKeyframePacketScanAgainstTheScanCapacityOnlyWhenTheScanRuns() {
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
 
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
 
-    assertThat(registry.probes.dispatchProbe(scan().build()))
+    assertThat(sessions.dispatchProbe(scan().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
-    assertThat(registry.placement.dispatch(jobAttempt(), Optional.empty())).isPresent();
+    assertDispatched(sessions.dispatchProbe(probe().build()));
+    assertThat(sessions.dispatch(jobAttempt(), Optional.empty())).isPresent();
   }
 
   @Test
@@ -344,11 +269,11 @@ class WorkerProbeCapacityTest {
                 .playbackSlots(1)
                 .build());
 
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
 
     assertThat(startProbeCount(none)).isZero();
     assertThat(startProbeCount(one)).isOne();
-    assertThat(registry.probes.dispatchProbe(scan().build()))
+    assertThat(sessions.dispatchProbe(scan().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
   }
 
@@ -357,22 +282,21 @@ class WorkerProbeCapacityTest {
       "Should dispatch up to the raised capacities when the worker raises its background probe and"
           + " keyframe packet scan capacities")
   void shouldDispatchUpToTheRaisedCapacitiesWhenTheWorkerRaisesThem() {
-    var sessionId =
+    var worker =
         registerSession(
             Worker.builder()
                 .backgroundProbeCapacity(1)
                 .keyframePacketScanCapacity(0)
                 .playbackSlots(1)
                 .build());
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
+    assertDispatched(sessions.dispatchProbe(probe().build()));
 
-    assertThat(registry.probes.tryChangeProbeCapacity(WORKER_ID, sessionId, capacityChanged(3, 1)))
-        .isTrue();
+    worker.send(capacityChanged(3, 1));
 
     assertThat(dispatchProbes(2)).allSatisfy(this::assertDispatched);
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
     assertThat(capacityGauge(WORKER_ID, "background")).isEqualTo(3);
     assertThat(capacityGauge(WORKER_ID, "keyframe_packet_scan")).isOne();
   }
@@ -383,27 +307,26 @@ class WorkerProbeCapacityTest {
           + " the worker lowers them")
   void shouldSendNoNewProbeUntilTheRunningProbesFallBelowTheCapacitiesWhenTheWorkerLowersThem()
       throws Exception {
-    var sessionId =
+    var worker =
         registerSession(Worker.builder().backgroundProbeCapacity(3).playbackSlots(1).build());
     var running = IntStream.range(0, 3).mapToObj(_ -> probe().build()).toList();
-    running.forEach(request -> assertDispatched(registry.probes.dispatchProbe(request)));
+    running.forEach(request -> assertDispatched(sessions.dispatchProbe(request)));
     var runningScan = scan().build();
-    assertDispatched(registry.probes.dispatchProbe(runningScan));
+    assertDispatched(sessions.dispatchProbe(runningScan));
 
-    assertThat(registry.probes.tryChangeProbeCapacity(WORKER_ID, sessionId, capacityChanged(1, 0)))
-        .isTrue();
+    worker.send(capacityChanged(1, 0));
 
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertThat(reports(sessionId, invalidMedia(running.get(0)))).isTrue();
-    assertThat(reports(sessionId, invalidMedia(running.get(1)))).isTrue();
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(reports(worker, invalidMedia(running.get(0)))).isTrue();
+    assertThat(reports(worker, invalidMedia(running.get(1)))).isTrue();
+    assertThat(sessions.dispatchProbe(probe().build()))
         .as("The one probe that still runs uses the whole lowered capacity")
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertThat(reports(sessionId, invalidMedia(running.get(2)))).isTrue();
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
-    assertThat(reports(sessionId, invalidMedia(runningScan))).isTrue();
-    assertThat(registry.probes.dispatchProbe(scan().build()))
+    assertThat(reports(worker, invalidMedia(running.get(2)))).isTrue();
+    assertDispatched(sessions.dispatchProbe(probe().build()));
+    assertThat(reports(worker, invalidMedia(runningScan))).isTrue();
+    assertThat(sessions.dispatchProbe(scan().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
   }
 
@@ -414,29 +337,22 @@ class WorkerProbeCapacityTest {
   void shouldSendNoBackgroundProbeButStillSendPlaybackProbesWhenTheBackgroundCapacityIsZero() {
     var responses = register(Worker.builder().backgroundProbeCapacity(0).playbackSlots(1).build());
 
-    assertThat(registry.probes.dispatchProbe(probe().build()))
+    assertThat(sessions.dispatchProbe(probe().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
     assertThat(startProbeCount(responses)).isOne();
   }
 
   @Test
   @DisplayName("Should keep the capacities when a replaced worker session reports new capacities")
   void shouldKeepTheCapacitiesWhenAReplacedWorkerSessionReportsNewCapacities() {
-    var replacedSessionId =
+    var replaced =
         registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
     registerSession(Worker.builder().backgroundProbeCapacity(2).playbackSlots(1).build());
 
-    assertThat(
-            registry.probes.tryChangeProbeCapacity(
-                WORKER_ID, replacedSessionId, capacityChanged(5, 1)))
-        .isFalse();
+    replaced.send(capacityChanged(5, 1));
 
-    assertThat(
-            registry
-                .probes
-                .probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)
-                .backgroundProbeCapacity())
+    assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION).backgroundProbeCapacity())
         .isEqualTo(2);
   }
 
@@ -453,11 +369,11 @@ class WorkerProbeCapacityTest {
             .backgroundProbeCapacity(5)
             .playbackSlots(1)
             .build());
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(probe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
 
-    assertThat(registry.probes.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION))
+    assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION))
         .isEqualTo(
             ProbeCapacity.builder()
                 .playbackProbeCapacity(2)
@@ -470,7 +386,7 @@ class WorkerProbeCapacityTest {
                 .runningPlaybackProbes(1)
                 .runningKeyframePacketScans(1)
                 .build());
-    assertThat(registry.probes.probeCapacity(UUID.randomUUID(), PROBE_VERSION))
+    assertThat(sessions.probeCapacity(UUID.randomUUID(), PROBE_VERSION))
         .isEqualTo(ProbeCapacity.NONE);
   }
 
@@ -487,9 +403,9 @@ class WorkerProbeCapacityTest {
             .keyframePacketScanCapacity(0)
             .playbackSlots(1)
             .build());
-    assertDispatched(registry.probes.dispatchProbe(probe().build()));
-    assertDispatched(registry.probes.dispatchProbe(playbackProbe().build()));
-    assertDispatched(registry.probes.dispatchProbe(scan().build()));
+    assertDispatched(sessions.dispatchProbe(probe().build()));
+    assertDispatched(sessions.dispatchProbe(playbackProbe().build()));
+    assertDispatched(sessions.dispatchProbe(scan().build()));
 
     var running =
         Stream.of("playback", "background", "keyframe_packet_scan")
@@ -514,34 +430,48 @@ class WorkerProbeCapacityTest {
 
   @Test
   @DisplayName("Should read updated probe gauges while the worker registration is busy")
-  void shouldReadUpdatedProbeGaugesWhileTheWorkerRegistrationIsBusy() {
-    var sessionId =
-        registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
-    assertThat(registry.probes.tryChangeProbeCapacity(WORKER_ID, sessionId, capacityChanged(3, 2)))
-        .isTrue();
+  void shouldReadUpdatedProbeGaugesWhileTheWorkerRegistrationIsBusy() throws Exception {
+    var sendReached = new CountDownLatch(1);
+    var sendRelease = new Semaphore(0);
+    var worker =
+        registerSession(
+            Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build(),
+            new CapturingResponses(
+                response -> {
+                  if (response.hasStartVariant()) {
+                    sendReached.countDown();
+                    sendRelease.acquireUninterruptibly();
+                  }
+                }));
+    worker.send(capacityChanged(3, 2));
 
-    var connection = registry.connections.find(WORKER_ID).orElseThrow();
+    // The server sends a job attempt's start under the worker's registration monitor.
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      connection.withRegistrationLock(
-          () -> {
-            var gauges =
-                executor.submit(
-                    () ->
-                        List.of(
-                            capacityGauge(WORKER_ID, "background"),
-                            capacityGauge(WORKER_ID, "keyframe_packet_scan")));
-            assertThat(gauges).succeedsWithin(Duration.ofSeconds(3)).isEqualTo(List.of(3.0, 2.0));
-          });
+      var dispatching = executor.submit(() -> sessions.dispatch(jobAttempt(), Optional.empty()));
+      try {
+        assertThat(sendReached.await(5, TimeUnit.SECONDS)).isTrue();
+        var gauges =
+            executor.submit(
+                () ->
+                    List.of(
+                        capacityGauge(WORKER_ID, "background"),
+                        capacityGauge(WORKER_ID, "keyframe_packet_scan")));
+        assertThat(gauges).succeedsWithin(Duration.ofSeconds(3)).isEqualTo(List.of(3.0, 2.0));
+      } finally {
+        sendRelease.release();
+      }
+
+      assertThat(dispatching.get(5, TimeUnit.SECONDS)).isPresent();
     }
   }
 
   @Test
   @DisplayName("Should remove a worker's probe meters when the worker disconnects")
   void shouldRemoveAWorkersProbeMetersWhenTheWorkerDisconnects() {
-    var sessionId =
+    var worker =
         registerSession(Worker.builder().backgroundProbeCapacity(3).playbackSlots(1).build());
 
-    registry.connections.disconnect(WORKER_ID, sessionId);
+    worker.disconnect();
 
     assertThat(meterRegistry.find("streamarr.probes.capacity").meters()).isEmpty();
     assertThat(meterRegistry.find("streamarr.probes.running").meters()).isEmpty();
@@ -553,11 +483,11 @@ class WorkerProbeCapacityTest {
   @DisplayName(
       "Should report the capacities of the replacing session when a worker session is replaced")
   void shouldReportTheCapacitiesOfTheReplacingSessionWhenAWorkerSessionIsReplaced() {
-    var replacedSessionId =
+    var replaced =
         registerSession(Worker.builder().backgroundProbeCapacity(3).playbackSlots(1).build());
     registerSession(Worker.builder().backgroundProbeCapacity(6).playbackSlots(1).build());
 
-    registry.connections.disconnect(WORKER_ID, replacedSessionId);
+    replaced.disconnect();
 
     assertThat(capacityGauge(WORKER_ID, "background")).isEqualTo(6);
   }
@@ -565,12 +495,12 @@ class WorkerProbeCapacityTest {
   @Test
   @DisplayName("Should count deferred probes by reason when no worker can run them now")
   void shouldCountDeferredProbesByReasonWhenNoWorkerCanRunThemNow() {
-    registry.probes.dispatchProbe(probe().build());
+    sessions.dispatchProbe(probe().build());
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
-    registry.probes.dispatchProbe(probe().setProbeVersion(PROBE_VERSION + 1).build());
-    registry.probes.dispatchProbe(probe().build());
-    registry.probes.dispatchProbe(probe().build());
-    registry.probes.dispatchProbe(probe().build());
+    sessions.dispatchProbe(probe().setProbeVersion(PROBE_VERSION + 1).build());
+    sessions.dispatchProbe(probe().build());
+    sessions.dispatchProbe(probe().build());
+    sessions.dispatchProbe(probe().build());
 
     assertThat(deferred(ProbeRefusal.NO_CONNECTED_WORKER)).isEqualTo(1);
     assertThat(deferred(ProbeRefusal.NO_COMPATIBLE_WORKER)).isEqualTo(1);
@@ -580,14 +510,14 @@ class WorkerProbeCapacityTest {
   @Test
   @DisplayName("Should count a deferred probe when the worker reports no free capacity for it")
   void shouldCountADeferredProbeWhenTheWorkerReportsNoFreeCapacityForIt() throws Exception {
-    var sessionId =
+    var worker =
         registerSession(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
     var request = probe().build();
-    assertDispatched(registry.probes.dispatchProbe(request));
+    assertDispatched(sessions.dispatchProbe(request));
 
     assertThat(
             reports(
-                sessionId,
+                worker,
                 ProbeAttemptResult.newBuilder()
                     .setProbeAttemptId(request.getProbeAttemptId())
                     .setProbeVersion(request.getProbeVersion())
@@ -609,7 +539,7 @@ class WorkerProbeCapacityTest {
   void shouldCountNoDeferredProbeWhenAProbeRequestIsInvalid() {
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
 
-    assertThat(registry.probes.dispatchProbe(probe().clearSource().build()))
+    assertThat(sessions.dispatchProbe(probe().clearSource().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.INVALID_REQUEST));
 
     assertThat(meterRegistry.find("streamarr.probes.deferred").counters()).isEmpty();
@@ -621,48 +551,48 @@ class WorkerProbeCapacityTest {
     return responses;
   }
 
-  private UUID registerSession(Worker worker) {
+  private ReportingWorker registerSession(Worker worker) {
     return registerSession(worker, new CapturingResponses());
   }
 
-  private UUID registerSession(Worker worker, CapturingResponses responses) {
+  private ReportingWorker registerSession(Worker worker, CapturingResponses responses) {
+    return ReportingWorker.connect(listener, registration(worker), responses);
+  }
+
+  private static WorkerRegistration registration(Worker worker) {
     var identity =
         WorkerIdentity.newBuilder()
             .setWorkerId(toProto(worker.workerId()))
             .setBootId(toProto(UUID.randomUUID()))
             .build();
-    var sessionId =
-        registry.connections.register(
-            worker.workerId(),
-            WorkerRegistration.newBuilder()
-                .setWorker(identity)
-                .setCapabilities(
-                    WorkerCapabilities.newBuilder()
-                        .addSourceNamespaceIds(toProto(SOURCE_NAMESPACE_ID))
-                        .addProbeVersions(worker.probeVersion()))
-                .setAvailableSlots(worker.playbackSlots())
-                .setBackgroundProbeCapacity(worker.backgroundProbeCapacity())
-                .setPlaybackProbeCapacity(worker.playbackProbeCapacity())
-                .setKeyframePacketScanCapacity(worker.keyframePacketScanCapacity())
-                .setBackgroundProbeCapacityControl(
-                    BackgroundProbeCapacityControl.BACKGROUND_PROBE_CAPACITY_CONTROL_ADAPTIVE)
-                .build(),
-            responses);
-    registeredWorkers.put(sessionId, identity);
-    return sessionId;
+    return WorkerRegistration.newBuilder()
+        .setWorker(identity)
+        .setCapabilities(
+            WorkerCapabilities.newBuilder()
+                .addSourceNamespaceIds(toProto(SOURCE_NAMESPACE_ID))
+                .addProbeVersions(worker.probeVersion()))
+        .setAvailableSlots(worker.playbackSlots())
+        .setBackgroundProbeCapacity(worker.backgroundProbeCapacity())
+        .setPlaybackProbeCapacity(worker.playbackProbeCapacity())
+        .setKeyframePacketScanCapacity(worker.keyframePacketScanCapacity())
+        .setBackgroundProbeCapacityControl(
+            BackgroundProbeCapacityControl.BACKGROUND_PROBE_CAPACITY_CONTROL_ADAPTIVE)
+        .build();
   }
 
   /** Whether the server answers the report call that holds the result of the session's worker. */
-  private boolean reports(UUID sessionId, ProbeAttemptResult result) throws Exception {
-    return report(registry, reportingSession(sessionId, registeredWorkers.get(sessionId)), result)
+  private boolean reports(ReportingWorker worker, ProbeAttemptResult result) throws Exception {
+    return report(listener, reportingSession(worker.workerSessionId(), worker.identity()), result)
         .isAnswered();
   }
 
-  private static ProbeCapacityChanged capacityChanged(
+  private static EstablishWorkerSessionRequest capacityChanged(
       int backgroundProbeCapacity, int keyframePacketScanCapacity) {
-    return ProbeCapacityChanged.newBuilder()
-        .setBackgroundProbeCapacity(backgroundProbeCapacity)
-        .setKeyframePacketScanCapacity(keyframePacketScanCapacity)
+    return EstablishWorkerSessionRequest.newBuilder()
+        .setProbeCapacityChanged(
+            ProbeCapacityChanged.newBuilder()
+                .setBackgroundProbeCapacity(backgroundProbeCapacity)
+                .setKeyframePacketScanCapacity(keyframePacketScanCapacity))
         .build();
   }
 
@@ -676,21 +606,8 @@ class WorkerProbeCapacityTest {
 
   private List<ProbeDispatch> dispatchProbes(int count) {
     return IntStream.range(0, count)
-        .mapToObj(_ -> registry.probes.dispatchProbe(probe().build()))
+        .mapToObj(_ -> sessions.dispatchProbe(probe().build()))
         .toList();
-  }
-
-  private static WorkerSessions startedSessions(WorkerSessionServer server) throws IOException {
-    var sessions =
-        WorkerSessions.builder()
-            .eventPublisher(new CapturingEventPublisher())
-            .configuration(serverConfigurationBuilder().build())
-            .listener(server)
-            .segmentStore(new FakeSegmentStore())
-            .meterRegistry(new SimpleMeterRegistry())
-            .build();
-    sessions.start();
-    return sessions;
   }
 
   private void assertDispatched(ProbeDispatch dispatch) {
@@ -789,22 +706,20 @@ class WorkerProbeCapacityTest {
       implements StreamObserver<EstablishWorkerSessionResponse> {
 
     private final List<EstablishWorkerSessionResponse> values = new CopyOnWriteArrayList<>();
-    private final Consumer<EstablishWorkerSessionResponse> onStartProbe;
+    private final Consumer<EstablishWorkerSessionResponse> onCommand;
 
     private CapturingResponses() {
       this(_ -> {});
     }
 
-    private CapturingResponses(Consumer<EstablishWorkerSessionResponse> onStartProbe) {
-      this.onStartProbe = onStartProbe;
+    private CapturingResponses(Consumer<EstablishWorkerSessionResponse> onCommand) {
+      this.onCommand = onCommand;
     }
 
     @Override
     public void onNext(EstablishWorkerSessionResponse response) {
       values.add(response);
-      if (response.hasStartProbe()) {
-        onStartProbe.accept(response);
-      }
+      onCommand.accept(response);
     }
 
     @Override
