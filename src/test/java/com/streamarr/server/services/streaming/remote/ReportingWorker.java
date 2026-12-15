@@ -1,12 +1,19 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.fakes.FakeSegmentStore;
+import com.google.protobuf.ByteString;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptCompleted;
+import com.streamarr.transcode.v1.JobAttemptFailed;
+import com.streamarr.transcode.v1.JobAttemptProgress;
+import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.JobAttemptStopped;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
@@ -16,8 +23,14 @@ import com.streamarr.transcode.v1.ProbeContainerInfo;
 import com.streamarr.transcode.v1.ProbeFailure;
 import com.streamarr.transcode.v1.ProbeMediaInfo;
 import com.streamarr.transcode.v1.ProbeRequest;
+import com.streamarr.transcode.v1.SegmentContentType;
+import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.StreamMeasurementIntervals;
+import com.streamarr.transcode.v1.UploadSegmentRequest;
+import com.streamarr.transcode.v1.UploadSegmentResponse;
 import com.streamarr.transcode.v1.Uuid;
+import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
@@ -30,39 +43,51 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
 
 /**
- * A worker whose session and report calls a test drives without a socket: probe and measurement
- * version 1, and 8 units each of playback probes, background probes and keyframe packet scans
- * unless the test registers others.
+ * A worker whose session, upload and report calls a test drives without a socket. A worker of
+ * {@link #connectedTo} probes and measures at version 1 with 8 units of each probe capacity, unless
+ * the test registers others; a worker of {@link #connect} registers exactly as the test says.
  */
 final class ReportingWorker {
 
   static final int PROBE_VERSION = 1;
   static final int MEASUREMENT_VERSION = 1;
+  private static final ByteString SEGMENT_BYTES = ByteString.copyFromUtf8("segment");
+  private static final StreamObserver<EstablishWorkerSessionResponse> ACCEPTING_TRANSPORT =
+      new StreamObserver<>() {
+        @Override
+        public void onNext(EstablishWorkerSessionResponse response) {
+          // The transport delivers every command.
+        }
 
-  private final WorkerServices registry;
-  private final WorkerSessionGrpcService service;
-  private final UUID workerId = UUID.randomUUID();
-  private final UUID sourceNamespaceId = UUID.randomUUID();
-  private final WorkerIdentity identity =
-      WorkerIdentity.newBuilder()
-          .setWorkerId(toProto(workerId))
-          .setBootId(toProto(UUID.randomUUID()))
-          .build();
+        @Override
+        public void onError(Throwable failure) {
+          // The worker records how the session ended.
+        }
+
+        @Override
+        public void onCompleted() {
+          // The worker records how the session ended.
+        }
+      };
+
+  private final InProcessListener listener;
+  private final UUID workerId;
+  private final UUID sourceNamespaceId;
+  private final WorkerIdentity identity;
   private SessionCommands commands;
   private StreamObserver<EstablishWorkerSessionRequest> session;
   // The worker session that the last reconnect replaced.
   private StreamObserver<EstablishWorkerSessionRequest> earlierSession;
 
   private ReportingWorker(
-      WorkerServices registry,
-      WorkerSessionGrpcService service,
-      WorkerRegistration.Builder registration)
-      throws Exception {
-    this.registry = registry;
-    this.service = service;
-    register(registration);
+      InProcessListener listener, WorkerIdentity identity, UUID sourceNamespaceId) {
+    this.listener = listener;
+    this.identity = identity;
+    this.sourceNamespaceId = sourceNamespaceId;
+    workerId = fromProto(identity.getWorkerId());
   }
 
   /** A worker of its own server, which enforces the limits. */
@@ -82,16 +107,50 @@ final class ReportingWorker {
       WorkerSessionServerConfiguration.WorkerSessionServerConfigurationBuilder configuration,
       WorkerRegistration.Builder capacities)
       throws Exception {
-    var registry = LiveWorkerConnectionRegistryFixture.registryWith(configuration.build());
-    return new ReportingWorker(
-        registry,
-        new WorkerSessionGrpcService(registry.routes(), new FakeSegmentStore()),
-        capacities);
+    var listener =
+        InProcessListener.serving(
+            InProcessListener.defaultSessions().configuration(configuration.build()));
+    return probeWorker(listener, capacities);
   }
 
   /** Another worker of this worker's server. */
   ReportingWorker anotherWorker() throws Exception {
-    return new ReportingWorker(registry, service, capacities());
+    return probeWorker(listener, capacities());
+  }
+
+  /** A worker that opens a session through the listener and sends exactly this registration. */
+  static ReportingWorker connect(InProcessListener listener, WorkerRegistration registration) {
+    return connect(listener, registration, ACCEPTING_TRANSPORT);
+  }
+
+  /**
+   * As {@link #connect(InProcessListener, WorkerRegistration)}, over a transport that sees each
+   * command first. A transport that throws fails the server's send, as gRPC does.
+   */
+  static ReportingWorker connect(
+      InProcessListener listener,
+      WorkerRegistration registration,
+      StreamObserver<EstablishWorkerSessionResponse> transport) {
+    var namespaces = registration.getCapabilities().getSourceNamespaceIdsList();
+    var worker =
+        new ReportingWorker(
+            listener,
+            registration.getWorker(),
+            namespaces.isEmpty() ? UUID.randomUUID() : fromProto(namespaces.getFirst()));
+    worker.open(registration, transport);
+    return worker;
+  }
+
+  private static ReportingWorker probeWorker(
+      InProcessListener listener, WorkerRegistration.Builder registration) {
+    var identity =
+        WorkerIdentity.newBuilder()
+            .setWorkerId(toProto(UUID.randomUUID()))
+            .setBootId(toProto(UUID.randomUUID()))
+            .build();
+    var worker = new ReportingWorker(listener, identity, UUID.randomUUID());
+    worker.registerProbeWorker(registration);
+    return worker;
   }
 
   static WorkerRegistration.Builder capacities() {
@@ -101,13 +160,7 @@ final class ReportingWorker {
         .setKeyframePacketScanCapacity(8);
   }
 
-  private void register(WorkerRegistration.Builder registration) throws Exception {
-    var sessionCommands = new SessionCommands();
-    commands = sessionCommands;
-    session =
-        Context.current()
-            .withValue(WorkerIdentityServerInterceptor.AUTHENTICATED_WORKER_ID, workerId)
-            .call(() -> service.establishWorkerSession(sessionCommands));
+  private void registerProbeWorker(WorkerRegistration.Builder registration) {
     registration
         .setWorker(identity)
         .setAvailableSlots(1)
@@ -118,8 +171,29 @@ final class ReportingWorker {
                 .addProbeVersions(PROBE_VERSION)
                 .addMeasurementVersions(MEASUREMENT_VERSION)
                 .build());
+    open(registration.build(), ACCEPTING_TRANSPORT);
+  }
+
+  private void open(
+      WorkerRegistration registration, StreamObserver<EstablishWorkerSessionResponse> transport) {
+    var sessionCommands = new SessionCommands(transport);
+    commands = sessionCommands;
+    session = asThisWorker(() -> listener.service().establishWorkerSession(sessionCommands));
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
+  }
+
+  // Opens the call as the identity interceptor does: with this worker's authenticated id.
+  private <T> T asThisWorker(Supplier<T> call) {
+    var context =
+        Context.current()
+            .withValue(WorkerIdentityServerInterceptor.AUTHENTICATED_WORKER_ID, workerId);
+    var previous = context.attach();
+    try {
+      return call.get();
+    } finally {
+      context.detach(previous);
+    }
   }
 
   /**
@@ -129,7 +203,7 @@ final class ReportingWorker {
   Uuid reconnect() throws Exception {
     var earlier = sessionId();
     earlierSession = session;
-    register(capacities());
+    registerProbeWorker(capacities());
     return earlier;
   }
 
@@ -137,8 +211,21 @@ final class ReportingWorker {
     return commands.responses.getFirst().getSessionAccepted().getWorkerSessionId();
   }
 
+  UUID workerSessionId() {
+    return fromProto(sessionId());
+  }
+
+  /** The execution target that the server names this worker session by. */
+  ExecutionTargetId executionTarget() {
+    return new ExecutionTargetId(workerSessionId().toString());
+  }
+
   WorkerIdentity identity() {
     return identity;
+  }
+
+  UUID workerId() {
+    return workerId;
   }
 
   /** A background probe request for a source that the worker can read. */
@@ -158,11 +245,11 @@ final class ReportingWorker {
 
   DispatchedProbe dispatch(ProbeRequest.Builder probe) {
     var request = probe.build();
-    return new DispatchedProbe(request, dispatched(registry.probes.dispatchProbe(request)));
+    return new DispatchedProbe(request, dispatched(listener.sessions().dispatchProbe(request)));
   }
 
   ProbeDispatch tryDispatch() {
-    return registry.probes.dispatchProbe(probe().build());
+    return listener.sessions().dispatchProbe(probe().build());
   }
 
   /** The first message of a report call of this worker's session for the probe attempt. */
@@ -174,12 +261,12 @@ final class ReportingWorker {
   }
 
   ReportCall openReportCall() throws Exception {
-    return ReportCall.open(service, workerId);
+    return ReportCall.open(listener.service(), workerId);
   }
 
   /** A report call that reaches the service without the identity that the interceptor sets. */
   ReportCall openReportCallWithoutWorkerIdentity() throws Exception {
-    return ReportCall.openWithoutWorkerIdentity(service);
+    return ReportCall.openWithoutWorkerIdentity(listener.service());
   }
 
   /** Reports the probe attempt in a report call of its own, to its last message. */
@@ -252,6 +339,33 @@ final class ReportingWorker {
     earlierSession.onNext(event);
   }
 
+  void reportStarted(JobAttemptStarted started) {
+    send(EstablishWorkerSessionRequest.newBuilder().setJobAttemptStarted(started).build());
+  }
+
+  void reportProgress(JobAttemptProgress progress) {
+    send(EstablishWorkerSessionRequest.newBuilder().setJobAttemptProgress(progress).build());
+  }
+
+  void reportFailed(JobAttemptFailed failed) {
+    send(EstablishWorkerSessionRequest.newBuilder().setJobAttemptFailed(failed).build());
+  }
+
+  void reportCompleted(JobAttemptCompleted completed) {
+    send(EstablishWorkerSessionRequest.newBuilder().setJobAttemptCompleted(completed).build());
+  }
+
+  void reportStopped(Uuid jobAttemptId) {
+    send(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setJobAttemptStopped(JobAttemptStopped.newBuilder().setJobAttemptId(jobAttemptId))
+            .build());
+  }
+
+  void reportVideoEncoders(VideoEncodersChanged changed) {
+    send(EstablishWorkerSessionRequest.newBuilder().setVideoEncodersChanged(changed).build());
+  }
+
   /** Tells the server that the probe attempt has ended on the worker without a probe report. */
   void endWithoutReport(ProbeRequest request) {
     send(endedWithoutReport(request.getProbeAttemptId()));
@@ -268,6 +382,40 @@ final class ReportingWorker {
   /** Ends the worker session as gRPC does when the worker's connection is lost. */
   void disconnect() {
     session.onError(Status.UNAVAILABLE.asRuntimeException());
+  }
+
+  /** Metadata of an fMP4 segment of the job, uploaded on this worker's session. */
+  SegmentUploadMetadata.Builder segmentOf(VariantJob job, String segmentName) {
+    return SegmentUploadMetadata.newBuilder()
+        .setWorkerSessionId(sessionId())
+        .setWorker(identity)
+        .setStreamSessionId(job.getStreamSessionId())
+        .setJobId(job.getJobId())
+        .setJobAttemptId(job.getJobAttemptId())
+        .setVariantLabel(job.getVariant().getVariantLabel())
+        .setSegmentName(segmentName)
+        .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4);
+  }
+
+  /** Uploads a short segment in an upload call of its own. Returns the status that ended it. */
+  Status upload(SegmentUploadMetadata.Builder metadata) {
+    var upload = startUpload(metadata);
+    if (!upload.isEnded()) {
+      upload.sendData();
+    }
+
+    return upload.isEnded() ? upload.status() : upload.complete();
+  }
+
+  /** Opens an upload call of this worker and sends the metadata of a short segment. */
+  SegmentUpload startUpload(SegmentUploadMetadata.Builder metadata) {
+    var upload = new SegmentUpload();
+    upload.requests = asThisWorker(() -> listener.service().uploadSegment(upload));
+    upload.send(
+        UploadSegmentRequest.newBuilder()
+            .setMetadata(metadata.clone().setContentLengthBytes(SEGMENT_BYTES.size()))
+            .build());
+    return upload;
   }
 
   /** Every message that the server sent on the worker session, the acceptance first. */
@@ -289,20 +437,49 @@ final class ReportingWorker {
   }
 
   boolean isConnected() {
-    return registry.placement.hasConnectedWorker(sourceNamespaceId);
+    return listener.sessions().hasConnectedWorker(sourceNamespaceId);
   }
 
   record DispatchedProbe(ProbeRequest request, Future<ProbeAttemptReport> outcome) {}
 
-  private static final class SessionCommands
-      implements StreamObserver<EstablishWorkerSessionResponse> {
+  /** One upload call that the test drives a message at a time; the server answers it once. */
+  static final class SegmentUpload implements StreamObserver<UploadSegmentResponse> {
 
-    private final List<EstablishWorkerSessionResponse> responses = new CopyOnWriteArrayList<>();
     private final CompletableFuture<Status> end = new CompletableFuture<>();
+    private StreamObserver<UploadSegmentRequest> requests;
+
+    private void send(UploadSegmentRequest request) {
+      requests.onNext(request);
+    }
+
+    /** Sends the segment's bytes, which the server counts as the job attempt's progress. */
+    void sendData() {
+      send(UploadSegmentRequest.newBuilder().setData(SEGMENT_BYTES).build());
+    }
+
+    /** Half-closes the call and returns the status that the server ended it with. */
+    Status complete() {
+      requests.onCompleted();
+      return status();
+    }
+
+    /** Ends the call as gRPC does when the worker cancels it. */
+    void cancel() {
+      requests.onError(Status.CANCELLED.asRuntimeException());
+    }
+
+    boolean isEnded() {
+      return end.isDone();
+    }
+
+    Status status() {
+      assertThat(end).as("The server ended the upload call").isDone();
+      return end.join();
+    }
 
     @Override
-    public void onNext(EstablishWorkerSessionResponse response) {
-      responses.add(response);
+    public void onNext(UploadSegmentResponse response) {
+      // The status that ends the call tells the test whether the server published the segment.
     }
 
     @Override
@@ -313,6 +490,36 @@ final class ReportingWorker {
     @Override
     public void onCompleted() {
       end.complete(Status.OK);
+    }
+  }
+
+  private static final class SessionCommands
+      implements StreamObserver<EstablishWorkerSessionResponse> {
+
+    private final StreamObserver<EstablishWorkerSessionResponse> transport;
+    private final List<EstablishWorkerSessionResponse> responses = new CopyOnWriteArrayList<>();
+    private final CompletableFuture<Status> end = new CompletableFuture<>();
+
+    private SessionCommands(StreamObserver<EstablishWorkerSessionResponse> transport) {
+      this.transport = transport;
+    }
+
+    @Override
+    public void onNext(EstablishWorkerSessionResponse response) {
+      transport.onNext(response);
+      responses.add(response);
+    }
+
+    @Override
+    public void onError(Throwable failure) {
+      end.complete(Status.fromThrowable(failure));
+      transport.onError(failure);
+    }
+
+    @Override
+    public void onCompleted() {
+      end.complete(Status.OK);
+      transport.onCompleted();
     }
   }
 }
