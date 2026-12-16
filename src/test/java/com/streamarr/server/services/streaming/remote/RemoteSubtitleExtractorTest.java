@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.SubtitleExtractionFixture.inFileTrac
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.pgsTrack;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
@@ -186,6 +187,31 @@ class RemoteSubtitleExtractorTest {
         assertThat(extractor(sessions).hasFreeCapacity()).isTrue();
       }
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the attempt without free capacity when the worker sessions are not started")
+  void shouldRefuseTheAttemptWithoutFreeCapacityWhenTheWorkerSessionsAreNotStarted()
+      throws Exception {
+    try (var sessions = sessions(new WorkerSessionServer(CONFIGURATION))) {
+      var extractor = extractor(sessions);
+      var attempt = attempt();
+      assertRefusedAsNotStarted(extractor, attempt);
+
+      sessions.start();
+      sessions.close();
+
+      assertRefusedAsNotStarted(extractor, attempt);
+    }
+  }
+
+  private static void assertRefusedAsNotStarted(
+      RemoteSubtitleExtractor extractor, SubtitleExtractionAttempt attempt) {
+    assertThat(extractor.hasFreeCapacity()).isFalse();
+    assertThatIllegalStateException()
+        .isThrownBy(() -> extractor.extract(attempt))
+        .withMessage("Worker session server is not started");
   }
 
   @Test

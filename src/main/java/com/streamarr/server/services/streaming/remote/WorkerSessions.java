@@ -62,9 +62,16 @@ public final class WorkerSessions
   @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
-  // Read without this monitor by the commands that must not wait for a dispatch that waits on a
-  // worker connection.
-  private volatile boolean started;
+  // startSubtitleExtraction, yieldToSeek and holdBack take neither the sessions monitor nor the
+  // lifecycle lock, so a caller holding the monitor while a segment publication runs cannot delay
+  // them. The state lock is innermost and covers only the read or write.
+  private final Object stateLock = new Object();
+  private State state = State.STOPPED;
+
+  private enum State {
+    STOPPED,
+    STARTED
+  }
 
   @Builder
   public WorkerSessions(
@@ -95,7 +102,7 @@ public final class WorkerSessions
 
   @Locked.Write("lifecycle")
   public synchronized void start() throws IOException {
-    if (started) {
+    if (state() == State.STARTED) {
       throw new IllegalStateException("Worker session server is already started");
     }
 
@@ -103,9 +110,9 @@ public final class WorkerSessions
     try {
       listener.serve(service);
 
-      started = true;
+      moveTo(State.STARTED);
     } finally {
-      if (!started) {
+      if (state() != State.STARTED) {
         close();
       }
     }
@@ -295,8 +302,20 @@ public final class WorkerSessions
   }
 
   private void requireStarted() {
-    if (!started) {
+    if (state() != State.STARTED) {
       throw new IllegalStateException("Worker session server is not started");
+    }
+  }
+
+  private State state() {
+    synchronized (stateLock) {
+      return state;
+    }
+  }
+
+  private void moveTo(State next) {
+    synchronized (stateLock) {
+      state = next;
     }
   }
 
@@ -315,6 +334,6 @@ public final class WorkerSessions
   public synchronized void close() {
     listener.close();
     connections.close();
-    started = false;
+    moveTo(State.STOPPED);
   }
 }

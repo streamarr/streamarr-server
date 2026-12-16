@@ -101,6 +101,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -294,6 +295,43 @@ class WorkerSessionServerIT {
       upload.get(5, TimeUnit.SECONDS);
       assertThat(pending.get(5, TimeUnit.SECONDS)).isTrue();
       assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(waiting);
+    }
+
+    @Test
+    @DisplayName("Should send seek and hold commands when a stop waits for publication")
+    void shouldSendSeekAndHoldCommandsWhenAStopWaitsForPublication() throws Exception {
+      var other = variantJob();
+      assertDeliveredToSecondWorker(other);
+      var attempt = fromProto(other.getJobAttemptId());
+      var stopping =
+          startBlocked(
+              new FutureTask<>(
+                  () ->
+                      sessions.stopVariant(
+                          fromProto(publishing.getStreamSessionId()),
+                          publishing.getVariant().getVariantLabel(),
+                          fromProto(publishing.getJobAttemptId()))));
+      try {
+        var commands =
+            new FutureTask<>(
+                () -> {
+                  sessions.yieldToSeek(free, Set.of(attempt), Duration.ofSeconds(3));
+                  sessions.holdBack(free, Map.of(attempt, Duration.ofSeconds(3)));
+                },
+                null);
+        Thread.startVirtualThread(commands);
+        commands.get(5, TimeUnit.SECONDS);
+        assertThat(List.of(second.nextResponse(), second.nextResponse()))
+            .extracting(EstablishWorkerSessionResponse::getCommandCase)
+            .containsExactly(
+                EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
+                EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
+      } finally {
+        store.release.countDown();
+      }
+
+      upload.get(5, TimeUnit.SECONDS);
+      assertThat(stopping.get(5, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
