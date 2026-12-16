@@ -9,7 +9,6 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
-import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
@@ -46,6 +45,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -788,13 +788,19 @@ class WorkerProbeDispatchTest {
                 release.orTimeout(15, TimeUnit.SECONDS).join();
               }
             });
-    var registration = registration();
+    var registration = registration().setBackgroundProbeCapacity(2);
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     var worker = ReportingWorker.connect(listener, registration.build(), responses);
     var target = worker.executionTarget();
     var request = probe().build();
     var attempt = dispatched(sessions.dispatchProbe(request));
     var cancel = new FutureTask<>(() -> attempt.cancel(true));
+    // Eviction removes the connection, then fails this probe; the session's end waits behind the
+    // parked write.
+    var witness =
+        outcome == WhileWriting.TIMEOUT
+            ? Optional.of(dispatched(sessions.dispatchProbe(probe().build())))
+            : Optional.<Future<ProbeAttemptReport>>empty();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var writing = executor.submit(() -> sessions.holdBack(target, Map.of()));
@@ -818,13 +824,13 @@ class WorkerProbeDispatchTest {
                           reportingSession(worker.workerSessionId(), registration.getWorker()),
                           invalidMediaReply(request))
                       .isAnswered();
-              // The session's end waits behind the parked write, so only the registry shows it.
-              case TIMEOUT ->
-                  await()
-                      .atMost(5, TimeUnit.SECONDS)
-                      .until(
-                          () -> !sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID),
-                          Boolean::booleanValue);
+              case TIMEOUT -> {
+                assertThat(witness.orElseThrow())
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(ProbeExecutionException.class);
+                yield !sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID);
+              }
             };
         assertThat(settled).isTrue();
         assertThat(writing).isNotDone();
