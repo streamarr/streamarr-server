@@ -34,7 +34,8 @@ class VariantDeliveryStateTest {
 
     assertThat(state.runStart()).isEqualTo(40);
     assertThat(state.frontier()).isEqualTo(100);
-    assertThat(state.attemptedTargets()).containsExactly(refused, ExecutionTargetId.LOCAL);
+    assertThat(state.attemptedTargets())
+        .containsExactlyInAnyOrder(refused, ExecutionTargetId.LOCAL);
     assertThat(state.stallDeadline(STALL, STARTUP)).isEqualTo(started.plusSeconds(22));
 
     state.syncProgress(handle, index -> index <= 100, started.plusSeconds(9));

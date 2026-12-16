@@ -1001,6 +1001,31 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
+      "Should start on a worker that refused while full when a newer worker fails before progress and the full worker frees a job slot")
+  void shouldStartOnAWorkerThatRefusedWhileFullWhenANewerWorkerFailsAndTheFullWorkerFreesAJobSlot()
+      throws Exception {
+    var session = startedLadderSession();
+    var sessionId = session.getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    transcodeExecutor.limitJobSlots(TARGET_B, 0);
+    transcodeExecutor.markDead(sessionId);
+    var refused = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    assertThat(refused.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_C, TARGET_B));
+
+    var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_C);
+    transcodeExecutor.limitJobSlots(TARGET_B, 1);
+    transcodeExecutor.markDead(sessionId);
+    transcodeExecutor.awaitStartedTarget(TARGET_B);
+    upload(sessionId, "480p/segment0.m4s", new byte[] {1});
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_C, TARGET_B);
+  }
+
+  @Test
+  @DisplayName(
       "Should treat a relocation-distance request as a planned seek restart after failure when delivering a segment")
   void shouldTreatRelocationDistanceRequestAsPlannedSeekRestartAfterFailureWhenDeliveringSegment()
       throws Exception {
