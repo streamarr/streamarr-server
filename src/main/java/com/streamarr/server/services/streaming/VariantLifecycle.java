@@ -525,7 +525,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
-    return afterRefusal(new Refused(attempt, retry.get(), refused.shortage()));
+    // Only a retry that again finds no free job slot still needs room.
+    var shortage = refused.shortage().filter(_ -> retry.get() == StartRefusal.NO_FREE_JOB_SLOT);
+    return afterRefusal(new Refused(attempt, retry.get(), shortage));
   }
 
   final Step afterRefusal(Refused refused) {

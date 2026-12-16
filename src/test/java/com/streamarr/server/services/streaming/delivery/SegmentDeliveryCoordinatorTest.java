@@ -2521,6 +2521,30 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
+  // Each stream session runs 480p and 1080p on the only worker. Once the failing 1080p dies, the
+  // worker is full: recovery stops the failing stream session's own 480p, then its send fails.
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when the replacement's send fails after its own left variant stopped")
+  void shouldKeepAnotherStreamSessionsLeftVariantWhenTheReplacementsSendFailsAfterALocalReclaim()
+      throws Exception {
+    rebuildRig(10, new MutexFactory<>());
+    var failing = switchingLadderSession();
+    var other = switchingLadderSession();
+    transcodeExecutor.limitJobSlots(3);
+    transcodeExecutor.failNextSend(ExecutionTargetId.LOCAL);
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    transcodeExecutor.markDead(failing.sessionId(), "1080p");
+
+    assertThat(failing.switched().get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(startedSince(startedBefore)).isEmpty();
+    assertThat(runningVariants(failing.session())).isEmpty();
+    assertThat(runningVariants(other.session())).containsExactly("480p", "1080p");
+    deliverSwitch(other);
+  }
+
   @Test
   @DisplayName(
       "Should hold a recovering request and start on the only worker when another stream session ends and frees its job slot")
