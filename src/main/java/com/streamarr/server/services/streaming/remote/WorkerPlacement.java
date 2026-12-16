@@ -1,11 +1,13 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.WorkerEncoders.encodesVideo;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -38,16 +40,16 @@ final class WorkerPlacement {
                 job.getDecision())
             .toList();
     for (var connection : candidates) {
-      var dispatched = tryDispatchUnlessDisconnected(connection, job, pinnedEncoder);
-      if (dispatched.isPresent()) {
-        return dispatched;
+      if (tryDispatchUnlessDisconnected(connection, job, pinnedEncoder)
+          instanceof JobDispatch.Dispatched(var dispatch)) {
+        return Optional.of(dispatch);
       }
     }
 
     return Optional.empty();
   }
 
-  Optional<VariantDispatch> dispatchTo(
+  JobDispatch dispatchTo(
       ExecutionTargetId target,
       VariantJob job,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
@@ -55,25 +57,23 @@ final class WorkerPlacement {
         .filter(connection -> connection.executionTargetId().equals(target))
         .filter(connection -> connection.encoders.matchesPin(pinnedEncoder))
         .findFirst()
-        .flatMap(connection -> tryDispatchUnlessDisconnected(connection, job, pinnedEncoder));
+        .map(connection -> tryDispatchUnlessDisconnected(connection, job, pinnedEncoder))
+        .orElseGet(() -> new JobDispatch.Refused(StartRefusal.INCOMPATIBLE));
   }
 
   // The drain takes no registration monitor and can miss a start still inside its send.
   // Recheck this exact registration and release only its attempt if it lost membership.
-  private Optional<VariantDispatch> tryDispatchUnlessDisconnected(
+  private JobDispatch tryDispatchUnlessDisconnected(
       WorkerConnection connection, VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var dispatched = connection.tryDispatch(job, pinnedEncoder);
-    if (dispatched.isEmpty()) {
-      return Optional.empty();
+    if (dispatched instanceof JobDispatch.Refused || registry.isCurrent(connection)) {
+      return dispatched;
     }
 
-    var attempt = dispatched.get();
-    if (!registry.isCurrent(connection)) {
-      jobAttempts.releaseJobAttempt(attempt);
-      return Optional.empty();
-    }
-
-    return Optional.of(attempt.dispatch);
+    jobAttempts
+        .activeAttempt(connection, fromProto(job.getJobAttemptId()))
+        .ifPresent(jobAttempts::releaseJobAttempt);
+    return new JobDispatch.Refused(StartRefusal.SEND_FAILED);
   }
 
   Set<ExecutionTargetId> eligibleWorkers(

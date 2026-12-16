@@ -4,7 +4,6 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
-import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import java.util.Optional;
 import java.util.Set;
@@ -53,17 +52,15 @@ final class VariantDispatcher {
     install(media, executor.start(newAttempt(media, index)));
   }
 
-  Optional<TranscodeException> replace(VariantMedia media, int index, ExecutionTargetId target) {
-    TranscodeHandle accepted;
-    try {
-      accepted = executor.start(newAttempt(media, index), target);
-    } catch (TranscodeException refusal) {
-      return Optional.of(refusal);
-    }
-
-    // Failures after acceptance must escape, never consume this target as a refusal.
-    install(media, accepted);
-    return Optional.empty();
+  // Failures after acceptance must escape, never consume this target as a refusal.
+  Optional<StartRefusal> replace(VariantMedia media, int index, ExecutionTargetId target) {
+    return switch (executor.start(newAttempt(media, index), target)) {
+      case TargetedStart.Accepted(var accepted) -> {
+        install(media, accepted);
+        yield Optional.empty();
+      }
+      case TargetedStart.Refused(var reason) -> Optional.of(reason);
+    };
   }
 
   private TranscodeRequest newAttempt(VariantMedia media, int index) {

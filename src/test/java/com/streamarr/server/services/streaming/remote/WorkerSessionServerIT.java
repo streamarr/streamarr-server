@@ -54,6 +54,8 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.RecoveryResult;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StartRefusal;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
@@ -261,7 +263,8 @@ class WorkerSessionServerIT {
       second = LoopbackWorker.registrar(sessions).register(secondChannel, otherId, 2);
       busy = first.target();
       free = second.target();
-      assertThat(sessions.dispatchTo(busy, publishing, Optional.empty())).isPresent();
+      assertThat(sessions.dispatchTo(busy, publishing, Optional.empty()))
+          .isInstanceOf(JobDispatch.Dispatched.class);
       assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(publishing);
       upload = first.uploadMediaSegment(publishing, 0);
       assertThat(store.entered.await(5, TimeUnit.SECONDS)).isTrue();
@@ -354,7 +357,8 @@ class WorkerSessionServerIT {
       assertThatThrownBy(() -> sessions.dispatchTo(free, variantJob(), Optional.empty()))
           .isInstanceOf(IllegalStateException.class);
       sessions.start();
-      assertThat(sessions.dispatchTo(busy, variantJob(), Optional.empty())).isEmpty();
+      assertThat(sessions.dispatchTo(busy, variantJob(), Optional.empty()))
+          .isInstanceOf(JobDispatch.Refused.class);
     }
 
     @Test
@@ -410,7 +414,9 @@ class WorkerSessionServerIT {
     }
 
     private FutureTask<Boolean> dispatch(ExecutionTargetId target, VariantJob job) {
-      return new FutureTask<>(() -> sessions.dispatchTo(target, job, Optional.empty()).isPresent());
+      return new FutureTask<>(
+          () ->
+              sessions.dispatchTo(target, job, Optional.empty()) instanceof JobDispatch.Dispatched);
     }
 
     private static <T> FutureTask<T> started(FutureTask<T> task) {
@@ -1395,8 +1401,8 @@ class WorkerSessionServerIT {
                 .iterator()
                 .next();
 
-        assertThatThrownBy(() -> executor.start(pinnedRequest, nvencTarget))
-            .isInstanceOf(TranscodeException.class);
+        assertThat(executor.start(pinnedRequest, nvencTarget))
+            .isEqualTo(new TargetedStart.Refused(StartRefusal.INCOMPATIBLE));
 
         assertThat(nvencWorker.responses()).isEmpty();
       } finally {
@@ -2206,8 +2212,9 @@ class WorkerSessionServerIT {
         assertThat(
                 sessions.dispatchTo(
                     new ExecutionTargetId(UUID.randomUUID().toString()), job, Optional.empty()))
-            .isEmpty();
-        assertThat(sessions.dispatchTo(expectedTarget, job, Optional.empty())).isPresent();
+            .isEqualTo(new JobDispatch.Refused(StartRefusal.INCOMPATIBLE));
+        assertThat(sessions.dispatchTo(expectedTarget, job, Optional.empty()))
+            .isInstanceOf(JobDispatch.Dispatched.class);
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
       } finally {
         shutdown(channel);

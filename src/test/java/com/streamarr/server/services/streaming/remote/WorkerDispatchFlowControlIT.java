@@ -119,7 +119,7 @@ class WorkerDispatchFlowControlIT {
         sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty());
     var dispatched = sessions.dispatchTo(targets.iterator().next(), job, Optional.empty());
     sessions.close();
-    return dispatched.isPresent();
+    return dispatched instanceof JobDispatch.Dispatched;
   }
 
   private WorkerSessions sessions() {

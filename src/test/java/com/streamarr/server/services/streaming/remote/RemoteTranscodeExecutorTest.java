@@ -22,6 +22,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -298,9 +299,12 @@ class RemoteTranscodeExecutorTest {
         var target = executor.executionTargets(requirements).iterator().next();
         var free = executor.availableSlots(requirements);
 
-        var handle = executor.start(request, target);
+        var start = executor.start(request, target);
 
-        assertThat(handle.encoder()).contains(pin);
+        assertThat(start)
+            .isInstanceOfSatisfying(
+                TargetedStart.Accepted.class,
+                accepted -> assertThat(accepted.handle().encoder()).contains(pin));
         assertThat(executor.availableSlots(requirements)).isEqualTo(free - 1);
         assertThat(worker.nextJobs(1).getFirst().getDecision().getVideo().getSoftwareEncoder())
             .isTrue();

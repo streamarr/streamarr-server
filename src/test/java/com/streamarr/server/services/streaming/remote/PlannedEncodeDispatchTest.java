@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.remote.variant.PlannedVariantJobFixture;
 import com.streamarr.transcode.v1.BurnedInSubtitle;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -184,9 +185,11 @@ class PlannedEncodeDispatchTest {
     var job = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
     var competing = plan(sessions, Av1EncodeCase.SDR_8_BIT, Pgs.CLIENT_LAYER);
     var target = busy.session().executionTarget();
-    assertThat(sessions.dispatchTo(target, competing, Optional.empty())).isPresent();
+    assertThat(sessions.dispatchTo(target, competing, Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
 
-    assertThat(sessions.dispatchTo(target, job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatchTo(target, job, Optional.empty()))
+        .isEqualTo(new JobDispatch.Refused(StartRefusal.NO_FREE_JOB_SLOT));
     assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
     assertThat(busy.starts()).containsExactly(softwareEncoderAskedFor(competing));
     assertThat(free.starts()).containsExactly(softwareEncoderAskedFor(job));

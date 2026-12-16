@@ -996,10 +996,10 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor =
         new FakeTranscodeExecutor() {
           @Override
-          public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+          public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
             if (target.equals(DEPARTED_WORKER)) {
               setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
-              throw new TranscodeException("Worker left during dispatch");
+              return new TargetedStart.Refused(StartRefusal.INCOMPATIBLE);
             }
 
             return super.start(request, target);
@@ -2284,13 +2284,13 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor =
         new FakeTranscodeExecutor() {
           @Override
-          public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
-            var handle = super.start(request, target);
-            if (target.equals(LIBX264_WORKER)) {
+          public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
+            var start = super.start(request, target);
+            if (target.equals(LIBX264_WORKER) && start instanceof TargetedStart.Accepted) {
               segmentStore.addSegment(request.sessionId(), "segment1.m4s", new byte[] {1});
             }
 
-            return handle;
+            return start;
           }
         };
     lifecycle = lifecycleWith(new MutexFactory<>(), 3);

@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -23,6 +22,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.RecoveryResult;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Set;
@@ -348,7 +348,7 @@ class SegmentRecoveryConcurrencyTest {
     private final CountDownLatch proceed = new CountDownLatch(1);
 
     @Override
-    public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+    public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
       starting.countDown();
       await(proceed);
       return super.start(request, target);

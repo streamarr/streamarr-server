@@ -31,6 +31,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -527,7 +528,7 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+    public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
       return delegate.start(request, target);
     }
 

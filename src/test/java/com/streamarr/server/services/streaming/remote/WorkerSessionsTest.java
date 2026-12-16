@@ -267,33 +267,32 @@ class WorkerSessionsTest {
   enum DispatchKind {
     ORDINARY {
       @Override
-      Optional<VariantDispatch> send(WorkerSessions sessions, ReportingWorker worker) {
-        return sessions.dispatch(variantJob(), Optional.empty());
+      boolean send(WorkerSessions sessions, ReportingWorker worker) {
+        return sessions.dispatch(variantJob(), Optional.empty()).isPresent();
       }
 
       // A later ordinary dispatch waits on the sessions monitor with close, so it may enter first.
       @Override
-      List<FutureTask<Optional<VariantDispatch>>> queueBehindClose(
-          WorkerSessions sessions, ReportingWorker worker) {
+      List<FutureTask<Boolean>> queueBehindClose(WorkerSessions sessions, ReportingWorker worker) {
         return List.of();
       }
     },
     NAMED {
       @Override
-      Optional<VariantDispatch> send(WorkerSessions sessions, ReportingWorker worker) {
-        return sessions.dispatchTo(worker.executionTarget(), variantJob(), Optional.empty());
+      boolean send(WorkerSessions sessions, ReportingWorker worker) {
+        return sessions.dispatchTo(worker.executionTarget(), variantJob(), Optional.empty())
+            instanceof JobDispatch.Dispatched;
       }
 
       @Override
-      List<FutureTask<Optional<VariantDispatch>>> queueBehindClose(
-          WorkerSessions sessions, ReportingWorker worker) {
+      List<FutureTask<Boolean>> queueBehindClose(WorkerSessions sessions, ReportingWorker worker) {
         return List.of(startBlocked(new FutureTask<>(() -> send(sessions, worker))));
       }
     };
 
-    abstract Optional<VariantDispatch> send(WorkerSessions sessions, ReportingWorker worker);
+    abstract boolean send(WorkerSessions sessions, ReportingWorker worker);
 
-    abstract List<FutureTask<Optional<VariantDispatch>>> queueBehindClose(
+    abstract List<FutureTask<Boolean>> queueBehindClose(
         WorkerSessions sessions, ReportingWorker worker);
   }
 
@@ -308,7 +307,7 @@ class WorkerSessionsTest {
     var gate = new GatedDispatchObserver();
     var worker = ReportingWorker.connect(listener, registration(), gate);
     var close = new FutureTask<Void>(sessions::close, null);
-    List<FutureTask<Optional<VariantDispatch>>> queued;
+    List<FutureTask<Boolean>> queued;
 
     try (var sending = BoundedTask.start(() -> kind.send(sessions, worker))) {
       try {
@@ -320,7 +319,7 @@ class WorkerSessionsTest {
         gate.dispatchRelease.countDown();
       }
 
-      assertThat(sending.await(Duration.ofSeconds(5))).isPresent();
+      assertThat(sending.await(Duration.ofSeconds(5))).isTrue();
     }
 
     close.get(5, TimeUnit.SECONDS);

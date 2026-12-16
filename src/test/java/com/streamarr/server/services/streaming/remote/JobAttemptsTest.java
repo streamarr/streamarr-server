@@ -60,10 +60,13 @@ class JobAttemptsTest {
         ReportingWorker.connect(
             listener, registration(UUID.randomUUID(), 1), collecting(otherResponses));
     var job = variantJob();
-    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
 
-    assertThat(sessions.dispatchTo(other.executionTarget(), job, Optional.empty())).isEmpty();
-    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatchTo(other.executionTarget(), job, Optional.empty()))
+        .isInstanceOf(JobDispatch.Refused.class);
+    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty()))
+        .isInstanceOf(JobDispatch.Refused.class);
 
     assertThat(otherResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(2);
@@ -82,9 +85,11 @@ class JobAttemptsTest {
     var next = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1));
     var job = variantJob();
     var stream = fromProto(job.getStreamSessionId());
-    assertThat(sessions.dispatchTo(first.executionTarget(), job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatchTo(first.executionTarget(), job, Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
     first.reportStopped(job.getJobAttemptId());
-    assertThat(sessions.dispatchTo(next.executionTarget(), job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatchTo(next.executionTarget(), job, Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
 
     first.reportStopped(job.getJobAttemptId());
     first.disconnect();
@@ -196,8 +201,9 @@ class JobAttemptsTest {
         gate.dispatchRelease.countDown();
       }
 
-      assertThat(sending.await(BOUND)).isPresent();
-      assertThat(competing.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isEmpty();
+      assertThat(sending.await(BOUND)).isInstanceOf(JobDispatch.Dispatched.class);
+      assertThat(competing.get(BOUND.toSeconds(), TimeUnit.SECONDS))
+          .isInstanceOf(JobDispatch.Refused.class);
     }
 
     assertThat(gate.commands)
@@ -258,7 +264,8 @@ class JobAttemptsTest {
     var stopped = variantJob();
     var next = variantJob();
     var stoppedStream = fromProto(stopped.getStreamSessionId());
-    assertThat(sessions.dispatchTo(target, stopped, Optional.empty())).isPresent();
+    assertThat(sessions.dispatchTo(target, stopped, Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
     var stop =
         new FutureTask<>(
             () ->
@@ -272,7 +279,8 @@ class JobAttemptsTest {
         assertThat(wake.await(Duration.ZERO))
             .as("a request woke before the stop was sent")
             .isFalse();
-        assertThat(sessions.dispatchTo(target, next, Optional.empty())).isEmpty();
+        assertThat(sessions.dispatchTo(target, next, Optional.empty()))
+            .isInstanceOf(JobDispatch.Refused.class);
         event.happen(worker);
       } finally {
         stream.release.countDown();
@@ -283,7 +291,8 @@ class JobAttemptsTest {
       assertThat(wake.await(BOUND)).isTrue();
     }
 
-    assertThat(sessions.dispatchTo(target, next, Optional.empty()).isPresent())
+    assertThat(
+            sessions.dispatchTo(target, next, Optional.empty()) instanceof JobDispatch.Dispatched)
         .as("the next job attempt started")
         .isEqualTo(event.stopsTheAttempt);
     assertThat(stream.variantCommands())

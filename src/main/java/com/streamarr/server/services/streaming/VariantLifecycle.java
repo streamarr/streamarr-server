@@ -262,7 +262,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   record Refused(
       @NonNull ReplacementAttempt attempt,
-      @NonNull TranscodeException failure,
+      @NonNull StartRefusal reason,
       @NonNull Optional<SlotShortage> shortage)
       implements Step {}
 
@@ -469,7 +469,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         : !executor().isRunning(media.id(), media.label());
   }
 
-  private Optional<TranscodeException> dispatchReplacementAttempt(ReplacementAttempt attempt) {
+  private Optional<StartRefusal> dispatchReplacementAttempt(ReplacementAttempt attempt) {
     var media = attempt.media();
     var target = attempt.target();
     var refusal = dispatch.replace(media, attempt.start(), target);
@@ -523,7 +523,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         attempt.target().value(),
         media.id(),
         media.label(),
-        refused.failure().getMessage());
+        refused.reason());
     return observe(media, pending, Optional.empty());
   }
 

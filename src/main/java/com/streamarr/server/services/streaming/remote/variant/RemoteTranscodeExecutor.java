@@ -7,10 +7,12 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.remote.JobDispatch;
 import com.streamarr.server.services.streaming.remote.VariantDispatch;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import java.nio.file.Path;
@@ -45,15 +47,13 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+  public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
     var job = jobMapper.map(request);
-    return sessions
-        .dispatchTo(target, job, request.pinnedEncoder())
-        .map(dispatch -> handleFor(request, dispatch))
-        .orElseThrow(
-            () ->
-                new TranscodeException(
-                    "Worker connection " + target.value() + " cannot run this variant"));
+    return switch (sessions.dispatchTo(target, job, request.pinnedEncoder())) {
+      case JobDispatch.Dispatched(var dispatch) ->
+          new TargetedStart.Accepted(handleFor(request, dispatch));
+      case JobDispatch.Refused(var reason) -> new TargetedStart.Refused(reason);
+    };
   }
 
   private static TranscodeHandle handleFor(TranscodeRequest request, VariantDispatch dispatch) {
