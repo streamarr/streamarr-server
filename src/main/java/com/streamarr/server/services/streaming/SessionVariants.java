@@ -185,7 +185,10 @@ final class SessionVariants {
                     label.equals(requested.label())
                         || !freesTakenSlots(requested.sibling(label), shortage))
             .collect(Collectors.toSet());
-    var stopped = stopExcept(requested, kept);
+    var stopped =
+        freesAConfiguredPlace(requested, kept, shortage)
+            ? stopExcept(requested, kept)
+            : List.<String>of();
     if (leftVariant(requested.session()).isEmpty()) {
       switches.dropCandidate(requested.id());
     }
@@ -200,6 +203,21 @@ final class SessionVariants {
         requested.id(),
         requested.label());
     return true;
+  }
+
+  // An exempt resume can leave fewer than zero free places, and then stopping this stream
+  // session's encodes may still leave no place for the start.
+  private boolean freesAConfiguredPlace(
+      VariantMedia requested, Set<String> kept, SlotShortage shortage) {
+    if (!shortage.configuredTranscodeSlot()) {
+      return true;
+    }
+
+    var released =
+        requested.session().getVariantHandles().keySet().stream()
+            .filter(label -> !kept.contains(label))
+            .count();
+    return dispatch.freeSlots() + released > 0;
   }
 
   private List<String> stopExcept(VariantMedia requested, Set<String> kept) {

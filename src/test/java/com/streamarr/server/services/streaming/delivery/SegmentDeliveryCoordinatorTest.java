@@ -2199,12 +2199,13 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
-      "Should resume the played variant after a refused quality switch when another stream session holds the only place under the transcode limit")
+      "Should resume the played variant and keep it through another refused quality switch when another stream session holds the only place under the transcode limit")
   void
-      shouldResumeThePlayedVariantAfterARefusedQualitySwitchWhenAnotherStreamSessionHoldsTheOnlyPlace()
+      shouldResumeThePlayedVariantAndKeepItThroughAnotherRefusedSwitchWhenAnotherStreamSessionHoldsTheOnlyPlace()
           throws Exception {
     rebuildRig(1, new MutexFactory<>());
-    var pausedId = ladderSessionPlayingFirstListedVariant(3).getSessionId();
+    var paused = ladderSessionPlayingFirstListedVariant(3);
+    var pausedId = paused.getSessionId();
     lifecycle.suspend(pausedId);
     var other = startedLadderSession();
     assertThat(lifecycle.freeConfiguredTranscodeSlots()).isZero();
@@ -2217,6 +2218,14 @@ class SegmentDeliveryCoordinatorTest {
     upload(pausedId, "480p/segment3.m4s", new byte[] {3});
 
     assertThat(resumed.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    var switchedAgain = deliverAsync(pausedId, "1080p", "1080p/segment4.m4s");
+    assertThat(switchedAgain.get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(runningVariants(paused)).containsExactly("480p");
+    var next = heldDelivery(pausedId, "480p", "480p/segment4.m4s");
+    upload(pausedId, "480p/segment4.m4s", new byte[] {4});
+
+    assertThat(next.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
         .singleElement()
         .satisfies(
