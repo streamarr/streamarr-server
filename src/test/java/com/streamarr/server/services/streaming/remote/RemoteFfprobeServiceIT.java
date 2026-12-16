@@ -150,10 +150,11 @@ class RemoteFfprobeServiceIT {
 
   @Test
   @DisplayName(
-      "Should fail only the probe whose result is too large and keep the worker's session, job"
-          + " attempt and other probe")
-  void shouldFailOnlyProbeWhoseResultIsTooLargeAndKeepWorkersSessionJobAttemptAndOtherProbe()
-      throws Exception {
+      "Should fail only the oversized probe and keep the worker's session, job attempt and other"
+          + " probe when a probe result is too large")
+  void
+      shouldFailOnlyTheOversizedProbeAndKeepTheWorkersSessionJobAttemptAndOtherProbeWhenAResultIsTooLarge()
+          throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
       try (var worker =

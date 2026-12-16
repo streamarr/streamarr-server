@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.SubtitleExtractionFixture.pgsTrack;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
@@ -142,13 +143,19 @@ class RemoteSubtitleExtractorTest {
   }
 
   @Test
-  @DisplayName("Should have no free capacity when no worker is connected")
-  void shouldHaveNoFreeCapacityWhenNoWorkerIsConnected() throws Exception {
+  @DisplayName(
+      "Should have no free capacity until an extracting worker connects when no worker is connected")
+  void shouldHaveNoFreeCapacityUntilAnExtractingWorkerConnectsWhenNoWorkerIsConnected()
+      throws Exception {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
+      var extractor = extractor(sessions);
 
-      assertThat(extractor(sessions).hasFreeCapacity()).isFalse();
+      assertThat(extractor.hasFreeCapacity()).isFalse();
+      try (var _ = extractingWorker(server)) {
+        assertThat(extractor.hasFreeCapacity()).isTrue();
+      }
     }
   }
 
@@ -414,8 +421,8 @@ class RemoteSubtitleExtractorTest {
   }
 
   @Test
-  @DisplayName("Should have no free capacity while the worker's only unit runs an attempt")
-  void shouldHaveNoFreeCapacityWhileTheWorkersOnlyUnitRunsAnAttempt() throws Exception {
+  @DisplayName("Should have no free capacity when the worker's only unit runs an attempt")
+  void shouldHaveNoFreeCapacityWhenTheWorkersOnlyUnitRunsAnAttempt() throws Exception {
     var server = new WorkerSessionServer(CONFIGURATION);
     try (var sessions = sessions(server)) {
       sessions.start();
@@ -514,8 +521,11 @@ class RemoteSubtitleExtractorTest {
 
   @Test
   @DisplayName(
-      "Should keep the unit taken after a timeout until the worker ends the cancelled attempt")
-  void shouldKeepTheUnitTakenAfterATimeoutUntilTheWorkerEndsTheCancelledAttempt() throws Exception {
+      "Should keep the unit taken until the worker ends the cancelled attempt and then run the next"
+          + " attempt in it when an attempt times out")
+  void
+      shouldKeepTheUnitUntilTheWorkerEndsTheCancelledAttemptAndRunTheNextInItWhenAnAttemptTimesOut()
+          throws Exception {
     var configuration =
         serverConfigurationBuilder().subtitleExtractionTimeout(ELAPSED_TIMEOUT).build();
     var server = new WorkerSessionServer(configuration);
@@ -533,6 +543,17 @@ class RemoteSubtitleExtractorTest {
 
         assertThat(extractor.hasFreeCapacity()).isFalse();
         worker.endSubtitleExtractionWithoutReport(toProto(attempt.attemptId()));
+        await().atMost(BOUND).until(extractor::hasFreeCapacity);
+        var next = attempt();
+        try (var _ = BoundedTask.start(() -> extractor.extract(next))) {
+          assertThat(
+                  worker
+                      .nextResponse()
+                      .getStartSubtitleExtraction()
+                      .getRequest()
+                      .getSubtitleExtractionAttemptId())
+              .isEqualTo(toProto(next.attemptId()));
+        }
       }
     }
   }

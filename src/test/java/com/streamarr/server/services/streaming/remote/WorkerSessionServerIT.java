@@ -1362,12 +1362,25 @@ class WorkerSessionServerIT {
   }
 
   @Test
-  @DisplayName("Should decline dispatch when no worker is connected")
-  void shouldDeclineDispatchWhenNoWorkerIsConnected() throws Exception {
+  @DisplayName(
+      "Should decline dispatch until a worker connects that can run the variant when no worker is"
+          + " connected")
+  void shouldDeclineDispatchUntilAWorkerConnectsThatCanRunTheVariantWhenNoWorkerIsConnected()
+      throws Exception {
     try (var sessions = sessions()) {
       sessions.start();
 
       assertThat(sessions.dispatch(variantJob(), Optional.empty())).isEmpty();
+      var channel = workerChannel(server.port());
+      try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
+        assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
+        var job = variantJob();
+
+        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
+      } finally {
+        shutdown(channel);
+      }
     }
   }
 
@@ -2225,20 +2238,6 @@ class WorkerSessionServerIT {
 
       try (var worker = connect(channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
-        var completedJob = variantJob();
-        var completedSession = fromProto(completedJob.getStreamSessionId());
-        assertThat(sessions.dispatch(completedJob, Optional.empty())).isPresent();
-        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(completedJob);
-        worker.send(
-            EstablishWorkerSessionRequest.newBuilder()
-                .setJobAttemptCompleted(
-                    JobAttemptCompleted.newBuilder()
-                        .setJobAttemptId(completedJob.getJobAttemptId()))
-                .build());
-        await()
-            .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !sessions.isRunning(completedSession, "720p"));
-
         var stoppedJob = variantJob();
         var stoppedSession = fromProto(stoppedJob.getStreamSessionId());
         assertThat(sessions.dispatch(stoppedJob, Optional.empty())).isPresent();
@@ -2254,13 +2253,26 @@ class WorkerSessionServerIT {
                 .setJobAttemptStopped(
                     JobAttemptStopped.newBuilder().setJobAttemptId(stoppedJob.getJobAttemptId()))
                 .build());
-        // The server-side stop already released the attempt; the worker's confirmation finds
-        // nothing to release and must be tolerated without error — the variant stays stopped
-        // throughout the window in which the late confirmation lands.
+
+        // The server reads the completion after the late stop confirmation on the same stream.
+        var completedJob = variantJob();
+        var completedSession = fromProto(completedJob.getStreamSessionId());
+        assertThat(sessions.dispatch(completedJob, Optional.empty())).isPresent();
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(completedJob);
+        worker.send(
+            EstablishWorkerSessionRequest.newBuilder()
+                .setJobAttemptCompleted(
+                    JobAttemptCompleted.newBuilder()
+                        .setJobAttemptId(completedJob.getJobAttemptId()))
+                .build());
         await()
-            .during(Duration.ofMillis(200))
-            .atMost(Duration.ofSeconds(2))
-            .until(() -> !sessions.isRunning(stoppedSession, "720p"));
+            .atMost(5, TimeUnit.SECONDS)
+            .until(() -> !sessions.isRunning(completedSession, "720p"));
+
+        var laterJob = variantJob();
+        assertThat(sessions.dispatch(laterJob, Optional.empty())).isPresent();
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(laterJob);
+        assertThat(sessions.isRunning(stoppedSession, "720p")).isFalse();
       } finally {
         shutdown(channel);
       }

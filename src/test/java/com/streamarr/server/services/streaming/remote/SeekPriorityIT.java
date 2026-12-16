@@ -274,8 +274,9 @@ class SeekPriorityIT {
   }
 
   @Test
-  @DisplayName("Should name no job attempt of another worker than the seek's")
-  void shouldNameNoJobAttemptOfAnotherWorkerThanTheSeeks() throws Exception {
+  @DisplayName(
+      "Should name no job attempt of another worker when a stream session seeks on its own")
+  void shouldNameNoJobAttemptOfAnotherWorkerWhenAStreamSessionSeeksOnItsOwn() throws Exception {
     var steadyWorker = registerWorker(WORKER_ID, 1);
     var steady = startPlaying(steadyWorker);
     deliverAhead(steady, 9);
@@ -367,8 +368,9 @@ class SeekPriorityIT {
   }
 
   @Test
-  @DisplayName("Should never name a job attempt whose player waits on its next segment")
-  void shouldNeverNameAJobAttemptWhosePlayerWaitsOnItsNextSegment() throws Exception {
+  @DisplayName(
+      "Should name no job attempt for a seek when the attempt's player waits on its next segment")
+  void shouldNameNoJobAttemptForASeekWhenTheAttemptsPlayerWaitsOnItsNextSegment() throws Exception {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);

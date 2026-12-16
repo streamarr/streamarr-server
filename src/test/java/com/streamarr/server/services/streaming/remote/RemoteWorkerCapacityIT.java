@@ -29,8 +29,11 @@ class RemoteWorkerCapacityIT {
   @TempDir Path mediaRoot;
 
   @Test
-  @DisplayName("Should hold the background probe unit until a cancelled probe stops in the worker")
-  void shouldHoldTheBackgroundProbeUnitUntilACancelledProbeStopsInTheWorker() throws Exception {
+  @DisplayName(
+      "Should hold the background probe unit until the probe stops in the worker when a running"
+          + " probe is cancelled")
+  void shouldHoldTheBackgroundProbeUnitUntilTheProbeStopsInTheWorkerWhenARunningProbeIsCancelled()
+      throws Exception {
     Files.writeString(mediaRoot.resolve("held.mkv"), "held media");
     var source = getClass().getResource("/BigBuckBunny_320x180_10s.mp4");
     assertThat(source).isNotNull();

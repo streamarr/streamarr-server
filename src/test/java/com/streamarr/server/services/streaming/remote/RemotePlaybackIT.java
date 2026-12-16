@@ -672,12 +672,13 @@ class RemotePlaybackIT {
       var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
       var request = transcodeRequest(UUID.randomUUID(), mediaRoot.resolve("movie.mkv"));
 
-      // Recovery can advance to another execution target after a dispatch refusal.
-      assertThatThrownBy(() -> executor.start(request)).isInstanceOf(TranscodeException.class);
-      var ghostWorker = new ExecutionTargetId("ghost-worker");
-      assertThatThrownBy(() -> executor.start(request, ghostWorker))
+      assertThatThrownBy(() -> executor.start(request))
           .isInstanceOf(TranscodeException.class)
-          .hasMessageContaining("ghost-worker");
+          .hasMessage("No connected transcode worker can run this variant");
+      // A refused targeted start names its target, so recovery can move on to another one.
+      assertThatThrownBy(() -> executor.start(request, new ExecutionTargetId("ghost-worker")))
+          .isInstanceOf(TranscodeException.class)
+          .hasMessage("Worker connection ghost-worker cannot run this variant");
     }
   }
 

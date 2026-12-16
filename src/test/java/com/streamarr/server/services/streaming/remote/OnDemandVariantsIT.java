@@ -219,8 +219,7 @@ class OnDemandVariantsIT {
     var switchUp = request(switchingId, "1080p", "1080p/segment1.m4s");
     worker.awaitRunningJobs(Map.of("480p", 0, "1080p", 1));
     awaitHeldRequests(1);
-    var switchingMutex = sessionMutex.getMutex(switchingId);
-    await().atMost(Duration.ofSeconds(5)).until(() -> !switchingMutex.isLocked());
+    awaitSwitchStep(switchingId);
     var otherId = startedSession().getSessionId();
 
     var admittedId = startedSession().getSessionId();
@@ -245,8 +244,7 @@ class OnDemandVariantsIT {
     var switchUp = request(switchingId, "1080p", "1080p/segment1.m4s");
     worker.awaitRunningJobs(Map.of("480p", 0, "1080p", 1));
     awaitHeldRequests(1);
-    var switchingMutex = sessionMutex.getMutex(switchingId);
-    await().atMost(Duration.ofSeconds(5)).until(() -> !switchingMutex.isLocked());
+    awaitSwitchStep(switchingId);
     startedSession();
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
@@ -278,6 +276,13 @@ class OnDemandVariantsIT {
   }
 
   // A request is held only after the server has applied the on-demand rules to it.
+  // The switch holds its stream session's mutex until the variant it leaves may be stopped.
+  private void awaitSwitchStep(UUID streamSessionId) throws InterruptedException {
+    var mutex = sessionMutex.getMutex(streamSessionId);
+    assertThat(mutex.tryLock(5, TimeUnit.SECONDS)).isTrue();
+    mutex.unlock();
+  }
+
   private void awaitHeldRequests(int count) {
     await()
         .atMost(Duration.ofSeconds(5))
