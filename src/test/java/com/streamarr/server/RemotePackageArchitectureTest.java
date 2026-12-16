@@ -1,5 +1,7 @@
 package com.streamarr.server;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -13,6 +15,9 @@ import com.streamarr.server.services.streaming.remote.RemoteSessionFixture.Varia
 import com.streamarr.server.services.streaming.remote.RemoteSubtitleExtractor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
+import com.streamarr.server.services.streaming.remote.WorkerSessionWiringFixture;
+import com.streamarr.server.services.streaming.remote.WorkerSessionWiringFixture.PlacementReach;
+import com.streamarr.server.services.streaming.remote.WorkerSessionWiringFixture.RoutesReach;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.probe.architecturefixture.ProbeUsingVariant;
@@ -33,10 +38,14 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.library.dependencies.Slices;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
@@ -52,6 +61,15 @@ class RemotePackageArchitectureTest {
       new ServiceDomainSliceAssignment(REMOTE);
   private static final ArchRule acyclicRemotePackages =
       slices().assignedFrom(PACKAGES).should().beFreeOfCycles();
+  private static final ArchRule testsCannotReachTheWorkerSessionWiring =
+      noClasses()
+          .should()
+          .dependOnClassesThat()
+          .haveNameMatching(
+              Pattern.quote(REMOTE + ".")
+                  + "(LiveWorkerConnectionRegistry|WorkerPlacement|PlaybackControl|WorkerProbes"
+                  + "|JobAttemptEvents|WorkerUploads|WorkerSubtitleReports|WorkerSessionEvents"
+                  + "|WorkerSessionGrpcService\\$Routes)(\\$.*)?");
 
   @ArchTest
   static final ArchRule protocolCannotDependOnAdapters =
@@ -252,5 +270,41 @@ class RemotePackageArchitectureTest {
 
     protocolCannotDependOnAdapters.check(classes);
     acyclicRemotePackages.check(classes);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep tests out of the worker session wiring when the test classes are checked")
+  void shouldKeepTestsOutOfTheWorkerSessionWiringWhenTheTestClassesAreChecked() {
+    var tests =
+        new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.ONLY_INCLUDE_TESTS)
+            .importPackages("com.streamarr");
+
+    testsCannotReachTheWorkerSessionWiring.check(
+        tests.that(not(belongToAnyOf(WorkerSessionWiringFixture.class))));
+  }
+
+  static Stream<Arguments> wiringReaches() {
+    return Stream.of(
+        Arguments.of(PlacementReach.class, REMOTE + ".WorkerPlacement"),
+        Arguments.of(RoutesReach.class, REMOTE + ".WorkerSessionGrpcService$Routes"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("wiringReaches")
+  @DisplayName(
+      "Should reject a test dependency on the worker session wiring when a test names a"
+          + " collaborator")
+  void shouldRejectATestDependencyOnTheWorkerSessionWiringWhenATestNamesACollaborator(
+      Class<?> origin, String collaborator) {
+    var classes = new ClassFileImporter().importClasses(origin);
+
+    assertThat(
+            testsCannotReachTheWorkerSessionWiring
+                .evaluate(classes)
+                .getFailureReport()
+                .getDetails())
+        .anySatisfy(detail -> assertThat(detail).contains(origin.getName(), collaborator));
   }
 }
