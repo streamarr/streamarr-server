@@ -1050,9 +1050,11 @@ class WorkerSessionGrpcServiceTest {
 
   @Test
   @DisplayName(
-      "Should send no further encode of the codec family to a worker whose start report named another encoder backend")
-  void shouldSendNoFurtherEncodeOfCodecFamilyToWorkerWhoseStartReportNamedAnotherEncoderBackend()
-      throws Exception {
+      "Should send no further encode of the codec family to a worker when its start"
+          + " report named another encoder backend")
+  void
+      shouldSendNoFurtherEncodeOfTheCodecFamilyToAWorkerWhenItsStartReportNamedAnotherEncoderBackend()
+          throws Exception {
     var started = startedEncode(new SimpleMeterRegistry());
     var nextEncode =
         started.job().toBuilder()

@@ -615,8 +615,9 @@ class WorkerProbeDispatchTest {
 
   @Test
   @DisplayName(
-      "Should retain probe capacity after cancellation until the worker acknowledges termination")
-  void shouldRetainProbeCapacityAfterCancellationUntilWorkerAcknowledgesTermination()
+      "Should retain probe capacity until the worker acknowledges termination when a"
+          + " probe is cancelled")
+  void shouldRetainProbeCapacityUntilTheWorkerAcknowledgesTerminationWhenAProbeIsCancelled()
       throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -648,8 +649,10 @@ class WorkerProbeDispatchTest {
 
   @Test
   @DisplayName(
-      "Should fail a disconnected probe without waiting for a concurrent segment publication")
-  void shouldFailDisconnectedProbeWithoutWaitingForConcurrentSegmentPublication() throws Exception {
+      "Should fail a disconnected probe without waiting when a segment publication is"
+          + " in progress")
+  void shouldFailADisconnectedProbeWithoutWaitingWhenASegmentPublicationIsInProgress()
+      throws Exception {
     var store = new ScriptedSegmentStore();
     var listener =
         InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
@@ -1039,8 +1042,10 @@ class WorkerProbeDispatchTest {
 
   @Test
   @DisplayName(
-      "Should reserve a cancelled attempt across workers until termination is acknowledged")
-  void shouldReserveCancelledAttemptAcrossWorkersUntilTerminationIsAcknowledged() throws Exception {
+      "Should reserve an attempt across workers until termination is acknowledged"
+          + " when its probe is cancelled")
+  void shouldReserveAnAttemptAcrossWorkersUntilTerminationIsAcknowledgedWhenItsProbeIsCancelled()
+      throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration();
@@ -1237,8 +1242,12 @@ class WorkerProbeDispatchTest {
   }
 
   @Test
-  @DisplayName("Should fail the superseded probe before a replacement starts the same attempt")
-  void shouldFailSupersededProbeBeforeReplacementStartsSameAttempt() throws Exception {
+  @DisplayName(
+      "Should fail the superseded probe before the replacement starts when the"
+          + " replacement retries the same attempt")
+  void
+      shouldFailTheSupersededProbeBeforeTheReplacementStartsWhenTheReplacementRetriesTheSameAttempt()
+          throws Exception {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       for (var trial = 0; trial < 2_000; trial++) {
         assertThat(replacementStartsBeforeSupersededProbeFails(executor))

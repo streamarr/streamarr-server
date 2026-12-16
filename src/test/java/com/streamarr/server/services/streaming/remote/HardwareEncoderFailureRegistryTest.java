@@ -95,9 +95,10 @@ class HardwareEncoderFailureRegistryTest {
 
   @Test
   @DisplayName(
-      "Should run a software encode on the software encoder of a worker that offers a hardware"
-          + " encoder for the family")
-  void shouldRunASoftwareEncodeOnTheSoftwareEncoderOfAWorkerThatOffersAHardwareEncoder() {
+      "Should run a software encode on the software encoder when the worker also"
+          + " offers a hardware encoder for the family")
+  void
+      shouldRunASoftwareEncodeOnTheSoftwareEncoderWhenTheWorkerAlsoOffersAHardwareEncoderForTheFamily() {
     var workerId = UUID.randomUUID();
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     ReportingWorker.connect(listener, nvencWorker(workerId, 2), collecting(responses));
@@ -174,9 +175,11 @@ class HardwareEncoderFailureRegistryTest {
   @ParameterizedTest
   @ValueSource(ints = {0, 1})
   @DisplayName(
-      "Should send the software continuation to the worker whose hardware encoder failed when"
-          + " both workers have room")
-  void shouldSendTheSoftwareContinuationToTheWorkerWhoseHardwareEncoderFailed(int failing) {
+      "Should send the software continuation to the worker whose hardware encoder"
+          + " failed when both workers have room")
+  void
+      shouldSendTheSoftwareContinuationToTheWorkerWhoseHardwareEncoderFailedWhenBothWorkersHaveRoom(
+          int failing) {
     var workerIds = List.of(UUID.randomUUID(), UUID.randomUUID());
     var responses =
         List.of(
@@ -202,9 +205,9 @@ class HardwareEncoderFailureRegistryTest {
 
   @Test
   @DisplayName(
-      "Should stop offering the hardware encoder and offer it again as the worker's offered"
-          + " encoders change")
-  void shouldStopOfferingTheHardwareEncoderAndOfferItAgainAsTheWorkersOfferedEncodersChange() {
+      "Should stop offering the hardware encoder and offer it again when the worker's"
+          + " offered encoders change")
+  void shouldStopOfferingTheHardwareEncoderAndOfferItAgainWhenTheWorkersOfferedEncodersChange() {
     var workerId = UUID.randomUUID();
     var worker =
         ReportingWorker.connect(
@@ -228,9 +231,9 @@ class HardwareEncoderFailureRegistryTest {
   // there; the readers race many replacements instead, and every one must see the kept encoder.
   @Test
   @DisplayName(
-      "Should keep offering an encoder that every replacement keeps while another family's encoder"
-          + " changes")
-  void shouldKeepOfferingAnEncoderThatEveryReplacementKeepsWhileAnotherFamilysEncoderChanges()
+      "Should keep offering an encoder that every replacement keeps when another"
+          + " family's encoder changes")
+  void shouldKeepOfferingAnEncoderThatEveryReplacementKeepsWhenAnotherFamilysEncoderChanges()
       throws Exception {
     var workerId = UUID.randomUUID();
     var worker =
@@ -299,9 +302,9 @@ class HardwareEncoderFailureRegistryTest {
 
   @Test
   @DisplayName(
-      "Should keep a variant pinned to the software encoder on the worker once its hardware"
-          + " encoder is offered again")
-  void shouldKeepAVariantPinnedToTheSoftwareEncoderOnceTheHardwareEncoderIsOfferedAgain() {
+      "Should keep a variant pinned to the software encoder when the worker's"
+          + " hardware encoder is offered again")
+  void shouldKeepAVariantPinnedToTheSoftwareEncoderWhenTheWorkersHardwareEncoderIsOfferedAgain() {
     var workerId = UUID.randomUUID();
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var worker = ReportingWorker.connect(listener, nvencWorker(workerId, 2), collecting(responses));
@@ -363,8 +366,10 @@ class HardwareEncoderFailureRegistryTest {
 
   @Test
   @DisplayName(
-      "Should hold the variant's hardware encoder failure until its stream session is destroyed")
-  void shouldHoldTheVariantsHardwareEncoderFailureUntilItsStreamSessionIsDestroyed() {
+      "Should hold the variant's hardware encoder failure until its stream session is"
+          + " destroyed when its hardware encode fails")
+  void
+      shouldHoldTheVariantsHardwareEncoderFailureUntilItsStreamSessionIsDestroyedWhenItsHardwareEncodeFails() {
     var workerId = UUID.randomUUID();
     var worker =
         ReportingWorker.connect(

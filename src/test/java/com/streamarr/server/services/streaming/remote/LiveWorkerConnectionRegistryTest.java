@@ -182,8 +182,10 @@ class LiveWorkerConnectionRegistryTest {
   // progress must reach the stall clock before the wake releases the request.
   @Test
   @DisplayName(
-      "Should publish a job attempt's progress before it wakes the requests held on its variant")
-  void shouldPublishAJobAttemptsProgressBeforeItWakesTheRequestsHeldOnItsVariant() {
+      "Should publish a job attempt's progress before it wakes the requests held on"
+          + " its variant when its worker reports progress")
+  void
+      shouldPublishAJobAttemptsProgressBeforeItWakesTheRequestsHeldOnItsVariantWhenItsWorkerReportsProgress() {
     var job = variantJob();
     var wake = new AtomicReference<HeldSegmentRequests.Wake>();
     var wokenAtPublish = new ArrayList<Boolean>();
@@ -241,8 +243,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should wake the requests held on a variant once its job attempt ends and no longer runs")
-  void shouldWakeRequestsHeldOnVariantOnceItsJobAttemptEndsAndNoLongerRuns() throws Exception {
+      "Should wake the requests held on a variant when its job attempt ends and no"
+          + " longer runs")
+  void shouldWakeRequestsHeldOnVariantWhenItsJobAttemptEndsAndNoLongerRuns() throws Exception {
     var held = HeldVariant.dispatch();
 
     try (var wake = held.nextWake()) {
@@ -369,8 +372,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should name the worker that runs a variant's job attempt until the job attempt stops")
-  void shouldNameTheWorkerThatRunsAVariantsJobAttemptUntilTheJobAttemptStops() {
+      "Should name the worker that runs a variant's job attempt, and no worker when"
+          + " the job attempt stops")
+  void shouldNameTheWorkerThatRunsAVariantsJobAttemptAndNoWorkerWhenTheJobAttemptStops() {
     var held = HeldVariant.dispatch();
     var variantLabel = held.job().getVariant().getVariantLabel();
     var runningTarget = held.sessions().runningExecutionTarget(held.sessionId(), variantLabel);
@@ -1029,8 +1033,9 @@ class LiveWorkerConnectionRegistryTest {
   @ParameterizedTest(name = "{2} encode")
   @CsvSource({"VIDEO_CODEC_FAMILY_AV1, libsvtav1, av1", "VIDEO_CODEC_FAMILY_HEVC, libx265, hevc"})
   @DisplayName(
-      "Should dispatch an encode only to a worker that advertises an encoder for its codec family")
-  void shouldDispatchAnEncodeOnlyToAWorkerThatAdvertisesAnEncoderForItsCodecFamily(
+      "Should dispatch an encode to a worker only when it advertises an encoder for"
+          + " the codec family")
+  void shouldDispatchAnEncodeToAWorkerOnlyWhenItAdvertisesAnEncoderForTheCodecFamily(
       VideoCodecFamily family, String encoder, String codecFamilyName) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -1063,8 +1068,8 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should dispatch a stream copy to a worker that advertises no encoder")
-  void shouldDispatchAStreamCopyToAWorkerThatAdvertisesNoEncoder() {
+  @DisplayName("Should dispatch a stream copy to a worker when it advertises no encoder")
+  void shouldDispatchAStreamCopyToAWorkerWhenItAdvertisesNoEncoder() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     ReportingWorker.connect(listener, registration());
@@ -1098,9 +1103,9 @@ class LiveWorkerConnectionRegistryTest {
         "AUDIO_CHANNEL_LAYOUT_SEVEN_POINT_ONE_WIDE"
       })
   @DisplayName(
-      "Should dispatch a job that names a layout of 3, 4, 7 or 8 channels only to a worker that"
-          + " lists probe version 7")
-  void shouldDispatchAJobThatNamesALayoutOf3478ChannelsOnlyToAWorkerThatListsProbeVersion7(
+      "Should require a worker that lists probe version 7 when a job names a layout"
+          + " of 3, 4, 7 or 8 channels")
+  void shouldRequireAWorkerThatListsProbeVersion7WhenAJobNamesALayoutOf3478Channels(
       AudioChannelLayout layout) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -1129,9 +1134,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should dispatch and count a job that names a quad layout on a worker that lists only a later"
-          + " probe version")
-  void shouldDispatchAndCountAJobThatNamesAQuadLayoutOnAWorkerThatListsOnlyALaterProbeVersion() {
+      "Should dispatch and count a job that names a quad layout on a worker when it"
+          + " lists only a later probe version")
+  void shouldDispatchAndCountAJobThatNamesAQuadLayoutOnAWorkerWhenItListsOnlyALaterProbeVersion() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     ReportingWorker.connect(listener, registrationListingProbeVersion(WORKER_ID, 8));
@@ -1157,9 +1162,9 @@ class LiveWorkerConnectionRegistryTest {
         "AUDIO_CHANNEL_LAYOUT_FIVE_POINT_ONE_SIDE"
       })
   @DisplayName(
-      "Should dispatch a job that names no layout or one of 1, 2, 5 or 6 channels to a worker"
-          + " without probe version 7")
-  void shouldDispatchAJobThatNamesNoLayoutOrOneOf1256ChannelsToAWorkerWithoutProbeVersion7(
+      "Should dispatch a job to a worker without probe version 7 when the job names"
+          + " no layout or one of 1, 2, 5 or 6 channels")
+  void shouldDispatchAJobToAWorkerWithoutProbeVersion7WhenTheJobNamesNoLayoutOrOneOf1256Channels(
       AudioChannelLayout layout) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -1292,8 +1297,8 @@ class LiveWorkerConnectionRegistryTest {
       names = {"BITSTREAM_REWRITE_UNSPECIFIED", "UNRECOGNIZED"},
       mode = EnumSource.Mode.EXCLUDE)
   @DisplayName(
-      "Should dispatch a copy that lists a rewrite only to a worker that lists the rewrite")
-  void shouldDispatchACopyThatListsARewriteOnlyToAWorkerThatListsTheRewrite(
+      "Should dispatch a copy that lists a rewrite to a worker only when it lists the" + " rewrite")
+  void shouldDispatchACopyThatListsARewriteToAWorkerOnlyWhenItListsTheRewrite(
       BitstreamRewrite rewrite) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -1336,9 +1341,9 @@ class LiveWorkerConnectionRegistryTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("plannedOutputCopies")
   @DisplayName(
-      "Should dispatch a copy that carries a planned output only to a worker that lists the planned"
-          + " output")
-  void shouldDispatchACopyThatCarriesAPlannedOutputOnlyToAWorkerThatListsThePlannedOutput(
+      "Should dispatch a copy that carries a planned output to a worker only when it"
+          + " lists the planned output")
+  void shouldDispatchACopyThatCarriesAPlannedOutputToAWorkerOnlyWhenItListsThePlannedOutput(
       String plannedOutput, VideoDecision.Builder video) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -1389,9 +1394,9 @@ class LiveWorkerConnectionRegistryTest {
         + " VIDEO_COPY_FEATURE_DVH1_SAMPLE_ENTRY"
   })
   @DisplayName(
-      "Should dispatch a Dolby Vision copy in a dvh1 or dav1 sample entry only to a worker that"
-          + " lists that sample entry")
-  void shouldDispatchADolbyVisionCopyInADvh1OrDav1SampleEntryOnlyToAWorkerThatListsIt(
+      "Should dispatch a Dolby Vision copy in a dvh1 or dav1 sample entry to a worker"
+          + " only when it lists that sample entry")
+  void shouldDispatchADolbyVisionCopyInADvh1OrDav1SampleEntryToAWorkerOnlyWhenItListsIt(
       DolbyVisionSampleEntry sampleEntry, VideoCopyFeature needed, VideoCopyFeature other) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -1419,10 +1424,10 @@ class LiveWorkerConnectionRegistryTest {
       value = DolbyVisionSampleEntry.class,
       names = {"DOLBY_VISION_SAMPLE_ENTRY_HVC1", "DOLBY_VISION_SAMPLE_ENTRY_AV01"})
   @DisplayName(
-      "Should dispatch a Dolby Vision copy in an hvc1 or av01 sample entry to a worker that lists"
-          + " only the planned output")
+      "Should dispatch a Dolby Vision copy in an hvc1 or av01 sample entry to a"
+          + " worker when it lists only the planned output")
   void
-      shouldDispatchADolbyVisionCopyInAnHvc1OrAv01SampleEntryToAWorkerThatListsOnlyThePlannedOutput(
+      shouldDispatchADolbyVisionCopyInAnHvc1OrAv01SampleEntryToAWorkerWhenItListsOnlyThePlannedOutput(
           DolbyVisionSampleEntry sampleEntry) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -1474,8 +1479,9 @@ class LiveWorkerConnectionRegistryTest {
   // An encode always carries its planned range, and the planned output feature covers only copies.
   @Test
   @DisplayName(
-      "Should dispatch an encode with its planned range to a worker that lists no copy feature")
-  void shouldDispatchAnEncodeWithItsPlannedRangeToAWorkerThatListsNoCopyFeature() {
+      "Should dispatch an encode with its planned range to a worker when it lists no"
+          + " copy feature")
+  void shouldDispatchAnEncodeWithItsPlannedRangeToAWorkerWhenItListsNoCopyFeature() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     ReportingWorker.connect(listener, registration(WORKER_ID, libx264Encoder()));
@@ -1487,9 +1493,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should count free slots and offer execution targets only on workers that list a copy's"
-          + " rewrite")
-  void shouldCountFreeSlotsAndOfferTargetsOnlyOnWorkersThatListACopysRewrite() {
+      "Should count free slots and offer execution targets only on workers that list"
+          + " the rewrite when a copy lists one")
+  void shouldCountFreeSlotsAndOfferTargetsOnlyOnWorkersThatListTheRewriteWhenACopyListsOne() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var listingWorkerId = UUID.randomUUID();
@@ -1648,9 +1654,10 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should count free slots and offer execution targets only on workers whose encoder lists an"
-          + " HDR encode's feature")
-  void shouldCountFreeSlotsAndOfferTargetsOnlyOnWorkersWhoseEncoderListsAnHdrEncodesFeature() {
+      "Should count free slots and offer execution targets only on workers whose"
+          + " encoder lists the feature when an encode is HDR")
+  void
+      shouldCountFreeSlotsAndOfferTargetsOnlyOnWorkersWhoseEncoderListsTheFeatureWhenAnEncodeIsHdr() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var listingWorkerId = UUID.randomUUID();
@@ -1683,9 +1690,10 @@ class LiveWorkerConnectionRegistryTest {
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   @Test
   @DisplayName(
-      "Should list only the encoders of workers with a free slot as encodable, and every connected"
-          + " worker's encoders as verified")
-  void shouldListOnlyTheEncodersOfWorkersWithAFreeSlotAsEncodableAndEveryWorkersAsVerified() {
+      "Should list only the encoders of a worker with a free slot as encodable, and"
+          + " every worker's as verified, when another worker is busy")
+  void
+      shouldListOnlyAFreeWorkersEncodersAsEncodableAndEveryWorkersAsVerifiedWhenAnotherWorkerIsBusy() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var idleWorkerId = UUID.randomUUID();
@@ -1738,9 +1746,9 @@ class LiveWorkerConnectionRegistryTest {
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   @Test
   @DisplayName(
-      "Should list the software encoders apart from the hardware encoders, the encodable ones only"
-          + " from workers with a free slot")
-  void shouldListTheSoftwareEncodersApartFromTheHardwareEncoders() {
+      "Should list the software encoders apart from the hardware encoders, the"
+          + " encodable ones only from workers with a free slot, when workers offer both")
+  void shouldListTheSoftwareEncodersApartFromTheHardwareEncodersWhenWorkersOfferBoth() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var idleWorkerId = UUID.randomUUID();
@@ -1930,8 +1938,11 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should count an encode's free slots only on workers that encode its codec family and give a copy unbounded slots on every worker")
-  void shouldCountAnEncodesFreeSlotsOnlyOnWorkersThatEncodeItsCodecFamily() {
+      "Should count an encode's free slots only on workers that encode its codec"
+          + " family, and a copy's slots as unbounded on every worker, when the workers"
+          + " encode different codec families")
+  void
+      shouldCountAnEncodesFreeSlotsOnlyOnWorkersThatEncodeItsCodecFamilyWhenTheWorkersEncodeDifferentFamilies() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var av1WorkerId = UUID.randomUUID();
@@ -2006,8 +2017,10 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should offer an encode only the workers that encode its codec family as execution targets")
-  void shouldOfferAnEncodeOnlyTheWorkersThatEncodeItsCodecFamilyAsExecutionTargets() {
+      "Should offer an encode only the workers that encode its codec family as"
+          + " execution targets when the workers encode different codec families")
+  void
+      shouldOfferAnEncodeOnlyTheWorkersThatEncodeItsCodecFamilyWhenTheWorkersEncodeDifferentFamilies() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var av1WorkerId = UUID.randomUUID();
@@ -2266,8 +2279,9 @@ class LiveWorkerConnectionRegistryTest {
     "VIDEO_CODEC_FAMILY_H264, h264_nvenc, h264"
   })
   @DisplayName(
-      "Should refuse an encode for a worker whose only encoder for the codec family is unverified hardware")
-  void shouldRefuseAnEncodeForAWorkerWhoseOnlyEncoderForTheCodecFamilyIsUnverifiedHardware(
+      "Should refuse an encode when the worker's only encoder for the codec family is"
+          + " unverified hardware")
+  void shouldRefuseAnEncodeWhenTheWorkersOnlyEncoderForTheCodecFamilyIsUnverifiedHardware(
       VideoCodecFamily family, String encoder, String codecFamilyName) {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
@@ -2596,9 +2610,10 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should credit a published media segment to the job attempt that uploaded it, and no"
-          + " initialization segment")
-  void shouldCreditAPublishedMediaSegmentToTheJobAttemptThatUploadedItAndNoInitializationSegment() {
+      "Should credit a published media segment to the job attempt that uploaded it,"
+          + " and no initialization segment, when the worker uploads both")
+  void
+      shouldCreditAPublishedMediaSegmentToItsJobAttemptAndNoInitializationSegmentWhenTheWorkerUploadsBoth() {
     var events = new CapturingEventPublisher();
     var listener =
         InProcessListener.serving(InProcessListener.defaultSessions().eventPublisher(events));
@@ -2953,8 +2968,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should dispatch a pinned encode only to a worker that advertises the pinned encoder backend")
-  void shouldDispatchPinnedEncodeOnlyToWorkerThatAdvertisesPinnedEncoderBackend() {
+      "Should dispatch a pinned encode to a worker only when it advertises the pinned"
+          + " encoder backend")
+  void shouldDispatchAPinnedEncodeToAWorkerOnlyWhenItAdvertisesThePinnedEncoderBackend() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var nvencResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
@@ -2980,8 +2996,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should send a keyframe-verified pin only to a worker that advertises the encoder as keyframe-verified")
-  void shouldSendKeyframeVerifiedPinOnlyToWorkerThatAdvertisesEncoderAsKeyframeVerified() {
+      "Should send a keyframe-verified pin to a worker only when it advertises the"
+          + " encoder as keyframe-verified")
+  void shouldSendAKeyframeVerifiedPinToAWorkerOnlyWhenItAdvertisesTheEncoderAsKeyframeVerified() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var unverifiedResponses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
@@ -3014,8 +3031,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should send a pin without keyframe verification only to a worker that advertises the same flag")
-  void shouldSendPinWithoutKeyframeVerificationOnlyToWorkerThatAdvertisesTheSameFlag() {
+      "Should send a pin without keyframe verification to a worker only when it"
+          + " advertises the same flag")
+  void shouldSendAPinWithoutKeyframeVerificationToAWorkerOnlyWhenItAdvertisesTheSameFlag() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     ReportingWorker.connect(listener, registration(WORKER_ID, libx264Encoder()));
@@ -3090,8 +3108,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should count a pinned encode's free slots only on workers that advertise the pinned encoder backend")
-  void shouldCountAPinnedEncodesFreeSlotsOnlyOnWorkersThatAdvertiseThePinnedEncoderBackend() {
+      "Should count a pinned encode's free slots on a worker only when it advertises"
+          + " the pinned encoder backend")
+  void shouldCountAPinnedEncodesFreeSlotsOnAWorkerOnlyWhenItAdvertisesThePinnedEncoderBackend() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var libx264WorkerId = UUID.randomUUID();
@@ -3151,8 +3170,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should stop every encode whose start report names another backend after the worker's encoder was withdrawn")
-  void shouldStopEveryEncodeWhoseStartReportNamesAnotherBackendAfterWorkersEncoderWasWithdrawn() {
+      "Should stop every encode whose start report names another backend when the"
+          + " worker's encoder was withdrawn")
+  void shouldStopEveryEncodeWhoseStartReportNamesAnotherBackendWhenTheWorkersEncoderWasWithdrawn() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(WORKER_ID, 2).toBuilder();
@@ -3218,8 +3238,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should publish an encode attempt's upload once its start report names the dispatched encoder backend")
-  void shouldPublishEncodeAttemptsUploadOnceItsStartReportNamesDispatchedEncoderBackend()
+      "Should publish an encode attempt's upload when its start report names the"
+          + " dispatched encoder backend")
+  void shouldPublishAnEncodeAttemptsUploadWhenItsStartReportNamesTheDispatchedEncoderBackend()
       throws Exception {
     var encode = RunningEncode.dispatch();
 
@@ -3240,8 +3261,9 @@ class LiveWorkerConnectionRegistryTest {
 
   @Test
   @DisplayName(
-      "Should refuse an encode attempt's upload that overtakes a start report naming another backend")
-  void shouldRefuseEncodeAttemptsUploadThatOvertakesStartReportNamingAnotherBackend()
+      "Should refuse an encode attempt's upload when it overtakes a start report"
+          + " naming another backend")
+  void shouldRefuseAnEncodeAttemptsUploadWhenItOvertakesAStartReportNamingAnotherBackend()
       throws Exception {
     var encode = RunningEncode.dispatch();
     var published = new AtomicBoolean();

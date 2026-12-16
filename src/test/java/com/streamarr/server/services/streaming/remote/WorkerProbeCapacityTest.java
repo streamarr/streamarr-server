@@ -429,8 +429,8 @@ class WorkerProbeCapacityTest {
   }
 
   @Test
-  @DisplayName("Should read updated probe gauges while the worker registration is busy")
-  void shouldReadUpdatedProbeGaugesWhileTheWorkerRegistrationIsBusy() throws Exception {
+  @DisplayName("Should read updated probe gauges when the worker registration is busy")
+  void shouldReadUpdatedProbeGaugesWhenTheWorkerRegistrationIsBusy() throws Exception {
     var sendReached = new CountDownLatch(1);
     var sendRelease = new Semaphore(0);
     var worker =
