@@ -179,6 +179,7 @@ class WorkerSessionsTest {
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, FREE_NOW));
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, VERIFIED));
     assertNotStarted(() -> sessions.stopVariant(UUID.randomUUID(), "720p", UUID.randomUUID()));
+    assertNotStarted(() -> sessions.stopStreamSession(UUID.randomUUID()));
     assertNotStarted(() -> sessions.terminalFailure(UUID.randomUUID()));
     assertNotStarted(() -> sessions.refusedCopyStart(UUID.randomUUID()));
     assertNotStarted(() -> sessions.destroyStreamSession(UUID.randomUUID()));
