@@ -179,8 +179,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
@@ -229,7 +232,7 @@ class HlsStreamingServiceTest {
   private SeekPriority seekPriority;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
-  private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
+  private MutexFactory<UUID> sessionMutex = new MutexFactory<>();
 
   @Test
   @DisplayName("Should reject session creation when the media file has no persisted probe outcome")
@@ -7137,6 +7140,8 @@ class HlsStreamingServiceTest {
   void shouldAcceptOneStreamSessionWhenTwoCreationsWithTheSameStreamIdContendForItsRegistration()
       throws Exception {
     var registry = new ParkingFirstSaveRegistry();
+    var mutex = new ContendedLock();
+    sessionMutex = mutex.factory();
     service = serviceWith(transcodeExecutor, registry);
     var command =
         newStreamSessionCommandBuilder()
@@ -7146,16 +7151,25 @@ class HlsStreamingServiceTest {
             .build();
     var id = command.streamSessionId();
 
-    var parked = CompletableFuture.supplyAsync(() -> service.createSession(command));
-    assertThat(registry.parked.await(2, TimeUnit.SECONDS)).isTrue();
-    var contending = CompletableFuture.supplyAsync(() -> service.createSession(command));
-    await().atMost(Duration.ofSeconds(2)).until(() -> sessionMutex.getMutex(id).hasQueuedThreads());
-    registry.release.countDown();
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<Outcome<StreamSession, CreateStreamSessionRejection>> parked;
+      Future<Outcome<StreamSession, CreateStreamSessionRejection>> contending;
+      try {
+        parked = threads.submit(() -> service.createSession(command));
+        assertThat(registry.parked.await(2, TimeUnit.SECONDS)).isTrue();
+        contending = threads.submit(() -> service.createSession(command));
+        // The parked creation holds the session mutex, so the other one waits for it there.
+        assertThat(mutex.contended.await(2, TimeUnit.SECONDS)).isTrue();
+      } finally {
+        registry.release.countDown();
+      }
 
-    assertThat(accepted(parked.get(2, TimeUnit.SECONDS)))
-        .isSameAs(registry.findById(id).orElseThrow());
-    assertThatThrownBy(() -> contending.get(2, TimeUnit.SECONDS))
-        .hasCauseInstanceOf(IllegalStateException.class);
+      assertThat(accepted(parked.get(2, TimeUnit.SECONDS)))
+          .isSameAs(registry.findById(id).orElseThrow());
+      assertThatThrownBy(() -> contending.get(2, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(IllegalStateException.class);
+    }
+
     assertThat(transcodeExecutor.getRunningCount()).isOne();
   }
 
@@ -9430,11 +9444,38 @@ class HlsStreamingServiceTest {
 
     private void awaitRelease() {
       try {
-        release.await(2, TimeUnit.SECONDS);
+        if (!release.await(5, TimeUnit.SECONDS)) {
+          throw new AssertionError("The test never released the parked save");
+        }
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        throw new IllegalStateException(e);
+        throw new AssertionError("Interrupted while the save was parked", e);
       }
+    }
+  }
+
+  // Signals when a thread waits for the session mutex while another thread holds it.
+  private static final class ContendedLock extends ReentrantLock {
+
+    private final CountDownLatch contended = new CountDownLatch(1);
+
+    @Override
+    public void lock() {
+      if (tryLock()) {
+        return;
+      }
+
+      contended.countDown();
+      super.lock();
+    }
+
+    private MutexFactory<UUID> factory() {
+      return new MutexFactory<>() {
+        @Override
+        public ReentrantLock getMutex(UUID sessionId) {
+          return ContendedLock.this;
+        }
+      };
     }
   }
 
