@@ -4,13 +4,14 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntPredicate;
-import java.util.stream.Stream;
+import java.util.function.Predicate;
 
 /** Recovery progress and attempted targets, accessed only under the lifecycle's session mutex. */
 final class VariantDeliveryState {
@@ -21,7 +22,8 @@ final class VariantDeliveryState {
   private Instant lastProgressAt = Instant.EPOCH;
   private boolean reportedProgress;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
-  private final Set<ExecutionTargetId> refusedSinceProgress = new LinkedHashSet<>();
+  // The targets eligible at replacement attempts since progress. One that joins later goes first.
+  private final Set<ExecutionTargetId> knownSinceProgress = new HashSet<>();
 
   void syncProgress(TranscodeHandle handle, IntPredicate frontierSegmentExists, Instant now) {
     followAttempt(handle, now);
@@ -36,7 +38,7 @@ final class VariantDeliveryState {
 
     if (advanced) {
       lastProgressAt = now;
-      clearTriedTargets();
+      forgetTargets();
     }
   }
 
@@ -49,9 +51,14 @@ final class VariantDeliveryState {
 
   private void followAttempt(TranscodeHandle handle, Instant now) {
     if (!handle.attemptId().equals(trackedAttemptId)) {
-      clearTriedTargets();
+      forgetTargets();
       trackAttempt(handle, now);
     }
+  }
+
+  private void forgetTargets() {
+    attemptedSinceProgress.clear();
+    knownSinceProgress.clear();
   }
 
   boolean hasStalled(Duration stallThreshold, Duration startupThreshold, Instant now) {
@@ -77,16 +84,22 @@ final class VariantDeliveryState {
   }
 
   List<ExecutionTargetId> attemptedTargets() {
-    return Stream.concat(attemptedSinceProgress.stream(), refusedSinceProgress.stream())
-        .distinct()
-        .toList();
+    return List.copyOf(attemptedSinceProgress);
   }
 
-  Optional<ExecutionTargetId> nextTarget(Set<ExecutionTargetId> liveTargets) {
+  // A newly connected worker goes first, and its arrival gives no failed worker another try (D2).
+  Optional<ExecutionTargetId> nextTarget(
+      Set<ExecutionTargetId> liveTargets, Set<ExecutionTargetId> skipped) {
+    Predicate<ExecutionTargetId> untried =
+        candidate -> !attemptedSinceProgress.contains(candidate) && !skipped.contains(candidate);
     return liveTargets.stream()
-        .filter(candidate -> !attemptedSinceProgress.contains(candidate))
-        .filter(candidate -> !refusedSinceProgress.contains(candidate))
-        .findFirst();
+        .filter(untried.and(candidate -> !knownSinceProgress.contains(candidate)))
+        .findFirst()
+        .or(() -> liveTargets.stream().filter(untried).findFirst());
+  }
+
+  void knowTargets(Set<ExecutionTargetId> eligible) {
+    knownSinceProgress.addAll(eligible);
   }
 
   /**
@@ -102,27 +115,20 @@ final class VariantDeliveryState {
   }
 
   void markRefused(ExecutionTargetId target) {
-    refusedSinceProgress.add(target);
+    attemptedSinceProgress.add(target);
   }
 
   boolean reopenForUntriedTarget(
       Set<ExecutionTargetId> eligibleNow, TranscodeHandle handle, Instant now) {
-    if (nextTarget(eligibleNow).isEmpty()) {
+    if (nextTarget(eligibleNow, Set.of()).isEmpty()) {
       return false;
     }
 
-    // A refusal can pass, as a full worker's does; only failed workers stay excluded (ADR 0019).
-    refusedSinceProgress.clear();
     // Keep the failed attempt's frontier: rescanning from its start would count segments stored
     // before it as progress and give every worker that already failed another try (ADR 0019).
     followAttempt(handle, now);
     lastProgressAt = now;
     return true;
-  }
-
-  private void clearTriedTargets() {
-    attemptedSinceProgress.clear();
-    refusedSinceProgress.clear();
   }
 
   private void trackAttempt(TranscodeHandle handle, Instant now) {

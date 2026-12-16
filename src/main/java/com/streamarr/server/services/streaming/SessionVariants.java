@@ -236,28 +236,20 @@ final class SessionVariants {
     return Optional.of(shortage).filter(SlotShortage::any);
   }
 
+  // Makes room at most once per pass. This stream session's own variants on a full worker stop
+  // first (ADR 0089). Only when none of them can stop does the caller stop another stream
+  // session's left variant.
   VariantLifecycle.Settled recover(
       VariantMedia media, SegmentRequest request, LeftVariantReclaim reclaim) {
     var variant = lifecycle(media);
-    var step = variant.recover(media, new RecoveryRequest(request, switches, reclaim));
-    do {
-      step = settleRefusal(variant, step);
-    } while (!(step instanceof VariantLifecycle.Settled settled));
+    var settled = variant.recover(media, new RecoveryRequest(request, switches, reclaim));
+    if (!(settled instanceof VariantLifecycle.NeedsRoom needsRoom)
+        || needsRoom.copyClaim().isPresent()
+        || !makeRoom(media, needsRoom.shortage())) {
+      return settled;
+    }
 
-    return settled;
-  }
-
-  private VariantLifecycle.Step settleRefusal(
-      VariantLifecycle variant, VariantLifecycle.Step step) {
-    return switch (step) {
-      case VariantLifecycle.Settled _ -> step;
-      case VariantLifecycle.Refused refused when makeRoom(refused) -> variant.retry(refused);
-      case VariantLifecycle.Refused refused -> variant.afterRefusal(refused);
-    };
-  }
-
-  private boolean makeRoom(VariantLifecycle.Refused refused) {
-    return refused.shortage().isPresent()
-        && makeRoom(refused.attempt().media(), refused.shortage().orElseThrow());
+    var afterStop = LeftVariantReclaim.afterStop(needsRoom, true);
+    return variant.recover(media, new RecoveryRequest(request, switches, afterStop));
   }
 }

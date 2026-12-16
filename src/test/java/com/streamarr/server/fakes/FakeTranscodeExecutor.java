@@ -66,6 +66,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final List<Yield> yields = Collections.synchronizedList(new ArrayList<>());
   private final List<HeldBack> holdBacks = Collections.synchronizedList(new ArrayList<>());
   private final Set<ExecutionTargetId> refusingTargets = ConcurrentHashMap.newKeySet();
+  private final Set<ExecutionTargetId> failingNextSends = ConcurrentHashMap.newKeySet();
   private Set<ExecutionTargetId> executionTargets =
       new LinkedHashSet<>(Set.of(ExecutionTargetId.LOCAL));
   private final Map<ExecutionTargetId, Set<String>> encodableVideoCodecFamiliesByTarget =
@@ -163,6 +164,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
         || !canRun(target, request.transcodeDecision())
         || !request.pinnedEncoder().map(pinned -> advertises(target, pinned)).orElse(true)) {
       return new TargetedStart.Refused(StartRefusal.INCOMPATIBLE);
+    }
+
+    if (hasFreeJobSlotFor(request, target) && failingNextSends.remove(target)) {
+      signalObservation();
+      return new TargetedStart.Refused(StartRefusal.SEND_FAILED);
     }
 
     var start = doStart(request, Optional.of(target));
@@ -606,6 +612,12 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     return (int) Math.min(UNBOUNDED_SLOTS, free);
   }
 
+  private synchronized boolean hasFreeJobSlotFor(
+      TranscodeRequest request, ExecutionTargetId target) {
+    return !encodesVideo(request.transcodeDecision())
+        || (freeJobSlots() > 0 && freeJobSlotsOn(target) > 0);
+  }
+
   // A copy takes no job slot, so it starts whatever the encodes hold.
   private synchronized boolean tryTakeJobSlot(
       ProcessKey key, Optional<ExecutionTargetId> runningTarget, TranscodeRequest request) {
@@ -901,6 +913,14 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   public void acceptTarget(ExecutionTargetId target) {
     refusingTargets.remove(target);
+  }
+
+  /**
+   * The next targeted start that finds a free job slot on the target fails to send, as one does
+   * before the worker's disconnect is processed. The slot stays free.
+   */
+  public void failNextSend(ExecutionTargetId target) {
+    failingNextSends.add(target);
   }
 
   public Set<UUID> getStarted() {
