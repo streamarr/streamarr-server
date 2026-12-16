@@ -63,7 +63,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     videoCopyFeatures = Set.copyOf(registration.getCapabilities().getVideoCopyFeaturesValueList());
     audioFeatures = Set.copyOf(registration.getCapabilities().getAudioFeaturesValueList());
     maximumActiveVariants = registration.getAvailableSlots();
-    grantedProbeCapacities = new GrantedProbeCapacities(registration);
+    grantedProbeCapacities = new GrantedProbeCapacities(registration, probes);
   }
 
   void warnIfMissingEncoders() {
@@ -232,11 +232,11 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
   }
 
   synchronized boolean hasFreePlaybackProbeUnit() {
-    return grantedProbeCapacities.hasFreePlaybackUnit(probes.runningKinds());
+    return grantedProbeCapacities.hasFreePlaybackUnit();
   }
 
   synchronized ProbeCapacity probeCapacity() {
-    return grantedProbeCapacities.capacity(probes.runningKinds());
+    return grantedProbeCapacities.capacity();
   }
 
   // The monitor orders the replacement after any publication that the old session started.
@@ -248,8 +248,8 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     }
   }
 
-  boolean hasProbeRoom(ProbeKind kind) {
-    return grantedProbeCapacities.fits(kind, probes.runningKinds());
+  Optional<ProbeRefusal> tryReserveProbe(UUID attemptId, PendingProbe pending) {
+    return grantedProbeCapacities.tryReserve(attemptId, pending);
   }
 
   synchronized void abortAfterProbeTimeout() {

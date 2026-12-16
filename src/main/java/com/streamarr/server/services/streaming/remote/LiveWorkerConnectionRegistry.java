@@ -76,17 +76,15 @@ final class LiveWorkerConnectionRegistry {
             .jobAttempts(jobAttempts)
             .probes(probeAttempts.openSession())
             .build();
-    Optional<WorkerConnection> replaced;
-    List<VariantJob> abandonedJobs;
+    Optional<Replacement> replacement;
     synchronized (connection) {
-      replaced = install(workerId, registration, connection);
-      abandonedJobs = replaced.map(this::abandonAllJobsWithoutWaiting).orElseGet(List::of);
+      replacement = installReplacing(workerId, registration, connection);
     }
 
     warnIfNoBackgroundProbeCapacity(workerId, registration.getBackgroundProbeCapacity());
     capacityMeters.connected(workerId, connection);
     connection.warnIfMissingEncoders();
-    if (replaced.isEmpty()) {
+    if (replacement.isEmpty()) {
       log.info(
           "Worker {} connected with {} playback slots, {} playback probes, {} background probes"
               + " ({}) and {} keyframe packet scans",
@@ -99,14 +97,21 @@ final class LiveWorkerConnectionRegistry {
       return connection.workerSessionId();
     }
 
-    replaced.orElseThrow().closeAsReplaced();
-    abandonedJobs.forEach(job -> logAbandonedJob(job, "replaced"));
+    var replaced = replacement.orElseThrow();
+    replaced.connection().closeAsReplaced();
+    replaced.abandonedJobs().forEach(job -> logAbandonedJob(job, "replaced"));
     log.warn(
         "Worker {} reconnected; abandoning {} active variant job(s) from its previous"
             + " connection",
         workerId,
-        abandonedJobs.size());
+        replaced.abandonedJobs().size());
     return connection.workerSessionId();
+  }
+
+  private Optional<Replacement> installReplacing(
+      UUID workerId, WorkerRegistration registration, WorkerConnection connection) {
+    return install(workerId, registration, connection)
+        .map(replaced -> new Replacement(replaced, abandonAllJobsWithoutWaiting(replaced)));
   }
 
   // Hold and subtitle commands can find the provisional registration without the
@@ -204,4 +209,6 @@ final class LiveWorkerConnectionRegistry {
     subtitleExtractions.disconnect(connection.workerSessionId);
     return drained;
   }
+
+  private record Replacement(WorkerConnection connection, List<VariantJob> abandonedJobs) {}
 }

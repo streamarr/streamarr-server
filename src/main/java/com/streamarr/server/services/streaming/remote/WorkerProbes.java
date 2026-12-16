@@ -179,15 +179,11 @@ final class WorkerProbes {
       return new ProbeDispatch.Refused(ProbeRefusal.NO_COMPATIBLE_WORKER);
     }
 
-    if (!worker.hasProbeRoom(ProbeKind.of(request))) {
-      return new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY);
-    }
-
     var attemptId = fromProto(request.getProbeAttemptId());
     var pending = new PendingProbe(request);
-
-    if (!worker.probes.reserve(attemptId, pending)) {
-      return new ProbeDispatch.Refused(ProbeRefusal.ATTEMPT_IN_PROGRESS);
+    var refusal = worker.tryReserveProbe(attemptId, pending);
+    if (refusal.isPresent()) {
+      return new ProbeDispatch.Refused(refusal.get());
     }
 
     pending
