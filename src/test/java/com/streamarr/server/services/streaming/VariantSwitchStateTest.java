@@ -14,48 +14,47 @@ class VariantSwitchStateTest {
   private final UUID sessionId = UUID.randomUUID();
 
   @Test
-  @DisplayName("Should keep the first arrival when another request continues the same visit")
-  void shouldKeepTheFirstArrivalWhenAnotherRequestContinuesTheSameVisit() {
-    var first = request("1080p", 4, 10);
-    var next = request("1080p", 5, 12);
+  @DisplayName(
+      "Should complete the switch with its first request's delivery when another request continues the switch")
+  void shouldCompleteTheSwitchWithItsFirstRequestsDeliveryWhenAnotherRequestContinuesTheSwitch() {
+    var first =
+        request().variantLabel("1080p").segmentName("1080p/segment4.m4s").arrival(10).build();
+    var next =
+        request().variantLabel("1080p").segmentName("1080p/segment5.m4s").arrival(12).build();
 
-    var start = VariantSwitchState.firstRequest(first);
-    var visit = start.requested(next);
+    var continued = VariantSwitchState.firstRequest(first).requested(next);
 
-    assertThat(start.startsVisit()).isTrue();
-    assertThat(visit.startsVisit()).isFalse();
-    assertThat(visit.latestRequest()).isEqualTo(next);
-    assertThat(visit.visitArrival()).isEqualTo(10);
-    assertThat(visit.playingLabel()).isEmpty();
+    assertThat(continued.startsSwitch()).isFalse();
+    assertThat(continued.latestRequest()).isEqualTo(next);
+    assertThat(continued.delivered(first).flatMap(VariantSwitchState::playingLabel))
+        .contains("1080p");
   }
 
   @Test
-  @DisplayName("Should accept only deliveries from this visit when returning to a variant")
-  void shouldAcceptOnlyDeliveriesFromThisVisitWhenReturningToAVariant() {
-    var low = request("480p", 2, 1);
-    var abandoned = request("1080p", 3, 2);
-    var back = request("480p", 3, 3);
-    var current = request("1080p", 4, 4);
-    var next = request("1080p", 5, 5);
+  @DisplayName("Should accept only deliveries from this switch when returning to a variant")
+  void shouldAcceptOnlyDeliveriesFromThisSwitchWhenReturningToAVariant() {
+    var low = request().variantLabel("480p").segmentName("480p/segment2.m4s").arrival(1).build();
+    var abandoned =
+        request().variantLabel("1080p").segmentName("1080p/segment3.m4s").arrival(2).build();
+    var back = request().variantLabel("480p").segmentName("480p/segment3.m4s").arrival(3).build();
+    var current =
+        request().variantLabel("1080p").segmentName("1080p/segment4.m4s").arrival(4).build();
+    var next = request().variantLabel("1080p").segmentName("1080p/segment5.m4s").arrival(5).build();
     var playing = VariantSwitchState.firstRequest(low).delivered(low).orElseThrow();
-    var visit = playing.requested(abandoned).requested(back).requested(current).requested(next);
+    var returned = playing.requested(abandoned).requested(back).requested(current).requested(next);
 
-    assertThat(visit.playingLabel()).contains("480p");
-    assertThat(visit.delivered(abandoned)).isEmpty();
-    assertThat(visit.delivered(request("720p", 5, 6))).isEmpty();
+    assertThat(returned.playingLabel()).contains("480p");
+    assertThat(returned.delivered(abandoned)).isEmpty();
+    var other = request().variantLabel("720p").segmentName("720p/segment5.m4s").arrival(6).build();
+    assertThat(returned.delivered(other)).isEmpty();
 
-    var switched = visit.delivered(current).orElseThrow();
+    var switched = returned.delivered(current).orElseThrow();
     assertThat(switched.playingLabel()).contains("1080p");
     assertThat(switched.latestRequest()).isEqualTo(next);
     assertThat(switched.delivered(current)).contains(switched);
   }
 
-  private SegmentRequest request(String label, int index, long arrival) {
-    return SegmentRequest.builder()
-        .sessionId(sessionId)
-        .variantLabel(label)
-        .segmentName(label + "/segment" + index + ".m4s")
-        .arrival(arrival)
-        .build();
+  private SegmentRequest.SegmentRequestBuilder request() {
+    return SegmentRequest.builder().sessionId(sessionId);
   }
 }

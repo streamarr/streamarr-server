@@ -477,9 +477,11 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
 
   // The two calls that segment delivery makes for a media segment that is not in the store yet.
   private void requestSegmentFifteen(StreamSession session) {
-    producerLifecycle.recover(
-        producerLifecycle.prepareRequestedVariant(
-            session.getSessionId(), StreamSession.defaultVariant(), "segment15.m4s"));
+    producerLifecycle
+        .recoverResolved(
+            producerLifecycle.prepareRequestedVariant(
+                session.getSessionId(), StreamSession.defaultVariant(), "segment15.m4s"))
+        .result();
   }
 
   private static List<TranscodeRequest> startedRequests(StreamSession session) {

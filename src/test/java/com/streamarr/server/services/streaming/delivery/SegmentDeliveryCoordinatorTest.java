@@ -1091,9 +1091,12 @@ class SegmentDeliveryCoordinatorTest {
 
     var delivery = deliverAsync(sessionId, "segment0.m4s");
     gatingExecutor.awaitTargetedStartEntered();
-    var destroy = CompletableFuture.runAsync(() -> destroy(sessionId));
-    sessionMutex.awaitContention();
-    gatingExecutor.releaseTargetedStarts();
+    var destroy = CompletableFuture.runAsync(() -> destroy(sessionId), Thread::startVirtualThread);
+    try {
+      sessionMutex.awaitContention();
+    } finally {
+      gatingExecutor.releaseTargetedStarts();
+    }
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
     destroy.get(2, TimeUnit.SECONDS);
@@ -1261,7 +1264,9 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should not resurrect a destroyed session when a replace races the destroy")
   void shouldNotResurrectDestroyedSessionWhenReplaceRacesTheDestroy() throws Exception {
     var gatingExecutor = new EvidenceGatingExecutor();
-    var rig = rigWith(gatingExecutor);
+    var sessionMutex = new ContendedSessionMutex();
+    var rig =
+        rigBuilder(gatingExecutor, segmentStore).sessionMutex(sessionMutex.mutexFactory()).build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getSessionId();
     runtimeRegistry.save(session);
@@ -1284,25 +1289,24 @@ class SegmentDeliveryCoordinatorTest {
         CompletableFuture.supplyAsync(
             () ->
                 rig.lifecycle()
-                    .recover(
+                    .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
                             .sessionId(sessionId)
                             .segmentName("segment1.m4s")
-                            .build()));
+                            .build())
+                    .result());
     gatingExecutor.awaitTargetedStartEntered();
 
-    // Destroy must serialize with the in-flight replace instead of losing to its save. The latch
-    // proves the destroy thread is running before the replace is released; the session mutex then
-    // orders removal and save deterministically regardless of which reaches the lock first.
-    var destroyStarted = new CountDownLatch(1);
+    // The replace's dispatch holds the session mutex, so the destroy waits for it there.
     var destroy =
         CompletableFuture.runAsync(
-            () -> {
-              destroyStarted.countDown();
-              streamingService.destroySession(sessionId);
-            });
-    assertThat(destroyStarted.await(5, TimeUnit.SECONDS)).isTrue();
-    gatingExecutor.releaseTargetedStarts();
+            () -> streamingService.destroySession(sessionId), Thread::startVirtualThread);
+    try {
+      sessionMutex.awaitContention();
+    } finally {
+      gatingExecutor.releaseTargetedStarts();
+    }
+
     replace.get(5, TimeUnit.SECONDS);
     destroy.get(5, TimeUnit.SECONDS);
 
@@ -2556,7 +2560,7 @@ class SegmentDeliveryCoordinatorTest {
     var request = lifecycle.prepareRequestedVariant(id, StreamSession.defaultVariant(), "init.mp4");
     holding.holdStopOf(donor.sessionId());
 
-    try (var recovery = BoundedTask.start(() -> lifecycle.recover(request))) {
+    try (var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
       holding.awaitHeldStop();
       try (var removal = BoundedTask.start(() -> lifecycle.removeSession(id))) {
         assertThat(removal.await(Duration.ofSeconds(2))).isTrue();

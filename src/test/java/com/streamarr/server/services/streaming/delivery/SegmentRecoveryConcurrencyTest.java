@@ -56,7 +56,12 @@ class SegmentRecoveryConcurrencyTest {
   }
 
   private StreamingRig rigWith(FakeTranscodeExecutor executor) {
+    return rigWith(executor, new MutexFactory<>());
+  }
+
+  private StreamingRig rigWith(FakeTranscodeExecutor executor, MutexFactory<UUID> sessionMutex) {
     return StreamingRigFixture.streamingRigBuilder()
+        .sessionMutex(sessionMutex)
         .transcodeExecutor(executor)
         .segmentStore(store)
         .runtimeRegistry(registry)
@@ -78,22 +83,24 @@ class SegmentRecoveryConcurrencyTest {
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
     rig.lifecycle()
-        .recover(
+        .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
                 .sessionId(sessionId)
                 .segmentName("init.mp4")
-                .build());
+                .build())
+        .result();
     var replacementAttempt = session.getHandle().orElseThrow().attemptId();
     clock.advance(properties.producerStallThreshold().plus(properties.targetSegmentDuration()));
     executor.onNextLookup = () -> store.addSegment(sessionId, "init.mp4", new byte[] {1});
 
     var result =
         rig.lifecycle()
-            .recover(
+            .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
                     .sessionId(sessionId)
                     .segmentName("init.mp4")
-                    .build());
+                    .build())
+            .result();
 
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(replacementAttempt);
@@ -115,21 +122,23 @@ class SegmentRecoveryConcurrencyTest {
     rig.lifecycle().startFirstListedVariant(session);
     var originalAttempt = session.getHandle().orElseThrow().attemptId();
     rig.lifecycle()
-        .recover(
+        .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
                 .sessionId(sessionId)
                 .segmentName("init.mp4")
-                .build());
+                .build())
+        .result();
     clock.advance(properties.producerStallThreshold().plus(properties.targetSegmentDuration()));
     executor.onNextLookup = () -> store.addSegment(sessionId, "segment0.m4s", new byte[] {0x47});
 
     var result =
         rig.lifecycle()
-            .recover(
+            .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
                     .sessionId(sessionId)
                     .segmentName("init.mp4")
-                    .build());
+                    .build())
+            .result();
 
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(originalAttempt);
@@ -143,7 +152,8 @@ class SegmentRecoveryConcurrencyTest {
   void shouldResetRecoveryBudgetWhenSeekRacesAcceptedOrRefusedReplacement(boolean refused)
       throws Exception {
     var executor = new StartGateExecutor();
-    var rig = rigWith(executor);
+    var sessionMutex = new ContendedLock();
+    var rig = rigWith(executor, sessionMutex.factory());
     var session = defaultSessionBuilder().build();
     var sessionId = session.getSessionId();
     registry.save(session);
@@ -159,21 +169,26 @@ class SegmentRecoveryConcurrencyTest {
             threads.submit(
                 () ->
                     rig.lifecycle()
-                        .recover(
+                        .recoverResolved(
                             earliestArrivingSegmentRequestBuilder()
                                 .sessionId(sessionId)
                                 .segmentName("segment0.m4s")
-                                .build()));
+                                .build())
+                        .result());
         await(executor.starting);
-        var seeking = new CountDownLatch(1);
         var seek =
             threads.submit(
                 () -> {
-                  seeking.countDown();
                   rig.lifecycle()
-                      .ensurePositioned(sessionId, StreamSession.defaultVariant(), "segment50.m4s");
+                      .recoverResolved(
+                          earliestArrivingSegmentRequestBuilder()
+                              .sessionId(sessionId)
+                              .segmentName("segment50.m4s")
+                              .build())
+                      .result();
                 });
-        await(seeking);
+        // The replacement's dispatch holds the session mutex, so the seek waits for it there.
+        await(sessionMutex.contended);
         executor.proceed.countDown();
         recovery.get(5, TimeUnit.SECONDS);
         seek.get(5, TimeUnit.SECONDS);
@@ -185,11 +200,12 @@ class SegmentRecoveryConcurrencyTest {
         executor.markDead(sessionId);
         assertThat(
                 rig.lifecycle()
-                    .recover(
+                    .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
                             .sessionId(sessionId)
                             .segmentName("segment50.m4s")
-                            .build()))
+                            .build())
+                    .result())
             .isEqualTo(RecoveryResult.WAITING);
         assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
         store.addSegment(sessionId, "segment50.m4s", new byte[] {0x47});
@@ -243,11 +259,13 @@ class SegmentRecoveryConcurrencyTest {
     var sessionId = session.getSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
-    lifecycle.recover(
-        earliestArrivingSegmentRequestBuilder()
-            .sessionId(sessionId)
-            .segmentName("segment0.m4s")
-            .build());
+    lifecycle
+        .recoverResolved(
+            earliestArrivingSegmentRequestBuilder()
+                .sessionId(sessionId)
+                .segmentName("segment0.m4s")
+                .build())
+        .result();
     if (stalled) {
       clock.advance(properties.producerStallThreshold().plus(properties.targetSegmentDuration()));
     }
@@ -299,6 +317,29 @@ class SegmentRecoveryConcurrencyTest {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new AssertionError("Interrupted at recovery race gate", e);
+    }
+  }
+
+  // Signals when a thread waits for the mutex while another thread holds it.
+  private static final class ContendedLock extends ReentrantLock {
+    private final CountDownLatch contended = new CountDownLatch(1);
+
+    @Override
+    public void lock() {
+      if (isLocked() && !isHeldByCurrentThread()) {
+        contended.countDown();
+      }
+
+      super.lock();
+    }
+
+    private MutexFactory<UUID> factory() {
+      return new MutexFactory<>() {
+        @Override
+        public ReentrantLock getMutex(UUID sessionId) {
+          return ContendedLock.this;
+        }
+      };
     }
   }
 

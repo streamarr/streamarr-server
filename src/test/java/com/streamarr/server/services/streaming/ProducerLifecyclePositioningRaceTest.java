@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,14 +80,7 @@ class ProducerLifecyclePositioningRaceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var positioning =
-          executor.submit(
-              () ->
-                  raceGate.blockAtLock(
-                      () ->
-                          lifecycle.ensurePositioned(
-                              session.getSessionId(),
-                              StreamSession.defaultVariant(),
-                              "segment100.m4s")));
+          executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
         assertThat(lifecycle.removeSession(session.getSessionId())).isTrue();
@@ -110,14 +104,7 @@ class ProducerLifecyclePositioningRaceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var positioning =
-          executor.submit(
-              () ->
-                  raceGate.blockAtLock(
-                      () ->
-                          lifecycle.ensurePositioned(
-                              session.getSessionId(),
-                              StreamSession.defaultVariant(),
-                              "segment100.m4s")));
+          executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
         segmentStore.addSegment(session.getSessionId(), "segment100.m4s", new byte[] {0x47});
@@ -143,14 +130,7 @@ class ProducerLifecyclePositioningRaceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var positioning =
-          executor.submit(
-              () ->
-                  raceGate.blockAtLock(
-                      () ->
-                          lifecycle.ensurePositioned(
-                              session.getSessionId(),
-                              StreamSession.defaultVariant(),
-                              "segment100.m4s")));
+          executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
         segmentStore.addSegment(session.getSessionId(), "segment96.m4s", new byte[] {0x47});
@@ -176,18 +156,10 @@ class ProducerLifecyclePositioningRaceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var laggingPositioning =
-          executor.submit(
-              () ->
-                  raceGate.blockAtLock(
-                      () ->
-                          lifecycle.ensurePositioned(
-                              session.getSessionId(),
-                              StreamSession.defaultVariant(),
-                              "segment5.m4s")));
+          executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment5.m4s")));
       try {
         raceGate.awaitBlocked();
-        lifecycle.ensurePositioned(
-            session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+        recover(session, "segment5.m4s");
       } finally {
         raceGate.release();
       }
@@ -206,14 +178,7 @@ class ProducerLifecyclePositioningRaceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var positioning =
-          executor.submit(
-              () ->
-                  raceGate.blockAtLock(
-                      () ->
-                          lifecycle.ensurePositioned(
-                              session.getSessionId(),
-                              StreamSession.defaultVariant(),
-                              "segment5.m4s")));
+          executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment5.m4s")));
       try {
         raceGate.awaitBlocked();
         assertThat(lifecycle.removeSession(session.getSessionId())).isTrue();
@@ -232,6 +197,16 @@ class ProducerLifecyclePositioningRaceTest {
     runtimeRegistry.save(session);
     lifecycle.startFirstListedVariant(session);
     return session;
+  }
+
+  private RecoveryResult recover(StreamSession session, String segmentName) {
+    return lifecycle
+        .recoverResolved(
+            earliestArrivingSegmentRequestBuilder()
+                .sessionId(session.getSessionId())
+                .segmentName(segmentName)
+                .build())
+        .result();
   }
 
   private StreamSession suspendedSession() {
