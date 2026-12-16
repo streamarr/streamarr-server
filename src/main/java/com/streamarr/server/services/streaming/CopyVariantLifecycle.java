@@ -7,16 +7,17 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSession;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 final class CopyVariantLifecycle extends VariantLifecycle {
-  // A different request can observe the claim while the first one holds only a donor mutex.
-  private final Set<UUID> outstanding = ConcurrentHashMap.newKeySet();
+  // Each outstanding claim's token by job attempt. A different request can observe a claim while
+  // the first one holds only a donor mutex.
+  private final Map<UUID, UUID> outstanding = new ConcurrentHashMap<>();
 
   CopyVariantLifecycle(VariantDispatcher dispatch, Clock clock) {
     super(dispatch, clock);
@@ -35,7 +36,7 @@ final class CopyVariantLifecycle extends VariantLifecycle {
   @Override
   Optional<Settled> waitForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
     var reclaim = request.reclaim();
-    if (outstanding.contains(attempt) && !reclaim.settles(attempt)) {
+    if (outstanding.containsKey(attempt) && !reclaim.settles(attempt)) {
       return Optional.of(new Finished(RecoveryResult.WAITING));
     }
 
@@ -50,9 +51,11 @@ final class CopyVariantLifecycle extends VariantLifecycle {
   }
 
   private NeedsRoom claimCopyPlace(ExecutionTargetId refusingWorker, UUID attempt) {
-    outstanding.add(attempt);
+    var token = UUID.randomUUID();
+    outstanding.put(attempt, token);
     return new NeedsRoom(
-        SlotShortage.copyPlaceOn(refusingWorker), Optional.of(new CopyClaim(attempt, outstanding)));
+        SlotShortage.copyPlaceOn(refusingWorker),
+        Optional.of(new CopyClaim(attempt, token, outstanding)));
   }
 
   @Override
