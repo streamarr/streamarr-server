@@ -16,8 +16,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.streaming.CompletedJobAttempt;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -918,6 +920,108 @@ class SegmentDeliveryCoordinatorTest {
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
+  }
+
+  @Test
+  @DisplayName(
+      "Should try only the new worker and end unrecoverable when a worker that connects after the others failed fails too")
+  void
+      shouldTryOnlyTheNewWorkerAndEndUnrecoverableWhenAWorkerThatConnectsAfterTheOthersFailedFailsToo()
+          throws Exception {
+    var session = startedSession();
+    var sessionId = session.getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    transcodeExecutor.markDead(sessionId);
+    var exhausted = deliverAsync(sessionId, "segment0.m4s");
+    transcodeExecutor.awaitStartedTargetCount(1);
+    transcodeExecutor.markDead(sessionId);
+    transcodeExecutor.awaitStartedTargetCount(2);
+    transcodeExecutor.markDead(sessionId);
+    assertThat(exhausted.get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B, TARGET_C));
+
+    var delivery = deliverAsync(sessionId, "segment0.m4s");
+    transcodeExecutor.awaitStartedTargetCount(3);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_A, TARGET_B, TARGET_C);
+
+    transcodeExecutor.markDead(sessionId);
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_A, TARGET_B, TARGET_C);
+  }
+
+  // The source ends after segment 40 and segments 40 to 99 are stored, so each replacement for
+  // segment 100 restarts at segment 40 and repeats stored segments without making progress.
+  @Test
+  @DisplayName(
+      "Should try only the new worker when a worker connects after replacements that repeated stored segments failed")
+  void
+      shouldTryOnlyTheNewWorkerWhenAWorkerConnectsAfterReplacementsThatRepeatedStoredSegmentsFailed()
+          throws Exception {
+    var session = startedSession();
+    var sessionId = session.getSessionId();
+    lifecycle.settleCompletedJobAttempt(
+        CompletedJobAttempt.builder()
+            .streamSessionId(sessionId)
+            .jobAttemptId(session.getHandle().orElseThrow().attemptId())
+            .variantLabel(StreamSession.defaultVariant())
+            .sourceEndedEarly(Optional.of(new SourceEndedEarly(40, List.of())))
+            .build());
+    for (var index = 40; index < 100; index++) {
+      segmentStore.addSegment(sessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+    }
+
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
+    var startsBefore = transcodeExecutor.getStartedRequests().size();
+    var exhausted = deliverAsync(sessionId, "segment100.m4s");
+    transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
+    transcodeExecutor.markDead(sessionId);
+    transcodeExecutor.awaitStartedTargetCount(1);
+    transcodeExecutor.markDead(sessionId);
+    transcodeExecutor.awaitStartedTargetCount(2);
+    transcodeExecutor.markDead(sessionId);
+    assertThat(exhausted.get(2, TimeUnit.SECONDS))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B, TARGET_C));
+
+    var delivery = deliverAsync(sessionId, "segment100.m4s");
+    transcodeExecutor.awaitStartedTargetCount(3);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_A, TARGET_B, TARGET_C);
+    assertThat(transcodeExecutor.getStartedRequests().getLast().startSequenceNumber())
+        .isEqualTo(40);
+
+    transcodeExecutor.markDead(sessionId);
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_A, TARGET_B, TARGET_C);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start on a worker that refused while full when a newer worker fails before progress and the full worker frees a job slot")
+  void shouldStartOnAWorkerThatRefusedWhileFullWhenANewerWorkerFailsAndTheFullWorkerFreesAJobSlot()
+      throws Exception {
+    var session = startedLadderSession();
+    var sessionId = session.getSessionId();
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
+    transcodeExecutor.limitJobSlots(TARGET_B, 0);
+    transcodeExecutor.markDead(sessionId);
+    var refused = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    assertThat(refused.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    transcodeExecutor.setExecutionTargets(List.of(TARGET_C, TARGET_B));
+
+    var delivery = deliverAsync(sessionId, "480p", "480p/segment0.m4s");
+    transcodeExecutor.awaitStartedTarget(TARGET_C);
+    transcodeExecutor.limitJobSlots(TARGET_B, 1);
+    transcodeExecutor.markDead(sessionId);
+    transcodeExecutor.awaitStartedTarget(TARGET_B);
+    upload(sessionId, "480p/segment0.m4s", new byte[] {1});
+
+    assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_C, TARGET_B);
   }
 
   @Test
