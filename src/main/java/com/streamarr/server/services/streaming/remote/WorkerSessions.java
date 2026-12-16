@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -82,22 +83,59 @@ public final class WorkerSessions
       @NonNull ApplicationEventPublisher eventPublisher) {
     this.configuration = configuration;
     this.listener = listener;
+    this.segmentStore = segmentStore;
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
-    var services =
-        WorkerServices.builder()
+    jobs = new JobAttempts(heldSegmentRequests, meterRegistry);
+    var probeAttempts = new ProbeAttempts(meterRegistry);
+    var capacityMeters = new WorkerCapacityMeters(meterRegistry);
+    subtitles = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
+    connections =
+        LiveWorkerConnectionRegistry.builder()
             .configuration(configuration)
-            .meterRegistry(meterRegistry)
+            .jobAttempts(jobs)
+            .probeAttempts(probeAttempts)
+            .subtitleExtractions(subtitles)
+            .capacityMeters(capacityMeters)
+            .build();
+    placement = new WorkerPlacement(connections, jobs);
+    control = new PlaybackControl(connections, jobs, meterRegistry);
+    probes = new WorkerProbes(connections, probeAttempts, configuration);
+    var reports =
+        JobAttemptEvents.builder()
+            .registry(connections)
+            .jobAttempts(jobs)
             .heldRequests(heldSegmentRequests)
             .eventPublisher(eventPublisher)
+            .meterRegistry(meterRegistry)
             .build();
-    connections = services.connections;
-    placement = services.placement;
-    control = services.control;
-    jobs = services.jobs;
-    probes = services.probes;
-    subtitles = services.subtitles;
-    routes = services.routes();
-    this.segmentStore = segmentStore;
+    var uploads =
+        WorkerUploads.builder()
+            .registry(connections)
+            .jobAttempts(jobs)
+            .reports(reports)
+            .heldRequests(heldSegmentRequests)
+            .eventPublisher(eventPublisher)
+            .capacityMeters(capacityMeters)
+            .containedFailures(new ContainedFailureMetrics(meterRegistry))
+            .startReportTimeoutNanos(configuration.startReportTimeout().toNanos())
+            .build();
+    var events =
+        WorkerSessionEvents.builder()
+            .connections(connections)
+            .reports(reports)
+            .placement(placement)
+            .probes(probes)
+            .subtitles(subtitles)
+            .build();
+    routes =
+        WorkerSessionGrpcService.Routes.builder()
+            .events(events)
+            .uploads(uploads)
+            .probes(probes)
+            .subtitles(
+                new WorkerSubtitleReports(
+                    connections, subtitles, configuration.subtitleReportLimits()))
+            .build();
   }
 
   @Locked.Write("lifecycle")
