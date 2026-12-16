@@ -10,8 +10,10 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 
 /** Admission and dispatch for all variants. A replacement attempt bypasses configured capacity. */
+@Slf4j
 @Builder
 final class VariantDispatcher {
   @Getter private final TranscodeExecutor executor;
@@ -53,17 +55,29 @@ final class VariantDispatcher {
     install(media, executor.start(newAttempt(media, index)));
   }
 
-  Optional<TranscodeException> replace(VariantMedia media, int index, ExecutionTargetId target) {
-    TranscodeHandle accepted;
+  // Failures after acceptance must escape, never consume this target as a refusal.
+  Optional<StartRefusal> replace(VariantMedia media, int index, ExecutionTargetId target) {
+    TargetedStart start;
     try {
-      accepted = executor.start(newAttempt(media, index), target);
-    } catch (TranscodeException refusal) {
-      return Optional.of(refusal);
+      start = executor.start(newAttempt(media, index), target);
+    } catch (TranscodeException failure) {
+      // The target refuses a job attempt that cannot be built, as for an unmappable source.
+      log.warn(
+          "Execution target {} cannot take a job attempt of session {} variant {}: {}",
+          target.value(),
+          media.id(),
+          media.label(),
+          failure.getMessage());
+      return Optional.of(StartRefusal.INCOMPATIBLE);
     }
 
-    // Failures after acceptance must escape, never consume this target as a refusal.
-    install(media, accepted);
-    return Optional.empty();
+    return switch (start) {
+      case TargetedStart.Accepted(var accepted) -> {
+        install(media, accepted);
+        yield Optional.empty();
+      }
+      case TargetedStart.Refused(var reason) -> Optional.of(reason);
+    };
   }
 
   private TranscodeRequest newAttempt(VariantMedia media, int index) {

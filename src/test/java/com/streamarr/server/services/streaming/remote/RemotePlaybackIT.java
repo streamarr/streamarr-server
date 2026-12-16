@@ -49,6 +49,8 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.DirectPlayMetrics;
 import com.streamarr.server.services.streaming.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.SegmentPublication;
+import com.streamarr.server.services.streaming.StartRefusal;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
@@ -675,10 +677,9 @@ class RemotePlaybackIT {
       assertThatThrownBy(() -> executor.start(request))
           .isInstanceOf(TranscodeException.class)
           .hasMessage("No connected transcode worker can run this variant");
-      // A refused targeted start names its target, so recovery can move on to another one.
-      assertThatThrownBy(() -> executor.start(request, new ExecutionTargetId("ghost-worker")))
-          .isInstanceOf(TranscodeException.class)
-          .hasMessage("Worker connection ghost-worker cannot run this variant");
+      // A refused targeted start answers its reason, so recovery can move on to another target.
+      assertThat(executor.start(request, new ExecutionTargetId("ghost-worker")))
+          .isEqualTo(new TargetedStart.Refused(StartRefusal.INCOMPATIBLE));
     }
   }
 

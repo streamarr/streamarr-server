@@ -33,6 +33,8 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.StartRefusal;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
@@ -299,8 +301,8 @@ class RemoteFormatFailureIT {
         assertThatThrownBy(() -> rig.executor.start(restartRequest))
             .isInstanceOf(TranscodeException.class);
         var targetedRequest = rig.requestBuilder().build();
-        assertThatThrownBy(() -> rig.executor.start(targetedRequest, replacement.target))
-            .isInstanceOf(TranscodeException.class);
+        assertThat(rig.executor.start(targetedRequest, replacement.target))
+            .isEqualTo(new TargetedStart.Refused(StartRefusal.INCOMPATIBLE));
         assertThat(replacement.jobs).isEmpty();
         assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
             .contains(TranscodeFailure.OUTPUT_MISMATCH);

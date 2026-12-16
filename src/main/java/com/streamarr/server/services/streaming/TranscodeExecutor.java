@@ -29,10 +29,11 @@ public interface TranscodeExecutor {
   TranscodeHandle start(TranscodeRequest request);
 
   /**
-   * Starts on one execution target. Throws {@code TranscodeException} when it refuses or cannot
-   * start the producer, or does not advertise the request's pinned encoder.
+   * Starts on one execution target, or answers why the target refused the start. A target that does
+   * not advertise the request's pinned encoder refuses it as incompatible. Throws {@code
+   * TranscodeException} when the job attempt cannot be built, as for an unmappable source.
    */
-  TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target);
+  TargetedStart start(TranscodeRequest request, ExecutionTargetId target);
 
   void stop(UUID sessionId);
 

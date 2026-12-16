@@ -12,6 +12,8 @@ import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.StartRefusal;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -116,7 +118,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
     // A start that no target advertises an encoder for runs on an eligible target.
     var runningTarget = accepting.or(() -> firstWithFreeJobSlot(candidateTargets(request)));
-    var handle = doStart(request, runningTarget);
+    var handle =
+        switch (doStart(request, runningTarget)) {
+          case TargetedStart.Accepted(var accepted) -> accepted;
+          case TargetedStart.Refused(var reason) -> throw untargetedRefusal(reason);
+        };
     return accepting
         .flatMap(target -> advertisedEncoder(target, request.transcodeDecision()))
         .map(handle::withEncoder)
@@ -144,14 +150,22 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
         new VariantRequirements(request.transcodeDecision(), request.pinnedEncoder()));
   }
 
+  private static TranscodeException untargetedRefusal(StartRefusal reason) {
+    return new TranscodeException(
+        reason == StartRefusal.NO_FREE_JOB_SLOT
+            ? "No connected transcode worker has a free job slot"
+            : "No connected transcode worker can encode this variant");
+  }
+
   @Override
-  public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+  public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
     if (refusingTargets.contains(target)
         || !canRun(target, request.transcodeDecision())
         || !request.pinnedEncoder().map(pinned -> advertises(target, pinned)).orElse(true)) {
-      throw new TranscodeException("Target " + target.value() + " refused the transcode");
+      return new TargetedStart.Refused(StartRefusal.INCOMPATIBLE);
     }
-    var handle = doStart(request, Optional.of(target));
+
+    var start = doStart(request, Optional.of(target));
     // A recorded start names a job that already runs, so a test that awaits it can end the job.
     if (request
         .attemptId()
@@ -160,9 +174,14 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
 
     signalObservation();
-    return advertisedEncoder(target, request.transcodeDecision())
-        .map(handle::withEncoder)
-        .orElse(handle);
+    if (!(start instanceof TargetedStart.Accepted(var handle))) {
+      return start;
+    }
+
+    return new TargetedStart.Accepted(
+        advertisedEncoder(target, request.transcodeDecision())
+            .map(handle::withEncoder)
+            .orElse(handle));
   }
 
   private Optional<WorkerVerifiedEncoder> advertisedEncoder(
@@ -176,21 +195,21 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
         encoders.getOrDefault(target, Map.of()).get(decision.videoCodecFamily()));
   }
 
-  private TranscodeHandle doStart(
+  private TargetedStart doStart(
       TranscodeRequest request, Optional<ExecutionTargetId> runningTarget) {
     if (encodesVideo(request.transcodeDecision()) && !tryTakeEncodeSlot(request)) {
-      throw new TranscodeException("No connected transcode worker can encode this variant");
+      return new TargetedStart.Refused(StartRefusal.INCOMPATIBLE);
     }
 
     if (!encodesVideo(request.transcodeDecision()) && holdsNoMoreCopies(runningTarget)) {
-      return refuseCopyStart(request, runningTarget.orElseThrow());
+      return new TargetedStart.Accepted(refuseCopyStart(request, runningTarget.orElseThrow()));
     }
 
     var key = new ProcessKey(request.sessionId(), request.variantLabel());
     if (!tryTakeJobSlot(key, runningTarget, request)) {
       jobSlotRefusals.incrementAndGet();
       signalObservation();
-      throw new TranscodeException("No connected transcode worker has a free job slot");
+      return new TargetedStart.Refused(StartRefusal.NO_FREE_JOB_SLOT);
     }
 
     started.add(key);
@@ -199,7 +218,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
         new TranscodeHandle(
             1L, request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
     signalObservation();
-    return handle;
+    return new TargetedStart.Accepted(handle);
   }
 
   // The worker accepts the job, then reports that it failed to start. The job attempt never runs,

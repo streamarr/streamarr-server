@@ -218,7 +218,7 @@ public final class WorkerSessions
   }
 
   @Locked.Read("lifecycle")
-  public Optional<VariantDispatch> dispatchTo(
+  public JobDispatch dispatchTo(
       ExecutionTargetId target,
       VariantJob job,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {

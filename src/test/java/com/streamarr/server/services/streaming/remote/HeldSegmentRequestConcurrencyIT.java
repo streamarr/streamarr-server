@@ -15,6 +15,8 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.google.common.jimfs.Configuration;
+import com.google.common.jimfs.Jimfs;
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.EncoderInventory;
@@ -31,6 +33,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -64,6 +67,7 @@ import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -139,10 +143,14 @@ class HeldSegmentRequestConcurrencyIT {
             .build();
     sessions.start();
     worker = LoopbackVariantWorker.register(server.port(), sessions);
+    registry = new FakeRuntimeStreamSessionRegistry();
+    useSourceRoot(SOURCE_ROOT);
+  }
+
+  private void useSourceRoot(Path sourceRoot) {
     transcodeExecutor =
         new LookingTranscodeExecutor(
-            new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT));
-    registry = new FakeRuntimeStreamSessionRegistry();
+            new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, sourceRoot));
     rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
@@ -198,6 +206,27 @@ class HeldSegmentRequestConcurrencyIT {
       assertThat(delivery.get(BOUND.toSeconds(), TimeUnit.SECONDS))
           .extracting(StoredSegments::bytes)
           .isEqualTo(uploaded);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer a held request unrecoverable when the replacement job attempt cannot be mapped")
+  void shouldAnswerAHeldRequestUnrecoverableWhenTheReplacementJobAttemptCannotBeMapped()
+      throws Exception {
+    try (var caseIgnoring = Jimfs.newFileSystem(Configuration.osX())) {
+      useSourceRoot(caseIgnoring.getPath("/media/movies"));
+      var session = startedSession(caseIgnoring.getPath("/media/movies/movie.mkv"));
+      var job = worker.nextJob();
+      // The root mounts in other letter case, so the replacement's source no longer maps.
+      Files.createDirectories(caseIgnoring.getPath("/media/Movies"));
+      var delivery = deliverAsync(session);
+      transcodeExecutor.awaitLooks(1);
+
+      endJobAttempt(session, job);
+
+      assertThat(delivery.get(BOUND.toSeconds(), TimeUnit.SECONDS))
+          .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     }
   }
 
@@ -429,7 +458,11 @@ class HeldSegmentRequestConcurrencyIT {
   }
 
   private StreamSession startedSession() {
-    var session = defaultSessionBuilder().sourcePath(SOURCE_ROOT.resolve("movie.mkv")).build();
+    return startedSession(SOURCE_ROOT.resolve("movie.mkv"));
+  }
+
+  private StreamSession startedSession(Path source) {
+    var session = defaultSessionBuilder().sourcePath(source).build();
     registry.save(session);
     startedSessionIds.add(session.getSessionId());
     rig.lifecycle().startFirstListedVariant(session);
@@ -527,7 +560,7 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+    public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
       return delegate.start(request, target);
     }
 

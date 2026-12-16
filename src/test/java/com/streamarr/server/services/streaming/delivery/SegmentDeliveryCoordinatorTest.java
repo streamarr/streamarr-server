@@ -41,6 +41,7 @@ import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.RecoveryResult;
 import com.streamarr.server.services.streaming.ShortCopyListener;
 import com.streamarr.server.services.streaming.StoredSegment;
+import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
@@ -3526,7 +3527,7 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     @Override
-    public TranscodeHandle start(TranscodeRequest request, ExecutionTargetId target) {
+    public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
       var entered = targetedStartEntered;
       if (entered != null) {
         entered.countDown();

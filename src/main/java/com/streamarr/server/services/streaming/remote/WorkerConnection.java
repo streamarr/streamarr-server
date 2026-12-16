@@ -7,6 +7,7 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
@@ -88,18 +89,24 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
 
   // The encoder is chosen under this monitor, so an encoder change cannot come between the
   // choice and the start command.
-  synchronized Optional<ActiveJobAttempt> tryDispatch(
+  synchronized JobDispatch tryDispatch(
       VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var dispatch = match(job.getDecision(), pinnedEncoder);
     if (dispatch.isEmpty()
         || jobAttempts.terminalFailure(fromProto(job.getStreamSessionId())).isPresent()
-        || !canAccessSource(job)
-        || (!RemoteVideoCopyRequirements.copiesVideo(job.getDecision()) && availableSlots() == 0)) {
-      return Optional.empty();
+        || !canAccessSource(job)) {
+      return new JobDispatch.Refused(StartRefusal.INCOMPATIBLE);
+    }
+
+    if (!RemoteVideoCopyRequirements.copiesVideo(job.getDecision()) && availableSlots() == 0) {
+      return new JobDispatch.Refused(StartRefusal.NO_FREE_JOB_SLOT);
     }
 
     var sent = withSoftwareEncoderFlag(job, dispatch.get());
-    return jobAttempts.start(this, sent, dispatch.get());
+    return jobAttempts
+        .start(this, sent, dispatch.get())
+        .<JobDispatch>map(attempt -> new JobDispatch.Dispatched(attempt.dispatch))
+        .orElseGet(() -> new JobDispatch.Refused(StartRefusal.SEND_FAILED));
   }
 
   // A job on a software encoder asks for it even where the worker counts it: the worker may offer

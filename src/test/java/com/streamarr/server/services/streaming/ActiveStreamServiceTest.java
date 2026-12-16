@@ -405,7 +405,7 @@ class ActiveStreamServiceTest {
 
   private void runOn(ExecutionTargetId target, StreamSession session) {
     executor.setExecutionTargets(List.of(target));
-    var handle =
+    var start =
         executor.start(
             TranscodeRequest.builder()
                 .sessionId(session.getSessionId())
@@ -414,7 +414,8 @@ class ActiveStreamServiceTest {
                 .encoderPreset(EncoderPreset.FASTER)
                 .build(),
             target);
-    session.setHandle(handle);
+    assertThat(start).isInstanceOf(TargetedStart.Accepted.class);
+    session.setHandle(((TargetedStart.Accepted) start).handle());
   }
 
   private void store(StreamSession session, String variantLabel, int... mediaSegmentIndexes) {
