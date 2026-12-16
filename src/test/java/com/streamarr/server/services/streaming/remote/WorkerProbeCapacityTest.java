@@ -270,6 +270,38 @@ class WorkerProbeCapacityTest {
 
   @Test
   @DisplayName(
+      "Should read a probe capacity that counts the probe when its start command is stalled")
+  void shouldReadAProbeCapacityThatCountsTheProbeWhenItsStartCommandIsStalled() throws Exception {
+    var sendReached = new CountDownLatch(1);
+    var sendRelease = new Semaphore(0);
+    registerSession(
+        Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build(),
+        new CapturingResponses(
+            _ -> {
+              sendReached.countDown();
+              sendRelease.acquireUninterruptibly();
+            }));
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var dispatching = executor.submit(() -> registry.probes.dispatchProbe(probe().build()));
+      try {
+        assertThat(sendReached.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(
+                executor.submit(
+                    () -> registry.probes.probeCapacity(SOURCE_NAMESPACE_ID, PROBE_VERSION)))
+            .succeedsWithin(Duration.ofSeconds(2))
+            .extracting(ProbeCapacity::freeBackgroundProbeUnits, ProbeCapacity::runningProbes)
+            .containsExactly(0, 1);
+      } finally {
+        sendRelease.release();
+      }
+
+      assertDispatched(dispatching.get(5, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  @DisplayName(
       "Should count a keyframe packet scan against the scan capacity only when the scan runs")
   void shouldCountAKeyframePacketScanAgainstTheScanCapacityOnlyWhenTheScanRuns() {
     register(Worker.builder().backgroundProbeCapacity(1).playbackSlots(1).build());
