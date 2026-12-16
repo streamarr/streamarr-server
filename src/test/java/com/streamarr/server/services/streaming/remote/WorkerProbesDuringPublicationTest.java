@@ -58,8 +58,9 @@ class WorkerProbesDuringPublicationTest {
   @DisplayName(
       "Should apply a probe capacity change and the cancel acknowledgement that follows it and keep"
           + " the worker when a segment publication is paused")
-  void shouldApplyACapacityChangeAndTheCancelAcknowledgementAndKeepTheWorkerDuringPublication()
-      throws Exception {
+  void
+      shouldApplyACapacityChangeAndTheCancelAcknowledgementAndKeepTheWorkerWhenPublicationIsPaused()
+          throws Exception {
     try (var server = startedServer();
         var worker = probeWorker(server);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -173,28 +174,33 @@ class WorkerProbesDuringPublicationTest {
     var job = start.getJob();
     var data = ByteString.copyFromUtf8("segment");
     var channel = plaintextChannelBuilder(server.port(), WORKER_ID).build();
-    var answer = new CompletableFuture<UploadSegmentResponse>();
-    var requests =
-        TranscodeWorkerServiceGrpc.newStub(channel).uploadSegment(new AnswerObserver(answer));
-    requests.onNext(
-        UploadSegmentRequest.newBuilder()
-            .setMetadata(
-                SegmentUploadMetadata.newBuilder()
-                    .setWorkerSessionId(worker.accepted().getWorkerSessionId())
-                    .setWorker(start.getTarget())
-                    .setStreamSessionId(job.getStreamSessionId())
-                    .setJobId(job.getJobId())
-                    .setJobAttemptId(job.getJobAttemptId())
-                    .setVariantLabel(job.getVariant().getVariantLabel())
-                    .setSegmentName(SegmentNames.mediaSegmentName(0))
-                    .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4)
-                    .setContentLengthBytes(data.size()))
-            .build());
-    requests.onNext(UploadSegmentRequest.newBuilder().setData(data).build());
-    requests.onCompleted();
-    var upload = new PausedUpload(segmentStore, channel, answer);
-    segmentStore.awaitPausedPublication();
-    return upload;
+    try {
+      var answer = new CompletableFuture<UploadSegmentResponse>();
+      var requests =
+          TranscodeWorkerServiceGrpc.newStub(channel).uploadSegment(new AnswerObserver(answer));
+      requests.onNext(
+          UploadSegmentRequest.newBuilder()
+              .setMetadata(
+                  SegmentUploadMetadata.newBuilder()
+                      .setWorkerSessionId(worker.accepted().getWorkerSessionId())
+                      .setWorker(start.getTarget())
+                      .setStreamSessionId(job.getStreamSessionId())
+                      .setJobId(job.getJobId())
+                      .setJobAttemptId(job.getJobAttemptId())
+                      .setVariantLabel(job.getVariant().getVariantLabel())
+                      .setSegmentName(SegmentNames.mediaSegmentName(0))
+                      .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4)
+                      .setContentLengthBytes(data.size()))
+              .build());
+      requests.onNext(UploadSegmentRequest.newBuilder().setData(data).build());
+      requests.onCompleted();
+      segmentStore.awaitPausedPublication();
+      return new PausedUpload(segmentStore, channel, answer);
+    } catch (InterruptedException | RuntimeException | AssertionError failure) {
+      segmentStore.releasePublication();
+      channel.shutdownNow();
+      throw failure;
+    }
   }
 
   private static ProbeRequest probeRequest(ProbePriority priority) {
@@ -222,9 +228,13 @@ class WorkerProbesDuringPublicationTest {
 
     @Override
     public void close() throws InterruptedException {
-      store.releasePublication();
-      assertThat(answer).succeedsWithin(BOUND);
-      assertThat(channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+      try {
+        store.releasePublication();
+        assertThat(answer).succeedsWithin(BOUND);
+      } finally {
+        channel.shutdownNow();
+        assertThat(channel.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+      }
     }
   }
 
