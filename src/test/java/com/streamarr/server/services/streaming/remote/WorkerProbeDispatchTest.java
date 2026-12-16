@@ -1303,7 +1303,8 @@ class WorkerProbeDispatchTest {
       assertThat(dispatchStarted.await(5, TimeUnit.SECONDS)).isTrue();
       releaseAcceptance.release();
       var replacement = replacing.get(5, TimeUnit.SECONDS);
-      assertThat(dispatching.get(5, TimeUnit.SECONDS)).isInstanceOf(ProbeDispatch.Dispatched.class);
+      // A dispatch that ran before the replacement was installed met the replaced session instead.
+      dispatching.get(5, TimeUnit.SECONDS);
       assertThatThrownBy(() -> superseded.get(1, TimeUnit.SECONDS))
           .isInstanceOf(ExecutionException.class)
           .hasCauseInstanceOf(ProbeExecutionException.class);

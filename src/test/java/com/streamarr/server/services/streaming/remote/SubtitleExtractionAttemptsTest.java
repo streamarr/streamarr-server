@@ -68,6 +68,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -242,9 +243,8 @@ class SubtitleExtractionAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should offer the worker session's capacity when the worker receives the session's"
-          + " acceptance")
-  void shouldOfferTheWorkerSessionsCapacityWhenTheWorkerReceivesTheSessionsAcceptance() {
+      "Should withhold the worker session's capacity when its acceptance is still being sent")
+  void shouldWithholdTheWorkerSessionsCapacityWhenItsAcceptanceIsStillBeingSent() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(1);
@@ -253,43 +253,40 @@ class SubtitleExtractionAttemptsTest {
     ReportingWorker.connect(
         listener, registration, onAcceptance(() -> capacityAtAcceptance.add(capacityOf(sessions))));
 
-    assertThat(capacityAtAcceptance)
-        .containsExactly(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+    assertThat(capacityAtAcceptance).containsExactly(SubtitleExtractionCapacity.NONE);
+    assertThat(capacityOf(sessions))
+        .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).build());
   }
 
   @Test
   @DisplayName(
-      "Should send the worker session's acceptance before the start command when an attempt starts"
-          + " while the acceptance is being sent")
-  void shouldSendTheSessionsAcceptanceBeforeTheStartWhenAnAttemptStartsWhileTheAcceptanceIsSent()
-      throws Exception {
+      "Should leave an attempt untaken when it starts while the worker session's acceptance is"
+          + " being sent")
+  void shouldLeaveAnAttemptUntakenWhenItStartsWhileTheSessionsAcceptanceIsSent() throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(1);
     var worker = new HeldAcceptance();
 
+    var starting =
+        new FutureTask<>(
+            () -> sessions.startSubtitleExtraction(request(UUID.randomUUID()).build(), UNREPORTED));
+
     try (var registering =
-            BoundedTask.start(() -> ReportingWorker.connect(listener, registration, worker));
-        var starting =
-            BoundedTask.start(
-                () -> {
-                  worker.awaitArrival();
-                  return sessions.startSubtitleExtraction(
-                      request(UUID.randomUUID()).build(), UNREPORTED);
-                })) {
+        BoundedTask.start(() -> ReportingWorker.connect(listener, registration, worker))) {
       try {
-        await().atMost(BOUND).until(() -> starting.isDone() || starting.isBlockedOnAMonitor());
-        assertThat(capacityOf(sessions))
-            .as("Capacity once the start reserved the session's unit")
-            .isEqualTo(SubtitleExtractionCapacity.builder().waitedAttempts(1).build());
+        worker.awaitArrival();
+        Thread.startVirtualThread(starting);
+        assertThat(starting.get(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isEmpty();
       } finally {
         worker.released.countDown();
       }
 
       registering.await(BOUND);
-      assertThat(starting.await(BOUND)).isPresent();
     }
 
+    assertThat(sessions.startSubtitleExtraction(request(UUID.randomUUID()).build(), UNREPORTED))
+        .isPresent();
     assertThat(worker.received)
         .containsExactly(
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
@@ -298,13 +295,12 @@ class SubtitleExtractionAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should withdraw the worker session's capacity when the session's acceptance cannot reach"
-          + " the worker")
-  void shouldWithdrawTheWorkerSessionsCapacityWhenTheSessionsAcceptanceCannotReachTheWorker() {
+      "Should never offer the worker session's capacity when the session's acceptance cannot"
+          + " reach the worker")
+  void shouldNeverOfferTheWorkerSessionsCapacityWhenTheSessionsAcceptanceCannotReachTheWorker() {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
     var registration = registration(1);
-    var workerId = workerId(registration);
     var capacityAtAcceptance = new CopyOnWriteArrayList<SubtitleExtractionCapacity>();
     var cancelledCall = cancelledAtAcceptance(sessions, capacityAtAcceptance);
 
@@ -312,8 +308,8 @@ class SubtitleExtractionAttemptsTest {
         .isInstanceOf(StatusRuntimeException.class);
 
     assertThat(capacityAtAcceptance)
-        .as("Capacity offered while the acceptance was being sent")
-        .containsExactly(SubtitleExtractionCapacity.builder().freeUnits(1).build());
+        .as("Capacity while the acceptance was being sent")
+        .containsExactly(SubtitleExtractionCapacity.NONE);
     assertThat(capacityOf(sessions)).isEqualTo(SubtitleExtractionCapacity.NONE);
   }
 
@@ -338,9 +334,9 @@ class SubtitleExtractionAttemptsTest {
         .isInstanceOf(StatusRuntimeException.class);
 
     assertThat(capacityAtAcceptance)
-        .as("Capacity offered while the replacement's acceptance was being sent")
+        .as("Capacity while the replacement's acceptance was being sent")
         .containsExactly(
-            SubtitleExtractionCapacity.builder().freeUnits(3).waitedAttempts(1).build());
+            SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
     assertThat(capacityOf(sessions))
         .isEqualTo(SubtitleExtractionCapacity.builder().freeUnits(1).waitedAttempts(1).build());
     connected.endSubtitleExtractionWithoutReport(attemptId);
@@ -943,7 +939,7 @@ class SubtitleExtractionAttemptsTest {
 
     private void awaitRelease() {
       try {
-        released.await();
+        assertThat(released.await(BOUND.toNanos(), TimeUnit.NANOSECONDS)).isTrue();
       } catch (InterruptedException _) {
         Thread.currentThread().interrupt();
       }
