@@ -177,6 +177,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
@@ -7125,6 +7126,33 @@ class HlsStreamingServiceTest {
             earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
   }
 
+  @Test
+  @DisplayName(
+      "Should accept one stream session when two creations with the same stream ID contend for"
+          + " its registration")
+  void shouldAcceptOneStreamSessionWhenTwoCreationsWithTheSameStreamIdContendForItsRegistration()
+      throws Exception {
+    var registry = new ParkingFirstSaveRegistry();
+    service = serviceWith(transcodeExecutor, registry);
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .options(defaultOptions())
+            .build();
+    var id = command.streamSessionId();
+
+    var parked = CompletableFuture.supplyAsync(() -> service.createSession(command));
+    assertThat(registry.parked.await(2, TimeUnit.SECONDS)).isTrue();
+    var contending = CompletableFuture.supplyAsync(() -> service.createSession(command));
+    await().atMost(Duration.ofSeconds(2)).until(() -> sessionMutex.getMutex(id).hasQueuedThreads());
+    registry.release.countDown();
+
+    assertThat(accepted(parked.get(2, TimeUnit.SECONDS)))
+        .isSameAs(registry.findById(id).orElseThrow());
+    assertThatThrownBy(() -> contending.get(2, TimeUnit.SECONDS))
+        .hasCauseInstanceOf(IllegalStateException.class);
+    assertThat(transcodeExecutor.getRunningCount()).isOne();
+  }
+
   // No stream states its end, so the session has no copied-audio boundary and its media ends at
   // the container's 26 s.
   @ParameterizedTest
@@ -9365,6 +9393,33 @@ class HlsStreamingServiceTest {
               .executionTarget(ExecutionTargetId.LOCAL)
               .build());
       throw new IllegalStateException("Simulated registry save failure");
+    }
+  }
+
+  // Holds the first save, which registers a stream session under the session mutex, until the test
+  // releases it.
+  private static final class ParkingFirstSaveRegistry extends FakeRuntimeStreamSessionRegistry {
+
+    private final CountDownLatch parked = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+
+    @Override
+    public void save(StreamSession session) {
+      if (parked.getCount() > 0) {
+        parked.countDown();
+        awaitRelease();
+      }
+
+      super.save(session);
+    }
+
+    private void awaitRelease() {
+      try {
+        release.await(2, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+      }
     }
   }
 
