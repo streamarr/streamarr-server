@@ -5,10 +5,10 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import lombok.NonNull;
@@ -126,8 +127,11 @@ final class ProbeTimeoutRace implements StreamObserver<EstablishWorkerSessionRes
     }
 
     void awaitDrain() {
-      // The deadline settles the other probe only after draining the worker's variants.
-      await().atMost(BOUND).until(witness::isDone);
+      // The deadline fails the other probe only after draining the worker's variants.
+      assertThat(witness)
+          .failsWithin(BOUND)
+          .withThrowableOfType(ExecutionException.class)
+          .withCauseInstanceOf(ProbeExecutionException.class);
     }
 
     void finish() throws Exception {

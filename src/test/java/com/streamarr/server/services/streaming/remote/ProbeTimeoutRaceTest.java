@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @Tag("UnitTest")
+@DisplayName("Probe Timeout Race Tests")
 class ProbeTimeoutRaceTest {
   private static final String LABEL = "720p";
   private final UUID stream = UUID.randomUUID();

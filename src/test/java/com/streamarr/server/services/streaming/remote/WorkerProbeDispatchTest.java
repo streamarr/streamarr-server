@@ -753,10 +753,9 @@ class WorkerProbeDispatchTest {
     assertThat(meters.find("streamarr.streaming.playback_slots").gauge()).isNotNull();
     assertThat(attempt.cancel(true)).isTrue();
 
-    await()
-        .atMost(10, TimeUnit.SECONDS)
-        .untilAsserted(() -> assertThat(responses.errors).hasSize(1));
-    assertThat(Status.fromThrowable(responses.errors.getFirst()).getCode())
+    assertThat(worker.sessionEnd())
+        .succeedsWithin(Duration.ofSeconds(10))
+        .extracting(Status::getCode)
         .isEqualTo(Status.Code.DEADLINE_EXCEEDED);
     assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
     assertThat(meters.find("streamarr.streaming.playback_slots").gauge()).isNull();
@@ -819,6 +818,7 @@ class WorkerProbeDispatchTest {
                           reportingSession(worker.workerSessionId(), registration.getWorker()),
                           invalidMediaReply(request))
                       .isAnswered();
+              // The session's end waits behind the parked write, so only the registry shows it.
               case TIMEOUT ->
                   await()
                       .atMost(5, TimeUnit.SECONDS)
@@ -842,10 +842,9 @@ class WorkerProbeDispatchTest {
         .noneMatch(EstablishWorkerSessionResponse::hasCancelProbe);
     assertThat(runningProbes(sessions, 1)).isZero();
     if (outcome == WhileWriting.TIMEOUT) {
-      await()
-          .atMost(5, TimeUnit.SECONDS)
-          .untilAsserted(() -> assertThat(responses.errors).hasSize(1));
-      assertThat(Status.fromThrowable(responses.errors.getFirst()).getCode())
+      assertThat(worker.sessionEnd())
+          .succeedsWithin(Duration.ofSeconds(5))
+          .extracting(Status::getCode)
           .isEqualTo(Status.Code.DEADLINE_EXCEEDED);
       registerProbeWorker(listener, WORKER_ID, new CapturingResponses());
     }

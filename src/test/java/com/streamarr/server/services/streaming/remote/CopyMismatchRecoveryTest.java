@@ -55,6 +55,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 @Tag("UnitTest")
+@DisplayName("Copy Mismatch Recovery Tests")
 @Timeout(40)
 class CopyMismatchRecoveryTest {
   private static final Duration BOUND = Duration.ofSeconds(5);

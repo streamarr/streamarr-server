@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -13,13 +14,13 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_S
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.UnknownFieldSet;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
+import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.BlockingSegmentStore;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -48,6 +49,7 @@ import com.streamarr.transcode.v1.JobAttemptStopped;
 import com.streamarr.transcode.v1.MediaSourceRef;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
+import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadLimitReached;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -84,6 +86,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -293,18 +296,11 @@ class WorkerSessionGrpcServiceTest {
     var service = listener.service();
     var sending = new CountDownLatch(1);
     var release = new CountDownLatch(1);
-    var target = new AtomicReference<ExecutionTargetId>();
     var events = new CopyOnWriteArrayList<String>();
     var observer =
         new StreamObserver<EstablishWorkerSessionResponse>() {
           @Override
           public void onNext(EstablishWorkerSessionResponse response) {
-            if (response.hasSessionAccepted()) {
-              target.set(
-                  new ExecutionTargetId(
-                      fromProto(response.getSessionAccepted().getWorkerSessionId()).toString()));
-            }
-
             if (response.hasStartVariant()) {
               sending.countDown();
               try {
@@ -333,11 +329,17 @@ class WorkerSessionGrpcServiceTest {
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
     assertThat(sessions.probeCapacity(namespace, 1)).isNotEqualTo(ProbeCapacity.NONE);
+    var listed =
+        sessions.eligibleWorkers(
+            namespace, TranscodeDecision.getDefaultInstance(), Optional.empty());
+    assertThat(listed).hasSize(1);
+    var target = listed.iterator().next();
+    var inFlight = dispatched(sessions.dispatchProbe(probe(namespace)));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var dispatch =
           executor.submit(() -> sessions.dispatch(variantJob(namespace), Optional.empty()));
-      var hold = new FutureTask<Void>(() -> sessions.holdBack(target.get(), Map.of()), null);
+      var hold = new FutureTask<Void>(() -> sessions.holdBack(target, Map.of()), null);
       var completion = new FutureTask<Void>(session::onCompleted, null);
       try {
         assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
@@ -350,11 +352,13 @@ class WorkerSessionGrpcServiceTest {
               .get(3, TimeUnit.SECONDS);
         }
 
-        // The dispatch parked in its send holds the sessions' monitor; the capacity read takes
-        // none.
-        await()
-            .atMost(3, TimeUnit.SECONDS)
-            .until(() -> sessions.probeCapacity(namespace, 1).equals(ProbeCapacity.NONE));
+        // Ending the input drains the session, which fails the probe in flight. The capacity read
+        // avoids the sessions' monitor, so the dispatch parked in its send does not block it.
+        assertThat(inFlight)
+            .failsWithin(Duration.ofSeconds(3))
+            .withThrowableOfType(ExecutionException.class)
+            .withCauseInstanceOf(ProbeExecutionException.class);
+        assertThat(sessions.probeCapacity(namespace, 1)).isEqualTo(ProbeCapacity.NONE);
       } finally {
         release.countDown();
       }
@@ -367,7 +371,7 @@ class WorkerSessionGrpcServiceTest {
       assertThat(dispatch.get(5, TimeUnit.SECONDS)).isEmpty();
     }
 
-    var expected = new ArrayList<>(List.of("SESSION_ACCEPTED", "START_VARIANT"));
+    var expected = new ArrayList<>(List.of("SESSION_ACCEPTED", "START_PROBE", "START_VARIANT"));
     if (halfClose) {
       expected.add("completed");
     }
@@ -2204,6 +2208,17 @@ class WorkerSessionGrpcServiceTest {
         .setCapabilities(
             WorkerCapabilities.newBuilder().addSourceNamespaceIds(toProto(sourceNamespaceId)))
         .setAvailableSlots(1)
+        .build();
+  }
+
+  private static ProbeRequest probe(UUID sourceNamespaceId) {
+    return ProbeRequest.newBuilder()
+        .setProbeAttemptId(toProto(UUID.randomUUID()))
+        .setProbeVersion(1)
+        .setSource(
+            MediaSourceRef.newBuilder()
+                .setSourceNamespaceId(toProto(sourceNamespaceId))
+                .setRelativeKey("movie.mkv"))
         .build();
   }
 

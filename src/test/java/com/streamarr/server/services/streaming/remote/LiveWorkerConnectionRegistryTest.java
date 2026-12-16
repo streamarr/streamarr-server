@@ -499,10 +499,8 @@ class LiveWorkerConnectionRegistryTest {
                   return sessions.dispatchTo(other, job, Optional.empty());
                 })) {
       try {
-        await("the competing dispatch to finish while the first start is gated")
-            .atMost(3, TimeUnit.SECONDS)
-            .until(() -> competing.isDone() && sending.isAwaitingALatchWithDeadline());
-        assertThat(competing.await(Duration.ZERO)).isEmpty();
+        assertThat(competing.await(Duration.ofSeconds(3))).isEmpty();
+        assertThat(sending.isDone()).isFalse();
       } finally {
         observer.dispatchRelease.countDown();
       }
@@ -664,8 +662,7 @@ class LiveWorkerConnectionRegistryTest {
             () -> {
               var stop = new FutureTask<>(() -> sessions.stopVariant(stream, "720p", stale));
               Thread.startVirtualThread(stop);
-              await().atMost(3, TimeUnit.SECONDS).until(stop::isDone);
-              assertThat(stop.resultNow()).isFalse();
+              assertThat(stop).succeedsWithin(Duration.ofSeconds(3)).isEqualTo(false);
               return SegmentPublication.PUBLISHED;
             });
     try (var wake = variant.nextWake()) {
